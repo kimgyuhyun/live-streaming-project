@@ -3,7 +3,9 @@ package com.livestream.broadcast;
 import com.livestream.channel.ViewerCountReader;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -45,6 +47,22 @@ class ViewerSnapshot implements ViewerCountReader {
             redis.expire(countKey, SNAPSHOT_TTL);
         }
         redis.opsForValue().set(CURRENT_KEY, String.valueOf(snapshot));
+    }
+
+    void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    Optional<Long> currentSnapshot() {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    boolean isAlive(long snapshot) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    List<RankedBroadcast> rank(long snapshot, int offset, int count) {
+        throw new UnsupportedOperationException("not implemented");
     }
 
     @Override

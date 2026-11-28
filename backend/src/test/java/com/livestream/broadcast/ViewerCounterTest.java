@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.livestream.broadcast.MediaMtxClient.HlsSession;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,8 @@ import org.springframework.web.client.ResourceAccessException;
 
 // MediaMTX·DB·Redis 없이 센 결과(판에 쓰는 값)만 본다. 잠금·판의 Redis 동작은 ViewerCountIntegrationTest가 본다
 class ViewerCounterTest {
+
+    private static final LocalDateTime STARTED_AT = LocalDateTime.of(2026, 11, 29, 10, 0);
 
     private MediaMtxClient mediaMtxClient;
     private BroadcastMapper broadcastMapper;
@@ -63,13 +66,26 @@ class ViewerCounterTest {
     @SuppressWarnings("unchecked")
     private Map<Long, Long> written() {
         ArgumentCaptor<Map<Long, Long>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(viewerSnapshot).write(captor.capture());
+        verify(viewerSnapshot).write(any(), captor.capture());
         return captor.getValue();
     }
 
     @Nested
     @DisplayName("ViewerCounter.aggregate")
     class Aggregate {
+
+        @Test
+        @DisplayName("should hand the live broadcasts with their start times to the snapshot together with the counts")
+        void handsLiveBroadcastsWithStartTimes() {
+            LiveBroadcast first = new LiveBroadcast(11, 1, LocalDateTime.of(2026, 11, 29, 9, 0));
+            LiveBroadcast second = new LiveBroadcast(12, 2, LocalDateTime.of(2026, 11, 29, 9, 30));
+            given(mediaMtxClient.findHlsSessions()).willReturn(List.of(session("live/1")));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(first, second));
+
+            viewerCounter.aggregate();
+
+            verify(viewerSnapshot).write(List.of(first, second), Map.of(11L, 1L, 12L, 0L));
+        }
 
         @Test
         @DisplayName("should write A=3 and B=1 without C when live channels A and B have 3 and 1 sessions and channel C without a live broadcast has 2")
@@ -80,7 +96,7 @@ class ViewerCounterTest {
                     session("live/2"),
                     session("live/3"), session("live/3")));
             given(broadcastMapper.findLiveBroadcasts())
-                    .willReturn(List.of(new LiveBroadcast(11, 1), new LiveBroadcast(12, 2)));
+                    .willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT), new LiveBroadcast(12, 2, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -91,7 +107,7 @@ class ViewerCounterTest {
         @DisplayName("should write 0 for live channel D when D has no session")
         void writesZeroForLiveChannelWithoutSessions() {
             given(mediaMtxClient.findHlsSessions()).willReturn(List.of());
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(14, 4)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(14, 4, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -104,7 +120,7 @@ class ViewerCounterTest {
             // live/007은 live/7과 다른 경로다(LivePath). 720/1은 화질 경로 모양
             given(mediaMtxClient.findHlsSessions()).willReturn(List.of(
                     session("live/1"), session("live/001"), session("720/1"), session("live/1/x")));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -125,10 +141,10 @@ class ViewerCounterTest {
         @DisplayName("should not throw and not write a snapshot when the MediaMTX call fails")
         void skipsRoundWhenMediaMtxFails() {
             given(mediaMtxClient.findHlsSessions()).willThrow(new ResourceAccessException("connection refused"));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             assertThatCode(() -> viewerCounter.aggregate()).doesNotThrowAnyException();
-            verify(viewerSnapshot, never()).write(any());
+            verify(viewerSnapshot, never()).write(any(), any());
         }
 
         // ── IP당 세션 한도(#40) ───────────────────────────────
@@ -140,7 +156,7 @@ class ViewerCounterTest {
                     sessionsFrom("203.0.113.7", "live/1", 8),
                     sessionsFrom("203.0.113.8", "live/1", 1),
                     sessionsFrom("198.51.100.4", "live/1", 1)));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -154,7 +170,7 @@ class ViewerCounterTest {
                     sessionsFrom("203.0.113.7", "live/1", 5),
                     sessionsFrom("203.0.113.7", "live/2", 5)));
             given(broadcastMapper.findLiveBroadcasts())
-                    .willReturn(List.of(new LiveBroadcast(11, 1), new LiveBroadcast(12, 2)));
+                    .willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT), new LiveBroadcast(12, 2, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -168,7 +184,7 @@ class ViewerCounterTest {
                     sessionsFrom("203.0.113.7", "live/1", 8),
                     sessionsFrom("203.0.113.7", "live/2", 3)));
             given(broadcastMapper.findLiveBroadcasts())
-                    .willReturn(List.of(new LiveBroadcast(11, 1), new LiveBroadcast(12, 2)));
+                    .willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT), new LiveBroadcast(12, 2, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -179,7 +195,7 @@ class ViewerCounterTest {
         @DisplayName("should write A=5 when one IP has exactly 5 sessions on channel A")
         void countsAllAtTheLimit() {
             given(mediaMtxClient.findHlsSessions()).willReturn(sessionsFrom("203.0.113.7", "live/1", 5));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -190,7 +206,7 @@ class ViewerCounterTest {
         @DisplayName("should write A=5 when one IP has 6 sessions on channel A")
         void cutsOneOverTheLimit() {
             given(mediaMtxClient.findHlsSessions()).willReturn(sessionsFrom("203.0.113.7", "live/1", 6));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -204,7 +220,7 @@ class ViewerCounterTest {
             given(mediaMtxClient.findHlsSessions()).willReturn(concat(
                     sessionsFrom("203.0.113.7", "live/1", 6),
                     List.of(new HlsSession("live/1", "203.0.113.70:40000"))));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             viewerCounter.aggregate();
 
@@ -216,7 +232,7 @@ class ViewerCounterTest {
         void usesConfiguredLimit() {
             ViewerCounter limitedToTwo = new ViewerCounter(mediaMtxClient, broadcastMapper, viewerSnapshot, 2);
             given(mediaMtxClient.findHlsSessions()).willReturn(sessionsFrom("203.0.113.7", "live/1", 3));
-            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1)));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             limitedToTwo.aggregate();
 

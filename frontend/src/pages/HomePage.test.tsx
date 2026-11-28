@@ -1,25 +1,140 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchBroadcasts, type BroadcastItem, type BroadcastListResponse } from '../api/broadcasts.ts'
 import HomePage from './HomePage.tsx'
 
-afterEach(cleanup)
+vi.mock('../api/broadcasts.ts', () => ({ fetchBroadcasts: vi.fn() }))
+
+const fetchBroadcastsMock = vi.mocked(fetchBroadcasts)
+
+function item(broadcastId: number, title = `제목${broadcastId}`, viewerCount: number | undefined = 10): BroadcastItem {
+  return {
+    broadcastId,
+    channelId: 100 + broadcastId,
+    channelName: `채널${broadcastId}`,
+    title,
+    viewerCount,
+    startedAt: '2026-11-29T10:00:00',
+  }
+}
+
+function page(snapshot: number | null, items: BroadcastItem[], hasMore = false): BroadcastListResponse {
+  return { snapshot, items, hasMore }
+}
 
 function renderPage() {
   render(
-    <MemoryRouter>
-      <HomePage />
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/channels/:channelId" element={<p>채널 화면</p>} />
+      </Routes>
     </MemoryRouter>,
   )
 }
 
+function liveSection(): HTMLElement {
+  return screen.getByRole('region', { name: '인기 LIVE' })
+}
+
+function cardTitles(): string[] {
+  return within(liveSection())
+    .getAllByRole('article')
+    .map((card) => within(card).getByRole('heading').textContent ?? '')
+}
+
+beforeEach(() => {
+  fetchBroadcastsMock.mockReset()
+  fetchBroadcastsMock.mockResolvedValue(page(null, []))
+})
+
+afterEach(cleanup)
+
 describe('HomePage', () => {
-  it('should list 인기 LIVE with the most viewers first', () => {
+  it('should request the first batch without snapshot or offset when the page opens', async () => {
+    renderPage()
+    await screen.findByText('지금 방송 중인 채널이 없습니다')
+
+    expect(fetchBroadcastsMock.mock.calls).toEqual([[]])
+  })
+
+  it('should list the cards in the order the server returns', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [item(3, '가'), item(1, '나'), item(2, '다')]))
+    renderPage()
+    await screen.findByText('가')
+
+    expect(cardTitles()).toEqual(['가', '나', '다'])
+  })
+
+  it('should show the default thumbnail, title, channel name and viewer count on each card', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [item(1, '저지연 실험', 9)]))
+    renderPage()
+    const card = (await screen.findByText('저지연 실험')).closest('article') as HTMLElement
+
+    expect([
+      within(card).queryByRole('img', { name: '기본 썸네일' }) !== null,
+      within(card).queryByText('저지연 실험') !== null,
+      within(card).queryByText('채널1') !== null,
+      within(card).queryByText('9명') !== null,
+    ]).toEqual([true, true, true, true])
+  })
+
+  it('should go to the channel page when a card is clicked', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [item(1, '저지연 실험')]))
     renderPage()
 
-    const cards = within(screen.getByRole('region', { name: '인기 LIVE' })).getAllByRole('article')
-    const viewers = cards.map((card) => card.textContent?.match(/LIVE([\d,.]+만?)명/)?.[1])
-    expect(viewers.slice(0, 3)).toEqual(['1만', '9,088', '3,705'])
+    fireEvent.click(await screen.findByText('저지연 실험'))
+
+    expect(screen.getByText('채널 화면')).not.toBeNull()
+  })
+
+  it('should append the next batch below when 더 보기 is clicked', async () => {
+    fetchBroadcastsMock
+      .mockResolvedValueOnce(page(7, [item(1, '가'), item(2, '나')], true))
+      .mockResolvedValueOnce(page(7, [item(3, '다')]))
+    renderPage()
+    await screen.findByText('가')
+
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    await screen.findByText('다')
+
+    expect(cardTitles()).toEqual(['가', '나', '다'])
+  })
+
+  it('should hide 더 보기 when hasMore is false', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [item(1, '가')], false))
+    renderPage()
+    await screen.findByText('가')
+
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+  })
+
+  it('should show cards without a viewer count when the list comes without viewerCount', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(null, [item(1, '가', undefined)]))
+    renderPage()
+    const card = (await screen.findByText('가')).closest('article') as HTMLElement
+
+    expect(within(card).queryByText(/명$/)).toBeNull()
+  })
+
+  it('should show 지금 방송 중인 채널이 없습니다 when nothing is live', async () => {
+    renderPage()
+
+    expect(await screen.findByText('지금 방송 중인 채널이 없습니다')).not.toBeNull()
+  })
+
+  it('should redraw the list from the new batch when 더 보기 returns a different snapshot', async () => {
+    fetchBroadcastsMock
+      .mockResolvedValueOnce(page(7, [item(1, '가'), item(2, '나')], true))
+      .mockResolvedValueOnce(page(9, [item(5, '마'), item(6, '바')], true))
+    renderPage()
+    await screen.findByText('가')
+
+    fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+    await screen.findByText('마')
+
+    expect(cardTitles()).toEqual(['마', '바'])
   })
 
   it('should link 인기 LIVE 전체보기 to the 전체 방송 page', () => {
