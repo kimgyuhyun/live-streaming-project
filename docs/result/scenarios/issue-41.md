@@ -392,6 +392,33 @@ AC 10개 중 — ✅ 7 / ⚠️ 3 / ❌ 0
 11. `grep -n "  it('"` 프론트 테스트 두 파일 → 테스트 줄 번호
 12. `grep -n` ViewerSnapshot.java·BroadcastListService.java·BroadcastMapper.xml → 근거 줄 번호 확인 후 본문 인용 줄 번호를 실제 값으로 맞춤(write :46, getOrDefault :52, isAlive :72, rank :77, rankMember :95, list 분기 :35-42, fromSnapshot :46-60, findLiveRows :21-28, findLiveRowsByStart :31-38)
 
+### 재검증 (dd3b22c 이후, AC 7·8·10)
+
+> `harness:ac-verifier` 재검증 (2026-11-29). 커밋 dd3b22c가 더한 테스트 3개를 본문·구현과 대조하고 직접 돌렸다. 위 판정은 그대로 두고 이 소절에서만 바꾼다.
+
+| AC | 판정 | 근거 |
+| --- | --- | --- |
+| 7. 판이 2분 넘음 → 시작 순, `viewerCount` 없음 | ✅ 충족 | 새 테스트 `should keep the rank for close to 2 minutes after writing` (backend/src/test/java/com/livestream/broadcast/BroadcastListIntegrationTest.java:182-187)가 실제 Redis에서 `getExpire(rankKey)`를 `isBetween(110L, 120L)`로 단언한다. 하한이 110초가 되어 TTL을 짧게(예: 5초) 바꾸면 실패하고, 상한 120초로 2분 넘게 남기는 것도 막는다. 구현 `SNAPSHOT_TTL = Duration.ofMinutes(2)` (backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:28)를 rank 키에 `expire` (:61). 폴백 동작(시작 순·`viewerCount` 없음·`snapshot null`)은 첫 검증의 통합 테스트(`should list live broadcasts by start time without viewerCount when the current snapshot is more than 2 minutes old`, BroadcastListIntegrationTest.java:293 — 첫 검증 때 :285, 테스트 하나가 위에 더해져 8줄 밀림)가 그대로 맡는다. 첫 검증의 갭("2분 직전에는 아직 판을 쓴다" 쪽 경계)이 닫혔다 |
+| 8. 카드 내용 + 누르면 채널 페이지 | ✅ 충족 | 새 테스트 `should go to the card's channel page, not the broadcast id, when a card is clicked` (frontend/src/pages/HomePage.test.tsx:92-99)가 `broadcastId 1`·`channelId 101`(도우미 `item`, 같은 파일:11-20 — `channelId: 100 + broadcastId`) 카드의 `<a>`에서 `href`를 `'/channels/101'`로 단언한다. 방송 id를 쓴 `/channels/1`이면 실패한다. 클릭하면 실제로 이동하는지는 기존 `should go to the channel page when a card is clicked` (:83)가 같은 링크로 확인하므로, 두 테스트를 합쳐 "올바른 채널 id로 간다"가 잠긴다. 구현 `to={`/channels/${live.channelId}`}` (frontend/src/pages/HomePage.tsx:64), `Link`로 감쌈 (frontend/src/components/LiveCard.tsx:48) |
+| 10. 첫 묶음 1초 캐시 HIT, `snapshot` 있으면 캐시 안 함 | ✅ 충족 | 새 테스트 `should not store a response to a request with snapshot in the first-batch cache` (backend/src/test/java/com/livestream/broadcast/NginxBroadcastListCacheTest.java:105-115): 2.1초 기다려 앞 테스트가 담은 첫 묶음을 만료시키고(:109, 1초 캐시가 초 단위 반올림으로 최대 2초 남는 것보다 길다), `?snapshot=3&offset=20`을 보낸 뒤 바로 `/api/broadcasts`가 `HIT`가 아님을 단언한다(:114). 캐시 키가 `$uri` 하나(infra/nginx/nginx.conf:113)이고 가짜 Spring이 snapshot 요청에도 200을 돌려주므로(같은 테스트 파일:31-41, `proxy_cache_valid 200 1s` nginx.conf:117), `proxy_no_cache $arg_snapshot$arg_offset` (nginx.conf:115) 줄이 없으면 bypass 응답이 그 키에 담겨 다음 첫 묶음이 `HIT`가 되어 실패한다 — "꺼내지 않음"(`BYPASS`, :96)에 더해 "담지 않음"이 잠겼다. 남는 약점(판정에 영향 없음): `isNotEqualTo("HIT")`는 헤더가 없어도(null) 통과하지만, 같은 location이 실제로 담고 꺼낸다는 것은 `HIT` 테스트(:88)가 따로 확인한다. 첫 검증 제안의 본문(`$request_id`) 비교는 넣지 않았다. 구현자가 적은 "`proxy_no_cache`를 빼면 이 테스트만 실패" 변이 확인은 이번 재검증에서 다시 하지 않았다(코드를 바꾸지 않는 원칙 — 위 추론으로 대신함, not verified) |
+
+요약: 재검증한 AC 3개 중 — ✅ 3 / ⚠️ 0 / ❌ 0. 이로써 AC 10개 전체 — ✅ 10 / ⚠️ 0 / ❌ 0.
+
+가짜 테스트: 새 테스트 3개에서 인자 없는 예외 단언·`await` 누락·단언 없음·목 값 되돌려 받기는 없다. 프론트 새 테스트는 `findByText`를 `await`한다(HomePage.test.tsx:96).
+
+#### 재검증에서 실행한 명령
+
+1. `git branch --show-current; cat .claude/harness.json; gh issue view 41; git show --stat dd3b22c` → 브랜치 feat/viewer/issue-41 체크아웃 상태, scenariosDir 확인, AC 10개, dd3b22c 변경 4파일(테스트 3 + 시나리오 문서)
+2. `git show dd3b22c -- backend frontend` → 새 테스트 3개 본문 확인(구현 파일 변경 없음)
+3. Read `docs/result/scenarios/issue-41.md` 148-402행 → 첫 검증의 AC 7·8·10 갭 내용, `### 구현자 이견` 없음 확인
+4. `grep/sed ViewerSnapshot.java; grep BroadcastListIntegrationTest.java; sed nginx.conf 95-125` → `SNAPSHOT_TTL` 2분(:28), rank `expire`(:61), 첫 묶음 location 설정(:104-122)
+5. `sed -n 1,130p NginxBroadcastListCacheTest.java` → 가짜 Spring이 모든 경로에 200, 새 테스트 흐름(sleep 2100 → snapshot 요청 → 첫 묶음 not HIT)
+6. `sed -n 1,100p HomePage.test.tsx; grep channelId HomePage.tsx LiveCard.tsx` → `item`의 `channelId = 100 + broadcastId`, href 단언 `/channels/101`, 구현 HomePage.tsx:64·LiveCard.tsx:48
+7. `npx vitest run HomePage.test.tsx` → 1 file, 12 passed
+8. `./gradlew test --tests BroadcastListIntegrationTest --tests NginxBroadcastListCacheTest` → UP-TO-DATE(실제로 돌지 않음)
+9. `./gradlew test --rerun --tests BroadcastListIntegrationTest --tests NginxBroadcastListCacheTest` + 결과 XML grep → `BUILD SUCCESSFUL in 58s`; `GET /api/broadcasts` 9 · `ViewerSnapshot.write` 5 · `nginx broadcast list cache` 6, 실패 0 (시각 2026-11-28T22:36~37Z, 이번 실행). 새 테스트 2개 testcase 이름 존재 확인
+10. `grep -n` 테스트·nginx.conf·시나리오 문서 → 위 근거 줄 번호
+
 ---
 
 ## 보안 점검
