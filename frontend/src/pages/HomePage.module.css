@@ -146,3 +146,43 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
 }
+
+/* 인기 LIVE가 비었을 때(#41) */
+.empty {
+  padding: var(--space-8) 0;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+/* 인기 LIVE 더 보기(#41): 양옆 가는 선 가운데 버튼(팔로잉 목록의 더 보기와 같은 모양) */
+.loadMore {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.loadMore::before,
+.loadMore::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.loadMoreButton {
+  height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.loadMoreButton:hover,
+.loadMoreButton:focus-visible {
+  outline: none;
+  background: var(--color-surface-raised);
+}

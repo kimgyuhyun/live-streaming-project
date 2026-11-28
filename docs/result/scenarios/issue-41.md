@@ -149,58 +149,58 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string })   // to가 
 
 ### 정상
 
-- [ ] [정상] `ViewerSnapshot.write` — should rank a broadcast with 9 viewers ahead of one with 5 when both are in the snapshot
-- [ ] [정상] `ViewerCounter.aggregate` — should hand the live broadcasts with their start times to the snapshot together with the counts
-- [ ] [정상] `BroadcastListService.list` — should return items in rank order with each viewer count when the current snapshot is alive
-- [ ] [정상] `BroadcastListService.list` — should return the first 20 with hasMore true and the snapshot number when the snapshot has 25 broadcasts
-- [ ] [정상] `BroadcastListService.list` — should return the remaining 5 with hasMore false when asked with the same snapshot from offset 20
-- [ ] [정상] `BroadcastListService.list` — should read the requested snapshot even when a newer snapshot is current
-- [ ] [정상] `BroadcastListService.list` — should leave out a broadcast that ended after the snapshot was made
-- [ ] [정상] `BroadcastListService.list` — should use the title "{channel name}의 방송" when the channel has no title
-- [ ] [정상] `GET /api/broadcasts` — should list 9, X, Y when the viewers are 9, 5, 5 and X started before Y
-- [ ] [정상] `GET /api/broadcasts` — should return 20 with hasMore true and then 5 with hasMore false for 25 live broadcasts with the same snapshot
-- [ ] [정상] `GET /api/broadcasts` — should return no duplicates or gaps across two batches when a new snapshot reorders the broadcasts in between
-- [ ] [정상] `GET /api/broadcasts` — should leave out a broadcast that ended after the snapshot was made
-- [ ] [정상] `GET /api/broadcasts` — should answer without login
-- [ ] [정상] `nginx broadcast list cache` — should answer a second /api/broadcasts request within 1 second from the cache with X-Cache-Status HIT
-- [ ] [정상] `nginx broadcast list cache` — should pass every request with snapshot to Spring without caching
-- [ ] [정상] `mergeBroadcastPage` — should append the next batch when it comes from the same snapshot
-- [ ] [정상] `nextBroadcastRequest` — should ask the same snapshot from offset 20 after the first batch
-- [ ] [정상] `HomePage` — should request the first batch without snapshot or offset when the page opens
-- [ ] [정상] `HomePage` — should list the cards in the order the server returns
-- [ ] [정상] `HomePage` — should show the default thumbnail, title, channel name and viewer count on each card
-- [ ] [정상] `HomePage` — should go to the channel page when a card is clicked
-- [ ] [정상] `HomePage` — should append the next batch below when 더 보기 is clicked
+- [x] [정상] `ViewerSnapshot.write` — should rank a broadcast with 9 viewers ahead of one with 5 when both are in the snapshot
+- [x] [정상] `ViewerCounter.aggregate` — should hand the live broadcasts with their start times to the snapshot together with the counts
+- [x] [정상] `BroadcastListService.list` — should return items in rank order with each viewer count when the current snapshot is alive
+- [x] [정상] `BroadcastListService.list` — should return the first 20 with hasMore true and the snapshot number when the snapshot has 25 broadcasts
+- [x] [정상] `BroadcastListService.list` — should return the remaining 5 with hasMore false when asked with the same snapshot from offset 20
+- [x] [정상] `BroadcastListService.list` — should read the requested snapshot even when a newer snapshot is current
+- [x] [정상] `BroadcastListService.list` — should leave out a broadcast that ended after the snapshot was made
+- [x] [정상] `BroadcastListService.list` — should use the title "{channel name}의 방송" when the channel has no title
+- [x] [정상] `GET /api/broadcasts` — should list 9, X, Y when the viewers are 9, 5, 5 and X started before Y
+- [x] [정상] `GET /api/broadcasts` — should return 20 with hasMore true and then 5 with hasMore false for 25 live broadcasts with the same snapshot
+- [x] [정상] `GET /api/broadcasts` — should return no duplicates or gaps across two batches when a new snapshot reorders the broadcasts in between
+- [x] [정상] `GET /api/broadcasts` — should leave out a broadcast that ended after the snapshot was made
+- [x] [정상] `GET /api/broadcasts` — should answer without login
+- [x] [정상] `nginx broadcast list cache` — should answer a second /api/broadcasts request within 1 second from the cache with X-Cache-Status HIT
+- [x] [정상] `nginx broadcast list cache` — should pass every request with snapshot to Spring without caching
+- [x] [정상] `mergeBroadcastPage` — should append the next batch when it comes from the same snapshot
+- [x] [정상] `nextBroadcastRequest` — should ask the same snapshot from offset 20 after the first batch
+- [x] [정상] `HomePage` — should request the first batch without snapshot or offset when the page opens
+- [x] [정상] `HomePage` — should list the cards in the order the server returns
+- [x] [정상] `HomePage` — should show the default thumbnail, title, channel name and viewer count on each card
+- [x] [정상] `HomePage` — should go to the channel page when a card is clicked
+- [x] [정상] `HomePage` — should append the next batch below when 더 보기 is clicked
 
 ### 경계
 
-- [ ] [경계] `ViewerSnapshot.write` — should rank the earlier-started broadcast first when two broadcasts have the same viewer count
-- [ ] [경계] `ViewerSnapshot.write` — should rank a live broadcast with 0 viewers last
-- [ ] [경계] `ViewerSnapshot.write` — should let the rank expire within 2 minutes after writing
-- [ ] [경계] `BroadcastListService.list` — should return hasMore false when the snapshot has exactly 20 broadcasts
-- [ ] [경계] `BroadcastListService.list` — should keep hasMore true when an ended broadcast is filtered out of a full batch
-- [ ] [경계] `BroadcastListService.list` — should return an empty list with hasMore false and snapshot null when nothing is live
-- [ ] [경계] `GET /api/broadcasts` — should include a live broadcast with 0 viewers at the end
-- [ ] [경계] `nginx broadcast list cache` — should pass a request with offset but no snapshot to Spring without caching
-- [ ] [경계] `nginx broadcast list cache` — should ask Spring again when /api/broadcasts is requested after 1 second
-- [ ] [경계] `mergeBroadcastPage` — should append when both the request and the response have snapshot null
-- [ ] [경계] `nextBroadcastRequest` — should ask offset 40 after two batches even when an ended broadcast made a batch shorter than 20
-- [ ] [경계] `HomePage` — should hide 더 보기 when hasMore is false
-- [ ] [경계] `HomePage` — should show cards without a viewer count when the list comes without viewerCount
-- [ ] [경계] `HomePage` — should show 지금 방송 중인 채널이 없습니다 when nothing is live
+- [x] [경계] `ViewerSnapshot.write` — should rank the earlier-started broadcast first when two broadcasts have the same viewer count
+- [x] [경계] `ViewerSnapshot.write` — should rank a live broadcast with 0 viewers last
+- [x] [경계] `ViewerSnapshot.write` — should let the rank expire within 2 minutes after writing
+- [x] [경계] `BroadcastListService.list` — should return hasMore false when the snapshot has exactly 20 broadcasts
+- [x] [경계] `BroadcastListService.list` — should keep hasMore true when an ended broadcast is filtered out of a full batch
+- [x] [경계] `BroadcastListService.list` — should return an empty list with hasMore false and snapshot null when nothing is live
+- [x] [경계] `GET /api/broadcasts` — should include a live broadcast with 0 viewers at the end
+- [x] [경계] `nginx broadcast list cache` — should pass a request with offset but no snapshot to Spring without caching
+- [x] [경계] `nginx broadcast list cache` — should ask Spring again when /api/broadcasts is requested after 1 second
+- [x] [경계] `mergeBroadcastPage` — should append when both the request and the response have snapshot null
+- [x] [경계] `nextBroadcastRequest` — should ask offset 40 after two batches even when an ended broadcast made a batch shorter than 20
+- [x] [경계] `HomePage` — should hide 더 보기 when hasMore is false
+- [x] [경계] `HomePage` — should show cards without a viewer count when the list comes without viewerCount
+- [x] [경계] `HomePage` — should show 지금 방송 중인 채널이 없습니다 when nothing is live
 
 ### 예외
 
-- [ ] [예외] `BroadcastListService.list` — should return the current snapshot's first batch and number when the requested snapshot has expired
-- [ ] [예외] `BroadcastListService.list` — should list live broadcasts by start time without viewer counts and with snapshot null when no current snapshot is alive
-- [ ] [예외] `BroadcastListService.list` — should fall back from offset 0 when an expired snapshot is requested and no current snapshot is alive
-- [ ] [예외] `BroadcastListService.list` — should reject a negative offset with INVALID_INPUT
-- [ ] [예외] `GET /api/broadcasts` — should return the current snapshot's first batch and number when the requested snapshot has expired
-- [ ] [예외] `GET /api/broadcasts` — should list live broadcasts by start time without viewerCount when the current snapshot is more than 2 minutes old
-- [ ] [예외] `GET /api/broadcasts` — should answer 400 INVALID_INPUT when snapshot is not a number
-- [ ] [예외] `nginx broadcast list cache` — should answer from the same cache entry when an unrelated query parameter is added
-- [ ] [예외] `mergeBroadcastPage` — should replace the list when the next batch comes with a different snapshot
-- [ ] [예외] `HomePage` — should redraw the list from the new batch when 더 보기 returns a different snapshot
+- [x] [예외] `BroadcastListService.list` — should return the current snapshot's first batch and number when the requested snapshot has expired
+- [x] [예외] `BroadcastListService.list` — should list live broadcasts by start time without viewer counts and with snapshot null when no current snapshot is alive
+- [x] [예외] `BroadcastListService.list` — should fall back from offset 0 when an expired snapshot is requested and no current snapshot is alive
+- [x] [예외] `BroadcastListService.list` — should reject a negative offset with INVALID_INPUT
+- [x] [예외] `GET /api/broadcasts` — should return the current snapshot's first batch and number when the requested snapshot has expired
+- [x] [예외] `GET /api/broadcasts` — should list live broadcasts by start time without viewerCount when the current snapshot is more than 2 minutes old
+- [x] [예외] `GET /api/broadcasts` — should answer 400 INVALID_INPUT when snapshot is not a number
+- [x] [예외] `nginx broadcast list cache` — should answer from the same cache entry when an unrelated query parameter is added
+- [x] [예외] `mergeBroadcastPage` — should replace the list when the next batch comes with a different snapshot
+- [x] [예외] `HomePage` — should redraw the list from the new batch when 더 보기 returns a different snapshot
 
 테스트 위치:
 
@@ -212,6 +212,22 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string })   // to가 
 | `nginx broadcast list cache` | `NginxBroadcastListCacheTest.java` | 저장소 `nginx.conf`를 넣은 진짜 nginx + 가짜 Spring(#29 `NginxChannelCacheTest`와 같은 방식) |
 | `mergeBroadcastPage`, `nextBroadcastRequest` | `frontend/src/pages/broadcastList.test.ts` | Vitest |
 | `HomePage` | `frontend/src/pages/HomePage.test.tsx` (기존) | Vitest + Testing Library, `vi.mock('../api/broadcasts.ts')` |
+
+### Red 기록
+
+- 테스트 46개 작성, 전부 실패 확인. 백엔드 단위(`BroadcastListServiceTest` 13, `ViewerCounterTest` +1)는 파일 단위로, 컨테이너를 띄우는 `BroadcastListIntegrationTest`(13)·`NginxBroadcastListCacheTest`(5)는 다 쓰고 파일 단위로 한 번 돌렸다. 실패는 stub의 `UnsupportedOperationException`, 401(비로그인 막힘), `X-Cache-Status` 없음(단언 실패)이었다. 프론트 14개는 `not implemented`와 요소 없음.
+- stub: `RankedBroadcast`·`BroadcastListRow`·`BroadcastListItem`·`BroadcastListResponse`·`BroadcastListService`·`BroadcastListController`, `ViewerSnapshot`의 새 메서드 4개, `BroadcastMapper`의 새 메서드 2개, `api/broadcasts.ts`, `pages/broadcastList.ts`.
+- 시그니처 변경에 따라 바뀐 기존 것: `LiveBroadcast`에 `startedAt`(매퍼 SELECT에 `started_at` 한 열 — 레코드 생성자 매핑이 열 수를 맞춰야 해서 Red에서 같이 바꿨다), `ViewerCounterTest`의 생성자 호출·`write` 캡처 도우미. 도우미가 새 `write(live, counts)`를 보게 바뀌어 기존 `ViewerCounterTest` 10개도 Red에서 실패했다(Green에서 집계가 새 `write`를 부르며 다시 통과).
+- 기존 `HomePage` 테스트 "should list 인기 LIVE with the most viewers first"는 예시 데이터 정렬을 보던 것이라 지웠다(이제 서버가 정렬한다). 남은 두 테스트는 API 가짜를 붙여 그대로 둔다.
+- `check-scenarios.mjs 41 main`: 시나리오 46 · 더한 테스트 46 · 불일치 0.
+
+### Green 기록
+
+- 46개 전부 통과. 회귀: `./gradlew build` 559개 통과, 프론트 `lint`·`tsc -b`·`build`·`npm test` 175개 통과.
+- 만든·고친 파일: `ViewerSnapshot`(`write(live, counts)`로 바꾸고 rank를 같이 씀, `currentSnapshot`·`isAlive`·`rank`), `ViewerCounter`(새 `write` 호출), `BroadcastListService`·`BroadcastListController`, `BroadcastMapper.xml`(`findLiveRows`·`findLiveRowsByStart`), `SecurityConfig`(GET `/api/broadcasts` 공개), `infra/nginx/nginx.conf`(`location = /api/broadcasts` 1초 캐시), 프론트 `api/broadcasts.ts`·`pages/broadcastList.ts`·`components/LiveCard.tsx`(+css)·`pages/HomePage.tsx`(+css).
+- 테스트 하나를 고쳤다: `HomePage` "should show cards without a viewer count…"가 `item(1, '가', undefined)`로 시청자 수를 빼려 했는데, 기본값 매개변수라 `undefined`를 넘기면 10이 들어가 어떤 구현으로도 통과할 수 없었다. `{ ...item(1, '가'), viewerCount: undefined }`로 바꿨다(검사하는 내용은 같다).
+- 커버리지: 설정의 `coverage`가 비어 있어 재지 않았다.
+- `fromSnapshot`의 빈 묶음 분기(판은 살아 있는데 offset이 끝을 넘음)는 테스트가 직접 부르지 않는다. 빈 목록으로 `IN ()`을 만들면 SQL 오류라 매퍼 약속("빈 목록으로 부르지 않는다")을 지키려고 둔다.
 
 ### 수동 확인 (시나리오 수에 넣지 않는다)
 

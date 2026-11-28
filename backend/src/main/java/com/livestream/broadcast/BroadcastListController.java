@@ -17,6 +17,6 @@ class BroadcastListController {
     @GetMapping("/api/broadcasts")
     BroadcastListResponse list(@RequestParam(required = false) Long snapshot,
                                @RequestParam(defaultValue = "0") int offset) {
-        throw new UnsupportedOperationException("not implemented");
+        return broadcastListService.list(snapshot, offset);
     }
 }

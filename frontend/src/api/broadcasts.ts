@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 // 메인 화면 방송 목록(#41). 시청자 수 많은 순(같으면 먼저 시작한 순)으로 20개씩
 export interface BroadcastItem {
   broadcastId: number
@@ -23,6 +25,10 @@ export interface BroadcastPageRequest {
 }
 
 // 인자가 없으면 첫 묶음(/broadcasts — nginx 1초 캐시 대상). 있으면 ?snapshot=&offset= (snapshot이 null이면 offset만)
-export function fetchBroadcasts(_request?: BroadcastPageRequest): Promise<BroadcastListResponse> {
-  throw new Error('not implemented')
+export function fetchBroadcasts(request?: BroadcastPageRequest): Promise<BroadcastListResponse> {
+  if (!request) return api<BroadcastListResponse>('/broadcasts')
+  const params = new URLSearchParams()
+  if (request.snapshot !== null) params.set('snapshot', String(request.snapshot))
+  params.set('offset', String(request.offset))
+  return api<BroadcastListResponse>(`/broadcasts?${params}`)
 }

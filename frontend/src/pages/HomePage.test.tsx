@@ -111,7 +111,7 @@ describe('HomePage', () => {
   })
 
   it('should show cards without a viewer count when the list comes without viewerCount', async () => {
-    fetchBroadcastsMock.mockResolvedValue(page(null, [item(1, '가', undefined)]))
+    fetchBroadcastsMock.mockResolvedValue(page(null, [{ ...item(1, '가'), viewerCount: undefined }]))
     renderPage()
     const card = (await screen.findByText('가')).closest('article') as HTMLElement
 

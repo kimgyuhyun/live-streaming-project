@@ -1,5 +1,6 @@
-import type { ComponentType, ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { fetchBroadcasts } from '../api/broadcasts.ts'
 import {
   ChatIcon,
   DocumentIcon,
@@ -11,16 +12,36 @@ import {
   VolumeIcon,
 } from '../components/icons.tsx'
 import LiveCard from '../components/LiveCard.tsx'
-import { SAMPLE_CATEGORIES, SAMPLE_LIVES, formatViewers, sortLives, type CategorySummary } from './sampleHome.ts'
+import { mergeBroadcastPage, nextBroadcastRequest, type BroadcastListState } from './broadcastList.ts'
+import { SAMPLE_CATEGORIES, formatViewers, type CategorySummary } from './sampleHome.ts'
 import styles from './HomePage.module.css'
 
-// 인기 LIVE에 보이는 개수(두 줄)
-const POPULAR_COUNT = 8
-
-// 메인 화면: 인기 LIVE(시청자 수가 많은 순, 확정 사양 9절) → 이런 카테고리는 어때요?
-// 아직 예시 데이터라 카드는 눌러도 이동하지 않는다(예시 채널은 실제로 없다)
+// 메인 화면: 인기 LIVE(지금 방송 중, 시청자 수가 많은 순 — 확정 사양 9절, #41) → 이런 카테고리는 어때요?(아직 예시 데이터)
+// 인기 LIVE는 서버가 정렬한 20개씩. "더 보기"는 같은 판의 다음 묶음을 이어 붙이고, 판이 바뀌어 오면 목록을 새로 그린다
 function HomePage() {
-  const popular = sortLives(SAMPLE_LIVES, 'viewers').slice(0, POPULAR_COUNT)
+  const [lives, setLives] = useState<BroadcastListState | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    fetchBroadcasts().then((response) => {
+      if (active) setLives(mergeBroadcastPage(null, null, response))
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function loadMore(current: BroadcastListState) {
+    const request = nextBroadcastRequest(current)
+    setLoadingMore(true)
+    try {
+      const response = await fetchBroadcasts(request)
+      setLives((state) => mergeBroadcastPage(state, request, response))
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   return (
     <div className={styles.page}>
@@ -33,13 +54,33 @@ function HomePage() {
           </Link>
         }
       >
-        <ul className={styles.liveGrid}>
-          {popular.map((live) => (
-            <li key={live.channelId}>
-              <LiveCard live={live} />
-            </li>
+        {lives &&
+          (lives.items.length > 0 ? (
+            <ul className={styles.liveGrid}>
+              {lives.items.map((live) => (
+                <li key={live.broadcastId}>
+                  <LiveCard
+                    live={{ title: live.title, channelName: live.channelName, viewers: live.viewerCount }}
+                    to={`/channels/${live.channelId}`}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.empty}>지금 방송 중인 채널이 없습니다</p>
           ))}
-        </ul>
+        {lives?.hasMore && (
+          <div className={styles.loadMore}>
+            <button
+              className={styles.loadMoreButton}
+              type="button"
+              onClick={() => loadMore(lives)}
+              disabled={loadingMore}
+            >
+              더 보기
+            </button>
+          </div>
+        )}
       </Section>
       <Section
         title="이런 카테고리는 어때요?"

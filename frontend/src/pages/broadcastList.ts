@@ -13,13 +13,22 @@ export interface BroadcastListState {
 
 // request가 있고(더 보기) 응답 판 번호가 요청과 같으면 이어 붙이고, 아니면(첫 요청·판이 바뀜) 응답으로 새로 그린다
 export function mergeBroadcastPage(
-  _state: BroadcastListState | null,
-  _request: BroadcastPageRequest | null,
-  _response: BroadcastListResponse,
+  state: BroadcastListState | null,
+  request: BroadcastPageRequest | null,
+  response: BroadcastListResponse,
 ): BroadcastListState {
-  throw new Error('not implemented')
+  if (state && request && response.snapshot === request.snapshot) {
+    return {
+      snapshot: response.snapshot,
+      items: [...state.items, ...response.items],
+      hasMore: response.hasMore,
+      nextOffset: request.offset + BROADCAST_PAGE_SIZE,
+    }
+  }
+  // 첫 요청이거나 판이 바뀌었다 — 서버는 이때 언제나 첫 묶음을 준다
+  return { snapshot: response.snapshot, items: response.items, hasMore: response.hasMore, nextOffset: BROADCAST_PAGE_SIZE }
 }
 
-export function nextBroadcastRequest(_state: BroadcastListState): BroadcastPageRequest {
-  throw new Error('not implemented')
+export function nextBroadcastRequest(state: BroadcastListState): BroadcastPageRequest {
+  return { snapshot: state.snapshot, offset: state.nextOffset }
 }

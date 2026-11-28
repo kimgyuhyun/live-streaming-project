@@ -50,7 +50,7 @@ class ViewerCounter {
         for (LiveBroadcast broadcast : live) {
             countsByBroadcast.put(broadcast.id(), sessionsByChannel.getOrDefault(broadcast.channelId(), 0L));
         }
-        viewerSnapshot.write(countsByBroadcast);
+        viewerSnapshot.write(live, countsByBroadcast);
         log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
                 elapsedMs(startedAt));
     }

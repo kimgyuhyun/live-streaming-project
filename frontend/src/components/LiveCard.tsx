@@ -1,17 +1,30 @@
-import { formatViewers, type LiveSummary } from '../pages/sampleHome.ts'
+import { Link } from 'react-router'
+import { formatViewers } from '../pages/sampleHome.ts'
 import { BroadcastIcon, UserIcon } from './icons.tsx'
 import styles from './LiveCard.module.css'
 
-// 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다
-function LiveCard({ live }: { live: LiveSummary }) {
-  return (
+// 카드에 그리는 값. 예시 데이터(LiveSummary)와 방송 목록 API 항목이 같이 쓴다.
+// viewers가 없으면(집계가 멈춘 목록) 시청자 수를 그리지 않는다. tags는 예시 데이터에만 있다
+export interface LiveCardData {
+  title: string
+  channelName: string
+  viewers?: number
+  tags?: string[]
+}
+
+// 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
+// to가 있으면 카드 전체가 그 주소로 가는 링크다
+function LiveCard({ live, to }: { live: LiveCardData; to?: string }) {
+  const card = (
     <article className={styles.card}>
-      {/* 썸네일은 방송 화면에서 자동으로 만든다(확정 사양 5절). 아직 없어 빈 화면을 둔다 */}
+      {/* 썸네일은 방송 화면에서 자동으로 만든다(확정 사양 5절). 아직 없어 기본 그림을 둔다 */}
       <div className={styles.thumbnail}>
-        <BroadcastIcon className={styles.thumbnailIcon} />
+        <span className={styles.thumbnailImage} role="img" aria-label="기본 썸네일">
+          <BroadcastIcon className={styles.thumbnailIcon} />
+        </span>
         <span className={styles.badges}>
           <span className={styles.liveBadge}>LIVE</span>
-          <span className={styles.viewerBadge}>{formatViewers(live.viewers)}</span>
+          {live.viewers !== undefined && <span className={styles.viewerBadge}>{formatViewers(live.viewers)}</span>}
         </span>
       </div>
       <div className={styles.info}>
@@ -19,17 +32,20 @@ function LiveCard({ live }: { live: LiveSummary }) {
         <div className={styles.text}>
           <h3 className={styles.title}>{live.title}</h3>
           <p className={styles.channelName}>{live.channelName}</p>
-          <ul className={styles.tags}>
-            {live.tags.map((tag) => (
-              <li key={tag} className={styles.tag}>
-                {tag}
-              </li>
-            ))}
-          </ul>
+          {live.tags && (
+            <ul className={styles.tags}>
+              {live.tags.map((tag) => (
+                <li key={tag} className={styles.tag}>
+                  {tag}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </article>
   )
+  return to ? <Link to={to}>{card}</Link> : card
 }
 
 export default LiveCard
