@@ -2,6 +2,7 @@ package com.livestream.broadcast;
 
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 // SQL은 resources/mapper/broadcast/BroadcastMapper.xml
 @Mapper
@@ -17,4 +18,10 @@ public interface BroadcastMapper {
 
     // 진행 중 방송 전부(#39 시청자 수 집계)
     List<LiveBroadcast> findLiveBroadcasts();
+
+    // 주어진 방송 중 아직 진행 중인 것의 목록 한 줄(#41). 순서는 정하지 않는다. 빈 목록으로 부르지 않는다
+    List<BroadcastListRow> findLiveRows(@Param("broadcastIds") List<Long> broadcastIds);
+
+    // 진행 중 방송을 시작 순(같으면 id 순)으로 offset부터 limit개(#41 집계가 멈춘 폴백)
+    List<BroadcastListRow> findLiveRowsByStart(@Param("offset") int offset, @Param("limit") int limit);
 }

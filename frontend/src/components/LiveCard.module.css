@@ -102,3 +102,8 @@
   font-size: var(--font-size-xs);
   font-weight: 700;
 }
+
+/* 기본 썸네일 그림. 화면 읽기 프로그램에 "기본 썸네일"로 읽힌다 */
+.thumbnailImage {
+  display: flex;
+}

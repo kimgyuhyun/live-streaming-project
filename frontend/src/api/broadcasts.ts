@@ -1,0 +1,34 @@
+import { api } from './client.ts'
+
+// 메인 화면 방송 목록(#41). 시청자 수 많은 순(같으면 먼저 시작한 순)으로 20개씩
+export interface BroadcastItem {
+  broadcastId: number
+  channelId: number
+  channelName: string
+  // 방송 제목. 정한 적 없으면 "{채널 이름}의 방송"
+  title: string
+  // 집계가 멈춘 폴백이면 없다(시작 순 목록)
+  viewerCount?: number
+  startedAt: string
+}
+
+// snapshot은 이 묶음을 꺼낸 판 번호. "더 보기"는 같은 번호로 묻는다. 폴백이면 null
+export interface BroadcastListResponse {
+  snapshot: number | null
+  items: BroadcastItem[]
+  hasMore: boolean
+}
+
+export interface BroadcastPageRequest {
+  snapshot: number | null
+  offset: number
+}
+
+// 인자가 없으면 첫 묶음(/broadcasts — nginx 1초 캐시 대상). 있으면 ?snapshot=&offset= (snapshot이 null이면 offset만)
+export function fetchBroadcasts(request?: BroadcastPageRequest): Promise<BroadcastListResponse> {
+  if (!request) return api<BroadcastListResponse>('/broadcasts')
+  const params = new URLSearchParams()
+  if (request.snapshot !== null) params.set('snapshot', String(request.snapshot))
+  params.set('offset', String(request.offset))
+  return api<BroadcastListResponse>(`/broadcasts?${params}`)
+}

@@ -14,7 +14,27 @@
 
     <!-- 시청자 수 집계(#39). 판은 방송 id로 센다 -->
     <select id="findLiveBroadcasts" resultType="com.livestream.broadcast.LiveBroadcast">
-        SELECT id, channel_id FROM broadcast WHERE ended_at IS NULL
+        SELECT id, channel_id, started_at FROM broadcast WHERE ended_at IS NULL
+    </select>
+
+    <!-- 방송 목록(#41). 판에서 꺼낸 방송 중 아직 진행 중인 것만(판이 만들어진 뒤 끝난 방송은 거른다). 순서는 서비스가 판 순서로 맞춘다 -->
+    <select id="findLiveRows" resultType="com.livestream.broadcast.BroadcastListRow">
+        SELECT b.id AS broadcast_id, b.channel_id, c.name AS channel_name, c.title, b.started_at
+        FROM broadcast b
+        JOIN channel c ON c.id = b.channel_id
+        WHERE b.ended_at IS NULL
+          AND b.id IN
+        <foreach collection="broadcastIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <!-- 집계가 멈춘 폴백(#41): 진행 중 방송을 시작 순으로. 같은 시각이면 id 순(offset으로 나눠 읽어도 순서가 같게) -->
+    <select id="findLiveRowsByStart" resultType="com.livestream.broadcast.BroadcastListRow">
+        SELECT b.id AS broadcast_id, b.channel_id, c.name AS channel_name, c.title, b.started_at
+        FROM broadcast b
+        JOIN channel c ON c.id = b.channel_id
+        WHERE b.ended_at IS NULL
+        ORDER BY b.started_at, b.id
+        OFFSET #{offset} ROWS FETCH NEXT #{limit} ROWS ONLY
     </select>
 
     <select id="findLiveChannelIds" resultType="long">
