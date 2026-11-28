@@ -177,6 +177,14 @@ class BroadcastListIntegrationTest {
 
             assertThat(redis.getExpire(rankKey(snapshot))).isBetween(1L, 120L);
         }
+
+        @Test
+        @DisplayName("should keep the rank for close to 2 minutes after writing")
+        void keepsRankForCloseToTwoMinutes() {
+            long snapshot = writeSnapshot(List.of(goLive(BASE)), 1);
+
+            assertThat(redis.getExpire(rankKey(snapshot))).isBetween(110L, 120L);
+        }
     }
 
     @Nested

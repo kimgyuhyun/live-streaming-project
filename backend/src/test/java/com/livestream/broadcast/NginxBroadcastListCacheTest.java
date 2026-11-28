@@ -72,12 +72,14 @@ class NginxBroadcastListCacheTest {
         network.close();
     }
 
+    private static HttpResponse<String> get(String path) throws Exception {
+        URI uri = URI.create("http://" + edge.getHost() + ":" + edge.getMappedPort(80) + path);
+        return HTTP.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     // 응답의 X-Cache-Status. 캐시를 거치지 않는 location이면 없다(null)
     private static String cacheStatus(String path) throws Exception {
-        URI uri = URI.create("http://" + edge.getHost() + ":" + edge.getMappedPort(80) + path);
-        HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(uri).GET().build(),
-                HttpResponse.BodyHandlers.ofString());
-        return response.headers().firstValue("X-Cache-Status").orElse(null);
+        return get(path).headers().firstValue("X-Cache-Status").orElse(null);
     }
 
     @Nested
@@ -98,6 +100,18 @@ class NginxBroadcastListCacheTest {
             cacheStatus("/api/broadcasts?snapshot=3&offset=20");
 
             assertThat(cacheStatus("/api/broadcasts?snapshot=3&offset=20")).isEqualTo("BYPASS");
+        }
+
+        @Test
+        @DisplayName("should not store a response to a request with snapshot in the first-batch cache")
+        void doesNotStoreSnapshotResponses() throws Exception {
+            // 앞 테스트가 담은 첫 묶음이 만료되게 기다린다. 그 뒤 snapshot 요청의 응답이 $uri 키에 담기면 다음 첫 묶음 요청이 HIT가 된다
+            Thread.sleep(2100);
+            get("/api/broadcasts?snapshot=3&offset=20");
+
+            HttpResponse<String> first = get("/api/broadcasts");
+
+            assertThat(first.headers().firstValue("X-Cache-Status").orElse(null)).isNotEqualTo("HIT");
         }
 
         @Test

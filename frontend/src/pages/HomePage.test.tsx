@@ -89,6 +89,15 @@ describe('HomePage', () => {
     expect(screen.getByText('채널 화면')).not.toBeNull()
   })
 
+  it("should go to the card's channel page, not the broadcast id, when a card is clicked", async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [item(1, '저지연 실험')]))
+    renderPage()
+
+    const link = (await screen.findByText('저지연 실험')).closest('a') as HTMLAnchorElement
+
+    expect(link.getAttribute('href')).toBe('/channels/101')
+  })
+
   it('should append the next batch below when 더 보기 is clicked', async () => {
     fetchBroadcastsMock
       .mockResolvedValueOnce(page(7, [item(1, '가'), item(2, '나')], true))

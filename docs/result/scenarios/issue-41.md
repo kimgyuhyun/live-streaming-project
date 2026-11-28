@@ -188,6 +188,8 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string })   // to가 
 - [x] [경계] `HomePage` — should hide 더 보기 when hasMore is false
 - [x] [경계] `HomePage` — should show cards without a viewer count when the list comes without viewerCount
 - [x] [경계] `HomePage` — should show 지금 방송 중인 채널이 없습니다 when nothing is live
+- [x] [경계] `ViewerSnapshot.write` — should keep the rank for close to 2 minutes after writing
+- [x] [경계] `HomePage` — should go to the card's channel page, not the broadcast id, when a card is clicked
 
 ### 예외
 
@@ -201,6 +203,7 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string })   // to가 
 - [x] [예외] `nginx broadcast list cache` — should answer from the same cache entry when an unrelated query parameter is added
 - [x] [예외] `mergeBroadcastPage` — should replace the list when the next batch comes with a different snapshot
 - [x] [예외] `HomePage` — should redraw the list from the new batch when 더 보기 returns a different snapshot
+- [x] [예외] `nginx broadcast list cache` — should not store a response to a request with snapshot in the first-batch cache
 
 테스트 위치:
 
@@ -228,6 +231,13 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string })   // to가 
 - 테스트 하나를 고쳤다: `HomePage` "should show cards without a viewer count…"가 `item(1, '가', undefined)`로 시청자 수를 빼려 했는데, 기본값 매개변수라 `undefined`를 넘기면 10이 들어가 어떤 구현으로도 통과할 수 없었다. `{ ...item(1, '가'), viewerCount: undefined }`로 바꿨다(검사하는 내용은 같다).
 - 커버리지: 설정의 `coverage`가 비어 있어 재지 않았다.
 - `fromSnapshot`의 빈 묶음 분기(판은 살아 있는데 offset이 끝을 넘음)는 테스트가 직접 부르지 않는다. 빈 목록으로 `IN ()`을 만들면 SQL 오류라 매퍼 약속("빈 목록으로 부르지 않는다")을 지키려고 둔다.
+
+### AC 검증 갭 처리 (검증 뒤)
+
+검증자가 부분 충족으로 본 AC 7·8·10에 제안한 시나리오 3개를 위 목록에 넣고 테스트를 더했다(구현은 바꾸지 않았다 — 셋 다 바로 통과).
+- AC 7: rank TTL이 110~120초인지(`BroadcastListIntegrationTest`).
+- AC 8: 카드 링크가 `/channels/{channelId}`(101)인지(`HomePage.test.tsx`).
+- AC 10: 2.1초 기다린 뒤 snapshot 요청 → 첫 묶음 요청이 HIT가 아닌지(`NginxBroadcastListCacheTest`). `nginx.conf`에서 `proxy_no_cache` 줄을 빼면 이 테스트만 실패하는 것을 확인하고 되돌렸다.
 
 ### 수동 확인 (시나리오 수에 넣지 않는다)
 
@@ -263,4 +273,115 @@ AC에 없는데 넣은 시나리오:
 - `list` 제목 없으면 `"{채널 이름}의 방송"` — 확정 사양 4절의 기존 규칙. 목록도 같은 값을 보여야 한다.
 - `list` 음수 offset · `GET` snapshot 숫자 아님 · `GET` 비로그인 — 공개 API의 입력 경계와 권한(팔로잉 목록 #38과 같은 규칙).
 
-**커버리지:** AC 10개 / 시나리오 46개 / 미커버 0개
+**커버리지:** AC 10개 / 시나리오 49개 / 미커버 0개 (AC 검증 갭 처리로 3개 추가 — 아래 Green 기록)
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-11-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+테스트 실행 결과(이번 검증에서 직접 돌림): 백엔드 4개 클래스 `BUILD SUCCESSFUL` — `GET /api/broadcasts` 9 · `ViewerSnapshot.write` 4 · `BroadcastListService.list` 13 · `nginx broadcast list cache` 5 · `ViewerCounter.aggregate` 13, 실패 0(결과 XML 시각 2026-11-28T22:28Z = 오늘 07:28 KST). 프론트 `HomePage.test.tsx`·`broadcastList.test.ts` 16개 통과.
+
+### AC 1 — Given 방송 세 개의 시청자 9, 5, 5(5명인 X가 Y보다 먼저 시작), When 목록을 보면, Then 9명, X, Y 순이다
+
+✅ 충족
+- 테스트: `should list 9, X, Y when the viewers are 9, 5, 5 and X started before Y` (backend/src/test/java/com/livestream/broadcast/BroadcastListIntegrationTest.java:187) — 진짜 Redis·Oracle·HTTP를 거쳐 `containsExactly(nine, x, y)`. 판에 넣는 순서를 일부러 `y, nine, x`로 섞어 입력 순서로 통과할 수 없다
+- 경계(같은 수): `should rank the earlier-started broadcast first when two broadcasts have the same viewer count` (같은 파일:152) — 나중 시작 방송을 먼저 만들어 id 순으로 통과할 수 없다
+- 집계가 시작 시각을 넘기는지: `should hand the live broadcasts with their start times to the snapshot together with the counts` (ViewerCounterTest.java, `verify(viewerSnapshot).write(List.of(first, second), Map.of(11L, 1L, 12L, 0L))`)
+- 구현: `ViewerSnapshot.write`·`rankMember`·`rank` (backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:46-81, 95-98) — 점수=시청자 수, 값=`{MAX−시작ms 19자리}:{id}`, `reverseRangeWithScores`. 서비스는 판 순서를 유지(BroadcastListService.java:55-58, 가짜 DB가 id 순으로 돌려줘도 판 순서로 되돌림을 서비스 테스트 `returnsRankOrder`가 확인)
+
+### AC 2 — Given 시청자 0명인 방송, When 목록을 보면, Then 목록에 있다(맨 뒤)
+
+✅ 충족
+- 테스트: `should include a live broadcast with 0 viewers at the end` (BroadcastListIntegrationTest.java:198) — 0명 방송을 먼저 시작시켜도 `containsExactly(three, zero)`. `should rank a live broadcast with 0 viewers last` (같은 파일:163)
+- 구현: `ViewerSnapshot.write`가 진행 중 방송 전부를 돌며 `getOrDefault(id, 0L)`로 순위에 넣는다(ViewerSnapshot.java:50-56, getOrDefault는 :52)
+
+### AC 3 — Given 방송 25개, When 처음 보면, Then 20개와 `hasMore: true`와 판 번호, 같은 판으로 다음 묶음에서 5개와 `hasMore: false`다
+
+✅ 충족
+- 테스트: `should return 20 with hasMore true and then 5 with hasMore false for 25 live broadcasts with the same snapshot` (BroadcastListIntegrationTest.java:208) — `(snapshot, 20, true, 5, false)`를 한 번에 단언, 판 번호는 실제 `viewers:current` 값과 비교
+- 경계: 정확히 20개 → `hasMore false` (BroadcastListServiceTest.java:145), 21개 → true (같은 파일:83, `ranked(1, 21)`), 남은 5개 (같은 파일:95)
+- 화면: `should append the next batch below when 더 보기 is clicked` (frontend/src/pages/HomePage.test.tsx:92), `should hide 더 보기 when hasMore is false` (:105), `nextBroadcastRequest` offset 20 (frontend/src/pages/broadcastList.test.ts:49)
+- 구현: `fromSnapshot`이 21개를 꺼내 20개로 자르고 `ranked.size() > PAGE_SIZE` (BroadcastListService.java:46-60), 화면 `hasMore &&` 버튼 (frontend/src/pages/HomePage.tsx:72)
+
+### AC 4 — Given 첫 묶음을 받은 뒤 새 판에서 순위가 바뀜, When 같은 판으로 다음 묶음을 받으면, Then 두 묶음 사이에 겹치거나 빠진 방송이 없다
+
+✅ 충족
+- 테스트: `should return no duplicates or gaps across two batches when a new snapshot reorders the broadcasts in between` (BroadcastListIntegrationTest.java:226) — 첫 묶음 뒤 순위를 완전히 뒤집은 새 판을 쓰고, 두 묶음 합이 25개 전체와 `containsExactlyInAnyOrderElementsOf`(개수까지 비교하므로 중복도 잡는다). 구현이 지금 판을 읽었다면 둘째 묶음이 첫 묶음 일부와 겹쳐 실패한다
+- 서비스: `should read the requested snapshot even when a newer snapshot is current` (BroadcastListServiceTest.java:107)
+- 구현: 요청 판이 살아 있으면 그 판에서 offset부터 (BroadcastListService.java:35-37)
+
+### AC 5 — Given 판에는 있지만 그 뒤 끝난 방송, When 목록을 보면, Then 그 방송은 빠진다
+
+✅ 충족
+- 테스트: `should leave out a broadcast that ended after the snapshot was made` (BroadcastListIntegrationTest.java:247) — 판을 쓴 뒤 DB에서 `ended_at`을 채우고 `containsExactly(0번, 2번)`. 서비스 수준도 같은 이름 (BroadcastListServiceTest.java:120), 가득 찬 묶음에서 걸러도 `hasMore` 유지 (:156)
+- 구현: `findLiveRows`의 `WHERE b.ended_at IS NULL AND b.id IN (...)` (backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml:20-28) + 서비스의 `rows.containsKey` 필터 (BroadcastListService.java:56)
+
+### AC 6 — Given 만료된 판 번호, When 다음 묶음을 물으면, Then 지금 판의 첫 묶음과 새 판 번호가 온다
+
+✅ 충족
+- 테스트: `should return the current snapshot's first batch and number when the requested snapshot has expired` (BroadcastListIntegrationTest.java:265) — `?snapshot={old}&offset=20`로 물어 `(current, 지금 판 상위 20개 id)`를 단언. offset 20을 그대로 따랐다면 다른 5개가 와서 실패한다. 서비스 수준 (BroadcastListServiceTest.java:181), 만료 판 + 폴백은 0부터 (:205)
+- 화면: `should redraw the list from the new batch when 더 보기 returns a different snapshot` (HomePage.test.tsx:127), `mergeBroadcastPage` 다른 판이면 교체 (broadcastList.test.ts:39)
+- 구현: BroadcastListService.java:38-41, frontend/src/pages/broadcastList.ts:20-29
+- 참고: 만료는 키를 지워 흉내 낸다. 실제 만료 시간은 AC 7의 TTL 단언이 맡는다
+
+### AC 7 — Given 집계가 멈춰 판이 2분 넘음, When 목록을 보면, Then 진행 중 방송이 시작 순으로 오고 `viewerCount`가 없다
+
+⚠️ 부분 충족
+- 테스트: `should list live broadcasts by start time without viewerCount when the current snapshot is more than 2 minutes old` (BroadcastListIntegrationTest.java:285) — 판 키를 지운 뒤 `snapshot null`·시작 순(나중 시작 방송을 먼저 만들어 id 순과 구분)·어느 항목에도 `viewerCount` 키 없음을 확인. 서비스 수준 (BroadcastListServiceTest.java:193), 화면 `should show cards without a viewer count…` (HomePage.test.tsx:113)
+- 구현: `isAlive` = rank 키 존재 (ViewerSnapshot.java:72-74), TTL `SNAPSHOT_TTL = Duration.ofMinutes(2)` (:28, :61), 폴백 `findLiveRowsByStart` `ORDER BY b.started_at, b.id` (BroadcastMapper.xml:31-38), `@JsonInclude(NON_NULL)` (BroadcastListItem.java)
+- 갭(경계): "2분"이라는 수를 지키는 단언은 `should let the rank expire within 2 minutes after writing` (BroadcastListIntegrationTest.java:174-179)의 `isBetween(1L, 120L)` 하나뿐이다. 하한이 1초라 TTL이 5초여도 통과한다. 그러면 집계가 정상인데도 판이 곧 사라져 폴백(시청자 수 없는 시작 순)이 자주 나와 AC(2분 넘었을 때만 폴백)를 어긴다. 즉 "2분 직전에는 아직 판을 쓴다" 쪽 경계가 잠겨 있지 않다. 지금 구현값(2분)은 맞다
+
+### AC 8 — Given 메인 화면, Then 카드마다 기본 썸네일·방송 제목·채널 이름·시청자 수가 보이고, 누르면 채널 페이지로 간다
+
+⚠️ 부분 충족
+- 테스트: `should show the default thumbnail, title, channel name and viewer count on each card` (HomePage.test.tsx:70) — `img[name=기본 썸네일]`·제목·`채널1`·`9명`을 한 카드 안에서 확인. `should go to the channel page when a card is clicked` (:83)
+- 구현: LiveCard 썸네일 `role="img" aria-label="기본 썸네일"` (frontend/src/components/LiveCard.tsx:22), 시청자 수 배지 (:27), 카드 전체를 `Link`로 감쌈 (:48), HomePage가 `to`에 `/channels/{channelId}`를 넘김 (HomePage.tsx:64)
+- 갭(약한 단언): 클릭 테스트의 라우트가 `/channels/:channelId` 전체에 같은 문구 `채널 화면`을 그리고 그 문구만 찾는다. 테스트 데이터는 `broadcastId 1`, `channelId 101`인데 링크가 `/channels/1`(방송 id를 잘못 씀)이어도 통과한다. 방송 id와 채널 id를 헷갈리는 것은 이 화면에서 실제로 일어날 법한 실수다. 구현은 `channelId`를 써서 맞다
+
+### AC 9 — Given 방송 중인 방송이 없음, When 메인 화면을 열면, Then "지금 방송 중인 채널이 없습니다"가 보인다
+
+✅ 충족
+- 테스트: `should show 지금 방송 중인 채널이 없습니다 when nothing is live` (HomePage.test.tsx:121) — 빈 응답(`snapshot null`, `items []`)에서 문구를 `findByText`. 서버 쪽 빈 응답 모양: `should return an empty list with hasMore false and snapshot null when nothing is live` (BroadcastListServiceTest.java:168)
+- 구현: HomePage.tsx:70 (항목이 없으면 문구). 서버는 rank 키가 없으면 폴백 → 빈 목록 (BroadcastListService.java:38-42)
+
+### AC 10 — Given nginx, When `snapshot` 없는 목록을 1초 안에 두 번 요청하면, Then 두 번째는 캐시에서 온다(`X-Cache-Status: HIT`). `snapshot`이 있는 요청은 캐시하지 않는다
+
+⚠️ 부분 충족
+- 테스트(저장소 `infra/nginx/nginx.conf`를 넣은 진짜 nginx): `should answer a second /api/broadcasts request within 1 second from the cache with X-Cache-Status HIT` (backend/src/test/java/com/livestream/broadcast/NginxBroadcastListCacheTest.java:88), `should pass every request with snapshot to Spring without caching` (:96, `BYPASS`), offset만 붙은 요청 `BYPASS` (:104), 2.1초 뒤 `EXPIRED` (:112), 무관한 query는 같은 항목 `HIT` (:122)
+- 구현: `location = /api/broadcasts` (infra/nginx/nginx.conf:104), `proxy_cache_key $uri`, `proxy_cache_bypass` (:114), `proxy_no_cache` (:115), `proxy_cache_valid 200 1s` (:117), `proxy_ignore_headers`
+- 갭(일부 조건만 검증): AC 후반 "`snapshot`이 있는 요청은 캐시하지 않는다"는 "담지 않는다"까지다. 테스트는 `BYPASS`(캐시에서 꺼내지 않음, `proxy_cache_bypass`)만 보고, 응답을 담지 않는지(`proxy_no_cache`)는 보지 않는다. 캐시 키가 `$uri` 하나라서 `proxy_no_cache` 줄이 빠지면 "더 보기" 응답(둘째 묶음)이 첫 묶음 자리에 담기고 다음 메인 화면 요청이 그것을 `HIT`로 받는데, 지금 테스트 5개는 모두 그대로 통과한다. 구현에는 `proxy_no_cache`가 있어 동작은 맞다
+
+### 요약
+
+```
+AC 10개 중 — ✅ 7 / ⚠️ 3 / ❌ 0
+```
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `ViewerSnapshot.write` — should keep the rank for close to 2 minutes after writing (TTL이 110초 이상 120초 이하 — `isBetween(110L, 120L)` 또는 `SNAPSHOT_TTL` 기준)  ← AC 7
+- [ ] [경계] `HomePage` — should go to the card's channel page, not the broadcast id, when a card is clicked (`broadcastId 1`·`channelId 101` 카드를 눌러 `/channels/101`에 도착했는지 — 라우트에서 `useParams`로 id를 그리거나 링크 `href`가 `/channels/101`인지 단언)  ← AC 8
+- [ ] [예외] `nginx broadcast list cache` — should not store a response to a request with snapshot in the first-batch cache (캐시가 비도록 2.1초 기다린 뒤 `?snapshot=3&offset=20` 요청, 이어서 `/api/broadcasts` 요청이 `HIT`가 아니고(`MISS`/`EXPIRED`) 본문이 앞 응답의 `$request_id`와 다르다)  ← AC 10
+
+### 가짜 테스트 목록
+
+- 인자 없는 예외 단언·`await` 누락·단언 없는 테스트는 발견하지 못했다. 예외 단언은 `isInstanceOf(BusinessException.class)` + `extracting("code").isEqualTo(INVALID_INPUT)` (BroadcastListServiceTest.java:218-221)로 구체적이다.
+- 목이 돌려준 값을 그대로 단언하는 모양에 가까운 것 하나: `should list live broadcasts by start time without viewer counts and with snapshot null when no current snapshot is alive` (BroadcastListServiceTest.java:193). 시작 순 정렬은 SQL이 하므로 이 테스트는 가짜 매퍼가 준 순서(`row(4), row(2)`)를 그대로 비교한다. `viewerCount null`·`snapshot null`·서비스가 순서를 바꾸지 않음은 검증하지만 "시작 순"은 검증하지 않는다. 시작 순은 통합 테스트(BroadcastListIntegrationTest.java:285)가 실제 SQL로 확인하므로 AC 7 판정에는 영향이 없다. 조일 필요는 없고, 이름의 "by start time"이 이 테스트의 검사 범위보다 넓다는 점만 적어 둔다.
+- 약한 단언 세 개: `should let the rank expire within 2 minutes after writing` 하한 1초(AC 7 갭), `should go to the channel page when a card is clicked` 어떤 채널 id든 통과(AC 8 갭), nginx `BYPASS`만 보고 저장 여부 미확인(AC 10 갭). 조이는 방법은 위 추가 시나리오.
+
+### 실행한 명령 목록
+
+1. `cat .claude/harness.json && gh issue view 41 && git diff main...HEAD --stat` → 설정 확인(scenariosDir=docs/result/scenarios), AC 10개, 변경 파일 26개
+2. `./gradlew test --tests BroadcastListServiceTest --tests BroadcastListIntegrationTest --tests NginxBroadcastListCacheTest --tests ViewerCounterTest` (JAVA_HOME=liberica-21, 백그라운드) → `BUILD SUCCESSFUL in 49s`, EXIT 0
+3. Read `docs/result/scenarios/issue-41.md` → 시그니처·시나리오 46개·AC 대조표 확인
+4. `git diff main...HEAD -- backend/src/main infra/nginx frontend/src/api ... HomePage.tsx LiveCard.tsx` → 구현 diff 전체 확인(서비스·ViewerSnapshot·매퍼 XML·SecurityConfig·nginx.conf·프론트)
+5. Read `BroadcastListIntegrationTest.java`, `BroadcastListServiceTest.java` → 단언 본문 확인
+6. `grep TTL/KEY ViewerSnapshot.java; cat NginxBroadcastListCacheTest.java; git diff main...HEAD -- ViewerCounterTest.java` → `SNAPSHOT_TTL = 2분`, nginx 테스트 5개 단언(HIT/BYPASS/BYPASS/EXPIRED/HIT), ViewerCounterTest 새 테스트 1개
+7. `cat HomePage.test.tsx broadcastList.test.ts; npx vitest run HomePage.test.tsx broadcastList.test.ts` → 2 files, 16 passed
+8. `tail be.log` → BUILD SUCCESSFUL, EXIT 0
+9. `grep testsuite build/test-results/test/TEST-*.xml; grep formatViewers sampleHome.ts` → 9+4+13+5+13개 통과, 실패 0, 시각 22:28Z(이번 실행). `formatViewers(9)` = `9명`
+10. `grep -n` HomePage.tsx·LiveCard.tsx·nginx.conf → 근거 줄 번호(HomePage.tsx:64·70·72, LiveCard.tsx:22·27·48, nginx.conf:104·114·115·117)
+11. `grep -n "  it('"` 프론트 테스트 두 파일 → 테스트 줄 번호
+12. `grep -n` ViewerSnapshot.java·BroadcastListService.java·BroadcastMapper.xml → 근거 줄 번호 확인 후 본문 인용 줄 번호를 실제 값으로 맞춤(write :46, getOrDefault :52, isAlive :72, rank :77, rankMember :95, list 분기 :35-42, fromSnapshot :46-60, findLiveRows :21-28, findLiveRowsByStart :31-38)
