@@ -239,6 +239,12 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string })   // to가 
 - AC 8: 카드 링크가 `/channels/{channelId}`(101)인지(`HomePage.test.tsx`).
 - AC 10: 2.1초 기다린 뒤 snapshot 요청 → 첫 묶음 요청이 HIT가 아닌지(`NginxBroadcastListCacheTest`). `nginx.conf`에서 `proxy_no_cache` 줄을 빼면 이 테스트만 실패하는 것을 확인하고 되돌렸다.
 
+### Refactor 기록
+
+리팩토링 대상 없음. 점검한 파일: `ViewerSnapshot`·`ViewerCounter`·`BroadcastListService`·`BroadcastListController`·`BroadcastMapper(.xml)`·`LiveBroadcast`·새 레코드 4개·`SecurityConfig`, 프론트 `api/broadcasts.ts`·`pages/broadcastList.ts`·`components/LiveCard.tsx`·`pages/HomePage.tsx`(+css). 기준: 중복·이름·단일 책임·복잡도·컨벤션.
+- `BroadcastMapper.xml`의 두 SELECT가 같은 열 목록을 쓴다 — 두 번뿐이라 `<sql>`로 묶지 않았다(세 번째부터 뽑는다).
+- `HomePage.module.css`의 더 보기 버튼 모양이 `AccountPages.module.css`(#38)와 같다. 화면마다 CSS 모듈을 두는 규칙(design.md 4절)이라 그대로 두고, 공통 부품으로 뽑을지는 별도 판단으로 남긴다.
+
 ### 수동 확인 (시나리오 수에 넣지 않는다)
 
 nginx 캐시(AC 10)는 `NginxBroadcastListCacheTest`가 진짜 nginx 이미지로 확인한다. 로컬 compose에서 보려면 사용자가 스택을 다시 빌드한 뒤:
@@ -385,3 +391,26 @@ AC 10개 중 — ✅ 7 / ⚠️ 3 / ❌ 0
 10. `grep -n` HomePage.tsx·LiveCard.tsx·nginx.conf → 근거 줄 번호(HomePage.tsx:64·70·72, LiveCard.tsx:22·27·48, nginx.conf:104·114·115·117)
 11. `grep -n "  it('"` 프론트 테스트 두 파일 → 테스트 줄 번호
 12. `grep -n` ViewerSnapshot.java·BroadcastListService.java·BroadcastMapper.xml → 근거 줄 번호 확인 후 본문 인용 줄 번호를 실제 값으로 맞춤(write :46, getOrDefault :52, isAlive :72, rank :77, rankMember :95, list 분기 :35-42, fromSnapshot :46-60, findLiveRows :21-28, findLiveRowsByStart :31-38)
+
+---
+
+## 보안 점검
+
+브랜치 feat/viewer/issue-41, main과 비교. 🔴 없음 — 고친 것 없음.
+
+| 점검 | 결과 |
+| --- | --- |
+| 타입 | `gradlew compileJava compileTestJava` 통과, `tsc -b` 오류 0 |
+| 의존성 | `npm audit` 0건. 의존성 변경 없음 |
+| 비밀값 | 바뀐 파일에 비밀값 패턴·알려진 접두사 없음. `.env` 커밋 없음 |
+| 로그 | 새 로그 없음 |
+| 입력 | `offset` 음수 400(`INVALID_INPUT`), `snapshot`·`offset` 숫자 아님 400. SQL은 MyBatis `#{}`만(IN 목록도 `foreach` + `#{}`). 없는 판 번호는 Redis `EXISTS` 한 번으로 끝난다 |
+| 권한 | GET `/api/broadcasts`만 공개. 응답은 공개 정보(채널 이름·방송 제목·시청자 수·시작 시각)뿐이고 회원마다 다른 값이 없다 — nginx `$uri` 캐시가 남의 값을 보여 줄 수 없다 |
+| 화면 | 제목·채널 이름은 React 텍스트로만 그린다(`dangerouslySetInnerHTML` 없음) |
+
+⚪ 무시 가능
+- `?offset=0`·`?snapshot=…`처럼 query를 붙이면 nginx 캐시를 지나 Spring까지 간다. "더 보기"가 원래 캐시 대상이 아니라 막을 수 없는 경로이고, 요청 하나의 비용은 Redis 범위 읽기 1번 + DB 20행이다. IP당 초당 10건 제한(#31, 같은 `api_per_ip` 영역)이 걸린다. 그 밖의 query(`?x=랜덤`)는 키에서 빠져 캐시를 지나치지 못한다(테스트로 박음).
+- 폴백의 큰 `offset`은 Oracle이 진행 중 방송 수만큼만 훑는다(진행 중 방송 수에 묶인다).
+
+🟡 권장 (이번에 고치지 않음)
+- `HomePage`의 목록 요청이 실패하면 아무것도 보이지 않고, 첫 요청의 실패는 처리되지 않은 Promise로 남는다. 보안 문제는 아니고 화면 품질 문제다 — 오류 문구가 AC에 없어 넣지 않았다.
