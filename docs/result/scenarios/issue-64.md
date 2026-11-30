@@ -91,4 +91,5 @@ interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; messag
 | DB에 방송이 있고 키가 없으면 대조가 키를 만든다 | `should set the live chat key when a live broadcast exists in the database` |
 | 방송 종료 안내를 채팅 목록에 본인에게만 표시한다 | `should render the broadcast ended notice only in the sender message list` |
 
-**커버리지:** AC 6개 / 시나리오 9개 / 미커버 0개
+**커버리지:** AC 6개 / 시나리오 8개 / 미커버 0개
+
