@@ -93,7 +93,7 @@
 - [x] [정상] `ChatWebSocketHandler.afterConnectionClosed` — should retain the channel subscription and deliver a remote message when 50 connections repeatedly join and leave with one remaining
 - [x] [정상] `useChat` — should keep only the latest 200 received chat messages when more than 200 messages arrive
 - [x] [정상] `ChatPanel` — should clear the input and show the sent message at the end of the chat list when a member presses Enter
-- [ ] [정상] `ChatPanel` — should render the server-echoed member message after existing messages when a member submits a message through the WebSocket
+- [x] [정상] `ChatPanel` — should render the server-echoed member message after existing messages when a member submits a message through the WebSocket
 
 ### 경계
 
