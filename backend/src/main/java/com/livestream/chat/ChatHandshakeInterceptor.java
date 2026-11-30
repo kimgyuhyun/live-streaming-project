@@ -1,9 +1,13 @@
 package com.livestream.chat;
 
 import com.livestream.channel.ChannelMapper;
+import java.net.URI;
+import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.stereotype.Component;
@@ -13,19 +17,57 @@ import org.springframework.web.socket.server.HandshakeInterceptor;
 @Component
 class ChatHandshakeInterceptor implements HandshakeInterceptor {
 
+    private final List<String> allowedOrigins;
+    private final ChannelMapper channelMapper;
+
     ChatHandshakeInterceptor(@Value("${app.allowed-origins}") List<String> allowedOrigins,
                              ChannelMapper channelMapper) {
+        this.allowedOrigins = allowedOrigins;
+        this.channelMapper = channelMapper;
     }
 
     @Override
     public boolean beforeHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                    WebSocketHandler handler, Map<String, Object> attributes) {
-        throw new UnsupportedOperationException("not implemented");
+        if (!allowedOrigins.contains(request.getHeaders().getOrigin())) {
+            response.setStatusCode(HttpStatus.FORBIDDEN);
+            return false;
+        }
+
+        Optional<Long> channelId = channelIdFrom(request.getURI());
+        if (channelId.isEmpty() || channelMapper.findById(channelId.get()).isEmpty()) {
+            response.setStatusCode(HttpStatus.NOT_FOUND);
+            return false;
+        }
+
+        attributes.put("channelId", channelId.get());
+        Principal principal = request.getPrincipal();
+        if (principal != null) {
+            attributes.put("memberId", Long.parseLong(principal.getName()));
+        }
+        return true;
     }
 
     @Override
     public void afterHandshake(ServerHttpRequest request, ServerHttpResponse response,
                                WebSocketHandler handler, Exception exception) {
-        throw new UnsupportedOperationException("not implemented");
+    }
+
+    private static Optional<Long> channelIdFrom(URI uri) {
+        String query = uri.getRawQuery();
+        if (query == null) {
+            return Optional.empty();
+        }
+        for (String parameter : query.split("&")) {
+            String[] pair = parameter.split("=", 2);
+            if (pair.length == 2 && pair[0].equals("channelId")) {
+                try {
+                    return Optional.of(Long.parseLong(pair[1]));
+                } catch (NumberFormatException e) {
+                    return Optional.empty();
+                }
+            }
+        }
+        return Optional.empty();
     }
 }

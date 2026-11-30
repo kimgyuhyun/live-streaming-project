@@ -86,28 +86,28 @@
 
 ### 정상
 
-- [ ] [정상] `ChatHandshakeInterceptor.beforeHandshake` — should accept a chat connection when the Origin is allowed and the channel exists
-- [ ] [정상] `ChatWebSocketHandler.afterConnectionEstablished` — should subscribe to the channel when its first local connection opens
-- [ ] [정상] `ChatService.send` — should publish a member message with the member nickname and null badge when connected clients are on both Spring instances
-- [ ] [정상] `ChatService.send` — should deliver a message only to same-channel connections when a member sends it
-- [ ] [정상] `ChatWebSocketHandler.afterConnectionClosed` — should retain the channel subscription and deliver a remote message when 50 connections repeatedly join and leave with one remaining
-- [ ] [정상] `useChat` — should keep only the latest 200 received chat messages when more than 200 messages arrive
-- [ ] [정상] `ChatPanel` — should clear the input and show the sent message at the end of the chat list when a member presses Enter
+- [x] [정상] `ChatHandshakeInterceptor.beforeHandshake` — should accept a chat connection when the Origin is allowed and the channel exists
+- [x] [정상] `ChatWebSocketHandler.afterConnectionEstablished` — should subscribe to the channel when its first local connection opens
+- [x] [정상] `ChatService.send` — should publish a member message with the member nickname and null badge when connected clients are on both Spring instances
+- [x] [정상] `ChatService.send` — should deliver a message only to same-channel connections when a member sends it
+- [x] [정상] `ChatWebSocketHandler.afterConnectionClosed` — should retain the channel subscription and deliver a remote message when 50 connections repeatedly join and leave with one remaining
+- [x] [정상] `useChat` — should keep only the latest 200 received chat messages when more than 200 messages arrive
+- [x] [정상] `ChatPanel` — should clear the input and show the sent message at the end of the chat list when a member presses Enter
 
 ### 경계
 
-- [ ] [경계] `ChatService.send` — should publish a message with exactly 200 visible characters when the message is at the maximum length
-- [ ] [경계] `ChatService.send` — should replace control characters with spaces and trim surrounding whitespace when a member sends a multiline message with padding
-- [ ] [경계] `ChatWebSocketHandler.afterConnectionClosed` — should unsubscribe from the channel when its last local connection closes
+- [x] [경계] `ChatService.send` — should publish a message with exactly 200 visible characters when the message is at the maximum length
+- [x] [경계] `ChatService.send` — should replace control characters with spaces and trim surrounding whitespace when a member sends a multiline message with padding
+- [x] [경계] `ChatWebSocketHandler.afterConnectionClosed` — should unsubscribe from the channel when its last local connection closes
 
 ### 예외
 
-- [ ] [예외] `ChatHandshakeInterceptor.beforeHandshake` — should reject the connection with 403 when the Origin is not allowed
-- [ ] [예외] `ChatHandshakeInterceptor.beforeHandshake` — should reject the connection with 404 when the channel does not exist
-- [ ] [예외] `ChatService.send` — should send LOGIN_REQUIRED only to the sending connection when an anonymous connection sends a message
-- [ ] [예외] `ChatService.send` — should send INVALID_MESSAGE only to the sending connection when the message contains only whitespace
-- [ ] [예외] `ChatService.send` — should send INVALID_MESSAGE only to the sending connection when the message has 201 visible characters
-- [ ] [예외] `ChatPanel` — should show a login prompt instead of a message input when an anonymous visitor opens the channel page
+- [x] [예외] `ChatHandshakeInterceptor.beforeHandshake` — should reject the connection with 403 when the Origin is not allowed
+- [x] [예외] `ChatHandshakeInterceptor.beforeHandshake` — should reject the connection with 404 when the channel does not exist
+- [x] [예외] `ChatService.send` — should send LOGIN_REQUIRED only to the sending connection when an anonymous connection sends a message
+- [x] [예외] `ChatService.send` — should send INVALID_MESSAGE only to the sending connection when the message contains only whitespace
+- [x] [예외] `ChatService.send` — should send INVALID_MESSAGE only to the sending connection when the message has 201 visible characters
+- [x] [예외] `ChatPanel` — should show a login prompt instead of a message input when an anonymous visitor opens the channel page
 
 ---
 
