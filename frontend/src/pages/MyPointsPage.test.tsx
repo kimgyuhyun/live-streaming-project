@@ -106,6 +106,7 @@ describe('MyPointsPage', () => {
 
     const dialog = screen.getByRole('dialog', { name: '포인트 충전하기' })
     await waitFor(() => expect(dialog.textContent).toContain('보유 포인트는 1,000,000포인트를 넘을 수 없습니다'))
+    expect(screen.getByRole('dialog', { name: '포인트 충전하기' })).not.toBeNull()
   })
 
   it('should show - and disable 충전하기 when the balance request fails', async () => {

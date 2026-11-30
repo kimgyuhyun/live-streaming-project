@@ -362,7 +362,8 @@ class PointIntegrationTest {
 
             assertThatThrownBy(() -> jdbcTemplate.update(
                     "UPDATE point_account SET balance = 1000001 WHERE member_id = ? AND type = 'HOLD'", member.id()))
-                    .isInstanceOf(DataIntegrityViolationException.class);
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("CK_POINT_ACCOUNT_HOLD_MAX");
         }
 
         @Test
@@ -373,7 +374,8 @@ class PointIntegrationTest {
 
             assertThatThrownBy(() -> jdbcTemplate.update(
                     "UPDATE point_account SET balance = -1 WHERE member_id = ? AND type = 'HOLD'", member.id()))
-                    .isInstanceOf(DataIntegrityViolationException.class);
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("CK_POINT_ACCOUNT_BALANCE_MIN");
         }
     }
 }
