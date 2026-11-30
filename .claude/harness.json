@@ -31,6 +31,27 @@
       "pattern": "\\bdocker\\b.*\\b(compose\\b.*\\bdown\\b.*\\s(-v|--volumes)\\b|volume\\s+(rm|prune)\\b|system\\s+prune\\b)",
       "unless": null,
       "reason": "Oracle 데이터 볼륨이 지워진다. 같은 도커에 다른 프로젝트(ott) 컨테이너·볼륨도 있다. 컨테이너만 내릴 때는 docker compose down(볼륨 옵션 없이)을 쓴다"
+    },
+    {
+      "pattern": "\\bgit\\b.*\\bpush\\b.*\\s(--force|-f)\\b",
+      "unless": null,
+      "reason": "원격 이력을 덮어써 되돌릴 수 없다. .claude/settings.json deny와 같은 규칙이다(Codex는 deny를 읽지 않아 훅으로도 막는다)"
+    },
+    {
+      "pattern": "\\bgit\\b.*\\breset\\b.*\\s--hard\\b",
+      "unless": null,
+      "reason": "커밋하지 않은 변경이 사라진다. .claude/settings.json deny와 같은 규칙이다(Codex는 deny를 읽지 않아 훅으로도 막는다)"
+    },
+    {
+      "pattern": "\\bgit\\b.*\\bbranch\\b.*\\s-D\\b",
+      "unless": null,
+      "caseSensitive": true,
+      "reason": "병합하지 않은 브랜치를 지운다. 병합된 브랜치는 git branch -d로 지운다. .claude/settings.json deny와 같은 규칙이다(Codex는 deny를 읽지 않아 훅으로도 막는다)"
+    },
+    {
+      "pattern": "\\bgit\\s+clean\\b",
+      "unless": null,
+      "reason": "추적하지 않는 파일이 지워져 되돌릴 수 없다. .claude/settings.json deny와 같은 규칙이다(Codex는 deny를 읽지 않아 훅으로도 막는다)"
     }
   ]
 }
