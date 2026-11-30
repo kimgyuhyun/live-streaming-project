@@ -27,6 +27,8 @@ const NOTICES = [
 type Props = {
   balance: number
   onClose: () => void
+  // 충전이 성공하면 새 보유 포인트로 부른다
+  onCharged: (balance: number) => void
 }
 
 // 포인트 충전 팝업. 금액 입력·빠른 더하기·충전 후 보유 포인트 미리 보기·안내보기.

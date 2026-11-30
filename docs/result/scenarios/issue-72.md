@@ -186,6 +186,17 @@ type Props = { balance: number; onClose: () => void; onCharged: (balance: number
 - [ ] [예외] `MyPointsPage` — should keep the popup open with 보유 포인트는 1,000,000포인트를 넘을 수 없습니다 when the charge is rejected with POINT_BALANCE_LIMIT
 - [ ] [예외] `MyPointsPage` — should show - and disable 충전하기 when the balance request fails
 
+### Red 기록
+
+- 만든 stub: `donation/PointService`·`PointController`(본문 `UnsupportedOperationException`), `PointMapper`(선언만), `HoldChange`·`PointBalanceResponse`·`ChargeRequest`·`ChargeResponse`, `ErrorCode.POINT_BALANCE_LIMIT`, 프론트 `api/points.ts`(`throw`), `PointChargeModal` Props에 `onCharged`(타입만. `MyPointsPage`는 빈 함수를 넘긴다).
+- 마이그레이션 `V10__create_point_account.sql`도 Red에 넣었다(#37과 같은 이유 — 스키마가 없으면 통합 테스트가 단언에 닿지 못한다). `CHECK`는 넣지 않았다(재현 뒤 V11).
+- 기존 테스트 손질: `PointChargeModal.test.tsx`의 기존 5개를 `QueryClientProvider`와 `onCharged`로 감싸는 `renderModal`로 바꿨다(팝업이 `useMutation`을 쓰게 된다). `MyPointsPage.test.tsx`에 `api/points.ts` 가짜를 더했고, 기존 "should open the charge popup from 충전하기"는 보유 포인트가 읽힌 뒤(`12,000P`) 누르도록 바꿨다 — 읽기 전에는 충전하기가 막히므로(승인된 판단 3). 이 기존 테스트는 Red에서 실패한다(12,000P가 아직 없다).
+- 실행: 단위·컨트롤러는 파일마다, 통합(`PointIntegrationTest`)은 다 쓰고 파일 단위로 한 번, 프론트는 두 파일. 끝에 전체 `{test}` 한 번 — 백엔드 604개 중 27개 실패(전부 이번 이슈), 프론트 187개 중 8개 실패(전부 이번 이슈 파일). 다른 회귀 없음.
+- 결과: 시나리오 37개 = 백엔드 30 + 프론트 7. **34개 실패**(단언 또는 stub의 not implemented). `check-scenarios.mjs 72 main`: 시나리오 37 · 테스트 37 · 불일치 0.
+- **구현 없이 통과한 3개**
+  - `PointIntegration — should return 401 when a visitor who is not logged in reads points` / `… charges points`: `SecurityConfig`의 `anyRequest().authenticated()`가 이미 막는다.
+  - `PointController — should return 400 with code INVALID_INPUT when the amount is not a number`: 기존 `GlobalExceptionHandler`의 `HttpMessageNotReadableException` 처리가 이미 400 `INVALID_INPUT`을 준다.
+
 ---
 
 ## AC 대조

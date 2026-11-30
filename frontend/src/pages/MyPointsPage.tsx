@@ -84,7 +84,9 @@ function MyPointsPage() {
             </button>
           </div>
         </section>
-        {chargeOpen && <PointChargeModal balance={BALANCE} onClose={() => setChargeOpen(false)} />}
+        {chargeOpen && (
+          <PointChargeModal balance={BALANCE} onClose={() => setChargeOpen(false)} onCharged={() => {}} />
+        )}
 
         <div className={styles.tabs} role="tablist" aria-label="포인트 내역">
           {TABS.map(({ value, label }) => (
