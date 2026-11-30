@@ -241,24 +241,6 @@ export function SmileIcon(props: IconProps) {
   )
 }
 
-export function PlusCircleIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v8M8 12h8" />
-    </Svg>
-  )
-}
-
-export function GiftIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="3" y="8" width="18" height="4" rx="1" />
-      <path d="M5 12v8h14v-8M12 8v12M12 8c-1.5-3-5-3.5-5-1s3 1 5 1c2 0 5 1.5 5-1s-3.5-2-5 1" />
-    </Svg>
-  )
-}
-
 export function RefreshIcon(props: IconProps) {
   return (
     <Svg {...props}>

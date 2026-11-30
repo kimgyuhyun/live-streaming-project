@@ -130,7 +130,7 @@ function StreamStatus({ channelId, live }: { channelId: number; live: boolean })
 }
 
 // 방송 화면에 통계가 그대로 비치지 않게 "정보 보기"를 켰을 때만 값을 보인다.
-// 팔로워 수만 실제 값이다. 시청자·채팅·구독·후원 수는 아직 집계하지 않는다
+// 팔로워 수만 실제 값이다. 시청자·채팅·후원 수는 아직 집계하지 않는다
 function LiveStats({ followerCount }: { followerCount: number }) {
   const [shown, setShown] = useState(false)
   const value = (v: string) => (shown ? v : '•')
@@ -152,8 +152,7 @@ function LiveStats({ followerCount }: { followerCount: number }) {
         <Cell label="평균 동시 시청자" value={value('-')} />
         <Cell label="채팅 참여자" value={value('-')} />
         <Cell label="팔로워수" value={value(followerCount.toLocaleString())} />
-        <Cell label="구독수" value={value('-')} />
-        <Cell label="후원수" value={value('-')} wide />
+        <Cell label="후원수" value={value('-')} />
       </dl>
     </Panel>
   )
@@ -220,9 +219,6 @@ function BroadcastInfo({ title: savedTitle }: { title: string }) {
   })
   const [category, setCategory] = useState('')
   const [tag, setTag] = useState('')
-  const [adult, setAdult] = useState(false)
-  const [country, setCountry] = useState<'all' | 'kr'>('all')
-  const [paidPromotion, setPaidPromotion] = useState(false)
   const [replay, setReplay] = useState<'review' | 'auto' | 'none'>('review')
 
   function handleSubmit(e: FormEvent) {
@@ -312,28 +308,6 @@ function BroadcastInfo({ title: savedTitle }: { title: string }) {
         </ul>
       </Row>
 
-      <Row label="연령 제한" help="19세 미만 시청자는 방송을 볼 수 없게 됩니다">
-        <label className={parts.choice}>
-          <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
-          시청자를 19세로 제한하겠습니다.
-        </label>
-        <ul className={parts.notes}>
-          <li>일부 시청자에게 적합하지 않은 콘텐츠가 있다면 설정이 필요합니다.</li>
-          <li>미성년자 회원은 19세 이상 방송을 진행할 수 없습니다.</li>
-        </ul>
-      </Row>
-
-      <Row label="시청 국가 설정" help="방송을 볼 수 있는 국가를 정합니다">
-        <Radios name="시청 국가" options={COUNTRIES} value={country} onChange={setCountry} />
-      </Row>
-
-      <Row label="유료 프로모션" help="광고·협찬을 받은 방송이면 시청자에게 알립니다">
-        <label className={parts.choice}>
-          <input type="checkbox" checked={paidPromotion} onChange={(e) => setPaidPromotion(e.target.checked)} />
-          이 방송에 간접 광고, 협찬 등 제3자로부터 어떤 형태로든 대가를 받은 유료 프로모션이 포함되어 있습니다.
-        </label>
-      </Row>
-
       <Row label="다시보기 설정" help="방송이 끝난 뒤 다시보기 영상을 어떻게 올릴지 정합니다">
         <Radios name="다시보기 설정" options={REPLAYS} value={replay} onChange={setReplay} />
         <ul className={parts.notes}>
@@ -344,11 +318,6 @@ function BroadcastInfo({ title: savedTitle }: { title: string }) {
     </div>
   )
 }
-
-const COUNTRIES = [
-  { value: 'all', label: '모든 국가 허용' },
-  { value: 'kr', label: '한국만 허용' },
-] as const
 
 const REPLAYS = [
   { value: 'review', label: '확인 후 게시' },

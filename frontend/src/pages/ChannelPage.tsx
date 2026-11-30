@@ -6,13 +6,13 @@ import { ApiError, errorMessage } from '../api/client.ts'
 import ChannelVideos from '../components/ChannelVideos.tsx'
 import ChatPanel from '../components/ChatPanel.tsx'
 import type { LayoutContext } from '../layouts/RootLayout.tsx'
-import { GiftIcon, MoreHorizontalIcon, PlusCircleIcon, UserIcon } from '../components/icons.tsx'
+import { MoreHorizontalIcon, UserIcon } from '../components/icons.tsx'
 import { pollInterval, useBroadcastView, viewerCountLabel } from './broadcastView.ts'
 import styles from './ChannelPage.module.css'
 import FollowButton from './FollowButton.tsx'
 import { ChatOpenButtons, PlayerArea } from './LivePlayer.tsx'
 
-// 구독·구독 선물·더 보기는 아직 기능이 없어 모양만 있다. 팔로우는 FollowButton(#37)
+// 더 보기는 아직 기능이 없어 모양만 있다. 팔로우는 FollowButton(#37)
 function ChannelPage() {
   const channelId = Number(useParams().channelId)
   const channel = useQuery({
@@ -70,14 +70,6 @@ function ChannelPage() {
             </div>
             <div className={styles.actions}>
               <FollowButton channelId={channelId} />
-              <button className={styles.button} type="button">
-                <PlusCircleIcon className={styles.buttonIcon} />
-                구독
-              </button>
-              <button className={styles.button} type="button">
-                <GiftIcon className={styles.buttonIcon} />
-                구독 선물
-              </button>
               <button className={`${styles.button} ${styles.round}`} type="button" aria-label="더 보기">
                 <MoreHorizontalIcon className={styles.buttonIcon} />
               </button>
