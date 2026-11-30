@@ -11,6 +11,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.broadcast.BroadcastService;
+import com.livestream.member.ChangeNicknameRequest;
+import com.livestream.member.ChangePasswordRequest;
+import com.livestream.member.MemberService;
+import com.livestream.member.SignUpRequest;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.InputStreamReader;
@@ -42,6 +46,9 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -72,6 +79,12 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private MemberService memberService;
+
+    @Autowired
+    private FindByIndexNameSessionRepository<? extends Session> sessionRepository;
 
     @Autowired
     private OracleContainer oracle;
@@ -140,10 +153,14 @@ class ChatWebSocketIntegrationTest {
 
     private SessionCapture session(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
+        String sessionId = UUID.randomUUID().toString();
         when(session.getId()).thenReturn(UUID.randomUUID().toString());
         when(session.getAttributes()).thenReturn(memberId == null
                 ? Map.of("channelId", channelId)
-                : Map.of("channelId", channelId, "memberId", memberId));
+                : Map.of("channelId", channelId, "memberId", memberId, "sessionId", sessionId));
+        if (memberId != null) {
+            redis.opsForValue().set("spring:session:sessions:" + sessionId, "active");
+        }
         when(session.isOpen()).thenReturn(true);
         BlockingQueue<String> received = new LinkedBlockingQueue<>();
         doAnswer(invocation -> {
@@ -152,6 +169,35 @@ class ChatWebSocketIntegrationTest {
             return null;
         }).when(session).sendMessage(any());
         return new SessionCapture(handler, session, received);
+    }
+
+    @SuppressWarnings("unchecked")
+    private String createSession(long memberId) {
+        SessionRepository<Session> repository = (SessionRepository<Session>) sessionRepository;
+        Session session = repository.createSession();
+        session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, String.valueOf(memberId));
+        repository.save(session);
+        return session.getId();
+    }
+
+    private SessionCapture open(ChatWebSocketHandler handler, long channelId, long memberId, String sessionId)
+            throws Exception {
+        redis.opsForValue().set("chat:live:" + channelId, "true");
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn(UUID.randomUUID().toString());
+        when(session.getAttributes()).thenReturn(Map.of(
+                "channelId", channelId, "memberId", memberId, "sessionId", sessionId));
+        when(session.isOpen()).thenReturn(true);
+        BlockingQueue<String> received = new LinkedBlockingQueue<>();
+        doAnswer(invocation -> {
+            TextMessage message = invocation.getArgument(0);
+            received.add(message.getPayload());
+            return null;
+        }).when(session).sendMessage(any());
+        SessionCapture capture = new SessionCapture(handler, session, received);
+        handler.afterConnectionEstablished(session);
+        openedSessions.add(capture);
+        return capture;
     }
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
@@ -296,6 +342,74 @@ class ChatWebSocketIntegrationTest {
                     .containsExactly("안녕", "안녕");
             assertThat(List.of(fromFirst.get("badge").isNull(), fromSecond.get("badge").isNull()))
                     .containsExactly(true, true);
+        }
+
+        @Test
+        @DisplayName("should publish a message from the current session after another session is invalidated by password change")
+        void rejectsOtherSessionAfterPasswordChange() throws Exception {
+            long memberId = memberService.signUp(new SignUpRequest(
+                    "chat" + UUID.randomUUID() + "@example.com", "abcd1234", "비밀번호변경회원" + UUID.randomUUID().toString().substring(0, 4))).id();
+            String sessionA = createSession(memberId);
+            String sessionB = createSession(memberId);
+            long channelId = newChannelId();
+            SessionCapture current = open(firstHandler, channelId, memberId, sessionA);
+            SessionCapture other = open(secondHandler, channelId, memberId, sessionB);
+
+            memberService.changePassword(memberId, new ChangePasswordRequest("abcd1234", "abcd5678"), sessionA,
+                    "127.0.0.1");
+            send(secondHandler, other.session(), "거부될 메시지");
+            send(firstHandler, current.session(), "전달될 메시지");
+
+            assertThat(takeMessage(other).path("code").asText()).isEqualTo("LOGIN_REQUIRED");
+            assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(takeMessage(current).path("text").asText()).isEqualTo("전달될 메시지");
+        }
+
+        @Test
+        @DisplayName("should reject a message with LOGIN_REQUIRED after the sending session is logged out")
+        void rejectsLoggedOutSession() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            String sessionId = (String) sender.session().getAttributes().get("sessionId");
+            redis.delete("spring:session:sessions:" + sessionId);
+
+            send(firstHandler, sender.session(), "로그아웃 뒤 메시지");
+
+            assertThat(takeMessage(sender).path("code").asText()).isEqualTo("LOGIN_REQUIRED");
+        }
+
+        @Test
+        @DisplayName("should deliver the changed nickname on the next message through the same connection")
+        void sendsChangedNicknameWithoutReconnect() throws Exception {
+            long memberId = memberService.signUp(new SignUpRequest(
+                    "chat" + UUID.randomUUID() + "@example.com", "abcd1234", "닉네임변경전" + UUID.randomUUID().toString().substring(0, 4))).id();
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, memberId);
+            String oldNickname = jdbcTemplate.queryForObject(
+                    "SELECT nickname FROM member WHERE id = ?", String.class, memberId);
+            redis.opsForValue().set("member:nickname:" + memberId, oldNickname);
+            memberService.changeNickname(memberId, new ChangeNicknameRequest("닉네임변경후" + UUID.randomUUID().toString().substring(0, 4)));
+            String changedNickname = jdbcTemplate.queryForObject(
+                    "SELECT nickname FROM member WHERE id = ?", String.class, memberId);
+
+            send(firstHandler, sender.session(), "이름 변경 뒤");
+
+            assertThat(takeMessage(sender).path("nickname").asText()).isEqualTo(changedNickname);
+        }
+
+        @Test
+        @DisplayName("should load and cache the database nickname when the nickname cache is missing")
+        void loadsMissingNicknameCache() throws Exception {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            SessionCapture sender = open(firstHandler, channelId, memberId);
+            redis.delete("member:nickname:" + memberId);
+            String expectedNickname = nickname(memberId);
+
+            send(firstHandler, sender.session(), "캐시 없는 닉네임");
+
+            assertThat(takeMessage(sender).path("nickname").asText()).isEqualTo(expectedNickname);
+            assertThat(redis.opsForValue().get("member:nickname:" + memberId)).isEqualTo(expectedNickname);
         }
 
         @Test
