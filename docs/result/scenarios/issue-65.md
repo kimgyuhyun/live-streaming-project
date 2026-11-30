@@ -56,17 +56,17 @@ interface UseChatResult {
 
 ### 정상
 
-- [ ] [정상] `ChatWebSocketHandler` — should publish a message from the current session after another session is invalidated by password change
-- [ ] [정상] `ChatWebSocketHandler` — should deliver the changed nickname on the next message through the same connection
-- [ ] [정상] `ChatWebSocketHandler` — should load and cache the database nickname when the nickname cache is missing
+- [x] [정상] `ChatWebSocketHandler` — should publish a message from the current session after another session is invalidated by password change
+- [x] [정상] `ChatWebSocketHandler` — should deliver the changed nickname on the next message through the same connection
+- [x] [정상] `ChatWebSocketHandler` — should load and cache the database nickname when the nickname cache is missing
 
 ### 경계
 
-- [ ] [경계] `ChatPanel` — should replace the message input with the login prompt after receiving LOGIN_REQUIRED
+- [x] [경계] `ChatPanel` — should replace the message input with the login prompt after receiving LOGIN_REQUIRED
 
 ### 예외
 
-- [ ] [예외] `ChatWebSocketHandler` — should reject a message with LOGIN_REQUIRED after the sending session is logged out
+- [x] [예외] `ChatWebSocketHandler` — should reject a message with LOGIN_REQUIRED after the sending session is logged out
 
 ---
 

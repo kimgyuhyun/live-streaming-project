@@ -65,7 +65,7 @@ function ChatPanel({ channelId, onClose }: ChatPanelProps) {
         )}
       </div>
 
-      {isAnonymous ? (
+      {isAnonymous || chat.loginRequired ? (
         <p className={styles.loginPrompt}>
           <Link className={styles.loginLink} to="/login">로그인하고 채팅에 참여하세요</Link>
         </p>

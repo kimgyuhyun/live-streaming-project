@@ -23,6 +23,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -53,11 +55,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.http.MediaType;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.oracle.OracleContainer;
 import org.junit.jupiter.api.TestInstance;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ChatWebSocketIntegrationTest {
@@ -82,6 +89,12 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private MemberService memberService;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
 
     @Autowired
     private FindByIndexNameSessionRepository<? extends Session> sessionRepository;
@@ -153,14 +166,11 @@ class ChatWebSocketIntegrationTest {
 
     private SessionCapture session(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
         WebSocketSession session = mock(WebSocketSession.class);
-        String sessionId = UUID.randomUUID().toString();
+        String sessionId = memberId == null ? null : createActiveSession();
         when(session.getId()).thenReturn(UUID.randomUUID().toString());
         when(session.getAttributes()).thenReturn(memberId == null
                 ? Map.of("channelId", channelId)
                 : Map.of("channelId", channelId, "memberId", memberId, "sessionId", sessionId));
-        if (memberId != null) {
-            redis.opsForValue().set("spring:session:sessions:" + sessionId, "active");
-        }
         when(session.isOpen()).thenReturn(true);
         BlockingQueue<String> received = new LinkedBlockingQueue<>();
         doAnswer(invocation -> {
@@ -172,12 +182,28 @@ class ChatWebSocketIntegrationTest {
     }
 
     @SuppressWarnings("unchecked")
-    private String createSession(long memberId) {
+    private String createActiveSession() {
         SessionRepository<Session> repository = (SessionRepository<Session>) sessionRepository;
         Session session = repository.createSession();
-        session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, String.valueOf(memberId));
         repository.save(session);
         return session.getId();
+    }
+
+    private String loginSessionId(String email) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .header("Origin", "http://localhost:8000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", email, "password", "abcd1234"))))
+                .andReturn();
+        String cookie = result.getResponse().getCookie("SESSION").getValue();
+        return new String(java.util.Base64.getDecoder().decode(cookie), StandardCharsets.UTF_8);
+    }
+
+    private void logoutSession(String sessionId) throws Exception {
+        String cookieValue = java.util.Base64.getEncoder().encodeToString(sessionId.getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(post("/api/auth/logout")
+                .header("Origin", "http://localhost:8000")
+                .cookie(new Cookie("SESSION", cookieValue)));
     }
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, long memberId, String sessionId)
@@ -347,31 +373,38 @@ class ChatWebSocketIntegrationTest {
         @Test
         @DisplayName("should publish a message from the current session after another session is invalidated by password change")
         void rejectsOtherSessionAfterPasswordChange() throws Exception {
-            long memberId = memberService.signUp(new SignUpRequest(
-                    "chat" + UUID.randomUUID() + "@example.com", "abcd1234", "비밀번호변경회원" + UUID.randomUUID().toString().substring(0, 4))).id();
-            String sessionA = createSession(memberId);
-            String sessionB = createSession(memberId);
+            String email = "chat" + UUID.randomUUID() + "@example.com";
+            long memberId = memberService.signUp(new SignUpRequest(email, "abcd1234", "비번" + UUID.randomUUID().toString().substring(0, 6))).id();
+            String sessionA = loginSessionId(email);
+            String sessionB = loginSessionId(email);
+            assertThat(sessionRepository.findByPrincipalName(String.valueOf(memberId)).keySet())
+                    .contains(sessionA, sessionB);
             long channelId = newChannelId();
             SessionCapture current = open(firstHandler, channelId, memberId, sessionA);
             SessionCapture other = open(secondHandler, channelId, memberId, sessionB);
 
             memberService.changePassword(memberId, new ChangePasswordRequest("abcd1234", "abcd5678"), sessionA,
                     "127.0.0.1");
+            assertThat(sessionRepository.findByPrincipalName(String.valueOf(memberId)).keySet())
+                    .contains(sessionA).doesNotContain(sessionB);
+            assertThat(sessionRepository.findById(sessionB)).isNull();
             send(secondHandler, other.session(), "거부될 메시지");
-            send(firstHandler, current.session(), "전달될 메시지");
-
             assertThat(takeMessage(other).path("code").asText()).isEqualTo("LOGIN_REQUIRED");
             assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+
+            send(firstHandler, current.session(), "전달될 메시지");
             assertThat(takeMessage(current).path("text").asText()).isEqualTo("전달될 메시지");
         }
 
         @Test
         @DisplayName("should reject a message with LOGIN_REQUIRED after the sending session is logged out")
         void rejectsLoggedOutSession() throws Exception {
+            String email = "chat" + UUID.randomUUID() + "@example.com";
+            long memberId = memberService.signUp(new SignUpRequest(email, "abcd1234", "로그아웃" + UUID.randomUUID().toString().substring(0, 6))).id();
+            String sessionId = loginSessionId(email);
+            logoutSession(sessionId);
             long channelId = newChannelId();
-            SessionCapture sender = open(firstHandler, channelId, newMemberId());
-            String sessionId = (String) sender.session().getAttributes().get("sessionId");
-            redis.delete("spring:session:sessions:" + sessionId);
+            SessionCapture sender = open(firstHandler, channelId, memberId, sessionId);
 
             send(firstHandler, sender.session(), "로그아웃 뒤 메시지");
 
