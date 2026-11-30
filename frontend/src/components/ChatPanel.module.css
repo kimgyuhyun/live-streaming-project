@@ -153,6 +153,18 @@
   cursor: pointer;
 }
 
+.donate:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+/* 비로그인일 때 로그인 안내 아래의 후원 버튼 줄 */
+.guestBar {
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-3) var(--space-3);
+}
+
 .send {
   height: 2rem;
   margin-left: auto;

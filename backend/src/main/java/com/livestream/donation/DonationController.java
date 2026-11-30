@@ -1,6 +1,7 @@
 package com.livestream.donation;
 
 import com.livestream.member.LoginMember;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +22,7 @@ class DonationController {
     @PostMapping("/api/channels/{channelId}/donations")
     ResponseEntity<DonationResponse> donate(@PathVariable long channelId, @RequestBody DonationRequest request,
                                             @AuthenticationPrincipal LoginMember loginMember) {
-        throw new UnsupportedOperationException("not implemented");
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(donationService.donate(loginMember.id(), channelId, request.amount(), request.message()));
     }
 }

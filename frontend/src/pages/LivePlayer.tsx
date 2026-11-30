@@ -12,6 +12,7 @@ import {
   VolumeIcon,
   VolumeOffIcon,
 } from '../components/icons.tsx'
+import DonateButton from '../components/DonateButton.tsx'
 import tip from '../styles/tooltip.module.css'
 import { hlsUrl, type BroadcastView } from './broadcastView.ts'
 import styles from './LivePlayer.module.css'
@@ -261,8 +262,10 @@ export function HlsPlayer({ src, theater = false, onToggleTheater }: PlayerProps
   )
 }
 
-// 채팅을 접었을 때 영상 오른쪽에 뜨는 버튼. 후원은 아직 기능이 없어 모양만 있다
+// 채팅을 접었을 때 영상 오른쪽에 뜨는 버튼. 후원은 채팅 칸의 후원 버튼과 같은 팝업을 연다(DonateButton)
 export function ChatOpenButtons({
+  channelId,
+  live,
   onOpenChat,
 }: {
   channelId: number
@@ -280,14 +283,15 @@ export function ChatOpenButtons({
       >
         <ChatIcon className={styles.icon} />
       </button>
-      <button
+      <DonateButton
         className={`${styles.overlayButton} ${tip.tooltip} ${tip.left}`}
-        type="button"
+        channelId={channelId}
+        live={live}
         aria-label="후원하기"
         data-tooltip="후원하기"
       >
         <CoinIcon className={styles.icon} />
-      </button>
+      </DonateButton>
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
 import tip from '../styles/tooltip.module.css'
+import DonateButton from './DonateButton.tsx'
 import styles from './ChatPanel.module.css'
 import { CoinIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import { useChat } from './useChat.ts'
@@ -14,9 +15,8 @@ export interface ChatPanelProps {
   onClose: () => void
 }
 
-function ChatPanel({ channelId, onClose }: ChatPanelProps) {
+function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const [message, setMessage] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
   const chat = useChat(channelId)
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const isAnonymous = member.data === undefined
@@ -68,9 +68,21 @@ function ChatPanel({ channelId, onClose }: ChatPanelProps) {
       </div>
 
       {isAnonymous || chat.loginRequired ? (
-        <p className={styles.loginPrompt}>
-          <Link className={styles.loginLink} to="/login">로그인하고 채팅에 참여하세요</Link>
-        </p>
+        <>
+          <p className={styles.loginPrompt}>
+            <Link className={styles.loginLink} to="/login">로그인하고 채팅에 참여하세요</Link>
+          </p>
+          {/* 비로그인이 누르면 로그인 화면으로 간다(DonateButton). 회원 조회 중에는 그리지 않는다 —
+              조회가 끝나 입력칸으로 바뀌면 이 버튼으로 연 팝업이 함께 사라진다 */}
+          {!member.isPending && (
+            <div className={styles.guestBar}>
+              <DonateButton className={styles.donate} channelId={channelId} live={live}>
+                <CoinIcon className={styles.icon} />
+                후원하기
+              </DonateButton>
+            </div>
+          )}
+        </>
       ) : (
         <form className={styles.form} onSubmit={handleSubmit}>
           <div className={styles.inputBox}>
@@ -85,16 +97,11 @@ function ChatPanel({ channelId, onClose }: ChatPanelProps) {
               <SmileIcon className={styles.icon} />
             </button>
           </div>
-          {notice && (
-            <p className={styles.notice} role="status">
-              {notice}
-            </p>
-          )}
           <div className={styles.bar}>
-            <button className={styles.donate} type="button" onClick={() => setNotice('후원은 준비 중입니다')}>
+            <DonateButton className={styles.donate} channelId={channelId} live={live}>
               <CoinIcon className={styles.icon} />
               후원하기
-            </button>
+            </DonateButton>
             <button className={styles.send} type="submit">
               채팅
             </button>
