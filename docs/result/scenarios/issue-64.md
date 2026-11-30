@@ -20,26 +20,13 @@ PRD 채팅 C3에 따라 방송 상태 키 `chat:live:{채널ID}`로 전송 전�
 void onAvailable(String path);
 void onUnavailable(String path);
 void reconcile();
-// 시작 시 Redis에 chat:live:{channelId}를 기록하고 종료 시 삭제한다.
-```
-
-```java
-// com.livestream.chat.ChatService
-boolean send(long channelId, Long memberId, String text);
-// false는 방송 종료 상태이며, 메시지를 발행하지 않는다.
 ```
 
 ```java
 // com.livestream.chat.ChatWebSocketHandler
 void handleTextMessage(WebSocketSession session, TextMessage message);
-// 로그인·메시지 검증 후 send가 false면 해당 연결에만
+// 로그인·메시지 검증 후 방송 키가 없으면 해당 연결에만
 // ERROR(BROADCAST_ENDED, "방송이 종료되었습니다")를 보내고 연결은 유지한다.
-```
-
-```typescript
-// frontend/src/components/useChat.ts
-interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; message?: string; text?: string; nickname?: string; }
-// ERROR는 메시지 목록에 안내용 행으로 추가하고 input 상태는 변경하지 않는다.
 ```
 
 ### 에러 케이스
@@ -47,10 +34,6 @@ interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; messag
 | 상황 | 에러 코드 | 전달 |
 | ---- | --------- | ---- |
 | 로그인 회원이 방송 중이 아닌 채널에 보냄 | `BROADCAST_ENDED` | 송신 연결만 |
-
-### 컴포넌트 Props
-
-기존 `ChatPanel` 및 `useChat` 공개 Props/반환 형태를 유지한다.
 
 ### 이 이슈에서 만들지 않는 것
 
@@ -62,17 +45,16 @@ interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; messag
 
 ### 정상
 
-- [ ] [정상] `ChatWebSocketHandler.handleTextMessage` — should publish a member message when the channel is live
 - [ ] [정상] `BroadcastService.onAvailable` — should set the live chat key when the broadcast starts
 - [ ] [정상] `BroadcastService.onAvailable` — should restore the live chat key when the broadcast is already running
-- [ ] [정상] `ChatPanel` — should render the broadcast ended notice only in the sender message list
+- [ ] [정상] `BroadcastService.reconcile` — should set the live chat key when a live broadcast exists in the database
 
 ### 경계
 
 - [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should keep the connection open when a send is rejected after the end hook
 - [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should publish on the same connection after the start hook follows an end hook
 - [ ] [경계] `BroadcastService.reconcile` — should remove the live chat key when no live broadcast exists in the database
-- [ ] [경계] `BroadcastService.reconcile` — should set the live chat key when a live broadcast exists in the database`r`n- [ ] [경계] `BroadcastService.onUnavailable` — should remove the live chat key when the unavailable hook ends the broadcast
+- [ ] [경계] `BroadcastService.onUnavailable` — should remove the live chat key when the unavailable hook ends the broadcast
 
 ### 예외
 
@@ -85,12 +67,10 @@ interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; messag
 | AC | 커버하는 시나리오 |
 | --- | --- |
 | 오프라인 채널 전송 시 송신 연결에만 `BROADCAST_ENDED`를 보내고 아무에게도 전달하지 않는다 | `should send BROADCAST_ENDED only to the sender when the channel is offline` |
-| 종료 훅 뒤 전송은 거부되고 연결은 열린다 | `should keep the connection open when a send is rejected after the end hook` |
+| 종료 훅 뒤 전송은 거부되고 연결은 열린다 | `should keep the connection open when a send is rejected after the end hook`; `onUnavailable` key 삭제 시나리오 |
 | 같은 연결은 시작 훅 뒤 다시 메시지를 전달한다 | `should publish on the same connection after the start hook follows an end hook` |
 | DB에 방송이 없고 키가 남으면 대조가 키를 지운다 | `should remove the live chat key when no live broadcast exists in the database` |
 | DB에 방송이 있고 키가 없으면 대조가 키를 만든다 | `should set the live chat key when a live broadcast exists in the database` |
-| 방송 종료 안내를 채팅 목록에 본인에게만 표시한다 | `should send BROADCAST_ENDED only to the sender when the channel is offline` (기존 ChatPanel이 서버 ERROR를 메시지 목록에 표시) |
+| 방송 종료 안내를 채팅 목록에 본인에게만 표시한다 | `should send BROADCAST_ENDED only to the sender when the channel is offline`; 기존 `ChatPanel`은 서버 `ERROR` 메시지를 목록에 표시한다 |
 
 **커버리지:** AC 6개 / 시나리오 8개 / 미커버 0개
-
-
