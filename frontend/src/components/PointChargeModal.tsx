@@ -1,4 +1,7 @@
+import { useMutation } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
+import { chargePoints } from '../api/points.ts'
+import { errorMessage } from '../api/client.ts'
 import { CHARGE_MIN, chargeError, parseAmount } from '../pages/pointCharge.ts'
 import { CloseIcon, CoinIcon } from './icons.tsx'
 import styles from './PointChargeModal.module.css'
@@ -27,21 +30,32 @@ const NOTICES = [
 type Props = {
   balance: number
   onClose: () => void
+  // 충전이 성공하면 새 보유 포인트로 부른다
+  onCharged: (balance: number) => void
 }
 
 // 포인트 충전 팝업. 금액 입력·빠른 더하기·충전 후 보유 포인트 미리 보기·안내보기.
-// 충전 API가 아직 없어 충전하기를 누르면 안내만 띄운다
-function PointChargeModal({ balance, onClose }: Props) {
+// 충전하기는 서버에 충전을 보내고, 성공하면 새 보유 포인트로 onCharged를 부른다. 실패하면 이유를 보이고 팝업은 그대로 둔다
+function PointChargeModal({ balance, onClose, onCharged }: Props) {
   const titleId = useId()
   const [amount, setAmount] = useState(CHARGE_MIN)
   const [noticeOpen, setNoticeOpen] = useState(false)
-  const [pending, setPending] = useState(false)
+  const mutation = useMutation({
+    mutationFn: (value: number) => chargePoints(value),
+    onSuccess: (result) => onCharged(result.balance),
+  })
   const error = chargeError(amount, balance)
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (error) return
-    setPending(true)
+    if (error || mutation.isPending) return
+    mutation.mutate(amount)
+  }
+
+  // 금액을 바꾸면 지난 실패 문구를 지운다
+  function changeAmount(next: number) {
+    setAmount(next)
+    mutation.reset()
   }
 
   return (
@@ -70,17 +84,14 @@ function PointChargeModal({ balance, onClose }: Props) {
                   inputMode="numeric"
                   placeholder="0"
                   value={amount === 0 ? '' : amount.toLocaleString('ko-KR')}
-                  onChange={(e) => {
-                    setAmount(parseAmount(e.target.value))
-                    setPending(false)
-                  }}
+                  onChange={(e) => changeAmount(parseAmount(e.target.value))}
                 />
                 {amount > 0 && (
                   <button
                     className={styles.clear}
                     type="button"
                     aria-label="충전할 포인트 지우기"
-                    onClick={() => setAmount(0)}
+                    onClick={() => changeAmount(0)}
                   >
                     <CloseIcon className={styles.clearIcon} />
                   </button>
@@ -93,10 +104,7 @@ function PointChargeModal({ balance, onClose }: Props) {
                   key={label}
                   className={styles.quickAdd}
                   type="button"
-                  onClick={() => {
-                    setAmount((a) => a + add)
-                    setPending(false)
-                  }}
+                  onClick={() => changeAmount(amount + add)}
                 >
                   {label}
                 </button>
@@ -121,12 +129,12 @@ function PointChargeModal({ balance, onClose }: Props) {
             </button>
           </p>
 
-          {pending && (
-            <p className={styles.status} role="status">
-              포인트 충전은 준비 중입니다
+          {mutation.isError && (
+            <p className={styles.error} role="alert">
+              {errorMessage(mutation.error)}
             </p>
           )}
-          <button className={styles.submit} type="submit" disabled={error !== null}>
+          <button className={styles.submit} type="submit" disabled={error !== null || mutation.isPending}>
             포인트 충전하기
           </button>
         </form>

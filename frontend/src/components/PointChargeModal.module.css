@@ -219,12 +219,6 @@
   color: var(--color-link);
 }
 
-.status {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  text-align: center;
-}
-
 .submit {
   height: 3rem;
   border: 0;
