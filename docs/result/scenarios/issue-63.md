@@ -219,7 +219,7 @@ AC 11개 중 — ✅ 10 / ⚠️ 1 / ❌ 0
 
 ### 갭이 있는 AC에 대한 추가 시나리오 제안
 
-- [ ] [정상] `ChatPanel` — should render the server-echoed member message after existing messages when a member submits a message through the WebSocket
+- [x] [정상] `ChatPanel` — should render the server-echoed member message after existing messages when a member submits a message through the WebSocket
 
 ### 가짜 테스트 목록
 
@@ -237,3 +237,126 @@ AC 11개 중 — ✅ 10 / ⚠️ 1 / ❌ 0
 8. `./gradlew.bat test --tests "ChatHandshakeInterceptorTest" --tests "ChatWebSocketIntegrationTest"` → JAVA_HOME 미설정 및 PATH의 `java` 부재로 실행 실패.
 9. `$env:JAVA_HOME='C:\Users\USER\.jdks\liberica-21.0.7'; .\gradlew.bat test --tests "ChatHandshakeInterceptorTest" --tests "ChatWebSocketIntegrationTest"` → Gradle wrapper lock 파일(`C:\Users\USER\.gradle\wrapper\dists\...zip.lck`) 접근 거부로 실행 실패. 저장소의 기존 Green 보고에는 전체 백엔드 테스트 성공이 기록되어 있으나, 이 verifier 실행에서는 재확인하지 못했다.
 10. `rg -n '^## AC 검증' docs/result/scenarios/issue-63.md` → 기존 AC 검증 절이 없어 새 `## AC 검증`으로 기록.
+
+
+---
+
+## AC 검증 (재검증 2026-11-30)
+
+> `harness:ac-verifier` 재검증 원문 (2026-11-30). 첫 판정은 보존한다. 구현자는 고치지 않는다.
+
+### AC 1 — 허용 목록 밖 Origin 연결은 403으로 거부된다
+
+✅ **충족**
+- 테스트: `should reject the connection with 403 when the Origin is not allowed` (`backend/src/test/java/com/livestream/chat/ChatHandshakeInterceptorTest.java:65-74`)
+- 구현: `ChatHandshakeInterceptor.beforeHandshake` (`backend/src/main/java/com/livestream/chat/ChatHandshakeInterceptor.java:29-35`), 핸들러 등록 (`backend/src/main/java/com/livestream/chat/ChatWebSocketConfig.java:25-30`)
+- 근거: 거부 결과와 403을 단언하며, `/ws/chat` 등록에 인터셉터가 연결돼 있다. 네트워크 핸드셰이크 자체는 아닌 인터셉터 단위 테스트다.
+
+### AC 2 — 없는 채널 ID 연결은 404다
+
+✅ **충족**
+- 테스트: `should reject the connection with 404 when the channel does not exist` (`backend/src/test/java/com/livestream/chat/ChatHandshakeInterceptorTest.java:76-86`)
+- 구현: `ChatHandshakeInterceptor.beforeHandshake` (`backend/src/main/java/com/livestream/chat/ChatHandshakeInterceptor.java:37-41`)
+- 근거: 채널 조회가 비었을 때 연결 거부와 404를 단언한다.
+
+### AC 3 — 비로그인 전송은 발신 연결에만 LOGIN_REQUIRED를 보내고 전달하지 않는다
+
+✅ **충족**
+- 테스트: `should send LOGIN_REQUIRED only to the sending connection when an anonymous connection sends a message` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:279-292`)
+- 구현: 비회원 조기 반환 (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:60-66`)
+- 근거: 발신 연결의 `ERROR`/`LOGIN_REQUIRED`와 상대 연결의 빈 큐를 확인한다.
+
+### AC 4 — 두 Spring 서버의 같은 채널 연결이 회원 메시지의 본문·닉네임·null 배지를 받는다
+
+✅ **충족**
+- 테스트: `should publish a member message with the member nickname and null badge when connected clients are on both Spring instances` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:218-238`)
+- 구현: 두 번째 Spring context와 동일 Redis endpoint (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:84-97`), 발행 및 구독 전달 (`backend/src/main/java/com/livestream/chat/ChatService.java:26-39`, `backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:98-120`)
+- 근거: 분리된 Spring context 둘이 동일 Testcontainers Redis를 공유하고, 두 세션 모두 기대한 필드를 받는다. 세션은 mock이지만 Redis Pub/Sub은 실제다.
+
+### AC 5 — 다른 채널 연결에는 메시지가 전달되지 않는다
+
+✅ **충족**
+- 테스트: `should deliver a message only to same-channel connections when a member sends it` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:240-251`)
+- 구현: 채널별 로컬 연결 관리와 채널별 Redis topic (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:46-58`, `98-111`; `backend/src/main/java/com/livestream/chat/ChatService.java:34-36`)
+- 근거: 같은 채널 수신 및 다른 채널 큐가 비어 있음을 확인한다.
+
+### AC 6 — 줄바꿈과 앞뒤 공백은 정규화된다
+
+✅ **충족**
+- 테스트: `should replace control characters with spaces and trim surrounding whitespace when a member sends a multiline message with padding` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:267-277`)
+- 구현: 정규화 후 유효성 검사와 발행 (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:68-79`, `136-138`)
+- 근거: 입력 `"  안\n녕  "`의 실제 수신 본문이 `"안 녕"`임을 검사한다.
+
+### AC 7 — 공백·201자는 거부되고 200자는 전달된다
+
+✅ **충족**
+- 테스트: 공백 (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:294-307`), 201자 (`:309-322`), 200자 (`:253-265`)
+- 구현: `BreakIterator` 문자 길이 검사 (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:68-82`, `140-149`)
+- 근거: 거부 코드와 타 연결 미전달, 최대 길이 전달을 각각 확인한다.
+
+### AC 8 — 50개 연결의 반복 경쟁 뒤 남은 연결이 원격 메시지를 받는다
+
+✅ **충족**
+- 테스트: `should retain the channel subscription and deliver a remote message when 50 connections repeatedly join and leave with one remaining` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:329-358`)
+- 구현: 채널별 `compute` 안에서 0→1 구독 및 1→0 해지 (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:46-58`, `85-96`)
+- 근거: 50개 worker가 장벽 뒤 다섯 번씩 join/leave한 후 남긴 세션이 두 번째 context의 메시지를 받는다.
+
+### AC 9 — 한 서버의 마지막 연결이 닫히면 Redis 구독이 해지된다
+
+✅ **충족**
+- 테스트: `should unsubscribe from the channel when its last local connection closes` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:360-370`)
+- 구현: 방의 마지막 세션 제거 시 listener 제거 (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:85-96`)
+- 근거: Redis `PUBSUB NUMSUB`가 연결 후 1, 마지막 close 후 0임을 확인한다.
+
+### AC 10 — 비로그인은 로그인 안내 링크를 보고, 클릭하면 로그인 화면으로 간다
+
+✅ **충족**
+- 테스트: `should show a login prompt instead of a message input when an anonymous visitor opens the channel page` (`frontend/src/components/ChatPanel.test.tsx:70-79`)
+- 구현: 회원 데이터 기반 입력창/로그인 링크 선택 (`frontend/src/components/ChatPanel.tsx:18-20`, `68-75`)
+- 근거: 401 사용자로 렌더해 링크를 누르고 로그인 라우트와 입력창 부재를 단언한다.
+
+### AC 11 — 회원이 입력하고 Enter를 누르면 입력이 비고 본인 메시지가 목록 맨 아래 표시된다
+
+✅ **충족**
+- 테스트: `should clear the input and show the sent message at the end of the chat list when a member presses Enter` (`frontend/src/components/ChatPanel.test.tsx:81-93`); `should render the server-echoed member message after existing messages when a member submits a message through the WebSocket` (`frontend/src/components/ChatPanel.test.tsx:95-111`)
+- 구현: 폼 submit 시 `chat.send`와 입력 초기화 (`frontend/src/components/ChatPanel.tsx:28-32`), 실제 `useChat` hook이 WebSocket으로 보내고 수신 메시지를 배열에 추가 (`frontend/src/components/useChat.ts:20-61`), 배열 순서대로 화면에 표시 (`frontend/src/components/ChatPanel.tsx:52-65`)
+- 근거: ChatPanel 테스트에서 `useChat` mock은 제거되어 있다 (`ChatPanel.test.tsx:10-11`). 가짜 WebSocket으로 기존 CHAT을 받은 뒤 submit이 보낸 JSON payload를 확인하고, 서버 echo를 이벤트로 전달해 목록의 두 항목이 `[기존, 새 메시지]` 순서임을 직접 단언한다. 앞선 AC 테스트는 입력이 비워지는 것도 검사한다. 테스트가 실제 서버 대신 FakeWebSocket을 사용하지만 hook과 UI 경로는 실제 구현을 탄다.
+
+### 요약
+
+AC 11개 중 — ✅ 11 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+이번 재검증에서 AC 11의 기존 mock 경로를 제거한 테스트를 확인했다. 새 테스트는 실제 `useChat`과 `ChatPanel`을 렌더하고 FakeWebSocket 이벤트로 서버 echo를 전달해 send payload와 기존 메시지 뒤의 순서를 단언한다. 서버 측 실제 수신 경로는 AC 4의 두 Spring context/Redis 통합 테스트가 별도로 검증한다.
+
+### 실행한 명령 목록
+
+1. `Get-Content docs/result/scenarios/issue-63.md` → 기존 11개 AC 판정 및 승인 시나리오 17개를 확인. 신규 시나리오는 아직 unchecked였으므로 테스트 대응 확인 뒤 checked로 표시했다.
+2. `Get-Content frontend/src/components/ChatPanel.test.tsx` (줄 번호 출력) → useChat mock 제거, FakeWebSocket send/receive 구현, AC 11 테스트가 기존/신규 순서를 직접 단언하는 코드 확인.
+3. `Get-Content frontend/src/components/useChat.test.ts` (줄 번호 출력) → 별도 useChat 메시지 수신 경로 테스트도 FakeWebSocket을 사용하는 것을 확인.
+4. `npx vitest run src/components/ChatPanel.test.tsx` → 통과, 1개 파일/3개 테스트.
+5. `gh issue view 63` → api.github.com 연결 실패. 기존 로컬 `docs/result/issues.md:621-632` AC와 대조했다.
+6. `git log -1 --oneline` → 테스트 커밋 `1910155 test: verify chat websocket echo order` 확인.
+
+---
+
+## 보안 점검 (2026-11-30)
+
+### 결과
+
+- 🔴 즉시 수정: TypeScript 타입 오류 2건. 두 테스트 더블의 constructor parameter property가 `erasableSyntaxOnly` 설정에서 TS1294를 냈다. `ChatPanel.test.tsx`의 신규 테스트와 기존 `useChat.test.ts`에서 일반 필드 선언과 생성자 대입으로 변경했다. 승인 후 커밋 `a20d756 test: fix websocket mock type errors`로 기록했다.
+- 🟡 권장 수정: 없음.
+- ⚪ 무시 가능: 없음. 반복 취약점 예외 대장은 비어 있어 기록할 항목이 없다.
+- 의존성 감사: `npm audit` — 취약점 0건. 샌드박스 DNS 제한으로 첫 시도는 registry에 연결하지 못했고, 승인된 네트워크 실행으로 완료했다.
+- 비밀값·로그 검사: 소스 경로에서 시크릿 대입, 알려진 시크릿 접두사, `console.log/info/debug` 패턴이 없었다. 작업 브랜치 변경에 `.env` 파일도 없다.
+- 타입 재검사: 백엔드 `compileJava compileTestJava` 성공(UP-TO-DATE), 프론트 `npx tsc -b` 성공.
+- 테스트 재검사: 관련 프론트 테스트 2개 파일/4개 테스트 통과, 프론트 전체 29개 파일/180개 테스트 통과, 백엔드 전체 Gradle test 성공(UP-TO-DATE).
+
+### Refactor 점검
+
+이번 이슈의 소스 파일을 CLAUDE.md 컨벤션 및 PRD C1~C3에 따라 확인했다. 안전망 테스트가 없는 파일은 수정하지 않았고, 근거 있는 구조 개선 대상도 없어 리팩토링은 생략했다.
