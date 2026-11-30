@@ -262,7 +262,13 @@ export function HlsPlayer({ src, theater = false, onToggleTheater }: PlayerProps
 }
 
 // 채팅을 접었을 때 영상 오른쪽에 뜨는 버튼. 후원은 아직 기능이 없어 모양만 있다
-export function ChatOpenButtons({ onOpenChat }: { onOpenChat: () => void }): ReactElement {
+export function ChatOpenButtons({
+  onOpenChat,
+}: {
+  channelId: number
+  live: boolean
+  onOpenChat: () => void
+}): ReactElement {
   return (
     <div className={styles.overlay}>
       <button

@@ -1,0 +1,138 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/client.ts'
+import { donate } from '../api/donations.ts'
+import { fetchPointBalance } from '../api/points.ts'
+import DonationModal from './DonationModal.tsx'
+
+vi.mock('../api/donations.ts', () => ({ donate: vi.fn() }))
+vi.mock('../api/points.ts', () => ({ chargePoints: vi.fn(), fetchPointBalance: vi.fn() }))
+
+const donateMock = vi.mocked(donate)
+const fetchPointBalanceMock = vi.mocked(fetchPointBalance)
+
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
+
+// balance가 null이면 보유 포인트 읽기가 실패한다
+function renderModal({ balance = 1_000, onClose = () => {} }: { balance?: number | null; onClose?: () => void } = {}) {
+  if (balance === null) fetchPointBalanceMock.mockRejectedValue(new ApiError(500, null))
+  else fetchPointBalanceMock.mockResolvedValue({ balance })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <DonationModal channelId={7} onClose={onClose} />
+    </QueryClientProvider>,
+  )
+  return queryClient
+}
+
+function amountInput() {
+  return screen.getByLabelText('후원할 포인트') as HTMLInputElement
+}
+
+function donateButton() {
+  return screen.getByRole('button', { name: '후원하기' }) as HTMLButtonElement
+}
+
+// 보유 포인트를 읽은 뒤 금액을 넣는다
+async function typeAmount(text: string) {
+  await screen.findByText(/^[\d,]+P$/)
+  fireEvent.change(amountInput(), { target: { value: text } })
+}
+
+describe('DonationModal', () => {
+  it('should show the hold balance read when the popup opens', async () => {
+    renderModal({ balance: 12_000 })
+
+    expect(await screen.findByText('12,000P')).not.toBeNull()
+  })
+
+  it('should send the channel id, the amount and the message when 후원하기 is clicked', async () => {
+    donateMock.mockResolvedValue({ donationId: 1, amount: 300, balance: 700 })
+    renderModal()
+    await typeAmount('300')
+    fireEvent.change(screen.getByLabelText('메시지'), { target: { value: '화이팅' } })
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledWith(7, 300, '화이팅'))
+  })
+
+  it('should update the cached balance and close the popup when the donation succeeds', async () => {
+    donateMock.mockResolvedValue({ donationId: 1, amount: 300, balance: 700 })
+    const onClose = vi.fn()
+    const queryClient = renderModal({ onClose })
+    await typeAmount('300')
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(queryClient.getQueryData(['points'])).toEqual({ balance: 700 })
+  })
+
+  it('should disable 후원하기 while the donation request is pending', async () => {
+    donateMock.mockReturnValue(new Promise(() => {}))
+    renderModal()
+    await typeAmount('300')
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateButton().disabled).toBe(true))
+  })
+
+  it('should show 보유 포인트가 부족합니다 and 충전하기 when the amount is larger than the balance', async () => {
+    renderModal({ balance: 200 })
+
+    await typeAmount('300')
+
+    expect(screen.getByText('보유 포인트가 부족합니다')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '충전하기' })).not.toBeNull()
+  })
+
+  it('should open the charge popup when 충전하기 is clicked', async () => {
+    renderModal({ balance: 200 })
+    await typeAmount('300')
+
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+
+    expect(screen.getByRole('dialog', { name: '포인트 충전하기' })).not.toBeNull()
+  })
+
+  it('should show 보유 포인트가 부족합니다 and 충전하기 when the server rejects with POINT_INSUFFICIENT', async () => {
+    donateMock.mockRejectedValue(
+      new ApiError(409, { code: 'POINT_INSUFFICIENT', message: '보유 포인트가 부족합니다' }),
+    )
+    renderModal()
+    await typeAmount('300')
+
+    fireEvent.click(donateButton())
+
+    expect(await screen.findByText('보유 포인트가 부족합니다')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '충전하기' })).not.toBeNull()
+  })
+
+  it('should keep the popup open with the server message when the donation is rejected with DONATION_NOT_LIVE', async () => {
+    donateMock.mockRejectedValue(
+      new ApiError(409, { code: 'DONATION_NOT_LIVE', message: '방송 중인 채널에만 후원할 수 있습니다' }),
+    )
+    const onClose = vi.fn()
+    renderModal({ onClose })
+    await typeAmount('300')
+
+    fireEvent.click(donateButton())
+
+    expect(await screen.findByText('방송 중인 채널에만 후원할 수 있습니다')).not.toBeNull()
+    expect([screen.queryByRole('dialog', { name: '후원하기' }) !== null, onClose.mock.calls.length]).toEqual([true, 0])
+  })
+
+  it('should show - and disable 후원하기 when the balance request fails', async () => {
+    renderModal({ balance: null })
+
+    expect(await screen.findByText('-')).not.toBeNull()
+    expect(donateButton().disabled).toBe(true)
+  })
+})

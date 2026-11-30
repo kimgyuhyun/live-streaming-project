@@ -1,6 +1,13 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HlsPlayer, PlayerArea } from './LivePlayer.tsx'
+import { fetchFollowStatus } from '../api/follows.ts'
+import { ChatOpenButtons, HlsPlayer, PlayerArea } from './LivePlayer.tsx'
+
+vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: vi.fn(), follow: vi.fn(), unfollow: vi.fn() }))
+// 팝업 안쪽은 DonationModal.test.tsx가 본다. 여기서는 열렸는지만 본다
+vi.mock('../components/DonationModal.tsx', () => ({ default: () => <div role="dialog" aria-label="후원 팝업" /> }))
 
 // jsdom에는 MediaSource가 없어 진짜 hls.js는 돌지 않는다. 받은 호출만 기록하는 가짜로 바꾼다
 const hls = vi.hoisted(() => ({
@@ -73,5 +80,22 @@ describe('PlayerArea', () => {
 
     expect(screen.queryByText('방송이 종료되었습니다')).not.toBeNull()
     expect(container.querySelector('video')).toBeNull()
+  })
+})
+
+describe('ChatOpenButtons', () => {
+  it('should open the donation popup from the donate button next to the video when the chat is collapsed', async () => {
+    vi.mocked(fetchFollowStatus).mockResolvedValue({ following: false })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <ChatOpenButtons channelId={7} live onOpenChat={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
+
+    expect(screen.getByRole('dialog', { name: '후원 팝업' })).not.toBeNull()
   })
 })

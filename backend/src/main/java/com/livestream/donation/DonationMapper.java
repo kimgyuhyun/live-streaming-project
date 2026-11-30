@@ -1,0 +1,11 @@
+package com.livestream.donation;
+
+import org.apache.ibatis.annotations.Mapper;
+
+// SQL은 resources/mapper/donation/DonationMapper.xml
+@Mapper
+public interface DonationMapper {
+
+    // 만들어진 id를 donation에 채운다
+    void insert(Donation donation);
+}

@@ -2,14 +2,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchFollowStatus } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
 import ChatPanel from './ChatPanel.tsx'
 import type { ChatMessage } from './useChat.ts'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
+vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: vi.fn(), follow: vi.fn(), unfollow: vi.fn() }))
+// 팝업 안쪽은 DonationModal.test.tsx가 본다. 여기서는 열렸는지만 본다
+vi.mock('./DonationModal.tsx', () => ({ default: () => <div role="dialog" aria-label="후원 팝업" /> }))
 
 const fetchMeMock = vi.mocked(fetchMe)
+const fetchFollowStatusMock = vi.mocked(fetchFollowStatus)
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = []
@@ -44,12 +49,12 @@ class FakeWebSocket {
   }
 }
 
-function renderPanel() {
+function renderPanel(live = true) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={['/channels/7']}>
         <Routes>
-          <Route path="/channels/7" element={<ChatPanel channelId={7} onClose={vi.fn()} />} />
+          <Route path="/channels/7" element={<ChatPanel channelId={7} live={live} onClose={vi.fn()} />} />
           <Route path="/login" element={<p>로그인 화면</p>} />
         </Routes>
       </MemoryRouter>
@@ -59,6 +64,7 @@ function renderPanel() {
 
 beforeEach(() => {
   fetchMeMock.mockReset()
+  fetchFollowStatusMock.mockReset()
   FakeWebSocket.instances.length = 0
   vi.stubGlobal('WebSocket', FakeWebSocket)
 })
@@ -121,5 +127,25 @@ describe('ChatPanel', () => {
 
     expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
     expect(screen.getByRole('link', { name: '로그인하고 채팅에 참여하세요' })).not.toBeNull()
+  })
+
+  it('should open the donation popup from 후원하기 when a member watches a live channel', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchFollowStatusMock.mockResolvedValue({ following: false })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
+
+    expect(screen.getByRole('dialog', { name: '후원 팝업' })).not.toBeNull()
+  })
+
+  it('should show a donate button under the login prompt when the visitor is not logged in', async () => {
+    fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+    fetchFollowStatusMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
+
+    expect(await screen.findByText('로그인 화면')).not.toBeNull()
   })
 })

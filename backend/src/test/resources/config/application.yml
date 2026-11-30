@@ -9,3 +9,10 @@ app:
   # 1분 대조(BroadcastReconciler)를 띄우지 않는다. 대조 테스트는 BroadcastService.reconcile()을 직접 부른다
   scheduling:
     enabled: false
+spring:
+  datasource:
+    hikari:
+      # 동시 후원 재현(DonationIntegrationTest)이 스레드 100개로 각자 커밋한다. 풀이 스레드보다 작으면
+      # 연결 대기가 줄을 세워 동시성이 약해진다(defect-repro). 테스트 전체에 같은 값을 줘 컨텍스트 캐시가 갈리지 않게 한다
+      maximum-pool-size: 110
+      minimum-idle: 10

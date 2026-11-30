@@ -9,6 +9,8 @@ import { useChat } from './useChat.ts'
 
 export interface ChatPanelProps {
   channelId: number
+  // 방송 중이면 true. 후원 버튼이 오프라인에서 눌리지 않게 한다(#73)
+  live: boolean
   onClose: () => void
 }
 

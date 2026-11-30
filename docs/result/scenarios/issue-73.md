@@ -273,3 +273,24 @@ type Props = { channelId: number; live: boolean } & Omit<ButtonHTMLAttributes<HT
 - `normalizeMessage`·`visibleLength`·`messageError` — 화면이 먼저 알리는 메시지 규칙(사양 "규칙별 안내").
 
 **커버리지:** AC 14개 / 시나리오 73개(백엔드 40 · 프론트 33) / 미커버 0개 / 테스트 아닌 확인 1개(AC 8 — PR 본문)
+
+---
+
+## Red 기록
+
+- 만든 stub: `common/text/MessageText`, `donation/DonationService`·`DonationController`(본문 `UnsupportedOperationException`), `DonationMapper`·`PointMapper`의 새 메서드 셋(선언만), `Donation`·`DonationRequest`·`DonationResponse`, `ErrorCode`의 `POINT_INSUFFICIENT`·`DONATION_NOT_LIVE`·`DONATION_OWN_CHANNEL`. 프론트는 `api/donations.ts`·`pages/donationRules.ts`·`components/DonationModal.tsx`·`components/DonateButton.tsx`(전부 `throw`), `ChatPanel` Props에 `live`, `ChatOpenButtons` Props에 `channelId`·`live`(타입만. `ChannelPage`가 넘긴다).
+- 마이그레이션 `V12__create_donation.sql`도 Red에 넣었다(#72와 같은 이유 — 스키마가 없으면 통합 테스트가 단언에 닿지 못한다).
+- 테스트 설정: `src/test/resources/config/application.yml`에 Hikari `maximum-pool-size: 110`, `minimum-idle: 10`(승인된 판단 6).
+- 기존 테스트 손질: `ChatPanel.test.tsx`에 `api/follows.ts`와 `DonationModal` 가짜를 더하고 `renderPanel`이 `live`를 넘기게 했다. `LivePlayer.test.tsx`에 같은 가짜 두 개를 더했다. 기존 테스트는 그대로 통과한다.
+- 실행: 단위·컨트롤러·프론트는 파일마다, 통합(`DonationIntegrationTest`)은 다 쓰고 파일 단위로 한 번(컨테이너 기동). 끝에 전체 `{test}` 한 번 — 백엔드 656개 중 39개 실패(전부 이번 이슈 `Donation*`), 프론트 221개 중 33개 실패(전부 이번 이슈). 다른 회귀 없음. `tsc -b`·`lint` 통과.
+- 결과: 시나리오 73개 = 백엔드 40 + 프론트 33. 72개 실패(stub의 not implemented 또는 단언). `check-scenarios.mjs 73 origin/main`: 시나리오 73 · 테스트 73 · 불일치 0.
+- 워크트리에 `node_modules`가 없어 `frontend`에서 `npm ci`를 했다(lockfile 그대로).
+
+### 기존 구현으로 통과
+- `should return 401 when a visitor who is not logged in donates` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:64`
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음 (`DonationModal`·`DonateButton` stub에 반환 타입 `ReactElement`를 붙여 `tsc -b` 오류를 없앴다. 테스트는 고치지 않았다)
