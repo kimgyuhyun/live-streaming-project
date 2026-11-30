@@ -82,3 +82,87 @@ interface ChannelMapper {
 `gradlew test --tests '*ChatWebSocketIntegrationTest*BotRound.sendsOncePerRoom'`에서 실제 Redis를 공유하는 서버 두 대가 동시에 한 회차를 실행했다. 잠금 추가 전 두 데모 채팅방은 각각 2건을 받았다. 테스트는 기대 `[1, 1]`, 실제 `[2, 2]`로 실패했다.
 
 같은 테스트는 `SET NX`와 4초 만료를 적용한 뒤 두 방의 건수 `[1, 1]`로 통과했다. Redis 잠금이 만료된 뒤 다음 회차에서도 다시 발행했다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-01)
+
+### AC 1 — 방송 중인 데모 채팅방 연결에 봇 메시지가 전달된다
+
+✅ 충족
+
+- 테스트 — `should deliver a listed bot message with the bot nickname and badge to the live demo chat connection` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:619`)
+- 구현 — `DemoChatBot.run()` (`backend/src/main/java/com/livestream/chat/DemoChatBot.java:39`), 채팅방 구독과 전달 (`backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:52`, `backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:112`)
+- 근거 — 첫 서버에서 봇을 실행해 두 번째 서버의 익명 연결에 도착한 프레임을 파싱한다. `CHAT`, `채팅봇`, `BOT`, 문장 목록 포함 여부를 각각 단언한다. 봇 발행은 사람 메시지와 동일한 `chat:{채널ID}` 구독 및 전달 경로를 타며 회원 전송 처리를 호출하지 않는다.
+
+### AC 2 — 같은 Redis를 쓰는 두 서버가 동시에 실행해도 데모 채팅방마다 한 건만 발행한다
+
+✅ 충족
+
+- 테스트 — `should deliver exactly one bot message to each live demo room when two servers run concurrently` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:635`), `should deliver a bot message again when the next round starts after the lock expires` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:678`)
+- 구현 — 4초 만료와 `setIfAbsent` (`backend/src/main/java/com/livestream/chat/DemoChatBot.java:17`, `backend/src/main/java/com/livestream/chat/DemoChatBot.java:41`), `ViewerSnapshot.tryLock()` (`backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:27`, `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:39`), Spring 스케줄 등록 (`backend/src/main/java/com/livestream/chat/DemoChatBotScheduler.java:9`, `backend/src/main/java/com/livestream/chat/DemoChatBotScheduler.java:20`)
+- 근거 — 서로 다른 Spring 컨텍스트의 봇 두 개가 같은 Redis를 사용한다. 래치로 두 작업의 시작을 맞추고 두 완료를 기다린 뒤 각 방 첫 메시지 수신과 추가 메시지 개수를 검사해 정확히 `[1, 1]`을 단언한다. 만료 테스트는 Redis에서 양수이며 4초 이하인 TTL을 읽고 키가 사라진 뒤 다음 회차의 봇 메시지를 확인한다. 정확한 TTL 설정 4초와 고정 실행 주기 5초는 구현에서 확인했다. 두 테스트가 동시 경쟁과 만료 이후의 경계를 다룬다.
+
+### AC 3 — 방송 중인 일반 채널에는 봇 메시지가 없다
+
+✅ 충족
+
+- 테스트 — `should skip a non-demo channel that is live` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:698`)
+- 구현 — `findDemoChannelIds` (`backend/src/main/resources/mapper/channel/ChannelMapper.xml:61`), `DemoChatBot.run()` (`backend/src/main/java/com/livestream/chat/DemoChatBot.java:44`)
+- 근거 — 일반 채널을 만들고 방송 중 키를 넣은 뒤 실제 Redis 구독을 확인한다. 봇 실행 뒤 연결의 수신 큐가 비어 있다. 조회의 `demo = 1` 조건으로 일반 채널은 발행 대상에서 제외된다.
+
+### AC 4 — 오프라인 데모 채널에는 봇 메시지가 없다
+
+✅ 충족
+
+- 테스트 — `should skip a demo channel that is offline` (`backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:710`)
+- 구현 — Redis 상태 키 검사 및 발행 (`backend/src/main/java/com/livestream/chat/DemoChatBot.java:22`, `backend/src/main/java/com/livestream/chat/DemoChatBot.java:48`)
+- 근거 — 데모 채널 연결과 구독을 유지한 상태에서 `chat:live:{채널ID}`를 삭제한다. 봇 실행을 마친 뒤 수신 큐가 비어 있다. Redis 스크립트는 그 키가 존재할 때만 발행한다.
+
+### AC 5 — 채팅 목록에 봇 닉네임 옆으로 봇 표시가 보인다
+
+✅ 충족
+
+- 테스트 — `should show the bot badge beside only the bot nickname in a mixed chat list` (`frontend/src/components/ChatPanel.test.tsx:143`)
+- 구현 — 수신 값 보존 (`frontend/src/components/useChat.ts:40`), 닉네임과 봇 표시 렌더링 (`frontend/src/components/ChatAuthor.tsx:7`), 목록에서 공통 작성자 렌더링 호출 (`frontend/src/components/ChatPanel.tsx:58`, `frontend/src/pages/StudioBroadcastPage.tsx:364`)
+- 근거 — 봇과 시청자의 소켓 메시지를 함께 넣고 봇 표시의 직전 형제가 `채팅봇` 닉네임인지 확인한다. 시청자 행에는 표시가 없다.
+
+### 요약
+
+AC 5개 중 ✅ 5 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음
+
+### 가짜 테스트 목록
+
+없음
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw C:/tdd-harness/agents/ac-verifier.md` 및 `Get-Content .claude/harness.json -TotalCount 6`으로 판정 절차와 시나리오 경로를 확인했다.
+2. `gh issue view 69 --json number,title,body`로 AC 5개와 5초 주기 및 4초 잠금 조건을 확인했다.
+3. `git log -1 --oneline`, `git status --short --branch`, `Get-Content docs/result/scenarios/issue-69.md`로 Green 커밋 `f49325d`, 작업 브랜치, 시나리오와 측정 기록을 확인했다.
+4. `rg -n`, `rg -n -C`, `Get-Content`로 봇 스케줄러, Redis 잠금 및 발행 경로, 데모 조회, 연결 수신 단언, 프런트 표시와 테스트의 관련 줄을 확인했다.
+5. `node C:/tdd-harness/scripts/check-scenarios.mjs 69 main...feat/chat/issue-69`에서 시나리오와 테스트 각 6개가 일치했다.
+6. `Get-ChildItem backend/build/test-results/test -Filter '*ChatWebSocketIntegrationTest*BotRound*.xml'`과 XML 파싱으로 Green에서 신규 백엔드 테스트 5개 실행, 실패 0을 확인했다. `git diff --name-only main...feat/chat/issue-69`로 구현과 테스트 파일 범위를 확인했다.
+7. 프런트 디렉터리에서 `npm test -- --run src/components/ChatPanel.test.tsx`를 실행해 테스트 6개가 통과했다.
+
+## 리팩토링 점검
+
+이번 변경 파일을 중복, 책임, 이름, 복잡도, 프로젝트 컨벤션 기준으로 검토했다. 회차 실행과 Spring 스케줄 등록은 기존 `ViewerCounter`와 `ViewerCountScheduler`처럼 분리했다. 두 채팅 화면은 `useChat`과 `ChatAuthor`를 공유한다. 추가 리팩토링 대상은 없었다.
+
+## 전체 검증
+
+- JDK 21과 Docker에서 실행한 백엔드 테스트 624개와 프런트 Vitest 192개가 통과했다. 첫 Green 전체 실행에서는 기존 Nginx 테스트가 Docker 서브넷 중복으로 초기화에 실패했다. 서브넷이 비어 있을 때 코드 수정 없이 실행한 전체 테스트가 통과했다.
+- 채널 매퍼에 데모 ID 조회가 추가되어 기존 승인 롤백 테스트 대역에도 해당 메서드의 위임을 추가했다. 기존 테스트의 검증 조건은 그대로다.
+- 프런트 린트와 빌드가 통과했다. Vite는 500kB를 넘는 번들 경고를 출력했다. 하네스 커버리지 명령과 Playwright 설정은 비어 있다.
+
+## 보안 점검
+
+- JDK 21에서 `compileJava`, `compileTestJava`와 프런트 `tsc -b`가 통과했다. `npm audit --json`의 취약점은 0건이다.
+- 봇 닉네임과 표시는 서버에 상수로 지정된다. 데모 채널 ID는 Oracle에서 읽고, Redis가 방송 상태 키를 확인한 채팅방에만 발행한다. 수신 메시지의 닉네임과 본문은 React 텍스트로 렌더링한다.
+- 변경분에서 비밀값이나 개인정보 로깅을 찾지 못했다. `.env`와 의존성 파일의 변경도 없었다. 즉시 수정 또는 권장 수정 항목은 없다.
