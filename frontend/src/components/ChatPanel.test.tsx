@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchFollowStatus } from '../api/follows.ts'
@@ -42,7 +42,7 @@ class FakeWebSocket {
 
   close() {}
 
-  receive(message: ChatMessage) {
+  receive(message: Omit<ChatMessage, 'badge'> & { badge: ChatMessage['badge'] | 'BOT' }) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -147,5 +147,38 @@ describe('ChatPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
 
     expect(await screen.findByText('로그인 화면')).not.toBeNull()
+  })
+
+  it('should show the streamer badge beside only the nickname of the marked message in a mixed chat list', () => {
+    fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+    renderPanel()
+    const socket = FakeWebSocket.instances[0]!
+
+    act(() => {
+      socket.receive({ type: 'CHAT', nickname: '하늘', text: '방송 시작', badge: 'STREAMER', sentAt: 1 })
+      socket.receive({ type: 'CHAT', nickname: '시청자', text: '안녕하세요', badge: null, sentAt: 2 })
+    })
+
+    const streamerRow = screen.getByText('방송 시작').closest('p')!
+    const viewerRow = screen.getByText('안녕하세요').closest('p')!
+    const badge = within(streamerRow).getByText('스트리머')
+    expect(badge.previousElementSibling).toBe(within(streamerRow).getByText('하늘'))
+    expect(within(viewerRow).queryByText('스트리머')).toBeNull()
+  })
+
+  it('should show the bot badge beside only the bot nickname in a mixed chat list', () => {
+    fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+    renderPanel()
+    const socket = FakeWebSocket.instances[0]!
+
+    act(() => {
+      socket.receive({ type: 'CHAT', nickname: '채팅봇', text: '방송에 오신 것을 환영합니다!', badge: 'BOT', sentAt: 1 })
+      socket.receive({ type: 'CHAT', nickname: '시청자', text: '안녕하세요', badge: null, sentAt: 2 })
+    })
+
+    const botRow = screen.getByText('방송에 오신 것을 환영합니다!').closest('p')!
+    const viewerRow = screen.getByText('안녕하세요').closest('p')!
+    expect(within(botRow).getByText('봇').previousElementSibling).toBe(within(botRow).getByText('채팅봇'))
+    expect(within(viewerRow).queryByText('봇')).toBeNull()
   })
 })

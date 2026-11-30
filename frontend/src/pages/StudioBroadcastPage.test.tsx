@@ -3,9 +3,12 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import { fetchMe } from '../api/members.ts'
+import ChatPanel from '../components/ChatPanel.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTitle: vi.fn() }))
+vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 // jsdom에는 MediaSource가 없다. 미리보기 플레이어는 이름만 남긴다
 vi.mock('./LivePlayer.tsx', () => ({ HlsPlayer: ({ src }: { src: string }) => <p>재생 {src}</p> }))
 
@@ -23,10 +26,44 @@ const CHANNEL: ChannelResponse = {
   viewerCount: 0,
 }
 
-function renderPage() {
+class ChatSocket extends EventTarget {
+  static readonly OPEN = 1
+  static roomConnections: ChatSocket[] = []
+  readyState = ChatSocket.OPEN
+  studio = false
+  private readonly url: string
+
+  constructor(url: string) {
+    super()
+    this.url = url
+    ChatSocket.roomConnections.push(this)
+  }
+
+  send(data: string) {
+    const { text } = JSON.parse(data) as { text: string }
+    const message = {
+      type: 'CHAT',
+      nickname: this.studio ? '하늘' : '시청자',
+      badge: this.studio ? 'STREAMER' : null,
+      text,
+    }
+    for (const connection of ChatSocket.roomConnections) {
+      if (connection.url === this.url) {
+        connection.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }))
+      }
+    }
+  }
+
+  close() {
+    ChatSocket.roomConnections = ChatSocket.roomConnections.filter((connection) => connection !== this)
+  }
+}
+
+function renderPage(withChannelChat = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
+        {withChannelChat && <ChatPanel channelId={CHANNEL.id} live onClose={vi.fn()} />}
         <StudioBroadcastPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -36,9 +73,14 @@ function renderPage() {
 beforeEach(() => {
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
+  vi.mocked(fetchMe).mockReset().mockResolvedValue({ id: 12, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER' })
+  vi.stubGlobal('WebSocket', ChatSocket)
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('StudioBroadcastPage', () => {
   it('should guide to the streaming setup when offline', async () => {
@@ -107,5 +149,33 @@ describe('StudioBroadcastPage', () => {
     fireEvent.click(screen.getByRole('switch', { name: '정보 보기' }))
 
     expect(screen.getByText('1,234')).not.toBeNull()
+  })
+
+  it('should display a viewer message from the channel page in the studio chat', async () => {
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    renderPage(true)
+    const studioChat = within(await screen.findByRole('region', { name: '채팅' }))
+    const channelChat = within(screen.getByRole('complementary', { name: '채팅' }))
+    const input = await channelChat.findByRole('textbox', { name: '채팅 입력' })
+
+    fireEvent.change(input, { target: { value: '방송에 인사' } })
+    fireEvent.submit(input.closest('form')!)
+
+    expect(studioChat.getByText('방송에 인사')).not.toBeNull()
+  })
+
+  it('should display a studio message with the streamer badge in the channel chat', async () => {
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    renderPage(true)
+    const studioChat = within(await screen.findByRole('region', { name: '채팅' }))
+    const channelChat = within(screen.getByRole('complementary', { name: '채팅' }))
+    const input = studioChat.getByRole('textbox', { name: '채팅 입력' })
+    ChatSocket.roomConnections[1]!.studio = true
+
+    fireEvent.change(input, { target: { value: '스튜디오에서 인사' } })
+    fireEvent.submit(input.closest('form')!)
+
+    const row = channelChat.getByText('스튜디오에서 인사').closest('p')!
+    expect(within(row).getByText('스트리머')).not.toBeNull()
   })
 })

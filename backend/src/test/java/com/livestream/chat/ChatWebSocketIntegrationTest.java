@@ -23,6 +23,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,11 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.ServletServerHttpRequest;
+import org.springframework.http.server.ServletServerHttpResponse;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.oracle.OracleContainer;
@@ -76,7 +82,13 @@ class ChatWebSocketIntegrationTest {
     private ChatWebSocketHandler firstHandler;
 
     @Autowired
+    private ChatHandshakeInterceptor firstHandshake;
+
+    @Autowired
     private ChatService firstChatService;
+
+    @Autowired
+    private DemoChatBot firstBot;
 
     @Autowired
     private BroadcastService broadcastService;
@@ -109,6 +121,7 @@ class ChatWebSocketIntegrationTest {
     private ConfigurableApplicationContext secondContext;
     private ChatWebSocketHandler secondHandler;
     private ChatService secondChatService;
+    private DemoChatBot secondBot;
     private final List<SessionCapture> openedSessions = new ArrayList<>();
 
     @BeforeAll
@@ -120,10 +133,12 @@ class ChatWebSocketIntegrationTest {
                         "--spring.datasource.password=" + oracle.getPassword(),
                         "--spring.data.redis.host=" + redisContainer.getHost(),
                         "--spring.data.redis.port=" + redisContainer.getMappedPort(6379),
+                        "--app.scheduling.enabled=false",
                         "--app.operator.email=",
                         "--app.operator.password=");
         secondHandler = secondContext.getBean(ChatWebSocketHandler.class);
         secondChatService = secondContext.getBean(ChatService.class);
+        secondBot = secondContext.getBean(DemoChatBot.class);
     }
 
     @AfterEach
@@ -238,6 +253,28 @@ class ChatWebSocketIntegrationTest {
         handler.handleTextMessage(session, new TextMessage(OBJECT_MAPPER.writeValueAsString(Map.of("text", text))));
     }
 
+    private SessionCapture openThroughHandshake(ChatWebSocketHandler handler, long channelId, Long memberId)
+            throws Exception {
+        ChatHandshakeInterceptor handshake = handler == firstHandler
+                ? firstHandshake : secondContext.getBean(ChatHandshakeInterceptor.class);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/ws/chat");
+        request.setQueryString("channelId=" + channelId);
+        request.addHeader("Origin", "http://localhost:8000");
+        if (memberId != null) {
+            request.setUserPrincipal(() -> memberId.toString());
+            request.setSession(new MockHttpSession(null, createActiveSession()));
+        }
+        Map<String, Object> attributes = new HashMap<>();
+        assertThat(handshake.beforeHandshake(new ServletServerHttpRequest(request),
+                new ServletServerHttpResponse(new MockHttpServletResponse()), handler, attributes)).isTrue();
+
+        SessionCapture capture = session(handler, channelId, null);
+        when(capture.session().getAttributes()).thenReturn(attributes);
+        handler.afterConnectionEstablished(capture.session());
+        openedSessions.add(capture);
+        return capture;
+    }
+
     private JsonNode takeMessage(SessionCapture capture) throws Exception {
         String payload = capture.received().poll(5, TimeUnit.SECONDS);
         assertThat(payload).as("WebSocket message").isNotNull();
@@ -296,6 +333,37 @@ class ChatWebSocketIntegrationTest {
     @Nested
     @DisplayName("ChatService.send")
     class Send {
+
+        @Test
+        @DisplayName("should broadcast the streamer badge to all room connections when the channel owner sends a message")
+        void publishesStreamerBadgeToRoom() throws Exception {
+            long ownerId = newMemberId();
+            long channelId = newChannelIdFor(ownerId);
+            broadcastService.onAvailable("live/" + channelId);
+            SessionCapture owner = openThroughHandshake(firstHandler, channelId, ownerId);
+            SessionCapture viewer = openThroughHandshake(firstHandler, channelId, newMemberId());
+            SessionCapture remoteViewer = openThroughHandshake(secondHandler, channelId, null);
+
+            send(firstHandler, owner.session(), "방송 시작");
+
+            assertThat(List.of(takeMessage(owner), takeMessage(viewer), takeMessage(remoteViewer)))
+                    .extracting(message -> message.path("badge").asText())
+                    .containsExactly("STREAMER", "STREAMER", "STREAMER");
+        }
+
+        @Test
+        @DisplayName("should publish a null badge when a streamer sends a message in another channel")
+        void publishesNullBadgeInAnotherChannel() throws Exception {
+            long visitingStreamer = newMemberId();
+            newChannelIdFor(visitingStreamer);
+            long channelId = newChannelIdFor(newMemberId());
+            broadcastService.onAvailable("live/" + channelId);
+            SessionCapture sender = openThroughHandshake(firstHandler, channelId, visitingStreamer);
+
+            send(firstHandler, sender.session(), "다른 방송에 인사");
+
+            assertThat(takeMessage(sender).path("badge").isNull()).isTrue();
+        }
 
         @Test
         @DisplayName("should send BROADCAST_ENDED only to the sender when the channel is offline")
@@ -527,6 +595,128 @@ class ChatWebSocketIntegrationTest {
             assertThat(List.of(error.get("type").asText(), error.get("code").asText()))
                     .containsExactly("ERROR", "INVALID_MESSAGE");
             assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("DemoChatBot.run")
+    class BotRound {
+
+        private static final String BOT_LOCK = "chat:bot:lock";
+
+        @AfterEach
+        void clearBotLock() {
+            redis.delete(BOT_LOCK);
+        }
+
+        private long newDemoChannelId() {
+            long channelId = newChannelIdFor(newMemberId());
+            jdbcTemplate.update("UPDATE channel SET demo = 1 WHERE id = ?", channelId);
+            return channelId;
+        }
+
+        @Test
+        @DisplayName("should deliver a listed bot message with the bot nickname and badge to the live demo chat connection")
+        void deliversBotMessage() throws Exception {
+            long channelId = newDemoChannelId();
+            SessionCapture viewer = open(secondHandler, channelId, null);
+            awaitSubscriberCount(channelId, 1);
+
+            firstBot.run();
+
+            JsonNode message = takeMessage(viewer);
+            assertThat(List.of(message.path("type").asText(), message.path("nickname").asText(), message.path("badge").asText()))
+                    .containsExactly("CHAT", "채팅봇", "BOT");
+            assertThat(message.path("text").asText()).isIn(
+                    "방송에 오신 것을 환영합니다!", "오늘도 즐겁게 시청해 주세요.", "채팅으로 인사를 나눠 보세요!");
+        }
+
+        @Test
+        @DisplayName("should deliver exactly one bot message to each live demo room when two servers run concurrently")
+        void sendsOncePerRoom() throws Exception {
+            long firstChannel = newDemoChannelId();
+            long secondChannel = newDemoChannelId();
+            SessionCapture firstViewer = open(firstHandler, firstChannel, null);
+            SessionCapture secondViewer = open(secondHandler, secondChannel, null);
+            awaitSubscriberCount(firstChannel, 1);
+            awaitSubscriberCount(secondChannel, 1);
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+                var tasks = List.of(firstBot, secondBot).stream().map(bot -> executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Timed out waiting for bot round to start");
+                    }
+                    bot.run();
+                    return null;
+                })).toList();
+                boolean bothReady = ready.await(5, TimeUnit.SECONDS);
+                start.countDown();
+                assertThat(bothReady).isTrue();
+                for (var task : tasks) {
+                    task.get(10, TimeUnit.SECONDS);
+                }
+            }
+
+            List<Integer> counts = new ArrayList<>();
+            for (SessionCapture viewer : List.of(firstViewer, secondViewer)) {
+                takeMessage(viewer);
+                List<String> extraMessages = new ArrayList<>();
+                String extra = viewer.received().poll(300, TimeUnit.MILLISECONDS);
+                if (extra != null) {
+                    extraMessages.add(extra);
+                    viewer.received().drainTo(extraMessages);
+                }
+                counts.add(1 + extraMessages.size());
+            }
+            assertThat(counts).as("messages per demo room").containsExactly(1, 1);
+        }
+
+        @Test
+        @DisplayName("should deliver a bot message again when the next round starts after the lock expires")
+        void sendsAfterLockExpires() throws Exception {
+            long channelId = newDemoChannelId();
+            SessionCapture viewer = open(firstHandler, channelId, null);
+            awaitSubscriberCount(channelId, 1);
+
+            firstBot.run();
+            Long remainingMillis = redis.getExpire(BOT_LOCK, TimeUnit.MILLISECONDS);
+            assertThat(remainingMillis).isBetween(1L, 4000L);
+            takeMessage(viewer);
+            long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (Boolean.TRUE.equals(redis.hasKey(BOT_LOCK)) && System.nanoTime() < deadline) {
+                Thread.sleep(25);
+            }
+            secondBot.run();
+
+            assertThat(takeMessage(viewer).path("badge").asText()).isEqualTo("BOT");
+        }
+
+        @Test
+        @DisplayName("should skip a non-demo channel that is live")
+        void skipsNonDemoChannel() throws Exception {
+            long channelId = newChannelIdFor(newMemberId());
+            SessionCapture viewer = open(firstHandler, channelId, null);
+            awaitSubscriberCount(channelId, 1);
+
+            firstBot.run();
+
+            assertThat(viewer.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should skip a demo channel that is offline")
+        void skipsOfflineDemoChannel() throws Exception {
+            long channelId = newDemoChannelId();
+            SessionCapture viewer = open(firstHandler, channelId, null);
+            redis.delete("chat:live:" + channelId);
+            awaitSubscriberCount(channelId, 1);
+
+            firstBot.run();
+
+            assertThat(viewer.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
         }
     }
 

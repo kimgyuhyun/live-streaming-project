@@ -2,6 +2,7 @@ package com.livestream.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.livestream.channel.Channel;
@@ -60,6 +61,20 @@ class ChatHandshakeInterceptorTest {
             boolean accepted = beforeHandshake(ALLOWED_ORIGIN, new MockHttpServletResponse());
 
             assertThat(accepted).isTrue();
+        }
+
+        @Test
+        @DisplayName("should store the channel owner on the connection after one channel lookup")
+        void storesChannelOwner() {
+            when(channelMapper.findById(7)).thenReturn(Optional.of(channel()));
+            var attributes = new HashMap<String, Object>();
+
+            interceptor.beforeHandshake(new ServletServerHttpRequest(request(ALLOWED_ORIGIN)),
+                    new ServletServerHttpResponse(new MockHttpServletResponse()),
+                    new TextWebSocketHandler() { }, attributes);
+
+            assertThat(attributes).containsEntry("channelOwnerId", 1L);
+            verify(channelMapper).findById(7);
         }
 
         @Test

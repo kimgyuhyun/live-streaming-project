@@ -391,6 +391,11 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public List<Long> findDemoChannelIds() {
+                    return channelMapper.findDemoChannelIds();
+                }
+
+                @Override
                 public void increaseFollowerCount(long id) {
                     channelMapper.increaseFollowerCount(id);
                 }

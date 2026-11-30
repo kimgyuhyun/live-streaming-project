@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link } from 'react-router'
 import { fetchMyChannel, updateTitle } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
+import ChatAuthor from '../components/ChatAuthor.tsx'
+import chatStyles from '../components/ChatPanel.module.css'
 import HelpTip from '../components/HelpTip.tsx'
 import {
   BotIcon,
@@ -16,6 +18,7 @@ import {
   SmileIcon,
   UserOffIcon,
 } from '../components/icons.tsx'
+import { useChat } from '../components/useChat.ts'
 import form from '../styles/form.module.css'
 import { hlsUrl } from './broadcastView.ts'
 import { HlsPlayer } from './LivePlayer.tsx'
@@ -26,7 +29,7 @@ import parts from './StudioSettingsPage.module.css'
 const OBS_GUIDE_PATH = '/studio/guide/obs'
 
 // 스튜디오 > 방송 관리 > 방송하기. 왼쪽: 미리보기·스트림 상태·방송 정보 / 가운데: 채팅 / 오른쪽: 빠른 설정.
-// 실제로 동작하는 것: 미리보기(송출 중이면 내 방송 재생), 상태(송출 여부), 팔로워 수, 방송 제목 저장.
+// 실제로 동작하는 것: 미리보기(송출 중이면 내 방송 재생), 상태(송출 여부), 팔로워 수, 방송 제목 저장, 채팅.
 // 나머지는 아직 데이터(API)가 없어 모양만 있다. 중간 광고는 광고 기능이 없어 넣지 않았다
 function StudioBroadcastPage() {
   // 송출을 켜고 끈 뒤 몇 초 안에 미리보기·상태가 바뀌도록 5초마다 다시 읽는다
@@ -74,7 +77,7 @@ function StudioBroadcastPage() {
           </div>
         </div>
 
-        <StudioChat settings={chatSettings} />
+        <StudioChat channelId={id} settings={chatSettings} />
         <QuickSettings settings={chatSettings} onChange={setChatSettings} />
       </div>
     </div>
@@ -332,15 +335,56 @@ type ChatSettings = { audience: Audience; emoticonMode: boolean; slowMode: boole
 
 const AUDIENCE_LABEL: Record<Audience, string> = { all: '모든 사용자', followers: '팔로워', managers: '운영자' }
 
-// 채팅은 아직 기능이 없어 모양만 있다(방송 화면의 채팅 칸과 같다)
-function StudioChat({ settings }: { settings: ChatSettings }) {
+function StudioChat({ channelId, settings }: { channelId: number; settings: ChatSettings }) {
+  const chat = useChat(channelId)
+  const [message, setMessage] = useState('')
+  const messagesRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const messages = messagesRef.current
+    if (messages) messages.scrollTop = messages.scrollHeight
+  }, [chat.messages])
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    chat.send(message)
+    setMessage('')
+  }
+
   return (
     <section className={`${styles.panel} ${styles.chat}`} aria-label="채팅">
       <div className={styles.panelHead}>
         <h2 className={styles.panelTitle}>채팅</h2>
         <ChatMenu settings={settings} />
       </div>
-      <p className={styles.empty}>아직 채팅이 없습니다</p>
+      <div className={`${chatStyles.messages} ${styles.chatMessages}`} ref={messagesRef} aria-live="polite">
+        {chat.messages.length === 0 && <p className={chatStyles.empty}>아직 채팅이 없습니다</p>}
+        {chat.messages.map((item, index) => item.type === 'CHAT' ? (
+          <p className={chatStyles.message} key={`${item.sentAt}-${index}`}>
+            {item.nickname && <ChatAuthor nickname={item.nickname} badge={item.badge} />}
+            <span>{item.text}</span>
+          </p>
+        ) : (
+          <p className={chatStyles.notice} role="status" key={`error-${index}`}>{item.message}</p>
+        ))}
+      </div>
+      {chat.loginRequired ? (
+        <p className={chatStyles.loginPrompt}>
+          <Link className={chatStyles.loginLink} to="/login">로그인하고 채팅에 참여하세요</Link>
+        </p>
+      ) : (
+        <form className={styles.chatForm} onSubmit={handleSubmit}>
+          <input
+            className={form.input}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="채팅을 입력해주세요"
+            aria-label="채팅 입력"
+            required
+          />
+          <button className={parts.primaryButton} type="submit">채팅</button>
+        </form>
+      )}
     </section>
   )
 }
