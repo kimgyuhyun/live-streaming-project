@@ -75,9 +75,24 @@
   overflow-wrap: anywhere;
 }
 
-.nickname {
+.author {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
   flex-shrink: 0;
+}
+
+.nickname {
   color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.streamerBadge {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 

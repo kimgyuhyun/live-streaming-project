@@ -83,7 +83,8 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 return;
             }
             long channelId = channelIdOf(session);
-            ChatSendResult result = chatService.send(channelId, memberId, sessionId, text);
+            boolean streamer = memberId.equals(session.getAttributes().get("channelOwnerId"));
+            ChatSendResult result = chatService.send(channelId, memberId, sessionId, text, streamer);
             if (result == ChatSendResult.LOGIN_REQUIRED) {
                 sendError(session, "LOGIN_REQUIRED", "로그인이 필요합니다");
             } else if (result == ChatSendResult.BROADCAST_ENDED) {

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
 import tip from '../styles/tooltip.module.css'
+import ChatAuthor from './ChatAuthor.tsx'
 import styles from './ChatPanel.module.css'
 import { CoinIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import { useChat } from './useChat.ts'
@@ -54,7 +55,7 @@ function ChatPanel({ channelId, onClose }: ChatPanelProps) {
         {chat.messages.map((item, index) =>
           item.type === 'CHAT' ? (
             <p className={styles.message} key={String(item.sentAt ?? index) + '-' + index}>
-              {item.nickname && <span className={styles.nickname}>{item.nickname}</span>}
+              {item.nickname && <ChatAuthor nickname={item.nickname} badge={item.badge} />}
               <span>{item.text}</span>
             </p>
           ) : (

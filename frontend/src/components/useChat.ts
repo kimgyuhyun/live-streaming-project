@@ -4,7 +4,7 @@ export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
   nickname?: string
   text?: string
-  badge: null
+  badge: 'STREAMER' | null
   sentAt?: number
   code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE'
   message?: string
@@ -37,7 +37,7 @@ export function useChat(channelId: number): {
               type: 'CHAT',
               nickname: received.nickname,
               text: received.text,
-              badge: null,
+              badge: received.badge === 'STREAMER' ? 'STREAMER' : null,
               sentAt: received.sentAt,
             }
           : {

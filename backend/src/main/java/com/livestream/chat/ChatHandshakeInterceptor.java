@@ -1,5 +1,6 @@
 package com.livestream.chat;
 
+import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
 import java.net.URI;
 import java.security.Principal;
@@ -35,13 +36,15 @@ class ChatHandshakeInterceptor implements HandshakeInterceptor {
             return false;
         }
 
-        Optional<Long> channelId = channelIdFrom(request.getURI());
-        if (channelId.isEmpty() || channelMapper.findById(channelId.get()).isEmpty()) {
+        Optional<Channel> channel = channelIdFrom(request.getURI()).flatMap(channelMapper::findById);
+        if (channel.isEmpty()) {
             response.setStatusCode(HttpStatus.NOT_FOUND);
             return false;
         }
 
-        attributes.put("channelId", channelId.get());
+        Channel room = channel.get();
+        attributes.put("channelId", room.getId());
+        attributes.put("channelOwnerId", room.getMemberId());
         Principal principal = request.getPrincipal();
         if (principal != null) {
             attributes.put("memberId", Long.parseLong(principal.getName()));
