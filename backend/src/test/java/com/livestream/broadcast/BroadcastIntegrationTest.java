@@ -32,6 +32,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -63,6 +64,9 @@ class BroadcastIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private StringRedisTemplate redis;
 
     // 테스트 설정(src/test/resources/config/application.yml)의 내부 비밀번호
     @Value("${app.mediamtx.api-password}")
@@ -123,6 +127,63 @@ class BroadcastIntegrationTest {
     @Nested
     @DisplayName("BroadcastIntegration")
     class Integration {
+
+        @Test
+        @DisplayName("should set the live chat key when the broadcast starts")
+        void setsLiveChatKeyWhenStarting() throws Exception {
+            long channelId = newChannel();
+
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+
+            assertThat(redis.hasKey("chat:live:" + channelId)).isTrue();
+        }
+
+        @Test
+        @DisplayName("should restore the live chat key when the broadcast is already running")
+        void restoresLiveChatKeyForExistingBroadcast() throws Exception {
+            long channelId = newChannel();
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+            redis.delete("chat:live:" + channelId);
+
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+
+            assertThat(redis.hasKey("chat:live:" + channelId)).isTrue();
+        }
+
+        @Test
+        @DisplayName("should remove the live chat key when no live broadcast exists in the database")
+        void removesStaleLiveChatKeyDuringReconcile() throws Exception {
+            long channelId = newChannel();
+            redis.opsForValue().set("chat:live:" + channelId, "true");
+
+            reconcileWith("");
+
+            assertThat(redis.hasKey("chat:live:" + channelId)).isFalse();
+        }
+
+        @Test
+        @DisplayName("should set the live chat key when a live broadcast exists in the database")
+        void restoresMissingLiveChatKeyDuringReconcile() throws Exception {
+            long channelId = newChannel();
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+            redis.delete("chat:live:" + channelId);
+
+            reconcileWith(availablePath("live/" + channelId));
+
+            assertThat(redis.hasKey("chat:live:" + channelId)).isTrue();
+        }
+
+        @Test
+        @DisplayName("should remove the live chat key when the unavailable hook ends the broadcast")
+        void removesLiveChatKeyWhenEnding() throws Exception {
+            long channelId = newChannel();
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+            redis.opsForValue().set("chat:live:" + channelId, "true");
+
+            hook("unavailable", "live/" + channelId).andExpect(status().isNoContent());
+
+            assertThat(redis.hasKey("chat:live:" + channelId)).isFalse();
+        }
 
         @Test
         @DisplayName("should create a live broadcast with a start time and show the channel as live when the available notice for live and the channel id arrives")

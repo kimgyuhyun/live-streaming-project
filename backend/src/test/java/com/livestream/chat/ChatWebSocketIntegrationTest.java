@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.broadcast.BroadcastService;
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.InputStreamReader;
@@ -62,6 +63,9 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private ChatService firstChatService;
+
+    @Autowired
+    private BroadcastService broadcastService;
 
     @Autowired
     private StringRedisTemplate redis;
@@ -123,6 +127,11 @@ class ChatWebSocketIntegrationTest {
         jdbcTemplate.update("INSERT INTO member (email, password_hash, nickname, role) VALUES (?, 'x', ?, 'MEMBER')",
                 email, nickname);
         return jdbcTemplate.queryForObject("SELECT id FROM member WHERE email = ?", Long.class, email);
+    }
+
+    private long newChannelIdFor(long memberId) {
+        jdbcTemplate.update("INSERT INTO channel (member_id, name) VALUES (?, '테스트 채널')", memberId);
+        return jdbcTemplate.queryForObject("SELECT id FROM channel WHERE member_id = ?", Long.class, memberId);
     }
 
     private String nickname(long memberId) {
@@ -214,6 +223,56 @@ class ChatWebSocketIntegrationTest {
     @Nested
     @DisplayName("ChatService.send")
     class Send {
+
+        @Test
+        @DisplayName("should send BROADCAST_ENDED only to the sender when the channel is offline")
+        void rejectsOfflineSend() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            SessionCapture other = open(secondHandler, channelId, null);
+
+            send(firstHandler, sender.session(), "안녕");
+
+            JsonNode error = takeMessage(sender);
+            assertThat(List.of(error.path("type").asText(), error.path("code").asText(), error.path("message").asText()))
+                    .containsExactly("ERROR", "BROADCAST_ENDED", "방송이 종료되었습니다");
+            assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should keep the connection open when a send is rejected after the end hook")
+        void rejectsAfterEndHookWithoutClosing() throws Exception {
+            long ownerId = newMemberId();
+            long channelId = newChannelIdFor(ownerId);
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            broadcastService.onAvailable("live/" + channelId);
+
+            broadcastService.onUnavailable("live/" + channelId);
+            send(firstHandler, sender.session(), "안녕");
+
+            JsonNode error = takeMessage(sender);
+            assertThat(error.path("code").asText()).isEqualTo("BROADCAST_ENDED");
+            assertThat(sender.session().isOpen()).isTrue();
+        }
+
+        @Test
+        @DisplayName("should publish on the same connection after the start hook follows an end hook")
+        void resumesSameConnectionAfterRestart() throws Exception {
+            long ownerId = newMemberId();
+            long channelId = newChannelIdFor(ownerId);
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            broadcastService.onAvailable("live/" + channelId);
+            broadcastService.onUnavailable("live/" + channelId);
+            send(firstHandler, sender.session(), "종료 중");
+            JsonNode error = takeMessage(sender);
+            assertThat(error.path("code").asText()).isEqualTo("BROADCAST_ENDED");
+
+            broadcastService.onAvailable("live/" + channelId);
+            send(firstHandler, sender.session(), "다시 시작");
+
+            assertThat(takeMessage(sender).get("text").asText()).isEqualTo("다시 시작");
+            assertThat(sender.session().isOpen()).isTrue();
+        }
 
         @Test
         @DisplayName("should publish a member message with the member nickname and null badge when connected clients are on both Spring instances")
