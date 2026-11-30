@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.donation.PointMapper">
+
+    <select id="findHoldBalance" resultType="long">
+        SELECT balance FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
+    </select>
+
+    <!-- 이미 있으면 아무것도 하지 않는다(영향 행 0). 같은 회원의 첫 충전이 동시에 오면
+         늦은 쪽이 유니크 키에 걸린다(PointService가 "이미 있음"으로 친다) -->
+    <insert id="createHoldAccountIfAbsent">
+        MERGE INTO point_account a
+        USING (SELECT #{memberId} AS member_id FROM dual) s
+        ON (a.member_id = s.member_id AND a.type = 'HOLD')
+        WHEN NOT MATCHED THEN
+            INSERT (member_id, type, balance) VALUES (s.member_id, 'HOLD', 0)
+    </insert>
+
+    <!-- 상한 판정을 WHERE에 둔다(PRD D1). 읽고 Java에서 확인해 덮어쓰면 동시 충전이 서로를 지운다(issue-72.md 재현 기록).
+         같은 계정의 동시 충전은 행 잠금으로 줄을 서고, 줄 선 쪽은 앞선 커밋 뒤의 잔액으로 다시 판정한다.
+         새 잔액과 계정 id는 RETURNING으로 받는다(다시 읽지 않는다). 0행이면 OUT 둘이 NULL로 남는다.
+         timeout: 행 잠금 대기를 3초에서 끊는다(Oracle에는 세션 단위 잠금 대기 설정이 없다) -->
+    <update id="addToHold" statementType="CALLABLE" timeout="3">
+        <bind name="holdMax" value="@com.livestream.donation.PointService@HOLD_MAX"/>
+        BEGIN
+            UPDATE point_account
+            SET balance = balance + #{amount}
+            WHERE member_id = #{memberId} AND type = 'HOLD'
+              AND balance + #{amount} &lt;= #{holdMax}
+            RETURNING id, balance INTO #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long},
+                                       #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long};
+        END;
+    </update>
+
+    <select id="nextTransferId" resultType="long">
+        SELECT point_transfer_seq.NEXTVAL FROM dual
+    </select>
+
+    <insert id="insertLedger">
+        INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after)
+        VALUES (#{accountId}, #{transferId}, #{kind}, #{amount}, #{balanceAfter})
+    </insert>
+</mapper>

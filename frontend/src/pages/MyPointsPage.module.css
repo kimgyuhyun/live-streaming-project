@@ -118,6 +118,13 @@
   background: var(--color-primary-hover);
 }
 
+/* 보유 포인트를 읽기 전·읽지 못했을 때. 충전 팝업의 충전하기 버튼과 같은 모양 */
+.primaryButton:disabled {
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
 /* 탭 */
 .tabs {
   display: flex;
