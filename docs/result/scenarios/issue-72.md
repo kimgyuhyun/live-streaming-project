@@ -221,6 +221,15 @@ type Props = { balance: number; onClose: () => void; onCharged: (balance: number
 
 방어 후(커밋 `fix: guard the point charge limit with a conditional update`): `UPDATE point_account SET balance = balance + :amount WHERE member_id = :m AND type = 'HOLD' AND balance + :amount <= 1000000 RETURNING id, balance INTO ...`(PL/SQL 블록, MyBatis `CALLABLE`, `timeout="3"`). 0행이면 `POINT_BALANCE_LIMIT`. 임시 매퍼 메서드는 지웠다. 같은 테스트를 두 번 돌려 위 표의 "방어 후" 칸을 얻었다. 이 커밋에서 `PointServiceTest`·`PointControllerTest`·`PointIntegrationTest` 30개 중 실패는 `CHECK` 두 개뿐(V11 전).
 
+**`CHECK` 마이그레이션** — 재현을 마친 뒤 `V11__add_point_account_balance_checks.sql`로 따로 넣었다(V10은 고치지 않았다). `balance >= 0`, `type <> 'HOLD' OR balance <= 1000000`. 넣은 뒤 `PointIntegrationTest` 17개 전부 통과(`CHECK` 두 개 포함).
+
+**구현 없이 통과했던 테스트의 변이 확인** (확인 뒤 되돌렸다)
+
+| 변이 | 실패한 테스트 |
+| --- | --- |
+| `SecurityConfig`에 `/api/me/points/**` `permitAll()` | `PointIntegration` 401 두 개 |
+| `GlobalExceptionHandler`의 `HttpMessageNotReadableException` 처리(`@ExceptionHandler`)를 뗌 | `PointController — should return 400 with code INVALID_INPUT when the amount is not a number` |
+
 ---
 
 ## AC 대조
