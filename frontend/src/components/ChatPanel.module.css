@@ -87,13 +87,22 @@
   font-weight: 600;
 }
 
-.streamerBadge {
+.streamerBadge,
+.botBadge {
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
-  background: var(--color-primary);
-  color: var(--color-primary-text);
   font-size: var(--font-size-xs);
   font-weight: 600;
+}
+
+.streamerBadge {
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
+.botBadge {
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
 }
 
 .loginPrompt {

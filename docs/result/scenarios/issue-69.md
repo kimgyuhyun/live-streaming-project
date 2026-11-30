@@ -2,6 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/69
 > PRD: `docs/result/prd/chat.md`
+> 담당: chat
 > 상태: 시나리오 승인
 
 ## 시그니처
@@ -29,18 +30,18 @@ interface ChannelMapper {
 
 ### 정상
 
-- [ ] [정상] `DemoChatBot.run` — should deliver a listed bot message with the bot nickname and badge to the live demo chat connection
-- [ ] [정상] `ChatPanel` — should show the bot badge beside only the bot nickname in a mixed chat list
+- [x] [정상] `DemoChatBot.run` — should deliver a listed bot message with the bot nickname and badge to the live demo chat connection
+- [x] [정상] `ChatPanel` — should show the bot badge beside only the bot nickname in a mixed chat list
 
 ### 경계
 
-- [ ] [경계] `DemoChatBot.run` — should deliver exactly one bot message to each live demo room when two servers run concurrently
-- [ ] [경계] `DemoChatBot.run` — should deliver a bot message again when the next round starts after the lock expires
+- [x] [경계] `DemoChatBot.run` — should deliver exactly one bot message to each live demo room when two servers run concurrently
+- [x] [경계] `DemoChatBot.run` — should deliver a bot message again when the next round starts after the lock expires
 
 ### 예외
 
-- [ ] [예외] `DemoChatBot.run` — should skip a non-demo channel that is live
-- [ ] [예외] `DemoChatBot.run` — should skip a demo channel that is offline
+- [x] [예외] `DemoChatBot.run` — should skip a non-demo channel that is live
+- [x] [예외] `DemoChatBot.run` — should skip a demo channel that is offline
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -60,7 +61,7 @@ interface ChannelMapper {
 
 ## Red 기록
 
-- Oracle과 Redis를 띄우는 통합 테스트는 전체 스위트에서 한 번에 실행했다. 새 백엔드 테스트 5개는 `DemoChatBot.run()`의 `UnsupportedOperationException("not implemented")`으로 실패했다.
+- Oracle과 Redis를 띄우는 통합 테스트는 전체 스위트에서 한 번에 실행했다. 새 백엔드 테스트 5개는 `DemoChatBot.run()`의 `UnsupportedOperationException("not implemented")`으로 실패했고 기존 619개는 통과했다.
 - 프런트 테스트 1개는 메시지에 `봇` 요소가 없어 실패했다. 기존 테스트 191개는 통과했다.
 - 시나리오 대조에서 테스트 이름 6개가 일치했다.
 
@@ -75,3 +76,9 @@ interface ChannelMapper {
 ### Red에서 고친 테스트
 
 없음
+
+## 중복 발행 재현
+
+`gradlew test --tests '*ChatWebSocketIntegrationTest*BotRound.sendsOncePerRoom'`에서 실제 Redis를 공유하는 서버 두 대가 동시에 한 회차를 실행했다. 잠금 추가 전 두 데모 채팅방은 각각 2건을 받았다. 테스트는 기대 `[1, 1]`, 실제 `[2, 2]`로 실패했다.
+
+같은 테스트는 `SET NX`와 4초 만료를 적용한 뒤 두 방의 건수 `[1, 1]`로 통과했다. Redis 잠금이 만료된 뒤 다음 회차에서도 다시 발행했다.

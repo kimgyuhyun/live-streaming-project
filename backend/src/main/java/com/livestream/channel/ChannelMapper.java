@@ -1,5 +1,6 @@
 package com.livestream.channel;
 
+import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -24,6 +25,8 @@ public interface ChannelMapper {
 
     // channel.demo = 1. 이미 1이어도 그대로(#14)
     void markDemo(long id);
+
+    List<Long> findDemoChannelIds();
 
     // follower_count = follower_count + 1 / - 1. 읽고 더해 쓰지 않는다(#37)
     void increaseFollowerCount(long id);
