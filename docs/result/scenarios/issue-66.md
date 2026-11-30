@@ -78,3 +78,24 @@ void handleTextMessage(WebSocketSession session, TextMessage message);
 10초 만료와 거부 메시지의 미기록은 #66 본문에 명시된 동작이므로 각각 확인한다. 방어 적용 전 실측과 해당 수치의 PR 기재는 승인된 범위에서 제외했다.
 
 **커버리지:** AC 7개 / 시나리오 10개 / 미커버 0개 / 방어 적용 후에만 실행하는 시나리오 1개
+
+## Red 기록
+
+- 범위를 격리한 핸들러 테스트는 서비스가 `RATE_LIMITED`를 반환할 때 발신자에게 오류 프레임이 가는지 확인했다. `WantedButNotInvoked`로 실패했다. 발신자 `sendMessage` 호출이 없었다.
+- 백엔드 전체 테스트 666개 중 664개가 통과했다. 실패한 두 테스트는 위 핸들러 테스트와 기존 `NginxChannelCacheTest`의 만료 케이스다. 캐시 테스트는 Spring 호출 2회를 기대했고 실제로는 1회였다.
+- 캐시 만료와 첫 5개 정상 전달만 골라 다시 실행한 결과 2개 모두 통과했다.
+- 시나리오 대조는 10개 중 3개와 일치했다. Redis 제한 동작을 검증하는 나머지 7개는 방어 적용 후로 넘겼다. 테스트에만 있는 이름과 중복 개수 불일치는 0개다.
+- 프런트 전체 테스트 226개와 TypeScript 빌드 검사가 통과했다.
+
+### 기존 구현으로 통과
+
+- `should show the rate limit message in the sending connection's chat list and keep the input enabled` — `frontend/src/components/ChatPanel.test.tsx:185`
+- `should deliver the first five messages sent within four seconds` — `backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java:606`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음

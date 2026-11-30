@@ -181,4 +181,18 @@ describe('ChatPanel', () => {
     expect(within(botRow).getByText('봇').previousElementSibling).toBe(within(botRow).getByText('채팅봇'))
     expect(within(viewerRow).queryByText('봇')).toBeNull()
   })
+
+  it("should show the rate limit message in the sending connection's chat list and keep the input enabled", async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+    const input = await screen.findByRole('textbox', { name: '채팅 입력' })
+    const socket = FakeWebSocket.instances[0]!
+
+    act(() => socket.receive({ type: 'ERROR', code: 'RATE_LIMITED', message: '잠시 후 다시 보내 주세요', badge: null }))
+
+    const chat = within(screen.getByRole('complementary', { name: '채팅' }))
+    expect(chat.getByRole('status').textContent).toBe('잠시 후 다시 보내 주세요')
+    expect(chat.getByRole('textbox', { name: '채팅 입력' })).toBe(input)
+    expect(input).toHaveProperty('disabled', false)
+  })
 })

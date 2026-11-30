@@ -6,7 +6,7 @@ export interface ChatMessage {
   text?: string
   badge: 'STREAMER' | 'BOT' | null
   sentAt?: number
-  code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE'
+  code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE' | 'RATE_LIMITED'
   message?: string
 }
 

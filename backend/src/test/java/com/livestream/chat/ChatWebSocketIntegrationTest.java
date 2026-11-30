@@ -599,6 +599,34 @@ class ChatWebSocketIntegrationTest {
     }
 
     @Nested
+    @DisplayName("ChatWebSocketHandler.handleTextMessage")
+    class HandleTextMessage {
+
+        @Test
+        @DisplayName("should deliver the first five messages sent within four seconds")
+        void deliversFirstFiveMessages() throws Exception {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            SessionCapture sender = open(firstHandler, channelId, memberId);
+            SessionCapture observer = open(firstHandler, channelId, null);
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+            List<String> messages = List.of("하나", "둘", "셋", "넷", "다섯");
+
+            long started = System.nanoTime();
+            for (String message : messages) {
+                send(firstHandler, sender.session(), message);
+            }
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThanOrEqualTo(Duration.ofSeconds(4));
+
+            List<String> delivered = new ArrayList<>();
+            for (int i = 0; i < messages.size(); i++) {
+                delivered.add(takeMessage(observer).path("text").asText());
+            }
+            assertThat(delivered).containsExactlyInAnyOrderElementsOf(messages);
+        }
+    }
+
+    @Nested
     @DisplayName("DemoChatBot.run")
     class BotRound {
 
