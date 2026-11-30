@@ -163,3 +163,16 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 ### Refactor 점검
 
 `main...HEAD`의 구현 파일(ChatHandshakeInterceptor, ChatService, ChatSendResult, ChatWebSocketHandler, MemberService, useChat, ChatPanel)을 중복·이름·책임·복잡도·컨벤션 기준으로 확인했다. 안전망 테스트가 있고 새 코드의 책임이 분리되어 있어 동작을 바꾸지 않는 추가 리팩토링 대상은 없었다. 구현 파일은 수정하지 않았다. Green에서 백엔드 전체 테스트 616개와 프론트 전체 188개가 통과한 것을 기준·종료 상태로 확인했다.
+
+## Red 기록
+
+> 새 하네스 규칙 적용에 맞춰 Red 이후에 보충한 기록이다. 기존 구현으로 통과하는 시나리오는 Red 전에 선언되지 않았다.
+
+### 기존 구현으로 통과
+- `should load and cache the database nickname when the nickname cache is missing` — `backend/src/main/java/com/livestream/chat/ChatService.java:32-36` (#63)
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- `should deliver the changed nickname on the next message through the same connection` — 원인: 이전 닉네임 캐시를 준비하기 전에 호출함 / 고친 것: 준비 순서 / `main` 구현에서는 이전 닉네임이 전달되어 실패하고 #65 구현에서는 통과함.
