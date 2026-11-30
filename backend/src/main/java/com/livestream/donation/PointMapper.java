@@ -16,6 +16,12 @@ public interface PointMapper {
     // 보유 포인트에 더한다. 상한을 넘으면 0행이라 accountId·balance가 null로 남는다
     void addToHold(HoldChange change);
 
+    // [방어 전 — defect-repro 재현용, 방어를 넣으면 지운다]
+    long findHoldAccountId(@Param("memberId") long memberId);
+
+    // [방어 전 — defect-repro 재현용, 방어를 넣으면 지운다]
+    void setHoldBalance(@Param("accountId") long accountId, @Param("balance") long balance);
+
     long nextTransferId();
 
     void insertLedger(@Param("accountId") long accountId, @Param("transferId") long transferId,

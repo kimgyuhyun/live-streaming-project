@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.donation.PointMapper">
+
+    <select id="findHoldBalance" resultType="long">
+        SELECT balance FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
+    </select>
+
+    <!-- 이미 있으면 아무것도 하지 않는다(영향 행 0). 같은 회원의 첫 충전이 동시에 오면
+         늦은 쪽이 유니크 키에 걸린다(PointService가 "이미 있음"으로 친다) -->
+    <insert id="createHoldAccountIfAbsent">
+        MERGE INTO point_account a
+        USING (SELECT #{memberId} AS member_id FROM dual) s
+        ON (a.member_id = s.member_id AND a.type = 'HOLD')
+        WHEN NOT MATCHED THEN
+            INSERT (member_id, type, balance) VALUES (s.member_id, 'HOLD', 0)
+    </insert>
+
+    <!-- [방어 전 — defect-repro 재현용, 방어를 넣으면 지운다] 계정 id를 읽는다 -->
+    <select id="findHoldAccountId" resultType="long">
+        SELECT id FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
+    </select>
+
+    <!-- [방어 전 — defect-repro 재현용, 방어를 넣으면 지운다] Java가 계산한 새 잔액으로 덮어쓴다 -->
+    <update id="setHoldBalance">
+        UPDATE point_account SET balance = #{balance} WHERE id = #{accountId}
+    </update>
+
+    <select id="nextTransferId" resultType="long">
+        SELECT point_transfer_seq.NEXTVAL FROM dual
+    </select>
+
+    <insert id="insertLedger">
+        INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after)
+        VALUES (#{accountId}, #{transferId}, #{kind}, #{amount}, #{balanceAfter})
+    </insert>
+</mapper>

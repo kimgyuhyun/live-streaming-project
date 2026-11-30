@@ -196,6 +196,28 @@ type Props = { balance: number; onClose: () => void; onCharged: (balance: number
 - **구현 없이 통과한 3개**
   - `PointIntegration — should return 401 when a visitor who is not logged in reads points` / `… charges points`: `SecurityConfig`의 `anyRequest().authenticated()`가 이미 막는다.
   - `PointController — should return 400 with code INVALID_INPUT when the amount is not a number`: 기존 `GlobalExceptionHandler`의 `HttpMessageNotReadableException` 처리가 이미 400 `INVALID_INPUT`을 준다.
+  - 사용자 판단(2026-11-30): 그대로 두고 Green에서 변이로 확인한다.
+
+### Green 기록
+
+**동시 충전 상한 재현 (defect-repro, 사양 재현 기준 2)** — Testcontainers Oracle(`gvenzl/oracle-free:23.26.4-slim-faststart`), 한 JVM, 스레드 10개가 `CountDownLatch`로 동시에 출발해 각자 `PointService.charge(회원, 10,000)`를 부르고 각자 커밋(테스트 트랜잭션 없음), 커넥션 풀 기본(10). 시작 보유 990,000은 서비스 충전 10번(100,000 × 9 + 90,000)으로 만들어 원장 합 = 보유에서 출발한다.
+
+방어 전 구현(커밋 `feat: charge points with read-then-set balance before the limit defense`): 잔액을 읽고 Java에서 `잔액 + 금액 <= 1,000,000`을 확인한 뒤 `UPDATE point_account SET balance = :new`(임시 매퍼 `findHoldAccountId`·`setHoldBalance`).
+
+| 항목 | 방어 전 (1회차 / 2회차) | 방어 후 |
+| --- | --- | --- |
+| 동시 요청 | 10 | 10 |
+| 성공 | **10 / 10** | |
+| `POINT_BALANCE_LIMIT` | 0 / 0 | |
+| 그 밖의 실패 | 0 / 0 | |
+| 최종 보유 | 1,000,000 / 1,000,000 | |
+| 원장 합 | **1,090,000 / 1,090,000** | |
+| 원장 줄 | 20 / 20 (준비 10 + 동시 10) | |
+| 보유와 원장 합의 차이 | **90,000 / 90,000** | |
+| 동시 구간 시간 | 55ms / 46ms | |
+
+- 10건 모두 990,000을 읽고 "넘지 않는다"고 판단해 1,000,000으로 덮어썼다. 보유는 상한을 넘지 않았지만 **9건(90,000)의 충전이 원장에만 있고 보유에는 없다**(잃어버린 갱신). 회원은 성공 응답 10개를 받았다.
+- 이 상태에서 실패한 테스트: 동시성 두 개(위 수치), `CHECK` 두 개(V11 전). `PointServiceTest`의 `charge` 묶음은 방어 후 매퍼 메서드(`addToHold`)를 전제로 써서 이 커밋에서는 실패한다(방어 커밋에서 통과).
 
 ---
 
