@@ -21,11 +21,12 @@
          새 잔액과 계정 id는 RETURNING으로 받는다(다시 읽지 않는다). 0행이면 OUT 둘이 NULL로 남는다.
          timeout: 행 잠금 대기를 3초에서 끊는다(Oracle에는 세션 단위 잠금 대기 설정이 없다) -->
     <update id="addToHold" statementType="CALLABLE" timeout="3">
+        <bind name="holdMax" value="@com.livestream.donation.PointService@HOLD_MAX"/>
         BEGIN
             UPDATE point_account
             SET balance = balance + #{amount}
             WHERE member_id = #{memberId} AND type = 'HOLD'
-              AND balance + #{amount} &lt;= 1000000
+              AND balance + #{amount} &lt;= #{holdMax}
             RETURNING id, balance INTO #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long},
                                        #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long};
         END;
