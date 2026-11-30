@@ -57,3 +57,21 @@ type StudioChatProps = { channelId: number; settings: ChatSettings }
 | 5. 스트리머 표시는 `STREAMER` 메시지의 닉네임 옆에만 보인다 | 테스트 | 배지가 있는 메시지와 일반 메시지를 함께 전달하고, 표시가 있는 행에서 닉네임 옆에 뜨는지와 일반 메시지 행에서는 표시가 없는지 확인한다. |
 
 **커버리지** AC 5개 / 시나리오 6개 / 미커버 0개 / 테스트 아닌 확인 0개
+
+## Red 기록
+
+- 백엔드 채팅 테스트는 23개 중 2개가 실패했다. 연결 속성에 채널 주인 ID가 없었고, 주인의 메시지를 받은 세 연결에서 `STREAMER`를 기대했으나 모두 `null`이었다.
+- 프론트엔드 전체 테스트는 191개 중 3개가 실패했다. 채널 채팅에 스트리머 표시가 없었고, 스튜디오에는 수신한 메시지와 채팅 입력란이 없었다.
+- 통합 테스트는 컨테이너 기동 비용을 줄이기 위해 파일 단위로 실행했다. 시나리오와 추가 테스트 이름이 6개씩 일치했다.
+
+### 기존 구현으로 통과
+
+- `should publish a null badge when a streamer sends a message in another channel` — `backend/src/main/java/com/livestream/chat/ChatService.java:23`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음

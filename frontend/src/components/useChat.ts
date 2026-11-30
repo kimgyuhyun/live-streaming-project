@@ -4,7 +4,7 @@ export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
   nickname?: string
   text?: string
-  badge: null
+  badge: 'STREAMER' | null
   sentAt?: number
   code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE'
   message?: string

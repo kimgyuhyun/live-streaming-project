@@ -23,6 +23,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,11 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.ServletServerHttpRequest;
+import org.springframework.http.server.ServletServerHttpResponse;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpSession;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.oracle.OracleContainer;
@@ -74,6 +80,9 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private ChatWebSocketHandler firstHandler;
+
+    @Autowired
+    private ChatHandshakeInterceptor firstHandshake;
 
     @Autowired
     private ChatService firstChatService;
@@ -238,6 +247,28 @@ class ChatWebSocketIntegrationTest {
         handler.handleTextMessage(session, new TextMessage(OBJECT_MAPPER.writeValueAsString(Map.of("text", text))));
     }
 
+    private SessionCapture openThroughHandshake(ChatWebSocketHandler handler, long channelId, Long memberId)
+            throws Exception {
+        ChatHandshakeInterceptor handshake = handler == firstHandler
+                ? firstHandshake : secondContext.getBean(ChatHandshakeInterceptor.class);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/ws/chat");
+        request.setQueryString("channelId=" + channelId);
+        request.addHeader("Origin", "http://localhost:8000");
+        if (memberId != null) {
+            request.setUserPrincipal(() -> memberId.toString());
+            request.setSession(new MockHttpSession(null, createActiveSession()));
+        }
+        Map<String, Object> attributes = new HashMap<>();
+        assertThat(handshake.beforeHandshake(new ServletServerHttpRequest(request),
+                new ServletServerHttpResponse(new MockHttpServletResponse()), handler, attributes)).isTrue();
+
+        SessionCapture capture = session(handler, channelId, null);
+        when(capture.session().getAttributes()).thenReturn(attributes);
+        handler.afterConnectionEstablished(capture.session());
+        openedSessions.add(capture);
+        return capture;
+    }
+
     private JsonNode takeMessage(SessionCapture capture) throws Exception {
         String payload = capture.received().poll(5, TimeUnit.SECONDS);
         assertThat(payload).as("WebSocket message").isNotNull();
@@ -296,6 +327,37 @@ class ChatWebSocketIntegrationTest {
     @Nested
     @DisplayName("ChatService.send")
     class Send {
+
+        @Test
+        @DisplayName("should broadcast the streamer badge to all room connections when the channel owner sends a message")
+        void publishesStreamerBadgeToRoom() throws Exception {
+            long ownerId = newMemberId();
+            long channelId = newChannelIdFor(ownerId);
+            broadcastService.onAvailable("live/" + channelId);
+            SessionCapture owner = openThroughHandshake(firstHandler, channelId, ownerId);
+            SessionCapture viewer = openThroughHandshake(firstHandler, channelId, newMemberId());
+            SessionCapture remoteViewer = openThroughHandshake(secondHandler, channelId, null);
+
+            send(firstHandler, owner.session(), "방송 시작");
+
+            assertThat(List.of(takeMessage(owner), takeMessage(viewer), takeMessage(remoteViewer)))
+                    .extracting(message -> message.path("badge").asText())
+                    .containsExactly("STREAMER", "STREAMER", "STREAMER");
+        }
+
+        @Test
+        @DisplayName("should publish a null badge when a streamer sends a message in another channel")
+        void publishesNullBadgeInAnotherChannel() throws Exception {
+            long visitingStreamer = newMemberId();
+            newChannelIdFor(visitingStreamer);
+            long channelId = newChannelIdFor(newMemberId());
+            broadcastService.onAvailable("live/" + channelId);
+            SessionCapture sender = openThroughHandshake(firstHandler, channelId, visitingStreamer);
+
+            send(firstHandler, sender.session(), "다른 방송에 인사");
+
+            assertThat(takeMessage(sender).path("badge").isNull()).isTrue();
+        }
 
         @Test
         @DisplayName("should send BROADCAST_ENDED only to the sender when the channel is offline")

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
@@ -121,5 +121,22 @@ describe('ChatPanel', () => {
 
     expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
     expect(screen.getByRole('link', { name: '로그인하고 채팅에 참여하세요' })).not.toBeNull()
+  })
+
+  it('should show the streamer badge beside only the nickname of the marked message in a mixed chat list', () => {
+    fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+    renderPanel()
+    const socket = FakeWebSocket.instances[0]!
+
+    act(() => {
+      socket.receive({ type: 'CHAT', nickname: '하늘', text: '방송 시작', badge: 'STREAMER', sentAt: 1 })
+      socket.receive({ type: 'CHAT', nickname: '시청자', text: '안녕하세요', badge: null, sentAt: 2 })
+    })
+
+    const streamerRow = screen.getByText('방송 시작').closest('p')!
+    const viewerRow = screen.getByText('안녕하세요').closest('p')!
+    const badge = within(streamerRow).getByText('스트리머')
+    expect(badge.previousElementSibling).toBe(within(streamerRow).getByText('하늘'))
+    expect(within(viewerRow).queryByText('스트리머')).toBeNull()
   })
 })
