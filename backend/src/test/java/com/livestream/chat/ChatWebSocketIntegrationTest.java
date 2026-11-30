@@ -155,6 +155,7 @@ class ChatWebSocketIntegrationTest {
     }
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
+        redis.opsForValue().set("chat:live:" + channelId, "true");
         SessionCapture capture = session(handler, channelId, memberId);
         handler.afterConnectionEstablished(capture.session());
         openedSessions.add(capture);
@@ -230,6 +231,7 @@ class ChatWebSocketIntegrationTest {
             long channelId = newChannelId();
             SessionCapture sender = open(firstHandler, channelId, newMemberId());
             SessionCapture other = open(secondHandler, channelId, null);
+            redis.delete("chat:live:" + channelId);
 
             send(firstHandler, sender.session(), "안녕");
 
