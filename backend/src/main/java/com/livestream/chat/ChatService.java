@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 public class ChatService {
 
     private static final String NICKNAME_KEY_PREFIX = "member:nickname:";
+    private static final String LIVE_CHANNEL_KEY_PREFIX = "chat:live:";
 
     private final MemberMapper memberMapper;
     private final StringRedisTemplate redis;
@@ -21,6 +22,10 @@ public class ChatService {
         this.memberMapper = memberMapper;
         this.redis = redis;
         this.objectMapper = objectMapper;
+    }
+
+    public boolean isLive(long channelId) {
+        return Boolean.TRUE.equals(redis.hasKey(LIVE_CHANNEL_KEY_PREFIX + channelId));
     }
 
     public void send(long channelId, Long memberId, String text) {

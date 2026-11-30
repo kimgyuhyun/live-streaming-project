@@ -76,7 +76,12 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
                 return;
             }
-            chatService.send(channelIdOf(session), memberId, text);
+            long channelId = channelIdOf(session);
+            if (!chatService.isLive(channelId)) {
+                sendError(session, "BROADCAST_ENDED", "방송이 종료되었습니다");
+                return;
+            }
+            chatService.send(channelId, memberId, text);
         } catch (JsonProcessingException e) {
             sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
         }

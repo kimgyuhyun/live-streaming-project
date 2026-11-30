@@ -3,19 +3,31 @@ package com.livestream.broadcast;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 // 방송 시작·종료(PRD channel C2). MediaMTX 훅과 1분 대조가 같은 처리 함수(start·end)를 쓰고, 둘 다 멱등이다
 @Service
 public class BroadcastService {
 
+    private static final String CHAT_LIVE_KEY_PREFIX = "chat:live:";
+    private static final String CHAT_LIVE_KEY_PATTERN = CHAT_LIVE_KEY_PREFIX + "*";
+
     private final BroadcastMapper broadcastMapper;
     private final MediaMtxClient mediaMtxClient;
+    private final StringRedisTemplate redis;
 
-    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient) {
+    @Autowired
+    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis) {
         this.broadcastMapper = broadcastMapper;
         this.mediaMtxClient = mediaMtxClient;
+        this.redis = redis;
+    }
+
+    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient) {
+        this(broadcastMapper, mediaMtxClient, null);
     }
 
     // runOnAvailable. live/{채널ID}가 아니면(720/7 등) 아무것도 하지 않는다
@@ -46,6 +58,7 @@ public class BroadcastService {
                 end(channelId);
             }
         }
+        reconcileChatLiveKeys();
     }
 
     // 먼저 조회하지 않고 넣는다. 이미 진행 중이면 uk_broadcast_live_channel 위반 — 서버 2대가 동시에 와도 하나만 남는다
@@ -55,9 +68,34 @@ public class BroadcastService {
         } catch (DuplicateKeyException alreadyLive) {
             // 같은 알림이 두 번 왔거나, 훅과 대조가 겹쳤다
         }
+        if (redis != null) {
+            redis.opsForValue().set(CHAT_LIVE_KEY_PREFIX + channelId, "true");
+        }
     }
 
     private void end(long channelId) {
         broadcastMapper.endLive(channelId);
+        if (redis != null) {
+            redis.delete(CHAT_LIVE_KEY_PREFIX + channelId);
+        }
+    }
+
+    private void reconcileChatLiveKeys() {
+        if (redis == null) {
+            return;
+        }
+        Set<String> liveKeys = new HashSet<>();
+        for (long channelId : broadcastMapper.findLiveChannelIds()) {
+            liveKeys.add(CHAT_LIVE_KEY_PREFIX + channelId);
+            redis.opsForValue().set(CHAT_LIVE_KEY_PREFIX + channelId, "true");
+        }
+        Set<String> existingKeys = redis.keys(CHAT_LIVE_KEY_PATTERN);
+        if (existingKeys != null) {
+            for (String key : existingKeys) {
+                if (!liveKeys.contains(key)) {
+                    redis.delete(key);
+                }
+            }
+        }
     }
 }
