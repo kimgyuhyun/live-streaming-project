@@ -801,3 +801,316 @@ PRD 작은 결정 "측정"을 실행한다. 화면은 없고, 측정 결과가 �
 - [ ] Given 측정, Then 시나리오·도구 버전·대상 커밋·원시 결과가 저장소(`perf/`)에 남고, 기준을 넘으면 원인과 다음 조치를 적는다
 
 PRD: docs/result/prd/chat.md
+
+---
+
+# 이슈 목록 — 후원 (donation)
+
+> 상태: **확정, GitHub 등록 완료** (2026-11-30) — #72~#81, 라벨 `donation`. 모두 #49(후원 묶음 이슈)의 하위 이슈다.
+> 근거: `docs/result/spec-fixed.md` 8절(2026-11-30 확정분 포함), `docs/result/prd/donation.md`(D1~D4)
+> 번호는 GitHub 번호와 같다(#71은 채팅 PR이라 #72부터).
+
+| # | 제목 | 도메인 | 선행 | 크기 | 루프 |
+| --- | --- | --- | --- | --- | --- |
+| 72 | 포인트를 충전하고 내 포인트에서 보유 포인트를 본다 | donation | #2 | 1일 | 승인 |
+| 73 | 방송 중인 채널에 후원하면 보유 포인트가 줄고 스트리머 적립 포인트가 는다 | donation | #72, #12 | 1일 | 승인 |
+| 74 | 같은 충전·후원 요청을 다시 보내도 한 번만 처리된다 | donation | #73 | 1일 | 승인 |
+| 75 | 후원하면 그 방송 채팅에 후원 알림이 뜬다 | donation | #74, #66, #67 | 반나절 | 자율 |
+| 76 | 충전·후원을 너무 자주 하면 잠시 막힌다 | donation | #74 | 반나절 | 자율 |
+| 77 | 내 포인트에서 사용 내역과 충전 내역을 달별로 본다 | donation | #73 | 반나절 | 자율 |
+| 78 | 수익 관리에서 적립 포인트와 받은 후원 내역을 본다 | donation | #73 | 반나절 | 자율 |
+| 79 | 방송하기 화면에서 이번 방송의 후원수를 본다 | donation | #73, #13 | 반나절 | 자율 |
+| 80 | 보유·적립 포인트가 원장과 어긋나면 경보가 남는다 | donation | #74 | 반나절 | 승인 |
+| 81 | 후원 동시성·같은 요청·인기 채널 부하를 서버 2개에서 잰다 | donation | #76, #80 | 1일 | 승인 |
+
+**루프 추천.** 승인 루프(`/harness:tdd-loop`): 잔액·상한(#72·#73), 같은 요청(#74), 원장 정합성(#80), 그리고 측정 조건을 측정 전에 확인받아야 하는 측정(#81). 단계마다 사람이 시나리오·방어 전 수치·리팩토링 대상을 보고 승인한다. 자율 루프(`/harness:tdd-auto-loop`): 돈 규칙을 새로 만들지 않고 이미 정한 경로(채팅 전달, Redis 횟수 세기, 조회)를 잇는 #75~#79.
+
+**수직 슬라이스 예외.** #80과 #81은 화면이 없다. #80은 통합 테스트 결과가, #81은 측정 결과가 데모다(#42·#70과 같은 방식).
+
+**대비책 이슈는 아직 없다.** #81에서 사양 기준을 넘으면 PRD D4의 대비책 B(적립 슬롯 나누기) 이슈를 그때 연다.
+
+---
+
+## #72 포인트를 충전하고 내 포인트에서 보유 포인트를 본다
+
+내 포인트의 보유 포인트(지금 0 고정)와 충전 팝업(지금 "준비 중")을 실제로 동작하게 한다. 계정·원장 테이블이 여기서 생긴다. 1일 — 테이블·충전·화면 중 하나라도 빠지면 보여 줄 동작이 없고, 동시 충전 상한 재현이 이 이슈의 핵심이라 나누지 않는다. **승인 루프.**
+
+**선행**: #2
+
+## 이 이슈에서 정한 것
+
+- 새 마이그레이션: `point_account`(`member_id`, `type` `HOLD`/`EARN`, `balance NUMBER(19)`, `(member_id, type)` 유니크), `point_ledger`(`account_id`, `transfer_id`, `kind`, `amount`, `balance_after`, `created_at`), 시퀀스 `point_transfer_seq`(PRD D3). `CHECK` 제약은 재현을 마친 뒤 **다음 번호 마이그레이션**으로 따로 넣는다(적용된 파일은 고치지 않는다)
+- `GET /api/me/points` → `{balance}`. 계정 행이 없으면 0
+- `POST /api/me/points/charges` `{amount}` → 201 `{amount, balance}`. 1,000~100,000, 1,000 단위가 아니면 `INVALID_INPUT`. `HOLD`를 `MERGE`로 만든 뒤 `UPDATE ... SET balance = balance + :amount WHERE ... AND balance + :amount <= 1000000 RETURNING balance`, 0행이면 409 `POINT_BALANCE_LIMIT`. 원장 `CHARGE` 한 줄(`balance_after`)을 같은 트랜잭션에(PRD D1). UPDATE에 `timeout="3"`
+- `Idempotency-Key`는 #74에서 붙인다. 이 이슈만 머지된 동안 충전 두 번 누르면 두 번 들어간다
+- 화면: 내 포인트가 보유 포인트를 읽는다. 충전 팝업의 충전하기가 API를 부르고, 성공하면 팝업을 닫고 보유 포인트를 고친다. 실패 문구는 사양 8절 표. 누르는 동안 버튼을 막는다
+- `defect-repro`: 방어 전(읽고 Java에서 상한을 확인해 `SET balance = :new`)으로 사양 재현 기준 2를 먼저 돌려 수치를 PR 본문 표에 남긴다
+
+## Acceptance Criteria
+- [ ] Given 계정 행이 없는 회원, When 보유 포인트를 읽으면, Then `{balance: 0}`이다
+- [ ] Given 보유 0인 회원, When 1,000을 충전하면, Then 201 `{amount: 1000, balance: 1000}`이고 원장에 `CHARGE` +1,000, `balance_after` 1,000 한 줄이 생긴다
+- [ ] Given 회원, When 999·1,500·100,001을 충전하면, Then 각각 400 `INVALID_INPUT`이고 보유 포인트와 원장이 그대로다. 100,000은 성공한다
+- [ ] Given 보유 995,000, When 10,000을 충전하면, Then 409 `POINT_BALANCE_LIMIT`이고 보유 995,000 그대로다. 5,000을 충전하면 보유 1,000,000이 된다
+- [ ] Given 비로그인, When 충전하거나 보유 포인트를 읽으면, Then 401이다
+- [ ] Given 방어 전 코드, 보유 990,000, When 10,000 충전 10건을 동시에 보내면(스레드 10, 동시 출발), Then 성공 수·최종 보유·원장 합이 기록되고 PR 본문 "방어 전" 칸에 남는다(1,000,000을 넘거나 원장 합과 보유가 어긋나는 것을 본다)
+- [ ] Given 방어 후 코드, 같은 조건, Then 성공 정확히 1건, 나머지 9건은 `POINT_BALANCE_LIMIT`, 보유 1,000,000, 원장 합 = 보유다
+- [ ] Given `CHECK` 마이그레이션 뒤, When SQL로 `HOLD` 잔액을 1,000,001이나 -1로 고치면, Then DB가 거부한다
+- [ ] Given 내 포인트 화면, Then 보유 포인트가 서버 값으로 보인다
+- [ ] Given 충전 팝업, When 5,000을 충전하면, Then 팝업이 닫히고 보유 포인트가 5,000 늘어 보인다
+- [ ] Given 충전이 `POINT_BALANCE_LIMIT`로 거부됨, Then 팝업에 "보유 포인트는 1,000,000포인트를 넘을 수 없습니다"가 보이고 팝업은 열려 있다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #73 방송 중인 채널에 후원하면 보유 포인트가 줄고 스트리머 적립 포인트가 는다
+
+채널 페이지의 후원 버튼(지금 "준비 중")이 후원 팝업을 열고, 후원하면 보유 포인트가 줄고 같은 양이 스트리머 적립 포인트로 들어간다. 동시 후원으로 보유 포인트가 0 밑으로 내려가는 것을 먼저 깨뜨려 재현한다. 1일 — 후원 API·팝업·버튼 상태 중 하나라도 빠지면 보여 줄 동작이 없고, 방어 전·후 재현이 이 이슈의 핵심이라 나누지 않는다. **승인 루프.**
+
+**선행**: #72, #12
+
+## 이 이슈에서 정한 것
+
+- 새 마이그레이션: `donation`(`transfer_id` 유니크, `donor_member_id`, `channel_id`, `broadcast_id`, `amount`, `message`, `donor_nickname`, `created_at`) + 외래 키 색인(PRD D3·작은 결정)
+- `POST /api/channels/{channelId}/donations` `{amount, message}` → 201 `{donationId, amount, balance}`
+- 확인 순서(한 트랜잭션): 금액(100 이상, 100 단위)·메시지(정리 뒤 0~100자) → 채널 있음(없으면 404 `CHANNEL_NOT_FOUND`) → 내 채널 아님(`DONATION_OWN_CHANNEL`) → 진행 중 방송(DB `ended_at IS NULL`, 없으면 `DONATION_NOT_LIVE`) → 후원자 `HOLD` 조건부 차감(0행이면 `POINT_INSUFFICIENT`) → 스트리머 `EARN` `MERGE` 후 더하기 → 원장 `DONATE`·`RECEIVE` 두 줄 + `donation` 한 줄(같은 `transfer_id`, `donor_nickname`은 `member`에서 읽은 지금 닉네임)
+- 잠그는 순서는 언제나 `HOLD` → `EARN`(PRD D1)
+- 메시지 정리는 채팅과 같은 규칙. #63이 먼저 머지돼 있으면 그 정리 함수를 쓰고, 아니면 `common`에 만들어 #63이 같이 쓰게 한다
+- 화면: `DonationModal`(충전 팝업과 같은 틀 — 보유 포인트, 후원할 포인트 + 빠른 더하기, 메시지, 후원하기). 금액 규칙은 `donationRules.ts` 순수 함수. 채팅 칸의 후원 버튼과 채팅을 접었을 때 버튼이 같은 팝업을 연다. 비로그인이면 로그인 화면, 내 채널이면 버튼 없음, 오프라인이면 버튼이 눌리지 않는다. `POINT_INSUFFICIENT`면 문구 + "충전하기"로 충전 팝업
+- `defect-repro`: 방어 전 세 가지(① 읽고 계산해 `SET balance = :new` ② 읽고 확인 뒤 `SET balance = balance - :amount` ③ ①에 `synchronized`)로 사양 재현 기준 1을 먼저 돌려 수치를 PR 본문 표에 남긴다. 테스트 메서드에 `@Transactional`을 붙이지 않고, 테스트 연결 풀을 스레드 수보다 크게 둔다
+
+## Acceptance Criteria
+- [ ] Given 보유 1,000인 회원 M, 방송 중 채널 A(스트리머 S), When M이 300과 "화이팅"으로 후원하면, Then 201이고 M 보유 700, S 적립 300, 원장에 `DONATE` −300·`RECEIVE` +300이 같은 `transfer_id`로 생기고, `donation`에 M의 닉네임·"화이팅"·지금 방송 ID가 남는다
+- [ ] Given 회원, When 50·150을 후원하면, Then 400 `INVALID_INPUT`이고 아무것도 바뀌지 않는다
+- [ ] Given 보유 200, When 300을 후원하면, Then 409 `POINT_INSUFFICIENT`이고 보유·적립·원장이 그대로다
+- [ ] Given 회원, When 메시지 `"  안\n녕  "`으로 후원하면, Then `"안 녕"`으로 남는다. 보이는 글자 101자면 400, 빈 메시지는 성공한다
+- [ ] Given 오프라인 채널, When 후원하면, Then 409 `DONATION_NOT_LIVE`다. 방송 종료 훅 직후에 보내도 같다
+- [ ] Given 스트리머 S, When 자기 채널에 후원하면, Then 400 `DONATION_OWN_CHANNEL`이다
+- [ ] Given 없는 채널 ID, When 후원하면, Then 404다
+- [ ] Given 방어 전 코드 ①·②·③ 각각, 보유 5,000, When 100 후원 100건을 동시에 보내면, Then 성공 수·최종 보유·적립·원장 합이 기록되고 PR 본문 "방어 전" 칸에 남는다
+- [ ] Given 방어 후 코드, 같은 조건, Then 성공 정확히 50건, 나머지 50건은 `POINT_INSUFFICIENT`, 보유 0, 적립 5,000, 원장 합 = 보유·적립이다
+- [ ] Given 서로 다른 회원 50명이 같은 채널에 100씩 동시에 후원, Then 50건 모두 성공하고 적립 5,000이며 데드락 오류가 없다
+- [ ] Given 비로그인으로 연 방송 중 채널 페이지, When 후원 버튼을 누르면, Then 로그인 화면으로 간다
+- [ ] Given 내 채널 페이지, Then 후원 버튼이 없다. Given 오프라인 채널 페이지, Then 후원 버튼이 눌리지 않는다
+- [ ] Given 후원 팝업, When 보유보다 큰 금액을 입력하면, Then "보유 포인트가 부족합니다"와 "충전하기"가 보이고, 누르면 충전 팝업이 열린다
+- [ ] Given 후원 팝업, When 후원이 성공하면, Then 팝업이 닫힌다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #74 같은 충전·후원 요청을 다시 보내도 한 번만 처리된다
+
+충전하기·후원하기를 두 번 누르거나 응답이 늦어 다시 보내도 한 번만 처리되고, 다시 온 요청에는 처음 결과를 그대로 돌려준다. 1일 — 서버 판별(선점·재생·만료·지우기)과 화면의 키·재전송이 서로를 확인하는 짝이라 나누지 않는다. **승인 루프.**
+
+**선행**: #73
+
+## 이 이슈에서 정한 것
+
+- 새 마이그레이션: `point_request`(`member_id`, `request_key`, `kind`, `fingerprint`, `status`, `lease_until`, `response_status`, `response_body`, `created_at`, `(member_id, request_key)` 유니크, `created_at` 색인)(PRD D2)
+- 충전·후원 POST에 `Idempotency-Key` 필수. 없거나 UUID가 아니면 400 `POINT_REQUEST_KEY_REQUIRED`
+- 순서: 선점(짧은 트랜잭션, `PROCESSING`, 만료 30초) → 본 처리(돈 이동 + `DONE`·응답을 한 트랜잭션) → 업무 오류면 실패 응답을 짧은 트랜잭션으로 `DONE` 저장. 그 밖의 예외는 저장하지 않는다. 선점·본 처리·실패 저장은 서로 다른 클래스(표준 4절)
+- 선점이 유니크 위반이면: 지문이 다르면 422 `POINT_REQUEST_KEY_REUSED`, `DONE`이면 저장한 상태 코드·본문 재생, 만료 전 `PROCESSING`이면 409 `POINT_REQUEST_IN_PROGRESS` + `Retry-After: 1`, 만료 뒤면 조건부 UPDATE로 넘겨받아 처리
+- 지문 = 경로 + 정규화한 본문(필드 순서 고정, 메시지는 정리 뒤)의 SHA-256
+- 지우기: 1시간마다 Redis 잠금을 잡은 한 대만, `created_at < 지금 − 24시간`을 1,000행씩
+- 화면: 누를 때 UUID를 만들고 성공하거나 저장된 실패를 받을 때까지 그 키를 쓴다. 5초 안에 응답이 없거나 네트워크 오류면 같은 키로 2번까지 다시, 409면 `Retry-After`만큼 기다렸다 같은 키로
+- `defect-repro`: 방어 전(키를 받지만 "조회해서 없으면 처리")으로 사양 재현 기준 3·4를 먼저 돌려 수치를 PR 본문 표에 남긴다
+
+## Acceptance Criteria
+- [ ] Given 회원, When 키 없이 또는 UUID가 아닌 키로 충전·후원하면, Then 400 `POINT_REQUEST_KEY_REQUIRED`이고 아무것도 바뀌지 않는다
+- [ ] Given 키 K로 1,000 충전이 성공함, When 같은 K·같은 본문으로 다시 보내면, Then 처음과 같은 201·본문이고 원장은 1줄이다
+- [ ] Given 키 K로 1,000 충전이 성공함, When 같은 K로 2,000 충전을 보내면, Then 422 `POINT_REQUEST_KEY_REUSED`다
+- [ ] Given 보유 0에서 키 K 후원이 `POINT_INSUFFICIENT`로 실패, When 충전한 뒤 같은 K로 다시 보내면, Then 같은 409 `POINT_INSUFFICIENT`가 재생되고 후원은 생기지 않는다
+- [ ] Given 회원 A와 B, When 같은 키 문자열로 각각 충전하면, Then 둘 다 처리된다
+- [ ] Given 방어 전 코드, When 같은 키 후원 100건을 동시에 보내면, Then 생긴 원장 줄 수와 응답 종류별 수가 기록되고 PR 본문 "방어 전" 칸에 남는다
+- [ ] Given 방어 후 코드, 같은 조건, Then 원장 `DONATE` 1줄, 응답은 201 1건 + 409 `POINT_REQUEST_IN_PROGRESS` + 재생 201의 합이 100이다
+- [ ] Given 본 처리를 일부러 2초 늦춘 서버와 1초 뒤 끊는 클라이언트, When 끊긴 뒤 같은 키로 다시 보내면, Then 원장은 1줄이고 재전송은 첫 결과를 받는다(방어 전에는 2줄 — 기록)
+- [ ] Given `PROCESSING`이고 만료가 지난 기록(본 처리는 커밋되지 않음), When 같은 키로 보내면, Then 한 번 처리되고 `DONE`이 된다
+- [ ] Given 24시간 지난 기록과 23시간 지난 기록, When 지우기가 돌면, Then 앞의 것만 지워진다. 서버 2개가 동시에 돌려도 한 대만 지운다
+- [ ] Given 후원 팝업, When 첫 응답이 5초 안에 오지 않으면, Then 같은 키로 다시 보낸다(모의 API로 확인)
+- [ ] Given 후원 성공 뒤 팝업을 다시 열어 후원하면, Then 새 키로 보낸다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #75 후원하면 그 방송 채팅에 후원 알림이 뜬다
+
+후원이 커밋되면 그 채널 채팅방의 모든 연결(서버 2개)과 스튜디오 방송하기 채팅 칸에 후원 알림이 뜬다. 반나절. **자율 루프.**
+
+**선행**: #74, #66, #67
+
+## 이 이슈에서 정한 것
+
+- 커밋 뒤(`TransactionSynchronization.afterCommit`) `chat:{채널ID}`에 `{"type":"DONATION","nickname","amount","text","badge":null,"sentAt"}`를 한 번 발행(PRD 작은 결정). 발행 실패는 경고 로그만, 후원 응답은 그대로 201
+- 채팅 보내기 확인(로그인·방송 중·도배 제한)을 거치지 않는다. 같은 요청 재생은 본 처리를 다시 하지 않으므로 알림도 다시 나가지 않는다
+- 화면: 채팅 목록에서 `DONATION`은 채팅과 구별되는 줄로 "{닉네임}님이 {포인트}P 후원"과 메시지(없으면 생략)를 보인다. 모양은 `docs/design.md` 공통 부품 규칙을 따른다
+
+## Acceptance Criteria
+- [ ] Given 채널 A 채팅에 서버 1·서버 2 연결, When A에 1,000과 "응원해요"로 후원하면, Then 두 연결이 `type: DONATION`, 후원자 닉네임, `amount: 1000`, `text: "응원해요"`를 받는다
+- [ ] Given 같은 조건, When 후원이 `POINT_INSUFFICIENT`로 실패하면, Then 아무 연결도 받지 않는다
+- [ ] Given 후원 트랜잭션이 원장 쓰기 뒤 예외로 롤백됨(테스트용 실패 주입), Then 알림이 나가지 않는다
+- [ ] Given Redis 발행이 실패함, When 후원하면, Then 201이고 원장·`donation`이 남으며 경고 로그가 남는다
+- [ ] Given 후원 성공 뒤 같은 키로 다시 보냄, Then 알림은 한 번만 나간다
+- [ ] Given 직전 5초에 채팅 5개를 보낸 회원, When 후원하면, Then 알림이 나가고 그 회원의 `chat:rate` 기록 수는 그대로다
+- [ ] Given 채널 페이지 채팅 목록, When `DONATION`을 받으면, Then "{닉네임}님이 1,000P 후원"과 메시지가 채팅과 구별되는 줄로 보인다. 메시지가 없으면 메시지 줄이 없다
+- [ ] Given 스튜디오 방송하기 채팅 칸, When 시청자가 후원하면, Then 같은 후원 알림이 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #76 충전·후원을 너무 자주 하면 잠시 막힌다
+
+한 회원은 충전과 후원을 합쳐 직전 1분 동안 30회까지 할 수 있다. 넘으면 "잠시 후 다시 시도해 주세요". 반나절. **자율 루프.**
+
+**선행**: #74
+
+## 이 이슈에서 정한 것
+
+- Redis 정렬 집합 `point:rate:{회원ID}`, Lua 하나로 "60초보다 오래된 기록 지우기 → 30개 미만이면 추가", 70초 만료. 시각은 Redis `TIME`(PRD 작은 결정, 채팅 #66과 같은 방식)
+- 선점(#74) 뒤에 센다 — 같은 요청을 다시 보낸 것은 재생되므로 세지 않는다. 넘으면 실패 응답(429 `POINT_RATE_LIMITED`)을 그 요청의 결과로 저장한다
+- Redis가 응답하지 않으면 통과시키고 경고 로그(돈의 정확성은 DB가 지킨다)
+- `defect-repro`: 방어 전(개수를 읽고 30 미만이면 추가 — 두 명령)으로 서버 2개 동시 40건에서 30보다 많이 통과하는 것을 먼저 기록한다
+
+## Acceptance Criteria
+- [ ] Given 직전 1분에 충전·후원 30회, When 31번째를 보내면, Then 429 `POINT_RATE_LIMITED`("잠시 후 다시 시도해 주세요")이고 보유·원장이 그대로다
+- [ ] Given 충전 20회 + 후원 10회, When 어느 쪽이든 31번째를 보내면, Then 막힌다
+- [ ] Given 첫 요청을 t=0초, 30번째를 t=50초에 보냄, When t=60.1초에 보내면, Then 통과한다(직전 1분으로 센다)
+- [ ] Given 30회를 채운 회원, When 이미 처리된 키로 다시 보내면, Then 429가 아니라 처음 결과가 재생된다
+- [ ] Given 방어 전 코드, When 같은 회원이 40건을 동시에 보내면, Then 통과 수가 기록되고 PR 본문 "방어 전" 칸에 남는다. 방어 후 정확히 30건만 통과한다
+- [ ] Given 회원 A가 막힌 상태, When 회원 B가 충전하면, Then 통과한다
+- [ ] Given Redis가 멈춤, When 충전하면, Then 성공하고 경고 로그가 남는다
+- [ ] Given 후원 팝업에서 막힘, Then 팝업에 "잠시 후 다시 시도해 주세요"가 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #77 내 포인트에서 사용 내역과 충전 내역을 달별로 본다
+
+내 포인트의 두 탭(지금 빈 표)이 고른 달의 내역을 최근순 20개씩 보여 준다. 반나절. **자율 루프.**
+
+**선행**: #73
+
+## 이 이슈에서 정한 것
+
+- `GET /api/me/points/charges?year=&month=&beforeId=` → `{items: [{id, chargedAt, amount, balanceAfter}], hasMore}`. `GET /api/me/points/donations?...` → `{items: [{id, donatedAt, amount, channelId, channelName, message}], hasMore}`
+- 달은 한국 시간 1일 0시 ~ 다음 달 1일 0시. 최근순 20개, 다음은 `beforeId`(PRD 작은 결정 — offset이면 새 줄이 맨 위에 쌓일 때 겹친다)
+- 사용 내역은 내가 보낸 후원(`donation.donor_member_id`)만. 받은 적립은 수익 관리(#78)
+- 색인 `point_ledger(account_id, created_at, id)`, `donation(donor_member_id, created_at, id)`는 `index-measurement` 절차로: 원장 10만 줄에서 추가 전·후 실행 계획과 실측 시간을 PR 본문에 남긴다
+- 화면: 연·월 선택이 바뀌면 그 달 첫 20개. 표 아래 "더 보기"(남은 것이 있을 때만). "사용내용" 칸은 "후원"
+
+## Acceptance Criteria
+- [ ] Given 2026년 11월에 충전 3번, 10월에 1번, When 11월 충전 내역을 읽으면, Then 3건이 최근순으로 충전 포인트·충전 후 보유 포인트와 함께 온다
+- [ ] Given 한국 시간 2026-11-30 23:59:59와 2026-12-01 00:00:00에 각각 충전, When 11월과 12월을 읽으면, Then 앞의 것은 11월, 뒤의 것은 12월에만 있다
+- [ ] Given 한 달에 21건, When 첫 묶음을 읽으면, Then 20건·`hasMore: true`이고, 마지막 ID를 `beforeId`로 읽으면 1건·`hasMore: false`다
+- [ ] Given 첫 묶음을 읽은 뒤 새 충전이 생김, When `beforeId`로 다음 묶음을 읽으면, Then 겹치거나 빠지는 줄이 없다
+- [ ] Given 회원 A·B의 내역, When A가 읽으면, Then B의 것은 없다
+- [ ] Given 후원도 하고 후원도 받은 스트리머, When 사용 내역을 읽으면, Then 보낸 후원만 채널 이름·메시지와 함께 온다
+- [ ] Given 원장 10만 줄, Then 두 색인 추가 전·후 실행 계획과 실측 시간이 PR 본문에 있다
+- [ ] Given 내 포인트 화면, When 연·월을 바꾸면, Then 그 달 내역이 보이고, 없으면 "충전 내역이 없습니다."/"사용 내역이 없습니다."가 보인다
+- [ ] Given 20건 넘는 달, When "더 보기"를 누르면, Then 다음 20건이 아래에 붙는다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #78 수익 관리에서 적립 포인트와 받은 후원 내역을 본다
+
+스튜디오 사이드바 "수익 관리"(지금 하위 메뉴 없음)에 "후원 내역"을 붙이고, 적립 포인트와 받은 후원을 달별로 보여 준다. 반나절. **자율 루프.**
+
+**선행**: #73
+
+## 이 이슈에서 정한 것
+
+- 사이드바 "수익 관리" > "후원 내역"(`/studio/revenue/donations`)
+- `GET /api/studio/earnings` → `{earnedPoints}`. `GET /api/studio/donations?year=&month=&beforeId=` → `{items: [{id, donatedAt, donorNickname, amount, message}], hasMore}`. 스트리머만(기존 스튜디오 권한·약관 확인을 그대로 탄다)
+- 닉네임은 `donation.donor_nickname`(후원할 때의 이름)
+- 색인 `donation(channel_id, created_at, id)`는 #77과 같은 절차로 전·후 실행 계획을 남긴다
+- 달·묶음 규칙은 #77과 같다
+
+## Acceptance Criteria
+- [ ] Given 스트리머 S가 받은 후원 100·200·300, When 적립 포인트를 읽으면, Then 600이다
+- [ ] Given 같은 조건, When 그 달 받은 후원을 읽으면, Then 3건이 최근순으로 후원자 닉네임·포인트·메시지와 함께 온다
+- [ ] Given 후원 뒤 후원자가 닉네임을 바꿈, When 받은 후원을 읽으면, Then 후원할 때의 닉네임이다
+- [ ] Given 다른 채널이 받은 후원, Then S의 목록에 없다
+- [ ] Given 스트리머가 아닌 회원, When 두 API를 부르면, Then 403이다
+- [ ] Given 한 달에 21건, Then 20건·`hasMore: true`, 다음 묶음 1건이다
+- [ ] Given 스튜디오, When 사이드바 "수익 관리"를 펼치면, Then "후원 내역"이 보이고 누르면 적립 포인트와 받은 후원 표가 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #79 방송하기 화면에서 이번 방송의 후원수를 본다
+
+스튜디오 방송하기 실시간 통계의 "후원수"(지금 "-")에 지금 방송에서 받은 후원 건수와 포인트 합계를 보인다. 반나절. **자율 루프.**
+
+**선행**: #73, #13
+
+## 이 이슈에서 정한 것
+
+- `GET /api/studio/broadcast/donation-summary` → 방송 중이면 `{count, points}`, 오프라인이면 `null`. `donation.broadcast_id`로 세고 더한다(색인 `donation(broadcast_id)`)
+- 방송하기 화면이 5초마다 다시 읽는다(내 채널 정보와 같은 주기). 칸에는 "{건수}건 · {포인트}P", 오프라인이면 "-". "정보 보기"를 끄면 다른 칸처럼 가린다
+
+## Acceptance Criteria
+- [ ] Given 지금 방송에서 100·200·300 후원, When 읽으면, Then `{count: 3, points: 600}`이다
+- [ ] Given 같은 채널의 지난 방송에서 받은 후원, Then 세지 않는다
+- [ ] Given 다른 채널이 받은 후원, Then 세지 않는다
+- [ ] Given 오프라인, When 읽으면, Then `null`이고 칸에 "-"가 보인다
+- [ ] Given 방송하기 화면에서 정보 보기를 켬, When 후원이 들어오면, Then 5초 안에 "후원수"가 "1건 · 1,000P"처럼 바뀐다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #80 보유·적립 포인트가 원장과 어긋나면 경보가 남는다
+
+서버가 1시간마다(움직인 계정), 하루 한 번(전체) 계정 잔액과 원장 합을 맞춰 보고 어긋나면 ERROR 로그를 남긴다. 화면은 없고 통합 테스트 결과가 데모다. 반나절. **승인 루프.**
+
+**선행**: #74
+
+## 이 이슈에서 정한 것
+
+- 1시간마다: 최근 70분 안에 원장이 움직인 계정만. 하루 한 번(새벽 4시): 전체 계정. 둘 다 SQL 한 문장으로 `balance`와 `SUM(amount)`를 비교(한 문장이라 같은 시점으로 읽는다)(PRD 작은 결정)
+- Redis 잠금을 잡은 한 대만(`ViewerCounter`와 같은 방식)
+- 어긋나면 `POINT_LEDGER_MISMATCH accountId={} balance={} ledgerSum={}` ERROR 로그. 고치지 않는다. 회차마다 대상 계정 수·어긋난 수·남은 요청 기록 수를 INFO로
+- `spring.task.scheduling.pool.size: 4`(주기 작업이 넷이 된다 — 표준 9절)
+
+## Acceptance Criteria
+- [ ] Given 충전·후원이 오간 계정들, When 대조가 돌면, Then ERROR가 없고 INFO에 대상 계정 수가 남는다
+- [ ] Given SQL로 한 `HOLD` 계정의 `balance`를 100 올림(최근에 움직인 계정), When 1시간 대조가 돌면, Then 그 계정 ID와 차이 100이 ERROR로 남고 `balance`는 고쳐지지 않는다
+- [ ] Given 3일 전에만 움직인 계정의 `balance`를 SQL로 바꿈, When 1시간 대조가 돌면, Then 잡지 않고, 하루 대조가 돌면 잡는다
+- [ ] Given 같은 채널에 후원 100건을 동시에 보내는 중, When 대조가 함께 돌면, Then ERROR가 없다(진행 중 후원으로 오탐하지 않는다)
+- [ ] Given 서버 2개가 같은 회차에 대조를 시작, Then 한 대만 돈다
+- [ ] Given 원장 대조를 일부러 30초 늦춤, Then 그동안 방송 대조(1분)가 제때 돈다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #81 후원 동시성·같은 요청·인기 채널 부하를 서버 2개에서 잰다
+
+단위 재현(#72~#74)을 compose의 Spring 2개에서 다시 확인하고, 사양 8절 성능 기준과 인기 채널 한계를 잰다. 화면은 없고 측정 결과가 데모다(#70과 같은 방식). 1일. **승인 루프.**
+
+**선행**: #76, #80
+
+## 합격 기준 (측정 전에 정함, 바꾸지 않는다)
+
+- 한 채널에 서로 다른 회원 2,000명이 초당 100·500건 후원을 3분 동안(Spring 2개, 횟수 제한 켬): 후원 응답 p95 300ms 이하, 보유 포인트 부족 외 실패 0건, 측정 뒤 보유·적립 포인트 = 원장의 합(사양 8절)
+- 사양 재현 기준 1·2·3을 Spring 2개에 나눠 보냈을 때 방어 뒤 기대와 같다
+
+## 이 이슈에서 정할 것 (측정 전에 이슈에 적고 바꾸지 않는다)
+
+- k6가 한 PC(IP 하나)에서 보내므로 nginx `/api/` IP 제한(초당 10)에 걸린다. Spring 2개에 직접 붙을지, 측정용 nginx 설정을 따로 둘지
+- 회원 2,000명과 세션을 만들고 미리 충전하는 방법(1인 3분 최대 45건 × 금액)
+
+## Acceptance Criteria
+- [ ] Given compose의 Spring 2개, When 사양 재현 기준 1·2·3을 k6로 두 서버에 나눠 보내면, Then 결과가 방어 뒤 기대와 같고 단위 재현 표 옆에 기록된다
+- [ ] Given 회원 2,000명, 한 채널, When 초당 100·500건으로 각각 3분 후원하면, Then 조합마다 p50·p95·p99, 응답 종류별 수, Spring·Oracle CPU, 행 잠금 대기(`enq: TX - row lock contention`)가 기록되고 합격 기준과 비교된다
+- [ ] Given 각 측정 뒤, Then 계정별 잔액 = 원장 합을 SQL로 확인한 결과가 남는다(어긋난 계정 0)
+- [ ] Given 같은 조건, When 초당 건수를 500부터 올리면, Then p95가 300ms를 넘는 지점(인기 채널 한계)이 기록된다
+- [ ] Given 측정, Then 시나리오·도구 버전·대상 커밋·원시 결과가 `perf/`에 남고, 기준을 넘으면 원인과 다음 조치(PRD D4 대비책 B 이슈 열기)를 적는다
+
+PRD: docs/result/prd/donation.md
