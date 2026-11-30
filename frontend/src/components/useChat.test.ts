@@ -9,8 +9,10 @@ class FakeWebSocket {
   readyState = FakeWebSocket.OPEN
   listeners = new Map<string, Array<(event: { data: string }) => void>>()
   sent: string[] = []
+  readonly url: string
 
-  constructor(readonly url: string) {
+  constructor(url: string) {
+    this.url = url
     FakeWebSocket.instances.push(this)
   }
 
