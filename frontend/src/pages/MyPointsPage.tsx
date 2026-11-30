@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
+import { fetchPointBalance, type PointBalanceResponse } from '../api/points.ts'
 import { ChevronDownIcon, CoinIcon } from '../components/icons.tsx'
 import PointChargeModal from '../components/PointChargeModal.tsx'
 import styles from './MyPointsPage.module.css'
@@ -41,12 +42,14 @@ const CHARGE_NOTES = [
   '스트리머의 적립 포인트를 꺼내 쓰는(출금) 기능은 없습니다.',
 ]
 
-// 포인트 API(충전·후원·원장)가 아직 없어 보유 포인트는 0으로 둔다
-const BALANCE = 0
+const POINTS_KEY = ['points']
 
-// 헤더의 포인트(지갑) 버튼 → 내 포인트. 충전하기는 충전 팝업을 연다(충전 자체는 아직 안 된다). 내역은 모양만 있다
+// 헤더의 포인트(지갑) 버튼 → 내 포인트. 보유 포인트는 서버에서 읽는다(#72).
+// 충전하기는 충전 팝업을 열고, 충전이 성공하면 응답의 새 보유 포인트로 바로 고친다(다시 읽지 않는다). 내역은 모양만 있다
 function MyPointsPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
+  const points = useQuery({ queryKey: POINTS_KEY, queryFn: fetchPointBalance, enabled: me.isSuccess })
+  const queryClient = useQueryClient()
   const [tab, setTab] = useState<Tab>('use')
   const [chargeOpen, setChargeOpen] = useState(false)
   // 조회할 달. 화면을 열 때의 연·월로 시작한다
@@ -64,6 +67,14 @@ function MyPointsPage() {
     )
   }
 
+  // 읽기 전·읽지 못했으면 undefined. 0으로 보이면 팝업의 상한 미리 검사가 틀린 잔액으로 돈다
+  const balance = points.data?.balance
+
+  function handleCharged(next: number) {
+    queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance: next })
+    setChargeOpen(false)
+  }
+
   const current = TABS.find((t) => t.value === tab) ?? TABS[0]
   const years = [period.year - 1, period.year]
 
@@ -77,15 +88,22 @@ function MyPointsPage() {
               <CoinIcon className={styles.coinIcon} />
             </span>
             <p className={styles.balanceLabel}>
-              보유 중인 포인트 <strong className={styles.balance}>{BALANCE.toLocaleString('ko-KR')}P</strong>
+              보유 중인 포인트 <strong className={styles.balance}>
+                {balance === undefined ? '-' : `${balance.toLocaleString('ko-KR')}P`}
+              </strong>
             </p>
-            <button className={styles.primaryButton} type="button" onClick={() => setChargeOpen(true)}>
+            <button
+              className={styles.primaryButton}
+              type="button"
+              disabled={balance === undefined}
+              onClick={() => setChargeOpen(true)}
+            >
               충전하기
             </button>
           </div>
         </section>
-        {chargeOpen && (
-          <PointChargeModal balance={BALANCE} onClose={() => setChargeOpen(false)} onCharged={() => {}} />
+        {chargeOpen && balance !== undefined && (
+          <PointChargeModal balance={balance} onClose={() => setChargeOpen(false)} onCharged={handleCharged} />
         )}
 
         <div className={styles.tabs} role="tablist" aria-label="포인트 내역">

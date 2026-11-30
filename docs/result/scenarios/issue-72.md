@@ -142,49 +142,49 @@ type Props = { balance: number; onClose: () => void; onCharged: (balance: number
 
 ### 정상
 
-- [ ] [정상] `PointService.balance` — should return the hold balance when the member has a hold account
-- [ ] [정상] `PointService.charge` — should return the amount and the new balance when the charge stays within 1,000,000
-- [ ] [정상] `PointService.charge` — should write one CHARGE ledger line with the amount and the new balance when the charge succeeds
-- [ ] [정상] `PointController` — should return 200 with the balance when a member reads their points
-- [ ] [정상] `PointController` — should return 201 with amount and balance when a member charges points
-- [ ] [정상] `PointIntegration` — should return 201 with amount 1000 and balance 1000 when a member with 0 points charges 1,000
-- [ ] [정상] `PointIntegration` — should write one CHARGE ledger line of +1,000 with balance_after 1,000 when a member with 0 points charges 1,000
-- [ ] [정상] `PointIntegration` — should return the charged balance when a member reads their points after charging
-- [ ] [정상] `MyPointsPage` — should show the balance from the server
-- [ ] [정상] `MyPointsPage` — should close the popup and show the balance increased by 5,000 when 5,000 is charged
-- [ ] [정상] `PointChargeModal` — should send the amount 5,000 when 포인트 충전하기 is clicked with 5,000
-- [ ] [정상] `PointChargeModal` — should pass the new balance to onCharged when the charge succeeds
+- [x] [정상] `PointService.balance` — should return the hold balance when the member has a hold account
+- [x] [정상] `PointService.charge` — should return the amount and the new balance when the charge stays within 1,000,000
+- [x] [정상] `PointService.charge` — should write one CHARGE ledger line with the amount and the new balance when the charge succeeds
+- [x] [정상] `PointController` — should return 200 with the balance when a member reads their points
+- [x] [정상] `PointController` — should return 201 with amount and balance when a member charges points
+- [x] [정상] `PointIntegration` — should return 201 with amount 1000 and balance 1000 when a member with 0 points charges 1,000
+- [x] [정상] `PointIntegration` — should write one CHARGE ledger line of +1,000 with balance_after 1,000 when a member with 0 points charges 1,000
+- [x] [정상] `PointIntegration` — should return the charged balance when a member reads their points after charging
+- [x] [정상] `MyPointsPage` — should show the balance from the server
+- [x] [정상] `MyPointsPage` — should close the popup and show the balance increased by 5,000 when 5,000 is charged
+- [x] [정상] `PointChargeModal` — should send the amount 5,000 when 포인트 충전하기 is clicked with 5,000
+- [x] [정상] `PointChargeModal` — should pass the new balance to onCharged when the charge succeeds
 
 ### 경계
 
-- [ ] [경계] `PointService.balance` — should return 0 when the member has no hold account
-- [ ] [경계] `PointService.charge` — should still charge when creating the hold account hits a duplicate key
-- [ ] [경계] `PointIntegration` — should return balance 0 when a member with no point account reads their points
-- [ ] [경계] `PointIntegration` — should return 201 when a member charges 100,000
-- [ ] [경계] `PointIntegration` — should make the balance exactly 1,000,000 when a member with 995,000 charges 5,000
-- [ ] [경계] `PointIntegration` — should succeed exactly once and reject the other 9 with POINT_BALANCE_LIMIT when a member with 990,000 sends ten 10,000 charges at the same time
-- [ ] [경계] `PointIntegration` — should end at 1,000,000 with the ledger sum equal to the balance when a member with 990,000 sends ten 10,000 charges at the same time
-- [ ] [경계] `PointIntegration` — should charge every request when a member with no point account sends five 1,000 charges at the same time
-- [ ] [경계] `PointChargeModal` — should disable the charge button while the charge request is pending
+- [x] [경계] `PointService.balance` — should return 0 when the member has no hold account
+- [x] [경계] `PointService.charge` — should still charge when creating the hold account hits a duplicate key
+- [x] [경계] `PointIntegration` — should return balance 0 when a member with no point account reads their points
+- [x] [경계] `PointIntegration` — should return 201 when a member charges 100,000
+- [x] [경계] `PointIntegration` — should make the balance exactly 1,000,000 when a member with 995,000 charges 5,000
+- [x] [경계] `PointIntegration` — should succeed exactly once and reject the other 9 with POINT_BALANCE_LIMIT when a member with 990,000 sends ten 10,000 charges at the same time
+- [x] [경계] `PointIntegration` — should end at 1,000,000 with the ledger sum equal to the balance when a member with 990,000 sends ten 10,000 charges at the same time
+- [x] [경계] `PointIntegration` — should charge every request when a member with no point account sends five 1,000 charges at the same time
+- [x] [경계] `PointChargeModal` — should disable the charge button while the charge request is pending
 
 ### 예외
 
-- [ ] [예외] `PointService.charge` — should throw INVALID_INPUT without touching the account when the amount is 999
-- [ ] [예외] `PointService.charge` — should throw INVALID_INPUT without touching the account when the amount is 1,500
-- [ ] [예외] `PointService.charge` — should throw INVALID_INPUT without touching the account when the amount is 100,001
-- [ ] [예외] `PointService.charge` — should throw POINT_BALANCE_LIMIT without writing a ledger line when the balance would exceed 1,000,000
-- [ ] [예외] `PointController` — should return 409 with code POINT_BALANCE_LIMIT when service rejects the charge over the limit
-- [ ] [예외] `PointController` — should return 400 with code INVALID_INPUT when the amount is not a number
-- [ ] [예외] `PointIntegration` — should return 400 INVALID_INPUT and keep the balance and ledger when a member charges 999
-- [ ] [예외] `PointIntegration` — should return 400 INVALID_INPUT and keep the balance and ledger when a member charges 1,500
-- [ ] [예외] `PointIntegration` — should return 400 INVALID_INPUT and keep the balance and ledger when a member charges 100,001
-- [ ] [예외] `PointIntegration` — should return 409 POINT_BALANCE_LIMIT and keep 995,000 when a member with 995,000 charges 10,000
-- [ ] [예외] `PointIntegration` — should return 401 when a visitor who is not logged in reads points
-- [ ] [예외] `PointIntegration` — should return 401 when a visitor who is not logged in charges points
-- [ ] [예외] `PointIntegration` — should reject an SQL update that sets a HOLD balance to 1,000,001
-- [ ] [예외] `PointIntegration` — should reject an SQL update that sets a HOLD balance to -1
-- [ ] [예외] `MyPointsPage` — should keep the popup open with 보유 포인트는 1,000,000포인트를 넘을 수 없습니다 when the charge is rejected with POINT_BALANCE_LIMIT
-- [ ] [예외] `MyPointsPage` — should show - and disable 충전하기 when the balance request fails
+- [x] [예외] `PointService.charge` — should throw INVALID_INPUT without touching the account when the amount is 999
+- [x] [예외] `PointService.charge` — should throw INVALID_INPUT without touching the account when the amount is 1,500
+- [x] [예외] `PointService.charge` — should throw INVALID_INPUT without touching the account when the amount is 100,001
+- [x] [예외] `PointService.charge` — should throw POINT_BALANCE_LIMIT without writing a ledger line when the balance would exceed 1,000,000
+- [x] [예외] `PointController` — should return 409 with code POINT_BALANCE_LIMIT when service rejects the charge over the limit
+- [x] [예외] `PointController` — should return 400 with code INVALID_INPUT when the amount is not a number
+- [x] [예외] `PointIntegration` — should return 400 INVALID_INPUT and keep the balance and ledger when a member charges 999
+- [x] [예외] `PointIntegration` — should return 400 INVALID_INPUT and keep the balance and ledger when a member charges 1,500
+- [x] [예외] `PointIntegration` — should return 400 INVALID_INPUT and keep the balance and ledger when a member charges 100,001
+- [x] [예외] `PointIntegration` — should return 409 POINT_BALANCE_LIMIT and keep 995,000 when a member with 995,000 charges 10,000
+- [x] [예외] `PointIntegration` — should return 401 when a visitor who is not logged in reads points
+- [x] [예외] `PointIntegration` — should return 401 when a visitor who is not logged in charges points
+- [x] [예외] `PointIntegration` — should reject an SQL update that sets a HOLD balance to 1,000,001
+- [x] [예외] `PointIntegration` — should reject an SQL update that sets a HOLD balance to -1
+- [x] [예외] `MyPointsPage` — should keep the popup open with 보유 포인트는 1,000,000포인트를 넘을 수 없습니다 when the charge is rejected with POINT_BALANCE_LIMIT
+- [x] [예외] `MyPointsPage` — should show - and disable 충전하기 when the balance request fails
 
 ### Red 기록
 
@@ -229,6 +229,18 @@ type Props = { balance: number; onClose: () => void; onCharged: (balance: number
 | --- | --- |
 | `SecurityConfig`에 `/api/me/points/**` `permitAll()` | `PointIntegration` 401 두 개 |
 | `GlobalExceptionHandler`의 `HttpMessageNotReadableException` 처리(`@ExceptionHandler`)를 뗌 | `PointController — should return 400 with code INVALID_INPUT when the amount is not a number` |
+
+**구현하며 정한 것 (시그니처 밖의 세부)**
+
+- `addToHold`의 상한 1,000,000은 SQL에 숫자로 적었다(이슈 본문의 문장 그대로). `PointService.HOLD_MAX`와 V11 `CHECK`가 같은 값이다.
+- 잠금 순서: 충전은 `point_account` HOLD 행 하나만 잠근다(원장은 INSERT만). 후원(#73)의 순서(후원자 HOLD → 스트리머 EARN)와 엇갈리지 않는다.
+- 화면: `MyPointsPage`가 `['points']`를 회원 조회가 성공한 뒤에만 읽는다(`enabled: me.isSuccess` — 비로그인이면 401을 한 번 더 부르지 않는다). 충전 성공은 응답의 `balance`로 캐시를 고치고 팝업을 닫는다. 읽기 전·실패면 "-"와 막힌 충전하기(`.primaryButton:disabled`는 팝업 충전하기 버튼의 막힌 모양과 같은 변수).
+- 팝업: 요청 중 충전하기를 막고(`mutation.isPending`), 실패하면 서버 문구(`errorMessage`)를 기존 `.error` 모양으로 보인다. 금액을 바꾸면 실패 문구를 지운다. "준비 중" 문구와 그 스타일(`.status`)은 지웠다.
+- `mutationFn`은 `(value) => chargePoints(value)`로 감쌌다. TanStack Query v5가 두 번째 인자(컨텍스트)를 넘겨 `toHaveBeenCalledWith(5000)`이 깨진다.
+- 커버리지 명령(`coverage`)이 설정에 없어 측정하지 않았다.
+- 실행: 백엔드는 묶음별(방어 전 → 방어 → V11 → 변이)로 `Point*` 세 파일, 프론트는 두 파일 + `pointCharge.test.ts`, 끝에 전체 `{test}` 한 번.
+- 전체 `{test}` 결과: 백엔드 BUILD SUCCESSFUL(실패 0), 프론트 187개 전부 통과.
+- 워크트리에 `node_modules`가 없어 `frontend`에서 `npm ci`를 했다(lockfile 그대로, 의존성 변경 없음).
 
 ---
 
