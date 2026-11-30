@@ -65,6 +65,12 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
             return;
         }
 
+        String sessionId = (String) session.getAttributes().get("sessionId");
+        if (sessionId == null) {
+            sendError(session, "LOGIN_REQUIRED", "로그인이 필요합니다");
+            return;
+        }
+
         try {
             JsonNode body = objectMapper.readTree(message.getPayload());
             if (body == null || !body.isObject() || !body.has("text") || !body.get("text").isTextual()) {
@@ -77,11 +83,12 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 return;
             }
             long channelId = channelIdOf(session);
-            if (!chatService.isLive(channelId)) {
+            ChatSendResult result = chatService.send(channelId, memberId, sessionId, text);
+            if (result == ChatSendResult.LOGIN_REQUIRED) {
+                sendError(session, "LOGIN_REQUIRED", "로그인이 필요합니다");
+            } else if (result == ChatSendResult.BROADCAST_ENDED) {
                 sendError(session, "BROADCAST_ENDED", "방송이 종료되었습니다");
-                return;
             }
-            chatService.send(channelId, memberId, text);
         } catch (JsonProcessingException e) {
             sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
         }

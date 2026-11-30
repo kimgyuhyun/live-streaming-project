@@ -111,4 +111,15 @@ describe('ChatPanel', () => {
       '하늘새 메시지',
     ])
   })
+
+  it('should replace the message input with the login prompt after receiving LOGIN_REQUIRED', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+    await screen.findByRole('textbox', { name: '채팅 입력' })
+    const socket = FakeWebSocket.instances[0]!
+    act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
+
+    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
+    expect(screen.getByRole('link', { name: '로그인하고 채팅에 참여하세요' })).not.toBeNull()
+  })
 })

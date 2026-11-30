@@ -13,8 +13,10 @@ export interface ChatMessage {
 export function useChat(channelId: number): {
   messages: ChatMessage[]
   send(text: string): void
+  loginRequired: boolean
 } {
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [loginRequired, setLoginRequired] = useState(false)
   const socketRef = useRef<WebSocket | null>(null)
 
   useEffect(() => {
@@ -26,6 +28,9 @@ export function useChat(channelId: number): {
       try {
         const received = JSON.parse(event.data as string) as ChatMessage
         if (received.type !== 'CHAT' && received.type !== 'ERROR') return
+        if (received.type === 'ERROR' && received.code === 'LOGIN_REQUIRED') {
+          setLoginRequired(true)
+        }
 
         const message: ChatMessage = received.type === 'CHAT'
           ? {
@@ -60,5 +65,5 @@ export function useChat(channelId: number): {
     }
   }, [])
 
-  return { messages, send }
+  return { messages, send, loginRequired }
 }

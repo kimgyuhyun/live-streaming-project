@@ -5,7 +5,9 @@ import com.livestream.common.error.ErrorCode;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
@@ -14,21 +16,33 @@ import org.springframework.stereotype.Service;
 @Service
 public class MemberService {
 
+    private static final String NICKNAME_KEY_PREFIX = "member:nickname:";
+
     private final MemberMapper memberMapper;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptLimiter loginAttemptLimiter;
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
+    private final StringRedisTemplate redis;
     // 없는 이메일로 로그인할 때 비교할 해시. 어떤 비밀번호와도 맞지 않는다
     private final String dummyHash;
 
+    @Autowired
     public MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder,
                          LoginAttemptLimiter loginAttemptLimiter,
-                         FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+                         FindByIndexNameSessionRepository<? extends Session> sessionRepository,
+                         StringRedisTemplate redis) {
         this.memberMapper = memberMapper;
         this.passwordEncoder = passwordEncoder;
         this.loginAttemptLimiter = loginAttemptLimiter;
         this.sessionRepository = sessionRepository;
+        this.redis = redis;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
+    }
+
+    MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder,
+                  LoginAttemptLimiter loginAttemptLimiter,
+                  FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+        this(memberMapper, passwordEncoder, loginAttemptLimiter, sessionRepository, null);
     }
 
     // 미리 조회해서 중복을 막고, 동시에 들어와 조회를 함께 통과한 경우는 DB UNIQUE 제약이 막는다
@@ -89,6 +103,9 @@ public class MemberService {
             throw new BusinessException(duplicateCodeOf(e));
         }
         member.setNickname(nickname);
+        if (redis != null) {
+            redis.opsForValue().set(NICKNAME_KEY_PREFIX + memberId, nickname);
+        }
         return toResponse(member);
     }
 
