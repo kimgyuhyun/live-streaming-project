@@ -25,7 +25,11 @@ public enum ErrorCode {
     CANNOT_FOLLOW_OWN_CHANNEL(HttpStatus.BAD_REQUEST, "내 채널은 팔로우할 수 없습니다"),
     STUDIO_TERMS_NOT_AGREED(HttpStatus.FORBIDDEN, "스튜디오 약관에 동의해야 합니다"),
     STUDIO_TERMS_REQUIRED(HttpStatus.BAD_REQUEST, "필수 약관에 모두 동의해 주세요"),
-    POINT_BALANCE_LIMIT(HttpStatus.CONFLICT, "보유 포인트는 1,000,000포인트를 넘을 수 없습니다");
+    POINT_BALANCE_LIMIT(HttpStatus.CONFLICT, "보유 포인트는 1,000,000포인트를 넘을 수 없습니다"),
+    POINT_INSUFFICIENT(HttpStatus.CONFLICT, "보유 포인트가 부족합니다"),
+    DONATION_NOT_LIVE(HttpStatus.CONFLICT, "방송 중인 채널에만 후원할 수 있습니다"),
+    // 401·403이 아니라 400. 401이면 화면이 "로그인이 풀렸다"로 읽는다
+    DONATION_OWN_CHANNEL(HttpStatus.BAD_REQUEST, "내 채널에는 후원할 수 없습니다");
 
     private final HttpStatus status;
     private final String message;

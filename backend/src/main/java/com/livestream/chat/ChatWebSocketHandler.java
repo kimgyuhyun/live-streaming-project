@@ -3,10 +3,9 @@ package com.livestream.chat;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.common.text.MessageText;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.text.BreakIterator;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -77,8 +76,8 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
                 return;
             }
-            String text = normalize(body.get("text").textValue());
-            if (visibleLength(text) < 1 || visibleLength(text) > 200) {
+            String text = MessageText.normalize(body.get("text").textValue());
+            if (MessageText.visibleLength(text) < 1 || MessageText.visibleLength(text) > 200) {
                 sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
                 return;
             }
@@ -144,21 +143,6 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 // The socket is already unusable.
             }
         }
-    }
-
-    private static String normalize(String text) {
-        return text.replaceAll("\\p{Cc}", " ").trim();
-    }
-
-    private static int visibleLength(String text) {
-        BreakIterator iterator = BreakIterator.getCharacterInstance(Locale.ROOT);
-        iterator.setText(text);
-        int length = 0;
-        iterator.first();
-        while (iterator.next() != BreakIterator.DONE) {
-            length++;
-        }
-        return length;
     }
 
     private static Long memberIdOf(WebSocketSession session) {

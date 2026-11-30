@@ -47,7 +47,15 @@ function ChannelPage() {
           <PlayerArea
             view={view}
             channelId={channelId}
-            overlay={!chatOpen && <ChatOpenButtons onOpenChat={() => setChatOpen(true)} />}
+            overlay={
+              !chatOpen && (
+                <ChatOpenButtons
+                  channelId={channelId}
+                  live={channel.data.live}
+                  onOpenChat={() => setChatOpen(true)}
+                />
+              )
+            }
             theater={layout?.theater}
             onToggleTheater={layout && (() => layout.setTheater(!layout.theater))}
           />
@@ -79,7 +87,7 @@ function ChannelPage() {
         </div>
         <ChannelVideos />
       </section>
-      {chatOpen && <ChatPanel channelId={channelId} onClose={() => setChatOpen(false)} />}
+      {chatOpen && <ChatPanel channelId={channelId} live={channel.data.live} onClose={() => setChatOpen(false)} />}
     </div>
   )
 }

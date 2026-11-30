@@ -16,6 +16,15 @@ public interface PointMapper {
     // 보유 포인트에 더한다. 상한을 넘으면 0행이라 accountId·balance가 null로 남는다
     void addToHold(HoldChange change);
 
+    // 보유 포인트에서 뺀다(#73). 모자라거나 계정이 없으면 0행이라 accountId·balance가 null로 남는다
+    void subtractFromHold(HoldChange change);
+
+    // MERGE. 적립 계정이 없으면 만들고 1, 있으면 0
+    int createEarnAccountIfAbsent(@Param("memberId") long memberId);
+
+    // 적립 포인트에 더한다(#73). 상한이 없다
+    void addToEarn(HoldChange change);
+
     long nextTransferId();
 
     void insertLedger(@Param("accountId") long accountId, @Param("transferId") long transferId,

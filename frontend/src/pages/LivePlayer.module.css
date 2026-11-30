@@ -207,6 +207,11 @@
   cursor: pointer;
 }
 
+.overlayButton:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
 .overlayButton:hover,
 .overlayButton:focus-visible {
   outline: none;

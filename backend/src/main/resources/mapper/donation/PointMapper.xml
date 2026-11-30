@@ -32,6 +32,40 @@
         END;
     </update>
 
+    <!-- 후원 차감(#73, PRD D1). 판정을 WHERE에 둔다 — 동시 후원도 보유가 0 밑으로 내려가지 않는다(issue-73.md 재현 기록).
+         같은 계정의 동시 후원은 행 잠금으로 줄을 서고, 줄 선 쪽은 앞선 커밋 뒤의 잔액으로 다시 판정한다.
+         계정이 없거나 모자라면 0행이라 OUT 둘이 NULL로 남는다. timeout: 행 잠금 대기를 3초에서 끊는다 -->
+    <update id="subtractFromHold" statementType="CALLABLE" timeout="3">
+        BEGIN
+            UPDATE point_account
+            SET balance = balance - #{amount}
+            WHERE member_id = #{memberId} AND type = 'HOLD'
+              AND balance &gt;= #{amount}
+            RETURNING id, balance INTO #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long},
+                                       #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long};
+        END;
+    </update>
+
+    <!-- 받는 쪽 적립 계정(#73). 같은 스트리머의 첫 후원이 동시에 오면 늦은 쪽이 유니크 키에 걸린다(DonationService가 "이미 있음"으로 친다) -->
+    <insert id="createEarnAccountIfAbsent">
+        MERGE INTO point_account a
+        USING (SELECT #{memberId} AS member_id FROM dual) s
+        ON (a.member_id = s.member_id AND a.type = 'EARN')
+        WHEN NOT MATCHED THEN
+            INSERT (member_id, type, balance) VALUES (s.member_id, 'EARN', 0)
+    </insert>
+
+    <!-- 적립(#73, PRD D1·D4). 상한이 없다. 잠금 순서는 언제나 후원자 HOLD 다음이다(데드락이 생기지 않는다) -->
+    <update id="addToEarn" statementType="CALLABLE" timeout="3">
+        BEGIN
+            UPDATE point_account
+            SET balance = balance + #{amount}
+            WHERE member_id = #{memberId} AND type = 'EARN'
+            RETURNING id, balance INTO #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long},
+                                       #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long};
+        END;
+    </update>
+
     <select id="nextTransferId" resultType="long">
         SELECT point_transfer_seq.NEXTVAL FROM dual
     </select>

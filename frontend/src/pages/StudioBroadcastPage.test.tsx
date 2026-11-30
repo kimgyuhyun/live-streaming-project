@@ -63,7 +63,7 @@ function renderPage(withChannelChat = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        {withChannelChat && <ChatPanel channelId={CHANNEL.id} onClose={vi.fn()} />}
+        {withChannelChat && <ChatPanel channelId={CHANNEL.id} live onClose={vi.fn()} />}
         <StudioBroadcastPage />
       </MemoryRouter>
     </QueryClientProvider>,
