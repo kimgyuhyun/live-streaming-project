@@ -16,14 +16,19 @@
             INSERT (member_id, type, balance) VALUES (s.member_id, 'HOLD', 0)
     </insert>
 
-    <!-- [방어 전 — defect-repro 재현용, 방어를 넣으면 지운다] 계정 id를 읽는다 -->
-    <select id="findHoldAccountId" resultType="long">
-        SELECT id FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
-    </select>
-
-    <!-- [방어 전 — defect-repro 재현용, 방어를 넣으면 지운다] Java가 계산한 새 잔액으로 덮어쓴다 -->
-    <update id="setHoldBalance">
-        UPDATE point_account SET balance = #{balance} WHERE id = #{accountId}
+    <!-- 상한 판정을 WHERE에 둔다(PRD D1). 읽고 Java에서 확인해 덮어쓰면 동시 충전이 서로를 지운다(issue-72.md 재현 기록).
+         같은 계정의 동시 충전은 행 잠금으로 줄을 서고, 줄 선 쪽은 앞선 커밋 뒤의 잔액으로 다시 판정한다.
+         새 잔액과 계정 id는 RETURNING으로 받는다(다시 읽지 않는다). 0행이면 OUT 둘이 NULL로 남는다.
+         timeout: 행 잠금 대기를 3초에서 끊는다(Oracle에는 세션 단위 잠금 대기 설정이 없다) -->
+    <update id="addToHold" statementType="CALLABLE" timeout="3">
+        BEGIN
+            UPDATE point_account
+            SET balance = balance + #{amount}
+            WHERE member_id = #{memberId} AND type = 'HOLD'
+              AND balance + #{amount} &lt;= 1000000
+            RETURNING id, balance INTO #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long},
+                                       #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long};
+        END;
     </update>
 
     <select id="nextTransferId" resultType="long">

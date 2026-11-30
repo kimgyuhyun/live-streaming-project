@@ -26,21 +26,21 @@ public class PointService {
         return pointMapper.findHoldBalance(memberId).orElse(0L);
     }
 
-    // [방어 전 — defect-repro] 읽고 Java에서 상한을 확인한 뒤 새 잔액으로 덮어쓴다
+    // 보유 계정을 만들고(없으면) 상한 안에서만 더한 뒤, 같은 트랜잭션에서 원장 CHARGE 한 줄을 쓴다.
+    // 상한 판정은 UPDATE의 WHERE가 한다 — 동시 충전도 1,000,000을 넘지 않는다(PRD D1)
     @Transactional
     public ChargeResponse charge(long memberId, long amount) {
         if (amount < CHARGE_MIN || amount > CHARGE_MAX || amount % CHARGE_UNIT != 0) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         createHoldAccountIfAbsent(memberId);
-        long accountId = pointMapper.findHoldAccountId(memberId);
-        long next = pointMapper.findHoldBalance(memberId).orElse(0L) + amount;
-        if (next > HOLD_MAX) {
+        HoldChange change = new HoldChange(memberId, amount);
+        pointMapper.addToHold(change);
+        if (change.getBalance() == null) {
             throw new BusinessException(ErrorCode.POINT_BALANCE_LIMIT);
         }
-        pointMapper.setHoldBalance(accountId, next);
-        pointMapper.insertLedger(accountId, pointMapper.nextTransferId(), "CHARGE", amount, next);
-        return new ChargeResponse(amount, next);
+        pointMapper.insertLedger(change.getAccountId(), pointMapper.nextTransferId(), "CHARGE", amount, change.getBalance());
+        return new ChargeResponse(amount, change.getBalance());
     }
 
     // 같은 회원의 첫 충전이 동시에 오면 늦은 MERGE가 유니크 키에 걸린다. 이미 있는 것과 같다

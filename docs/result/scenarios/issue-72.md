@@ -207,17 +207,19 @@ type Props = { balance: number; onClose: () => void; onCharged: (balance: number
 | 항목 | 방어 전 (1회차 / 2회차) | 방어 후 |
 | --- | --- | --- |
 | 동시 요청 | 10 | 10 |
-| 성공 | **10 / 10** | |
-| `POINT_BALANCE_LIMIT` | 0 / 0 | |
-| 그 밖의 실패 | 0 / 0 | |
-| 최종 보유 | 1,000,000 / 1,000,000 | |
-| 원장 합 | **1,090,000 / 1,090,000** | |
-| 원장 줄 | 20 / 20 (준비 10 + 동시 10) | |
-| 보유와 원장 합의 차이 | **90,000 / 90,000** | |
-| 동시 구간 시간 | 55ms / 46ms | |
+| 성공 | **10 / 10** | **1 / 1** |
+| `POINT_BALANCE_LIMIT` | 0 / 0 | 9 / 9 |
+| 그 밖의 실패 | 0 / 0 | 0 / 0 |
+| 최종 보유 | 1,000,000 / 1,000,000 | 1,000,000 / 1,000,000 |
+| 원장 합 | **1,090,000 / 1,090,000** | 1,000,000 / 1,000,000 |
+| 원장 줄 | 20 / 20 (준비 10 + 동시 10) | 11 / 11 (준비 10 + 동시 1) |
+| 보유와 원장 합의 차이 | **90,000 / 90,000** | **0 / 0** |
+| 동시 구간 시간 | 55ms / 46ms | 16ms / 12ms |
 
 - 10건 모두 990,000을 읽고 "넘지 않는다"고 판단해 1,000,000으로 덮어썼다. 보유는 상한을 넘지 않았지만 **9건(90,000)의 충전이 원장에만 있고 보유에는 없다**(잃어버린 갱신). 회원은 성공 응답 10개를 받았다.
 - 이 상태에서 실패한 테스트: 동시성 두 개(위 수치), `CHECK` 두 개(V11 전). `PointServiceTest`의 `charge` 묶음은 방어 후 매퍼 메서드(`addToHold`)를 전제로 써서 이 커밋에서는 실패한다(방어 커밋에서 통과).
+
+방어 후(커밋 `fix: guard the point charge limit with a conditional update`): `UPDATE point_account SET balance = balance + :amount WHERE member_id = :m AND type = 'HOLD' AND balance + :amount <= 1000000 RETURNING id, balance INTO ...`(PL/SQL 블록, MyBatis `CALLABLE`, `timeout="3"`). 0행이면 `POINT_BALANCE_LIMIT`. 임시 매퍼 메서드는 지웠다. 같은 테스트를 두 번 돌려 위 표의 "방어 후" 칸을 얻었다. 이 커밋에서 `PointServiceTest`·`PointControllerTest`·`PointIntegrationTest` 30개 중 실패는 `CHECK` 두 개뿐(V11 전).
 
 ---
 
