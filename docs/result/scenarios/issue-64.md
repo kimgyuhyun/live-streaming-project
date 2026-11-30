@@ -72,7 +72,7 @@ interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; messag
 - [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should keep the connection open when a send is rejected after the end hook
 - [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should publish on the same connection after the start hook follows an end hook
 - [ ] [경계] `BroadcastService.reconcile` — should remove the live chat key when no live broadcast exists in the database
-- [ ] [경계] `BroadcastService.reconcile` — should set the live chat key when a live broadcast exists in the database
+- [ ] [경계] `BroadcastService.reconcile` — should set the live chat key when a live broadcast exists in the database`r`n- [ ] [경계] `BroadcastService.onUnavailable` — should remove the live chat key when the unavailable hook ends the broadcast
 
 ### 예외
 
@@ -89,7 +89,8 @@ interface ChatMessage { type: 'CHAT' | 'NOTICE' | 'ERROR'; code?: string; messag
 | 같은 연결은 시작 훅 뒤 다시 메시지를 전달한다 | `should publish on the same connection after the start hook follows an end hook` |
 | DB에 방송이 없고 키가 남으면 대조가 키를 지운다 | `should remove the live chat key when no live broadcast exists in the database` |
 | DB에 방송이 있고 키가 없으면 대조가 키를 만든다 | `should set the live chat key when a live broadcast exists in the database` |
-| 방송 종료 안내를 채팅 목록에 본인에게만 표시한다 | `should render the broadcast ended notice only in the sender message list` |
+| 방송 종료 안내를 채팅 목록에 본인에게만 표시한다 | `should send BROADCAST_ENDED only to the sender when the channel is offline` (기존 ChatPanel이 서버 ERROR를 메시지 목록에 표시) |
 
 **커버리지:** AC 6개 / 시나리오 8개 / 미커버 0개
+
 
