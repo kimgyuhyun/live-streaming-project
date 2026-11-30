@@ -1,27 +1,41 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { fetchMe } from '../api/members.ts'
 import tip from '../styles/tooltip.module.css'
 import styles from './ChatPanel.module.css'
 import { CoinIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
+import { useChat } from './useChat.ts'
 
-type Props = {
+export interface ChatPanelProps {
+  channelId: number
   onClose: () => void
 }
 
-// 채팅·후원은 아직 기능이 없어 모양만 있다. 보내면 안내만 띄운다
-function ChatPanel({ onClose }: Props) {
+function ChatPanel({ channelId, onClose }: ChatPanelProps) {
   const [message, setMessage] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+  const chat = useChat(channelId)
+  const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
+  const isAnonymous = member.data === undefined
+  const messagesRef = useRef<HTMLDivElement>(null)
 
-  function handleSubmit(e: FormEvent) {
+  useEffect(() => {
+    const messages = messagesRef.current
+    if (messages) messages.scrollTop = messages.scrollHeight
+  }, [chat.messages])
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    setNotice('채팅은 준비 중입니다')
+    chat.send(message)
+    setMessage('')
   }
 
   return (
     <aside className={styles.chat} aria-label="채팅">
       <div className={styles.header}>
         <button
-          className={`${styles.iconButton} ${tip.tooltip} ${tip.alignStart}`}
+          className={[styles.iconButton, tip.tooltip, tip.alignStart].join(' ')}
           type="button"
           aria-label="채팅 접기"
           data-tooltip="채팅 접기"
@@ -35,38 +49,56 @@ function ChatPanel({ onClose }: Props) {
         </button>
       </div>
 
-      <div className={styles.messages}>
-        <p className={styles.empty}>아직 채팅이 없습니다</p>
+      <div className={styles.messages} ref={messagesRef} aria-live="polite">
+        {chat.messages.length === 0 && <p className={styles.empty}>아직 채팅이 없습니다</p>}
+        {chat.messages.map((item, index) =>
+          item.type === 'CHAT' ? (
+            <p className={styles.message} key={String(item.sentAt ?? index) + '-' + index}>
+              {item.nickname && <span className={styles.nickname}>{item.nickname}</span>}
+              <span>{item.text}</span>
+            </p>
+          ) : (
+            <p className={styles.notice} role="status" key={'error-' + index}>
+              {item.message}
+            </p>
+          ),
+        )}
       </div>
 
-      <form className={styles.form} onSubmit={handleSubmit}>
-        <div className={styles.inputBox}>
-          <input
-            className={styles.input}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="채팅을 입력해주세요"
-            aria-label="채팅 입력"
-          />
-          <button className={styles.iconButton} type="button" aria-label="이모티콘">
-            <SmileIcon className={styles.icon} />
-          </button>
-        </div>
-        {notice && (
-          <p className={styles.notice} role="status">
-            {notice}
-          </p>
-        )}
-        <div className={styles.bar}>
-          <button className={styles.donate} type="button" onClick={() => setNotice('후원은 준비 중입니다')}>
-            <CoinIcon className={styles.icon} />
-            후원하기
-          </button>
-          <button className={styles.send} type="submit">
-            채팅
-          </button>
-        </div>
-      </form>
+      {isAnonymous ? (
+        <p className={styles.loginPrompt}>
+          <Link className={styles.loginLink} to="/login">로그인하고 채팅에 참여하세요</Link>
+        </p>
+      ) : (
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <div className={styles.inputBox}>
+            <input
+              className={styles.input}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="채팅을 입력해주세요"
+              aria-label="채팅 입력"
+            />
+            <button className={styles.iconButton} type="button" aria-label="이모티콘">
+              <SmileIcon className={styles.icon} />
+            </button>
+          </div>
+          {notice && (
+            <p className={styles.notice} role="status">
+              {notice}
+            </p>
+          )}
+          <div className={styles.bar}>
+            <button className={styles.donate} type="button" onClick={() => setNotice('후원은 준비 중입니다')}>
+              <CoinIcon className={styles.icon} />
+              후원하기
+            </button>
+            <button className={styles.send} type="submit">
+              채팅
+            </button>
+          </div>
+        </form>
+      )}
     </aside>
   )
 }

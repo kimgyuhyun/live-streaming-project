@@ -1,0 +1,114 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchMe } from '../api/members.ts'
+import { ApiError } from '../api/client.ts'
+import ChatPanel from './ChatPanel.tsx'
+import type { ChatMessage } from './useChat.ts'
+
+vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
+
+const fetchMeMock = vi.mocked(fetchMe)
+
+class FakeWebSocket {
+  static instances: FakeWebSocket[] = []
+  static readonly OPEN = 1
+  readonly OPEN = FakeWebSocket.OPEN
+  readyState = FakeWebSocket.OPEN
+  listeners = new Map<string, Array<(event: { data: string }) => void>>()
+  sent: string[] = []
+  readonly url: string
+
+  constructor(url: string) {
+    this.url = url
+    FakeWebSocket.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: (event: { data: string }) => void) {
+    const listeners = this.listeners.get(type) ?? []
+    listeners.push(listener)
+    this.listeners.set(type, listeners)
+  }
+
+  send(data: string) {
+    this.sent.push(data)
+  }
+
+  close() {}
+
+  receive(message: ChatMessage) {
+    for (const listener of this.listeners.get('message') ?? []) {
+      listener({ data: JSON.stringify(message) })
+    }
+  }
+}
+
+function renderPanel() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={['/channels/7']}>
+        <Routes>
+          <Route path="/channels/7" element={<ChatPanel channelId={7} onClose={vi.fn()} />} />
+          <Route path="/login" element={<p>로그인 화면</p>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  fetchMeMock.mockReset()
+  FakeWebSocket.instances.length = 0
+  vi.stubGlobal('WebSocket', FakeWebSocket)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('ChatPanel', () => {
+  it('should show a login prompt instead of a message input when an anonymous visitor opens the channel page', async () => {
+    fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole('link', { name: '로그인하고 채팅에 참여하세요' }))
+
+    expect(await screen.findByText('로그인 화면')).not.toBeNull()
+    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
+  })
+
+  it('should clear the input and show the sent message at the end of the chat list when a member presses Enter', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+    const input = await screen.findByRole('textbox', { name: '채팅 입력' })
+    const socket = FakeWebSocket.instances[0]!
+    fireEvent.change(input, { target: { value: '안녕' } })
+    fireEvent.submit(input.closest('form')!)
+    act(() => socket.receive({ type: 'CHAT', nickname: '하늘', text: '안녕', badge: null, sentAt: 1 }))
+
+    expect(socket.sent).toEqual(['{"text":"안녕"}'])
+    expect((input as HTMLInputElement).value).toBe('')
+    expect(screen.getByText('안녕')).not.toBeNull()
+  })
+
+  it('should render the server-echoed member message after existing messages when a member submits a message through the WebSocket', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+    const input = await screen.findByRole('textbox', { name: '채팅 입력' })
+    const socket = FakeWebSocket.instances[0]!
+    act(() => socket.receive({ type: 'CHAT', nickname: '하늘', text: '기존 메시지', badge: null, sentAt: 1 }))
+
+    fireEvent.change(input, { target: { value: '새 메시지' } })
+    fireEvent.submit(input.closest('form')!)
+    act(() => socket.receive({ type: 'CHAT', nickname: '하늘', text: '새 메시지', badge: null, sentAt: 2 }))
+
+    expect(socket.sent).toEqual(['{"text":"새 메시지"}'])
+    expect(Array.from(screen.getByLabelText('채팅').querySelector('[aria-live="polite"]')!.children).map((message) => message.textContent)).toEqual([
+      '하늘기존 메시지',
+      '하늘새 메시지',
+    ])
+  })
+})

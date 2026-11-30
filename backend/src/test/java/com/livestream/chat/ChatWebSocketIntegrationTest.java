@@ -1,0 +1,372 @@
+package com.livestream.chat;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.LiveStreamingApplication;
+import com.livestream.TestcontainersConfiguration;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Import;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.oracle.OracleContainer;
+import org.junit.jupiter.api.TestInstance;
+
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class ChatWebSocketIntegrationTest {
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final String NORMALIZED_TEXT = "안 녕";
+
+    @Autowired
+    private ChatWebSocketHandler firstHandler;
+
+    @Autowired
+    private ChatService firstChatService;
+
+    @Autowired
+    private StringRedisTemplate redis;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private OracleContainer oracle;
+
+    @Autowired
+    @Qualifier("redisContainer")
+    private GenericContainer<?> redisContainer;
+
+    private ConfigurableApplicationContext secondContext;
+    private ChatWebSocketHandler secondHandler;
+    private ChatService secondChatService;
+    private final List<SessionCapture> openedSessions = new ArrayList<>();
+
+    @BeforeAll
+    void startSecondApplicationContext() {
+        secondContext = new SpringApplicationBuilder(LiveStreamingApplication.class)
+                .run("--server.port=0",
+                        "--spring.datasource.url=" + oracle.getJdbcUrl(),
+                        "--spring.datasource.username=" + oracle.getUsername(),
+                        "--spring.datasource.password=" + oracle.getPassword(),
+                        "--spring.data.redis.host=" + redisContainer.getHost(),
+                        "--spring.data.redis.port=" + redisContainer.getMappedPort(6379),
+                        "--app.operator.email=",
+                        "--app.operator.password=");
+        secondHandler = secondContext.getBean(ChatWebSocketHandler.class);
+        secondChatService = secondContext.getBean(ChatService.class);
+    }
+
+    @AfterEach
+    void closeConnectionsAndSecondContext() {
+        for (SessionCapture capture : openedSessions) {
+            ChatWebSocketHandler owner = capture.handler();
+            owner.afterConnectionClosed(capture.session(), CloseStatus.NORMAL);
+        }
+        openedSessions.clear();
+    }
+
+    @AfterAll
+    void closeSecondContext() {
+        if (secondContext != null) {
+            secondContext.close();
+        }
+    }
+
+    private long newChannelId() {
+        return ThreadLocalRandom.current().nextLong(10_000, Long.MAX_VALUE);
+    }
+
+    private long newMemberId() {
+        String suffix = UUID.randomUUID().toString().replace("-", "");
+        String email = "chat" + suffix + "@example.com";
+        String nickname = "chat" + suffix.substring(0, 8);
+        jdbcTemplate.update("INSERT INTO member (email, password_hash, nickname, role) VALUES (?, 'x', ?, 'MEMBER')",
+                email, nickname);
+        return jdbcTemplate.queryForObject("SELECT id FROM member WHERE email = ?", Long.class, email);
+    }
+
+    private String nickname(long memberId) {
+        return jdbcTemplate.queryForObject("SELECT nickname FROM member WHERE id = ?", String.class, memberId);
+    }
+
+    private SessionCapture session(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn(UUID.randomUUID().toString());
+        when(session.getAttributes()).thenReturn(memberId == null
+                ? Map.of("channelId", channelId)
+                : Map.of("channelId", channelId, "memberId", memberId));
+        when(session.isOpen()).thenReturn(true);
+        BlockingQueue<String> received = new LinkedBlockingQueue<>();
+        doAnswer(invocation -> {
+            TextMessage message = invocation.getArgument(0);
+            received.add(message.getPayload());
+            return null;
+        }).when(session).sendMessage(any());
+        return new SessionCapture(handler, session, received);
+    }
+
+    private SessionCapture open(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
+        SessionCapture capture = session(handler, channelId, memberId);
+        handler.afterConnectionEstablished(capture.session());
+        openedSessions.add(capture);
+        return capture;
+    }
+
+    private void send(ChatWebSocketHandler handler, WebSocketSession session, String text) throws Exception {
+        handler.handleTextMessage(session, new TextMessage(OBJECT_MAPPER.writeValueAsString(Map.of("text", text))));
+    }
+
+    private JsonNode takeMessage(SessionCapture capture) throws Exception {
+        String payload = capture.received().poll(5, TimeUnit.SECONDS);
+        assertThat(payload).as("WebSocket message").isNotNull();
+        return OBJECT_MAPPER.readTree(payload);
+    }
+
+    private int subscriberCount(long channelId) throws Exception {
+        String channel = "chat:" + channelId;
+        try (Socket socket = new Socket(redisContainer.getHost(), redisContainer.getMappedPort(6379));
+             BufferedWriter writer = new BufferedWriter(
+                     new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
+             BufferedReader reader = new BufferedReader(
+                     new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))) {
+            writer.write("*3\r\n$6\r\nPUBSUB\r\n$6\r\nNUMSUB\r\n$" + channel.length()
+                    + "\r\n" + channel + "\r\n");
+            writer.flush();
+            reader.readLine(); // two-element array
+            reader.readLine(); // channel bulk string size
+            reader.readLine(); // channel
+            return Integer.parseInt(reader.readLine().substring(1));
+        }
+    }
+
+    private void awaitSubscriberCount(long channelId, int expected) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        int actual;
+        do {
+            actual = subscriberCount(channelId);
+            if (actual == expected) {
+                return;
+            }
+            Thread.sleep(25);
+        } while (System.nanoTime() < deadline);
+        assertThat(actual).isEqualTo(expected);
+    }
+
+    private record SessionCapture(ChatWebSocketHandler handler, WebSocketSession session,
+                                  BlockingQueue<String> received) {
+    }
+
+    @Nested
+    @DisplayName("ChatWebSocketHandler.afterConnectionEstablished")
+    class ConnectionEstablished {
+
+        @Test
+        @DisplayName("should subscribe to the channel when its first local connection opens")
+        void subscribesOnFirstConnection() throws Exception {
+            long channelId = newChannelId();
+
+            open(firstHandler, channelId, null);
+
+            awaitSubscriberCount(channelId, 1);
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatService.send")
+    class Send {
+
+        @Test
+        @DisplayName("should publish a member message with the member nickname and null badge when connected clients are on both Spring instances")
+        void publishesToBothSpringContexts() throws Exception {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            SessionCapture member = open(firstHandler, channelId, memberId);
+            SessionCapture anonymous = open(secondHandler, channelId, null);
+
+            send(firstHandler, member.session(), "안녕");
+
+            JsonNode fromFirst = takeMessage(member);
+            JsonNode fromSecond = takeMessage(anonymous);
+            assertThat(List.of(fromFirst.get("type").asText(), fromSecond.get("type").asText()))
+                    .containsExactly("CHAT", "CHAT");
+            assertThat(List.of(fromFirst.get("nickname").asText(), fromSecond.get("nickname").asText()))
+                    .containsExactly(nickname(memberId), nickname(memberId));
+            assertThat(List.of(fromFirst.get("text").asText(), fromSecond.get("text").asText()))
+                    .containsExactly("안녕", "안녕");
+            assertThat(List.of(fromFirst.get("badge").isNull(), fromSecond.get("badge").isNull()))
+                    .containsExactly(true, true);
+        }
+
+        @Test
+        @DisplayName("should deliver a message only to same-channel connections when a member sends it")
+        void doesNotDeliverToOtherChannel() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sameChannel = open(firstHandler, channelId, null);
+            SessionCapture otherChannel = open(secondHandler, newChannelId(), null);
+
+            firstChatService.send(channelId, newMemberId(), "안녕");
+
+            assertThat(takeMessage(sameChannel).get("text").asText()).isEqualTo("안녕");
+            assertThat(otherChannel.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should publish a message with exactly 200 visible characters when the message is at the maximum length")
+        void acceptsMaximumLengthMessage() throws Exception {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            SessionCapture sender = open(firstHandler, channelId, memberId);
+            SessionCapture receiver = open(secondHandler, channelId, null);
+            String text = "a".repeat(200);
+
+            send(firstHandler, sender.session(), text);
+
+            assertThat(takeMessage(receiver).get("text").asText()).isEqualTo(text);
+        }
+
+        @Test
+        @DisplayName("should replace control characters with spaces and trim surrounding whitespace when a member sends a multiline message with padding")
+        void normalizesMessageText() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            SessionCapture receiver = open(secondHandler, channelId, null);
+
+            send(firstHandler, sender.session(), "  안\n녕  ");
+
+            assertThat(takeMessage(receiver).get("text").asText()).isEqualTo(NORMALIZED_TEXT);
+        }
+
+        @Test
+        @DisplayName("should send LOGIN_REQUIRED only to the sending connection when an anonymous connection sends a message")
+        void rejectsAnonymousSend() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, null);
+            SessionCapture other = open(secondHandler, channelId, null);
+
+            send(firstHandler, sender.session(), "안녕");
+
+            JsonNode error = takeMessage(sender);
+            assertThat(List.of(error.get("type").asText(), error.get("code").asText()))
+                    .containsExactly("ERROR", "LOGIN_REQUIRED");
+            assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should send INVALID_MESSAGE only to the sending connection when the message contains only whitespace")
+        void rejectsWhitespaceMessage() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            SessionCapture other = open(secondHandler, channelId, null);
+
+            send(firstHandler, sender.session(), "   ");
+
+            JsonNode error = takeMessage(sender);
+            assertThat(List.of(error.get("type").asText(), error.get("code").asText()))
+                    .containsExactly("ERROR", "INVALID_MESSAGE");
+            assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should send INVALID_MESSAGE only to the sending connection when the message has 201 visible characters")
+        void rejectsTooLongMessage() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture sender = open(firstHandler, channelId, newMemberId());
+            SessionCapture other = open(secondHandler, channelId, null);
+
+            send(firstHandler, sender.session(), "a".repeat(201));
+
+            JsonNode error = takeMessage(sender);
+            assertThat(List.of(error.get("type").asText(), error.get("code").asText()))
+                    .containsExactly("ERROR", "INVALID_MESSAGE");
+            assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatWebSocketHandler.afterConnectionClosed")
+    class ConnectionClosed {
+
+        @Test
+        @DisplayName("should retain the channel subscription and deliver a remote message when 50 connections repeatedly join and leave with one remaining")
+        void retainsSubscriptionDuringConcurrentJoinAndLeave() throws Exception {
+            long channelId = newChannelId();
+            int workers = 50;
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService executor = Executors.newFixedThreadPool(workers);
+            List<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
+            for (int i = 0; i < workers; i++) {
+                tasks.add(executor.submit(() -> {
+                    start.await();
+                    for (int cycle = 0; cycle < 5; cycle++) {
+                        SessionCapture transientConnection = session(firstHandler, channelId, null);
+                        firstHandler.afterConnectionEstablished(transientConnection.session());
+                        firstHandler.afterConnectionClosed(transientConnection.session(), CloseStatus.NORMAL);
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (java.util.concurrent.Future<?> task : tasks) {
+                task.get(30, TimeUnit.SECONDS);
+            }
+            executor.shutdown();
+            SessionCapture remaining = open(firstHandler, channelId, null);
+
+            secondChatService.send(channelId, newMemberId(), "마지막 연결");
+
+            assertThat(takeMessage(remaining).get("text").asText()).isEqualTo("마지막 연결");
+        }
+
+        @Test
+        @DisplayName("should unsubscribe from the channel when its last local connection closes")
+        void unsubscribesOnLastConnection() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture connection = open(firstHandler, channelId, null);
+            awaitSubscriberCount(channelId, 1);
+
+            firstHandler.afterConnectionClosed(connection.session(), CloseStatus.NORMAL);
+
+            awaitSubscriberCount(channelId, 0);
+        }
+    }
+}

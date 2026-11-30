@@ -79,7 +79,7 @@ function ChannelPage() {
         </div>
         <ChannelVideos />
       </section>
-      {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
+      {chatOpen && <ChatPanel channelId={channelId} onClose={() => setChatOpen(false)} />}
     </div>
   )
 }
