@@ -7,6 +7,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -154,14 +155,23 @@ class NginxChannelCacheTest {
 
     // 가짜 Spring이 받은 요청 중 "메서드 경로"로 시작하는 줄 수(query가 붙은 것도 센다).
     // 컨테이너 로그는 조금 늦게 넘어온다. 고정 시간만 기다리면 늦게 온 줄을 빼고 세어 "1번"이 거짓으로 통과할 수 있어,
-    // 줄 수가 300ms 동안 더 늘지 않을 때까지 기다린다(최대 3초)
-    private static long springCalls(String method, String path) throws InterruptedException {
-        long previous = -1;
-        long current = countLogLines(method, path);
-        for (int i = 0; i < 10 && current != previous; i++) {
-            Thread.sleep(300);
-            previous = current;
+    // 기대한 줄 수가 나타나 300ms 유지될 때까지 기다린다(최대 3초)
+    private static long springCalls(String method, String path, long expected) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+        long stableSince = 0;
+        long current = 0;
+        while (System.nanoTime() < deadline) {
             current = countLogLines(method, path);
+            if (current == expected) {
+                if (stableSince == 0) {
+                    stableSince = System.nanoTime();
+                } else if (System.nanoTime() - stableSince >= Duration.ofMillis(300).toNanos()) {
+                    return current;
+                }
+            } else {
+                stableSince = 0;
+            }
+            Thread.sleep(100);
         }
         return current;
     }
@@ -184,7 +194,7 @@ class NginxChannelCacheTest {
             get("/api/channels/101");
             get("/api/channels/101");
 
-            assertThat(springCalls("GET", "/api/channels/101")).isEqualTo(1);
+            assertThat(springCalls("GET", "/api/channels/101", 1)).isEqualTo(1);
         }
 
         @Test
@@ -196,7 +206,7 @@ class NginxChannelCacheTest {
 
             get("/api/channels/102");
 
-            assertThat(springCalls("GET", "/api/channels/102")).isEqualTo(2);
+            assertThat(springCalls("GET", "/api/channels/102", 2)).isEqualTo(2);
         }
 
         @Test
@@ -219,7 +229,7 @@ class NginxChannelCacheTest {
 
             get("/api/channels/108");
 
-            assertThat(springCalls("GET", "/api/channels/108")).isEqualTo(1);
+            assertThat(springCalls("GET", "/api/channels/108", 1)).isEqualTo(1);
         }
 
         @Test
@@ -235,7 +245,7 @@ class NginxChannelCacheTest {
         void asksSpringOnceForConcurrentMisses() throws Exception {
             concurrentGets("/api/channels/9", 20);
 
-            assertThat(springCalls("GET", "/api/channels/9")).isEqualTo(1);
+            assertThat(springCalls("GET", "/api/channels/9", 1)).isEqualTo(1);
         }
 
         @Test
@@ -254,7 +264,7 @@ class NginxChannelCacheTest {
             get("/api/channels/105?x=1");
             get("/api/channels/105?x=2");
 
-            assertThat(springCalls("GET", "/api/channels/105")).isEqualTo(1);
+            assertThat(springCalls("GET", "/api/channels/105", 1)).isEqualTo(1);
         }
 
         @Test
@@ -263,7 +273,7 @@ class NginxChannelCacheTest {
             get("/api/studio/channel");
             get("/api/studio/channel");
 
-            assertThat(springCalls("GET", "/api/studio/channel")).isEqualTo(2);
+            assertThat(springCalls("GET", "/api/studio/channel", 2)).isEqualTo(2);
         }
 
         @Test
@@ -272,7 +282,7 @@ class NginxChannelCacheTest {
             get("/api/members/me");
             get("/api/members/me");
 
-            assertThat(springCalls("GET", "/api/members/me")).isEqualTo(2);
+            assertThat(springCalls("GET", "/api/members/me", 2)).isEqualTo(2);
         }
 
         @Test
@@ -281,7 +291,7 @@ class NginxChannelCacheTest {
             send("PUT", "/api/channels/106");
             send("PUT", "/api/channels/106");
 
-            assertThat(springCalls("PUT", "/api/channels/106")).isEqualTo(2);
+            assertThat(springCalls("PUT", "/api/channels/106", 2)).isEqualTo(2);
         }
 
         @Test
@@ -291,7 +301,7 @@ class NginxChannelCacheTest {
             get("/api/channels/0110");
             get("/api/channels/0110");
 
-            assertThat(springCalls("GET", "/api/channels/0110")).isEqualTo(2);
+            assertThat(springCalls("GET", "/api/channels/0110", 2)).isEqualTo(2);
         }
 
         @Test
@@ -300,7 +310,7 @@ class NginxChannelCacheTest {
             get("/api/channels/500");
             get("/api/channels/500");
 
-            assertThat(springCalls("GET", "/api/channels/500")).isEqualTo(2);
+            assertThat(springCalls("GET", "/api/channels/500", 2)).isEqualTo(2);
         }
 
         @Test
@@ -309,7 +319,7 @@ class NginxChannelCacheTest {
             get("/api/channels/404");
             get("/api/channels/404");
 
-            assertThat(springCalls("GET", "/api/channels/404")).isEqualTo(2);
+            assertThat(springCalls("GET", "/api/channels/404", 2)).isEqualTo(2);
         }
     }
 }
