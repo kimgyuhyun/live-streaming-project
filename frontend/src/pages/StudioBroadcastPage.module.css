@@ -364,13 +364,20 @@
   }
 }
 
-.empty {
+.chat .chatMessages {
+  justify-content: safe flex-end;
+}
+
+.chatForm {
   display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.chatForm input {
   flex: 1;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  min-width: 0;
 }
 
 .iconButton {

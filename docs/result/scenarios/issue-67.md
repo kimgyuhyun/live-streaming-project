@@ -17,11 +17,13 @@ public ChatSendResult send(long channelId, long memberId, String sessionId, Stri
 ```
 
 ```typescript
-// useChat.ts의 ChatMessage.badge
-type ChatBadge = 'STREAMER' | null
+// useChat.ts의 ChatMessage 중 변경된 필드
+interface ChatMessage {
+  badge: 'STREAMER' | null
+}
 
 // StudioBroadcastPage.tsx 내부 StudioChat의 props
-type StudioChatProps = { channelId: number; settings: ChatSettings }
+function StudioChat(props: { channelId: number; settings: ChatSettings }): ReactNode
 ```
 
 `badge`는 채널 주인의 메시지에 `"STREAMER"`, 다른 메시지에 `null`을 전달한다. 채팅의 연결, 로그인과 방송 상태에 기존 오류를 사용한다. 스튜디오 채팅 ⋮ 메뉴와 빠른 설정의 저장·적용은 #57 범위다.
@@ -30,15 +32,15 @@ type StudioChatProps = { channelId: number; settings: ChatSettings }
 
 ### 정상
 
-- [ ] [정상] `ChatHandshakeInterceptor.beforeHandshake` — should store the channel owner on the connection after one channel lookup
-- [ ] [정상] `ChatService.send` — should broadcast the streamer badge to all room connections when the channel owner sends a message
-- [ ] [정상] `StudioBroadcastPage` — should display a viewer message from the channel page in the studio chat
-- [ ] [정상] `StudioBroadcastPage` — should display a studio message with the streamer badge in the channel chat
-- [ ] [정상] `ChatPanel` — should show the streamer badge beside only the nickname of the marked message in a mixed chat list
+- [x] [정상] `ChatHandshakeInterceptor.beforeHandshake` — should store the channel owner on the connection after one channel lookup
+- [x] [정상] `ChatService.send` — should broadcast the streamer badge to all room connections when the channel owner sends a message
+- [x] [정상] `StudioBroadcastPage` — should display a viewer message from the channel page in the studio chat
+- [x] [정상] `StudioBroadcastPage` — should display a studio message with the streamer badge in the channel chat
+- [x] [정상] `ChatPanel` — should show the streamer badge beside only the nickname of the marked message in a mixed chat list
 
 ### 경계
 
-- [ ] [경계] `ChatService.send` — should publish a null badge when a streamer sends a message in another channel
+- [x] [경계] `ChatService.send` — should publish a null badge when a streamer sends a message in another channel
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -61,6 +63,7 @@ type StudioChatProps = { channelId: number; settings: ChatSettings }
 ## Red 기록
 
 - 백엔드 채팅 테스트는 23개 중 2개가 실패했다. 연결 속성에 채널 주인 ID가 없었고, 주인의 메시지를 받은 세 연결에서 `STREAMER`를 기대했으나 모두 `null`이었다.
+- 백엔드 전체 실행은 619개 중 3개가 실패했다. 위의 2개 외에 `NginxChannelCacheTest`의 캐시 만료 테스트에서 Spring 호출 횟수 `2`를 기대했으나 `1`이었다.
 - 프론트엔드 전체 테스트는 191개 중 3개가 실패했다. 채널 채팅에 스트리머 표시가 없었고, 스튜디오에는 수신한 메시지와 채팅 입력란이 없었다.
 - 통합 테스트는 컨테이너 기동 비용을 줄이기 위해 파일 단위로 실행했다. 시나리오와 추가 테스트 이름이 6개씩 일치했다.
 
@@ -75,3 +78,8 @@ type StudioChatProps = { channelId: number; settings: ChatSettings }
 ### Red에서 고친 테스트
 
 없음
+
+## Green 검증
+
+- 백엔드는 JDK 21과 Docker를 사용한 `gradlew build`에서 619개가 모두 통과했다. Red에서 실패했던 기존 Nginx 캐시 테스트도 통과했다.
+- 프론트엔드 Vitest 191개, 린트, 타입 검사 및 프로덕션 빌드가 통과했다. 하네스에 커버리지 측정 명령은 설정되어 있지 않다.

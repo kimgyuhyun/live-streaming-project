@@ -37,7 +37,7 @@ export function useChat(channelId: number): {
               type: 'CHAT',
               nickname: received.nickname,
               text: received.text,
-              badge: null,
+              badge: received.badge === 'STREAMER' ? 'STREAMER' : null,
               sentAt: received.sentAt,
             }
           : {
