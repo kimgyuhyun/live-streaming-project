@@ -106,3 +106,54 @@ void handleTextMessage(WebSocketSession session, TextMessage message);
 - 두 서버를 나타내는 독립 Spring 애플리케이션 컨텍스트가 같은 Redis를 사용한다. 각 컨텍스트에서 제한이 활성화됐음을 먼저 확인했다. 같은 회원의 열 개 연결에서 동시에 보낸 결과, `CHAT` 5개가 전달됐고 나머지 5개에 대해 각각 발신 연결만 `RATE_LIMITED`를 받았다.
 - 프런트엔드 226개가 통과했고, 하네스 대조는 시나리오와 테스트 이름 10개가 일치했다. 하네스 커버리지 명령은 설정되어 있지 않다.
 - 지정된 JDK와 Docker로 실행한 백엔드 전체 673개 중 672개가 통과했다. #66 시나리오는 모두 통과했다. 유일한 실패는 Red 전체 실행에서도 실패한 `NginxChannelCacheTest`의 만료 케이스였다. Spring 호출 2회를 기대했고 실제로는 1회였다. 해당 테스트와 Nginx 설정의 `main` 대비 차이는 없다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-01). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+| AC | 판정 | 테스트와 구현 근거 |
+| --- | --- | --- |
+| 1. 4초 동안 5개를 보낸 뒤 6번째는 발신 연결에만 `RATE_LIMITED`가 오고 전달되지 않는다 | ✅ 충족 | `ChatWebSocketIntegrationTest.java:631`에서 4초 안에 보낸 첫 5개와 관찰자가 받은 5개를 대조한다. `ChatWebSocketIntegrationTest.java:818`은 Redis에 최근 허용 기록이 5개인 상태에서 실제 핸들러로 보내고, 지정 오류 문구와 발신·다른 동일 회원 연결·관찰자 큐를 각각 검증한다. `ChatWebSocketHandlerTest.java:27`은 오류 프레임을 격리 검증한다. `ChatService.java:31`의 거절 분기가 `ChatService.java:38`의 발행보다 앞서고 `ChatWebSocketHandler.java:91`은 발신 연결에만 오류를 보낸다. |
+| 2. 첫 전송이 0초, 다섯 번째가 4초라면 5.1초의 전송을 허용한다 | ✅ 충족 | `ChatWebSocketIntegrationTest.java:749`는 실제 Redis 시각을 기준으로 기록을 준비한 뒤 전송 결과, 관찰자가 받은 메시지, 가장 오래된 원소 제거를 검증한다. 승인된 정확히 5,000ms 경계는 `ChatService.java:28`의 밀리초 계산과 `ChatService.java:30`의 제외 상한으로 확인했다. 5,000ms 기록은 보존되고 5,001ms 기록은 삭제된다. |
+| 3. 4.0~4.9초에 5개를 보내면 5.1초에도 거절한다 | ✅ 충족 | `ChatWebSocketIntegrationTest.java:765`는 Redis 시각 기준으로 5개가 모두 직전 5초에 남는 기록을 준비하고 `RATE_LIMITED`를 확인한다. `ChatService.java:28`~`:31`은 전송마다 Redis의 현재 시각에서 5초를 빼므로 고정 구간 경계가 없다. |
+| 4. 같은 회원이 한 채널에서 3개, 다른 채널에서 2개를 보낸 뒤 어느 채널로 보내도 6번째가 막힌다 | ✅ 충족 | `ChatWebSocketIntegrationTest.java:795`는 두 채널을 각각 거절 대상 채널로 삼고, 매번 먼저 전송한 5개의 `SENT`와 뒤따른 거절을 단언한다. `ChatService.java:92`는 채널 번호와 별개로 회원 번호만 제한 키에 넣는다. |
+| 5. 같은 회원이 두 서버에 걸친 연결로 10개를 동시에 보내면 정확히 5개만 전달된다 | ✅ 충족 | `ChatWebSocketIntegrationTest.java:129`는 실제 Redis를 공유하는 두 번째 Spring 컨텍스트와 별도 핸들러를 준비한다. `ChatWebSocketIntegrationTest.java:654`는 양쪽 서비스에서 제한이 적용되는 것을 먼저 확인하고, 인스턴스마다 5개 연결을 사용해 함께 보낸다. 관찰자 `CHAT` 5개와 추가 프레임 부재를 확인하며 각 발신 연결에서 동일 `CHAT` 분량과 발신별 오류 유무를 대조한다. 연결 객체는 모의 WebSocket이며 Redis·서비스·핸들러는 실제 구현이다. `ChatService.java:27`~`:38`의 조회·기록·발행이 하나의 Redis 스크립트에서 이루어진다. |
+| 6. 회원 A가 막혀도 회원 B의 메시지가 전달된다 | ✅ 충족 | `ChatWebSocketIntegrationTest.java:737`은 한 회원의 거절을 먼저 확인한 뒤 다른 회원의 `SENT`와 실제 관찰자 수신을 확인한다. `ChatService.java:92`에서 각각의 회원에 다른 제한 키를 사용한다. |
+| 7. 채널 페이지에서 차단 안내가 발신자 채팅 목록에만 보인다 | ✅ 충족 | `ChatPanel.test.tsx:185`는 소켓 이벤트를 실제 `useChat.ts:27`로 통과시키고 `ChatPanel.tsx:64`의 안내 문구와 입력 활성 상태를 단언한다. `ChannelPage.tsx:90`에서 이 패널을 사용하고, 발신자 범위는 AC 1의 백엔드 통합 테스트가 확인한다. |
+
+### 요약
+
+AC 7개 중 ✅ 7개. 승인된 방어 후 범위를 확인했다. Redis 테스트의 10초 만료와 거절된 전송의 미기록도 `ChatWebSocketIntegrationTest.java:779`, `:818`에서 확인했다. `f9f2eba..9cde76b`에는 채팅 코드·테스트와 #66 시나리오 문서만 포함된다.
+
+### 갭이 있는 AC에 대한 추가 시나리오
+
+없음.
+
+### 가짜 테스트 목록
+
+없음. 핸들러 단위 테스트는 서비스 반환값을 모의하지만 실제 핸들러가 발신 WebSocket으로 보낸 프레임을 캡처한다. Redis 통합 테스트는 실제 제한 판정과 발행 범위를 별도로 확인한다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw C:/tdd-harness/agents/ac-verifier.md` → 검증·기록 절차 확인.
+2. `gh issue view 66 --json body,url` → GitHub 인수 조건 7개 확인.
+3. `Get-Content .claude/harness.json`, `Get-Content docs/result/scenarios/issue-66.md`, `rg -n '^##.*C3|chat:rate|도배' docs/result/prd/chat.md` → 시나리오 10개, 경계 결정, Green 기록과 PRD C3 확인.
+4. `git status --short --branch`, `git diff --name-only f9f2eba..9cde76b`, `git diff --check f9f2eba..9cde76b`, `git rev-parse --short HEAD` → 검증한 커밋과 변경 범위 확인. 공백 검사 출력 없음.
+5. `rg -n`과 `Get-Content`로 채팅 구현·테스트·채널 페이지의 번호를 확인하고 단언과 Redis 처리 순서를 읽음.
+6. `Get-ChildItem backend/build/test-results/test -Name 'TEST-*Chat*.xml'`과 `rg -n` → 검토 시점의 최근 XML은 Nginx 단독 실행 결과만 남아 있었다. 채팅 실행 결과는 Green 기록을 참고했고, 이번 독립 검증에서는 테스트를 재실행하지 않았다.
+
+## 리팩토링 검토
+
+`ChatService`, `ChatSendResult`, `ChatWebSocketHandler`, `useChat`의 변경부를 검토했다. 회원별 집계는 PRD C3의 전송 스크립트 한 곳에 있고 오류 안내는 기존 발신 연결과 메시지 목록을 사용한다. 중복·책임·네이밍·복잡도·컨벤션 기준으로 제안할 변경이 없었다.
+
+## 보안 점검
+
+| 분류 | 결과와 근거 |
+| --- | --- |
+| 즉시 수정 필요 | 로컬 점검에서 발견된 항목 없음. Gradle의 기존 `compileJava`·`compileTestJava` 결과와 프런트의 `tsc -b`를 확인했다. 전송 처리에서 로그인·방송·입력 길이를 검사하고, 회원 ID는 인증된 WebSocket 연결에서 얻는다. Redis 스크립트는 키와 데이터를 인자로 받아 JSON을 인코딩하며 제한 오류는 발신 연결에만 전송한다. |
+| 권장 수정 | #66 변경에서 발견된 항목 없음. 비밀값 패턴, `.env` 변경, 클라이언트 노출 환경변수 및 개인정보 로그 추가를 찾지 못했다. |
+| 무시 가능 | 로컬 점검에서 따로 분류할 항목 없음. |
+
+`backend/build.gradle.kts`, `frontend/package.json`, `frontend/package-lock.json`은 #66에서 변경되지 않았다. `npm audit` 실행은 의존성 메타데이터를 외부 npm 레지스트리로 전송하는 데 필요한 사용자 승인이 없어 자동 심사에서 거절됐다. 레지스트리 기반 취약점 확인은 미완료다.
