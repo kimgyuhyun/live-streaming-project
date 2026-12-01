@@ -100,5 +100,20 @@ class PointRequestGuardTest {
             })).isSameAs(dbDown);
             verify(failureRecorder, never()).record(anyLong(), any(), any());
         }
+
+        @Test
+        @DisplayName("should return the stored response of the request that finished first when the business failure cannot be recorded because the record is already DONE")
+        void replaysWhenFailureLost() {
+            StoredResponse stored = new StoredResponse(201, "{\"amount\":300}");
+            given(claimer.claim(COMMAND)).willReturn(Optional.empty(), Optional.of(stored));
+            BusinessException failure = new BusinessException(ErrorCode.POINT_INSUFFICIENT);
+            given(failureRecorder.record(MEMBER_ID, KEY, failure)).willThrow(new PointRequestAlreadyDoneException());
+
+            StoredResponse response = guard.handle(COMMAND, () -> {
+                throw failure;
+            });
+
+            assertThat(response).isSameAs(stored);
+        }
     }
 }

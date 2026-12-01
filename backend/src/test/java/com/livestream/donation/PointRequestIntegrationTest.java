@@ -632,6 +632,62 @@ class PointRequestIntegrationTest {
 
             assertThat(result.resend()).isEqualTo(result.first());
         }
+
+        private record StalledResult(long donorId, StoredResponse original, StoredResponse takeover) {
+        }
+
+        // 원래 요청이 돈을 움직이기 전에 멈춘 사이 만료가 지나 같은 키의 재전송이 넘겨받아 끝낸다. 그 뒤 원래 요청이 깨어난다.
+        // 30초를 기다리지 않으려고 멈춘 동안 lease_until을 과거로 돌린다
+        private StalledResult originalWakesAfterTakeover() throws Exception {
+            long donorId = signUp();
+            seedHold(donorId, 5_000);
+            LiveChannel channel = newLiveChannel();
+            PointRequestCommand command = donationCommand(donorId, channel.id(), newKey(), 300);
+            CountDownLatch originalStalled = new CountDownLatch(1);
+            CountDownLatch wakeOriginal = new CountDownLatch(1);
+            ExecutorService server = Executors.newSingleThreadExecutor();
+            try {
+                Future<StoredResponse> original = server.submit(() -> pointRequestGuard.handle(command, () -> {
+                    originalStalled.countDown();
+                    try {
+                        wakeOriginal.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                    return donationService.donate(donorId, channel.id(), 300, "");
+                }));
+                if (!originalStalled.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("원래 요청이 본 처리에 닿지 않았다");
+                }
+                jdbcTemplate.update("""
+                        UPDATE point_request SET lease_until = CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '1' SECOND
+                        WHERE member_id = ? AND request_key = ?""", donorId, command.requestKey());
+                StoredResponse takeover = pointRequestGuard.handle(command,
+                        () -> donationService.donate(donorId, channel.id(), 300, ""));
+                wakeOriginal.countDown();
+                return new StalledResult(donorId, original.get(10, TimeUnit.SECONDS), takeover);
+            } finally {
+                wakeOriginal.countDown();
+                server.shutdownNow();
+            }
+        }
+
+        @Test
+        @DisplayName("should write one DONATE ledger line when a stalled original request wakes up after a resend took over its expired lease and finished")
+        void stalledOriginalWritesOneLine() throws Exception {
+            StalledResult result = originalWakesAfterTakeover();
+
+            assertThat(ledgerLinesOf(result.donorId(), "DONATE")).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("should give the stalled original request the takeover result when it wakes up after a resend took over its expired lease and finished")
+        void stalledOriginalReplaysTakeover() throws Exception {
+            StalledResult result = originalWakesAfterTakeover();
+
+            assertThat(result.original()).isEqualTo(result.takeover());
+        }
     }
 
     @Nested
