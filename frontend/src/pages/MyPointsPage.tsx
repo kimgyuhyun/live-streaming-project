@@ -1,7 +1,15 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
+import {
+  fetchChargeHistory,
+  fetchDonationHistory,
+  type ChargeHistoryItem,
+  type DonationHistoryItem,
+  type HistoryMonth,
+  type HistoryPage,
+} from '../api/pointHistory.ts'
 import { fetchPointBalance, type PointBalanceResponse } from '../api/points.ts'
 import { ChevronDownIcon, CoinIcon } from '../components/icons.tsx'
 import PointChargeModal from '../components/PointChargeModal.tsx'
@@ -43,19 +51,44 @@ const CHARGE_NOTES = [
 ]
 
 const POINTS_KEY = ['points']
+const HISTORY_KEY = 'point-history'
 
-// 헤더의 포인트(지갑) 버튼 → 내 포인트. 보유 포인트는 서버에서 읽는다(#72).
-// 충전하기는 충전 팝업을 열고, 충전이 성공하면 응답의 새 보유 포인트로 바로 고친다(다시 읽지 않는다). 내역은 모양만 있다
+const KOREAN_MONTH = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric' })
+const HISTORY_DATE = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+})
+
+function currentMonth(): HistoryMonth {
+  const [month, year] = KOREAN_MONTH.format(new Date()).split('/').map(Number)
+  return { year, month }
+}
+
+function historyKey(memberId: number | undefined, tab: Tab, { year, month }: HistoryMonth) {
+  return [HISTORY_KEY, memberId, tab, year, month]
+}
+
+// 헤더의 포인트(지갑) 버튼 → 내 포인트. 충전 성공 응답의 새 잔액을 반영한 뒤 충전 내역을 갱신한다.
 function MyPointsPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const points = useQuery({ queryKey: POINTS_KEY, queryFn: fetchPointBalance, enabled: me.isSuccess })
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<Tab>('use')
   const [chargeOpen, setChargeOpen] = useState(false)
-  // 조회할 달. 화면을 열 때의 연·월로 시작한다
-  const [period, setPeriod] = useState(() => {
-    const now = new Date()
-    return { year: now.getFullYear(), month: now.getMonth() + 1 }
+  const [{ year: initialYear, month: initialMonth }] = useState(currentMonth)
+  const [period, setPeriod] = useState({ year: initialYear, month: initialMonth })
+  const memberId = me.data?.id
+  const history = useInfiniteQuery({
+    queryKey: historyKey(memberId, tab, period),
+    queryFn: ({ pageParam, signal }): Promise<HistoryPage<ChargeHistoryItem | DonationHistoryItem>> =>
+      tab === 'charge'
+        ? fetchChargeHistory(period, pageParam, signal)
+        : fetchDonationHistory(period, pageParam, signal),
+    enabled: me.isSuccess,
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (page) => page.hasMore ? page.items.at(-1)?.id : undefined,
+    retry: false,
   })
 
   if (me.isPending) return null
@@ -72,11 +105,19 @@ function MyPointsPage() {
 
   function handleCharged(next: number) {
     queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance: next })
+    void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
     setChargeOpen(false)
   }
 
+  function selectHistory(nextTab: Tab, nextPeriod: HistoryMonth) {
+    queryClient.removeQueries({ queryKey: historyKey(memberId, nextTab, nextPeriod), exact: true, type: 'inactive' })
+    setTab(nextTab)
+    setPeriod(nextPeriod)
+  }
+
   const current = TABS.find((t) => t.value === tab) ?? TABS[0]
-  const years = [period.year - 1, period.year]
+  const years = [initialYear - 1, initialYear]
+  const rows = history.data?.pages.flatMap((page) => page.items) ?? []
 
   return (
     <div className={styles.page}>
@@ -114,7 +155,7 @@ function MyPointsPage() {
               type="button"
               role="tab"
               aria-selected={tab === value}
-              onClick={() => setTab(value)}
+              onClick={() => selectHistory(value, period)}
             >
               {label}
             </button>
@@ -128,7 +169,7 @@ function MyPointsPage() {
               <select
                 className={styles.select}
                 value={period.year}
-                onChange={(e) => setPeriod({ ...period, year: Number(e.target.value) })}
+                onChange={(e) => selectHistory(tab, { ...period, year: Number(e.target.value) })}
               >
                 {years.map((year) => (
                   <option key={year} value={year}>
@@ -143,7 +184,7 @@ function MyPointsPage() {
               <select
                 className={styles.select}
                 value={period.month}
-                onChange={(e) => setPeriod({ ...period, month: Number(e.target.value) })}
+                onChange={(e) => selectHistory(tab, { ...period, month: Number(e.target.value) })}
               >
                 {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
                   <option key={month} value={month}>
@@ -166,14 +207,30 @@ function MyPointsPage() {
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td className={styles.emptyCell} colSpan={current.columns.length}>
-                    {current.empty}
-                  </td>
-                </tr>
+                {rows.map((item) => <HistoryRow key={item.id} item={item} />)}
+                {rows.length === 0 && (
+                  <tr>
+                    <td className={styles.emptyCell} colSpan={current.columns.length}>
+                      {history.isPending ? <span role="status">내역을 불러오는 중입니다.</span>
+                        : history.isError ? <span role="alert">내역을 불러오지 못했습니다.</span>
+                          : current.empty}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
+          {history.isFetchNextPageError && <p className={styles.historyError} role="alert">다음 내역을 불러오지 못했습니다.</p>}
+          {history.hasNextPage && (
+            <button
+              className={styles.moreButton}
+              type="button"
+              disabled={history.isFetching}
+              onClick={() => history.fetchNextPage({ cancelRefetch: false })}
+            >
+              더 보기
+            </button>
+          )}
         </div>
 
         <div className={styles.guides}>
@@ -182,6 +239,27 @@ function MyPointsPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+function HistoryRow({ item }: { item: ChargeHistoryItem | DonationHistoryItem }) {
+  if ('chargedAt' in item) {
+    return (
+      <tr className={styles.historyRow}>
+        <td><time dateTime={item.chargedAt}>{HISTORY_DATE.format(new Date(item.chargedAt))}</time></td>
+        <td className={styles.historyAmount}>{item.amount.toLocaleString('ko-KR')}P</td>
+        <td className={styles.historyAmount}>{item.balanceAfter.toLocaleString('ko-KR')}P</td>
+      </tr>
+    )
+  }
+  return (
+    <tr className={styles.historyRow}>
+      <td><time dateTime={item.donatedAt}>{HISTORY_DATE.format(new Date(item.donatedAt))}</time></td>
+      <td className={styles.historyAmount}>{item.amount.toLocaleString('ko-KR')}P</td>
+      <td>후원</td>
+      <td className={styles.historyText}>{item.channelName}</td>
+      <td className={styles.historyText}>{item.message ?? '-'}</td>
+    </tr>
   )
 }
 

@@ -1,5 +1,6 @@
 package com.livestream.donation;
 
+import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -9,6 +10,10 @@ import org.apache.ibatis.annotations.Param;
 public interface PointMapper {
 
     Optional<Long> findHoldBalance(@Param("memberId") long memberId);
+
+    Optional<Long> findHoldAccountId(@Param("memberId") long memberId);
+
+    List<ChargeHistoryItem> findCharges(@Param("accountId") long accountId, @Param("period") HistoryPeriod period);
 
     // MERGE. 없으면 만들고 1, 있으면 0
     int createHoldAccountIfAbsent(@Param("memberId") long memberId);

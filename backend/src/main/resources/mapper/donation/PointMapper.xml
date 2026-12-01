@@ -6,6 +6,28 @@
         SELECT balance FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
     </select>
 
+    <select id="findHoldAccountId" resultType="long">
+        SELECT id FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
+    </select>
+
+    <select id="findCharges" resultType="com.livestream.donation.ChargeHistoryItem">
+        SELECT l.id, FROM_TZ(l.created_at, '+00:00') AS charged_at, l.amount, l.balance_after
+        FROM point_ledger l
+        <if test="period.beforeId != null">
+            JOIN point_ledger cursor_row ON cursor_row.id = #{period.beforeId}
+                AND cursor_row.account_id = l.account_id AND cursor_row.kind = 'CHARGE'
+        </if>
+        WHERE l.account_id = #{accountId} AND l.kind = 'CHARGE'
+          AND l.created_at &gt;= #{period.startAt} AND l.created_at &lt; #{period.endAt}
+        <if test="period.beforeId != null">
+          AND cursor_row.created_at &gt;= #{period.startAt} AND cursor_row.created_at &lt; #{period.endAt}
+          AND (l.created_at &lt; cursor_row.created_at
+              OR (l.created_at = cursor_row.created_at AND l.id &lt; cursor_row.id))
+        </if>
+        ORDER BY l.created_at DESC, l.id DESC
+        FETCH FIRST 21 ROWS ONLY
+    </select>
+
     <!-- 이미 있으면 아무것도 하지 않는다(영향 행 0). 같은 회원의 첫 충전이 동시에 오면
          늦은 쪽이 유니크 키에 걸린다(PointService가 "이미 있음"으로 친다) -->
     <insert id="createHoldAccountIfAbsent">

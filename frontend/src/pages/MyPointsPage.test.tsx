@@ -9,6 +9,10 @@ import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), chargePoints: vi.fn() }))
+vi.mock('../api/pointHistory.ts', () => ({
+  fetchChargeHistory: vi.fn(async () => ({ items: [], hasMore: false })),
+  fetchDonationHistory: vi.fn(async () => ({ items: [], hasMore: false })),
+}))
 
 const fetchMeMock = vi.mocked(fetchMe)
 const fetchPointBalanceMock = vi.mocked(fetchPointBalance)
@@ -49,7 +53,7 @@ describe('MyPointsPage', () => {
     renderPage()
 
     expect((await screen.findByRole('tab', { name: '사용 내역' })).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText('사용 내역이 없습니다.')).not.toBeNull()
+    expect(await screen.findByText('사용 내역이 없습니다.')).not.toBeNull()
   })
 
   it('should show the charge history when that tab is chosen', async () => {
@@ -57,7 +61,7 @@ describe('MyPointsPage', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '충전 내역' }))
 
-    expect(screen.getByText('충전 내역이 없습니다.')).not.toBeNull()
+    expect(await screen.findByText('충전 내역이 없습니다.')).not.toBeNull()
   })
 
   it('should open the charge popup from 충전하기', async () => {

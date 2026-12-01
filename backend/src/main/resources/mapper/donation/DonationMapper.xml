@@ -8,4 +8,29 @@
         VALUES (#{transferId}, #{donorMemberId}, #{channelId}, #{broadcastId}, #{amount},
                 #{message,jdbcType=VARCHAR}, #{donorNickname})
     </insert>
+
+    <!-- 보낸 후원·받은 후원의 월·커서·정렬은 같다. beforeId 조인은 호출 쿼리에서 소유 범위를 지정한다. -->
+    <sql id="historyWindow">
+          AND d.created_at &gt;= #{period.startAt} AND d.created_at &lt; #{period.endAt}
+        <if test="period.beforeId != null">
+          AND cursor_row.created_at &gt;= #{period.startAt} AND cursor_row.created_at &lt; #{period.endAt}
+          AND (d.created_at &lt; cursor_row.created_at
+              OR (d.created_at = cursor_row.created_at AND d.id &lt; cursor_row.id))
+        </if>
+        ORDER BY d.created_at DESC, d.id DESC
+        FETCH FIRST 21 ROWS ONLY
+    </sql>
+
+    <select id="findSent" resultType="com.livestream.donation.DonationHistoryItem">
+        SELECT d.id, FROM_TZ(d.created_at, '+00:00') AS donated_at, d.amount,
+               d.channel_id, c.name AS channel_name, d.message
+        FROM donation d
+        JOIN channel c ON c.id = d.channel_id
+        <if test="period.beforeId != null">
+            JOIN donation cursor_row ON cursor_row.id = #{period.beforeId}
+                AND cursor_row.donor_member_id = d.donor_member_id
+        </if>
+        WHERE d.donor_member_id = #{memberId}
+        <include refid="historyWindow"/>
+    </select>
 </mapper>

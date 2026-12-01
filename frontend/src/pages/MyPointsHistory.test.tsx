@@ -1,0 +1,188 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchMe } from '../api/members.ts'
+import {
+  fetchChargeHistory,
+  fetchDonationHistory,
+  type ChargeHistoryItem,
+} from '../api/pointHistory.ts'
+import { chargePoints, fetchPointBalance } from '../api/points.ts'
+import MyPointsPage from './MyPointsPage.tsx'
+
+vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
+vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), chargePoints: vi.fn() }))
+vi.mock('../api/pointHistory.ts', () => ({ fetchChargeHistory: vi.fn(), fetchDonationHistory: vi.fn() }))
+
+const charges = vi.mocked(fetchChargeHistory)
+const donations = vi.mocked(fetchDonationHistory)
+const emptyPage = { items: [], hasMore: false }
+const decemberInKorea = new Date('2026-11-30T15:30:00Z')
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(decemberInKorea)
+  vi.mocked(fetchMe).mockResolvedValue({ id: 42, email: 'viewer@example.test', nickname: '시청자', role: 'MEMBER' })
+  vi.mocked(fetchPointBalance).mockResolvedValue({ balance: 12000 })
+  charges.mockResolvedValue(emptyPage)
+  donations.mockResolvedValue(emptyPage)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+  vi.useRealTimers()
+})
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><MyPointsPage /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+function charge(id: number): ChargeHistoryItem {
+  return { id, chargedAt: '2026-11-30T15:02:03Z', amount: id * 1000, balanceAfter: 50000 }
+}
+
+function rows(label: string) {
+  return within(screen.getByRole('table', { name: label })).getAllByRole('row').slice(1)
+}
+
+async function showCharges() {
+  fireEvent.click(await screen.findByRole('tab', { name: '충전 내역' }))
+}
+
+function select(label: '연도' | '월', value: string) {
+  fireEvent.change(screen.getByRole('combobox', { name: label }), { target: { value } })
+}
+
+describe('MyPointsPage', () => {
+  it('should show charge rows for the newly chosen month', async () => {
+    charges.mockImplementation(async (period) => period.month === 11
+      ? { items: [{ ...charge(2), chargedAt: '2026-11-29T15:02:03Z' }], hasMore: false }
+      : emptyPage)
+    renderPage()
+    await showCharges()
+
+    expect((screen.getByRole('combobox', { name: '월' }) as HTMLSelectElement).value).toBe('12')
+    select('월', '11')
+
+    expect(await screen.findByRole('cell', { name: '2,000P' })).not.toBeNull()
+    expect(within(rows('충전 내역')[0]).getByRole('cell', { name: '50,000P' })).not.toBeNull()
+    expect(rows('충전 내역')[0].textContent).toContain('2026. 11. 30.')
+    expect(charges).toHaveBeenLastCalledWith({ year: 2026, month: 11 }, undefined, expect.any(AbortSignal))
+  })
+
+  it('should show sent donation details for the newly chosen year', async () => {
+    donations.mockImplementation(async (period) => period.year === 2025
+      ? {
+          items: [{
+            id: 1, donatedAt: '2025-12-11T01:00:00Z', amount: 300,
+            channelId: 7, channelName: '해변 방송', message: '응원합니다',
+          }],
+          hasMore: false,
+        }
+      : emptyPage)
+    renderPage()
+    await screen.findByRole('tab', { name: '사용 내역' })
+
+    select('연도', '2025')
+
+    expect(await screen.findByRole('cell', { name: '해변 방송' })).not.toBeNull()
+    expect(within(rows('사용 내역')[0]).getByRole('cell', { name: '후원' })).not.toBeNull()
+    expect(within(rows('사용 내역')[0]).getByRole('cell', { name: '300P' })).not.toBeNull()
+    expect(within(rows('사용 내역')[0]).getByRole('cell', { name: '응원합니다' })).not.toBeNull()
+    expect(donations).toHaveBeenLastCalledWith({ year: 2025, month: 12 }, undefined, expect.any(AbortSignal))
+  })
+
+  it('should append the next twenty rows and hide load more after the last page', async () => {
+    const first = Array.from({ length: 20 }, (_, index) => charge(40 - index))
+    const last = Array.from({ length: 20 }, (_, index) => charge(20 - index))
+    charges.mockImplementation(async (_period, beforeId) => beforeId === 21
+      ? { items: last, hasMore: false }
+      : { items: first, hasMore: true })
+    renderPage()
+    await showCharges()
+
+    const more = await screen.findByRole('button', { name: '더 보기' })
+    expect(rows('충전 내역')).toHaveLength(20)
+    fireEvent.click(more)
+
+    await screen.findByRole('cell', { name: '1,000P' })
+    expect(rows('충전 내역').map((row) => row.children[1].textContent))
+      .toEqual([...first, ...last].map(({ amount }) => `${amount.toLocaleString('ko-KR')}P`))
+    expect(charges).toHaveBeenLastCalledWith({ year: 2026, month: 12 }, 21, expect.any(AbortSignal))
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+  })
+
+  it('should refresh charge history after a successful charge', async () => {
+    charges.mockResolvedValueOnce(emptyPage).mockResolvedValueOnce({ items: [charge(1)], hasMore: false })
+    vi.mocked(chargePoints).mockResolvedValue({ amount: 1000, balance: 13000 })
+    renderPage()
+    await showCharges()
+    await screen.findByRole('cell', { name: '충전 내역이 없습니다.' })
+    await screen.findByText('12,000P')
+
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+    fireEvent.click(screen.getByRole('button', { name: '포인트 충전하기' }))
+
+    expect(await screen.findByRole('cell', { name: '1,000P' })).not.toBeNull()
+    expect(charges).toHaveBeenCalledTimes(2)
+  })
+
+  it('should show the charge empty message for an empty selected month', async () => {
+    renderPage()
+    await showCharges()
+
+    select('월', '11')
+
+    expect(await screen.findByRole('cell', { name: '충전 내역이 없습니다.' })).not.toBeNull()
+    expect(charges).toHaveBeenLastCalledWith({ year: 2026, month: 11 }, undefined, expect.any(AbortSignal))
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+  })
+
+  it('should show the usage empty message for an empty selected year and month', async () => {
+    renderPage()
+    await screen.findByRole('tab', { name: '사용 내역' })
+
+    select('연도', '2025')
+    select('월', '2')
+
+    expect(await screen.findByRole('cell', { name: '사용 내역이 없습니다.' })).not.toBeNull()
+    expect(donations).toHaveBeenLastCalledWith({ year: 2025, month: 2 }, undefined, expect.any(AbortSignal))
+    expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+  })
+
+  it('should start with the first page again when returning to a previously loaded month', async () => {
+    charges.mockImplementation(async (period, beforeId) => {
+      if (period.month === 11) return emptyPage
+      return beforeId === 2
+        ? { items: [charge(1)], hasMore: false }
+        : { items: [charge(2)], hasMore: true }
+    })
+    renderPage()
+    await showCharges()
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }))
+    await screen.findByRole('cell', { name: '1,000P' })
+    select('월', '11')
+    await screen.findByRole('cell', { name: '충전 내역이 없습니다.' })
+
+    select('월', '12')
+
+    await screen.findByRole('cell', { name: '2,000P' })
+    expect(screen.queryByRole('cell', { name: '1,000P' })).toBeNull()
+    expect(charges).toHaveBeenLastCalledWith({ year: 2026, month: 12 }, undefined, expect.any(AbortSignal))
+  })
+
+  it('should show a fetch error instead of the empty message when history fails to load', async () => {
+    donations.mockRejectedValue(new Error('offline'))
+    renderPage()
+
+    expect(await screen.findByRole('alert')).not.toBeNull()
+    expect(screen.queryByText('사용 내역이 없습니다.')).toBeNull()
+  })
+})
