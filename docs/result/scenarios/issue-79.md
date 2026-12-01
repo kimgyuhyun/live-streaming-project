@@ -1,0 +1,46 @@
+# 이슈 #79 — 방송하기 화면에서 이번 방송의 후원수를 본다
+
+> GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/79
+> PRD: `docs/result/prd/donation.md`
+> 상태: 시나리오 승인
+
+## 시그니처
+
+PRD D3과 이번 방송 후원수 결정에 따라 `donation`에서 `broadcast_id`가 현재 방송에 해당하는 행의 건수와 포인트를 계산한다. 현재 방송의 선택과 집계를 Oracle에서 한 문장으로 읽는다. V12의 `idx_donation_broadcast`를 사용 가능한 조건으로 조회한다.
+
+- `StudioRevenueController.donationSummary(LoginMember): Object` → `GET /api/studio/broadcast/donation-summary`. 방송 중이면 `DonationSummary(long count, long points)`, 오프라인이면 JSON `null`이다. 방송 중 후원이 0건이면 `{count: 0, points: 0}`이다.
+- `StudioRevenueService.donationSummary(long memberId): DonationSummary`, `DonationMapper.findLiveSummary(long memberId): DonationSummary`. 오프라인이면 `null`이다. 조회 범위는 인증 주체의 채널에서 결정한다.
+- `fetchDonationSummary(signal?: AbortSignal): Promise<DonationSummary | null>`은 기존 API 클라이언트를 쓴다. 웹의 `DonationSummary`는 `{count: number, points: number}`이다.
+- `LiveStats({channelId, followerCount}: {channelId: number; followerCount: number})`는 후원 요약을 5초마다 읽는다. `정보 보기`가 켜지면 `0건 · 0P`와 같은 형식으로 보여 주고, 응답이 `null`이면 `-`를 보여 준다.
+
+수익 관리 API와 같이 스트리머 역할을 검사한다. 비로그인은 401, 스트리머 역할이 없거나 스튜디오 약관에 미동의한 경우 403을 반환한다. 다른 실시간 지표는 #53 범위다.
+
+## 테스트 시나리오
+
+- [ ] [정상] `donationSummary` — should return three donations and 600 points for the current broadcast
+- [ ] [정상] `donationSummary` — should exclude donations from a previous broadcast on the same channel
+- [ ] [정상] `donationSummary` — should exclude donations from another live channel
+- [ ] [경계] `donationSummary` — should return zero donations and zero points for a live broadcast before its first donation
+- [ ] [경계] `donationSummary` — should return JSON null when the channel goes offline after receiving a donation
+- [ ] [예외] `donationSummary` — should forbid an operator who has agreed to studio terms from reading the summary
+- [ ] [경계] `StudioBroadcastPage` — should replace the previous total with a dash when the summary becomes null
+- [ ] [경계] `StudioBroadcastPage` — should request the updated donation summary at 5 seconds and render the new total
+- [ ] [정상] `StudioBroadcastPage` — should mask the donation total when turning off information visibility
+
+## 기존 구현으로 이미 동작하는 시나리오
+
+없음.
+
+## AC 대조
+
+| AC | 확인 방법 | 시나리오 · 근거 |
+| --- | --- | --- |
+| 1. 현재 방송에서 100·200·300 후원 → `{count: 3, points: 600}` | 테스트 | 후원 서비스로 세 건을 넣고 API의 두 값을 함께 확인한다. 라이브 0건과 지난 방송 격리 시 현재 1건도 확인한다. 뺀 경계: 2·4건과 599·601P는 분기 기준이 아니며 집계는 같은 식을 쓴다. |
+| 2. 같은 채널의 지난 방송 후원 제외 | 테스트 | 이전 방송에서 900P를 후원하고 종료한 뒤 같은 채널에서 다음 방송을 열고 100P를 후원한다. 현재 방송 1건·100P만 기대한다. |
+| 3. 다른 채널의 후원 제외 | 테스트 | 두 라이브 채널에 각각 후원한다. 로그인한 채널의 1건·200P만 기대한다. |
+| 4. 오프라인 API JSON `null`, 화면 `-` | 테스트 | 후원 이력이 있는 방송을 종료하고 응답 본문 `null`을 확인한다. 화면에 있던 집계가 다음 조회의 `null` 이후 `-`로 바뀌는지도 확인한다. |
+| 5. 정보 보기 중 후원 발생 후 5초 안에 `1건 · 1,000P` | 테스트 | 첫 조회 직후 후원 응답을 준비한다. 4,999ms까지 추가 호출이 없고 5,000ms에 다시 호출하는지 확인한다. 응답 처리 이후 새 금액을 확인한다. 5초 이후는 응답 렌더링 단계에서 확인한다. |
+| 구현 조건. 정보 가리기와 접근 제어 | 테스트 | 실제 후원수가 표시된 상태에서 정보 보기를 끄면 값이 가려진다. 약관에 동의한 운영자의 요약 API 요청은 403이다. |
+| 구현 조건. `donation(broadcast_id)` 색인 | 기존 마이그레이션 및 SQL | V12가 `idx_donation_broadcast`를 만든다. 조인 조건에서 함수 적용 없이 `d.broadcast_id`를 사용해 해당 색인이 집계에 쓰일 수 있다. |
+
+**커버리지:** AC 5개 / 시나리오 9개 / 미커버 0개
