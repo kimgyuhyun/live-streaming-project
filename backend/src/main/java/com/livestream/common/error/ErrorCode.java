@@ -35,7 +35,8 @@ public enum ErrorCode {
     // 같은 키의 처음 요청이 아직 처리 중이다. RetryLaterException(Retry-After: 1)으로만 던진다
     POINT_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "처리 중입니다. 잠시 후 다시 시도해 주세요"),
     // 같은 키로 경로·본문이 다른 요청이 왔다
-    POINT_REQUEST_KEY_REUSED(HttpStatus.UNPROCESSABLE_ENTITY, "이미 처리한 요청과 내용이 다릅니다. 다시 시도해 주세요");
+    POINT_REQUEST_KEY_REUSED(HttpStatus.UNPROCESSABLE_ENTITY, "이미 처리한 요청과 내용이 다릅니다. 다시 시도해 주세요"),
+    POINT_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "잠시 후 다시 시도해 주세요");
 
     private final HttpStatus status;
     private final String message;
