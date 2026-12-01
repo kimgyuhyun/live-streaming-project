@@ -15,7 +15,8 @@ record ChargeHistoryItem(long id, OffsetDateTime chargedAt, long amount, long ba
 record DonationHistoryItem(long id, OffsetDateTime donatedAt, long amount, long channelId, String channelName, String message) {}
 record HistoryPage<T>(List<T> items, boolean hasMore) {}
 record HistoryPeriod(LocalDateTime startAt, LocalDateTime endAt, Long beforeId) {}
-List<ChargeHistoryItem> PointMapper.findCharges(long memberId, HistoryPeriod period);
+Optional<Long> PointMapper.findHoldAccountId(long memberId);
+List<ChargeHistoryItem> PointMapper.findCharges(long accountId, HistoryPeriod period);
 List<DonationHistoryItem> DonationMapper.findSent(long memberId, HistoryPeriod period);
 ```
 
@@ -27,6 +28,8 @@ fetchDonationHistory(period: HistoryMonth, beforeId?: number, signal?: AbortSign
 ```
 
 `MyPointsPage`에는 새 Props가 없다. 연도 선택은 한국 시간 올해·작년으로 고정한다. 공통 월 범위와 페이지 응답, 후원 읽기 SQL의 공통 월·커서·정렬을 #78에서 쓸 수 있게 둔다.
+
+충전 조회는 인증 회원의 보유 계정 ID를 유니크 색인으로 먼저 찾는다. 원장에는 계정 ID를 직접 바인딩해야 Oracle이 복합 색인으로 날짜 범위를 읽었다.
 
 ## 테스트 시나리오
 
@@ -81,3 +84,8 @@ fetchDonationHistory(period: HistoryMonth, beforeId?: number, signal?: AbortSign
 | 9. 다음 내역 20개 이어 붙이기 | 테스트 | `append the next twenty rows`에서 20→40건과 커서 및 끝 버튼을 확인한다. 뺀 경계는 19·21건 전체 표 렌더링. 서버의 19·20·21건 경계는 AC 3, 화면의 추가 없음/있음은 AC 8과 9의 버튼 상태가 검증한다. |
 
 **커버리지** AC 9개 / 시나리오 23개 / 미커버 0개 / PR 본문 확인 1개
+
+## Red 기록
+
+- 새 화면 테스트 8개가 내역 요청·행·더 보기·오류 표시가 없어 실패했다.
+- 새 백엔드 테스트 15개를 실행했다. 충전 GET은 405, 후원 GET은 404여서 실패했다. 첫 실행에서 빈 메시지 fixture 2건은 Oracle JDBC가 NULL 매개변수 타입을 추론하다 실패해 테스트 준비의 `VARCHAR` 바인딩을 명시했다.
