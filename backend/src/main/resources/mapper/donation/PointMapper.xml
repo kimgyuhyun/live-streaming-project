@@ -104,4 +104,29 @@
         INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after)
         VALUES (#{accountId}, #{transferId}, #{kind}, #{amount}, #{balanceAfter})
     </insert>
+
+    <!-- 원장 대조(#80, PRD 작은 결정 "정합성 대조"). recentOnly면 최근 70분 안에 원장이 움직인 계정만.
+         created_at은 시간대 없는 TIMESTAMP라 SYSTIMESTAMP를 같은 형으로 바꿔 비교한다(세션 시간대에 흔들리지 않게) -->
+    <sql id="ledgerTargets">
+        <if test="recentOnly">
+            WHERE a.id IN (SELECT account_id FROM point_ledger
+                           WHERE created_at &gt;= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE)
+        </if>
+    </sql>
+
+    <select id="countLedgerAccounts" resultType="long">
+        SELECT COUNT(*) FROM point_account a
+        <include refid="ledgerTargets"/>
+    </select>
+
+    <!-- 한 문장이라 Oracle이 같은 시점으로 읽는다. 진행 중 후원(계정 UPDATE와 원장 INSERT가 한 트랜잭션)은
+         둘 다 보이거나 둘 다 안 보여 오탐하지 않는다. 원장 줄이 없는 계정은 합 0으로 본다 -->
+    <select id="findLedgerMismatches" resultType="com.livestream.donation.LedgerMismatch">
+        SELECT a.id AS account_id, a.balance, NVL(SUM(l.amount), 0) AS ledger_sum
+        FROM point_account a
+        LEFT JOIN point_ledger l ON l.account_id = a.id
+        <include refid="ledgerTargets"/>
+        GROUP BY a.id, a.balance
+        HAVING a.balance &lt;&gt; NVL(SUM(l.amount), 0)
+    </select>
 </mapper>

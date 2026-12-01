@@ -47,4 +47,8 @@
         WHERE created_at &lt; CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '24' HOUR
           AND ROWNUM &lt;= #{batchSize}
     </delete>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*) FROM point_request
+    </select>
 </mapper>

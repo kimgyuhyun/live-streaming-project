@@ -186,7 +186,7 @@ class PointLedgerReconcilerIntegrationTest {
             pointService.charge(memberId, 1_000);
             long expected = jdbcTemplate.queryForObject("""
                     SELECT COUNT(DISTINCT account_id) FROM point_ledger
-                    WHERE created_at >= SYSTIMESTAMP - INTERVAL '70' MINUTE""", Long.class);
+                    WHERE created_at >= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE""", Long.class);
 
             reconciler.reconcileRecent();
 

@@ -91,29 +91,29 @@ DB를 다른 테스트와 같이 쓰므로 "ERROR가 없다"는 그 테스트가
 
 ### 정상
 
-- [ ] [정상] `reconcileRecent` — should log no POINT_LEDGER_MISMATCH for accounts that charged and donated when the hourly reconciliation runs
-- [ ] [정상] `reconcileRecent` — should log the number of checked accounts at INFO when the hourly reconciliation runs
-- [ ] [정상] `reconcileRecent` — should log the remaining request record count at INFO when the hourly reconciliation runs
-- [ ] [정상] `runRecent` — should run another scheduled job on time while the hourly reconciliation is held for 30 seconds
+- [x] [정상] `reconcileRecent` — should log no POINT_LEDGER_MISMATCH for accounts that charged and donated when the hourly reconciliation runs
+- [x] [정상] `reconcileRecent` — should log the number of checked accounts at INFO when the hourly reconciliation runs
+- [x] [정상] `reconcileRecent` — should log the remaining request record count at INFO when the hourly reconciliation runs
+- [x] [정상] `runRecent` — should run another scheduled job on time while the hourly reconciliation is held for 30 seconds
 
 ### 경계
 
-- [ ] [경계] `reconcileRecent` — should catch a diverged account whose last ledger line was written 69 minutes ago
-- [ ] [경계] `reconcileRecent` — should skip a diverged account whose last ledger line was written 71 minutes ago
-- [ ] [경계] `reconcileRecent` — should skip a diverged account that moved only 3 days ago
-- [ ] [경계] `reconcileAll` — should log POINT_LEDGER_MISMATCH for a diverged account that moved only 3 days ago
-- [ ] [경계] `reconcileAll` — should log POINT_LEDGER_MISMATCH for an account that has a balance but no ledger line
-- [ ] [경계] `reconcileRecent` — should log no POINT_LEDGER_MISMATCH for the donors and the streamer while 100 donations to one channel are in flight
-- [ ] [경계] `reconcileRecent` — should let only one of two hourly reconciliations that start at the same time run
-- [ ] [경계] `reconcileAll` — should let only one of two daily reconciliations that start at the same time run
+- [x] [경계] `reconcileRecent` — should catch a diverged account whose last ledger line was written 69 minutes ago
+- [x] [경계] `reconcileRecent` — should skip a diverged account whose last ledger line was written 71 minutes ago
+- [x] [경계] `reconcileRecent` — should skip a diverged account that moved only 3 days ago
+- [x] [경계] `reconcileAll` — should log POINT_LEDGER_MISMATCH for a diverged account that moved only 3 days ago
+- [x] [경계] `reconcileAll` — should log POINT_LEDGER_MISMATCH for an account that has a balance but no ledger line
+- [x] [경계] `reconcileRecent` — should log no POINT_LEDGER_MISMATCH for the donors and the streamer while 100 donations to one channel are in flight
+- [x] [경계] `reconcileRecent` — should let only one of two hourly reconciliations that start at the same time run
+- [x] [경계] `reconcileAll` — should let only one of two daily reconciliations that start at the same time run
 
 ### 예외
 
-- [ ] [예외] `reconcileRecent` — should log POINT_LEDGER_MISMATCH at ERROR with the account ID and a balance 100 above the ledger sum when a recently moved HOLD balance is raised by 100 with SQL
-- [ ] [예외] `reconcileRecent` — should keep the raised balance when it logs a mismatch
-- [ ] [예외] `reconcileRecent` — should log mismatches=1 at INFO when one checked account diverges
-- [ ] [예외] `reconcileRecent` — should log POINT_LEDGER_MISMATCH for an EARN account whose balance is lowered by 100 with SQL
-- [ ] [예외] `runRecent` — should log a warning with only the exception type when the hourly reconciliation fails
+- [x] [예외] `reconcileRecent` — should log POINT_LEDGER_MISMATCH at ERROR with the account ID and a balance 100 above the ledger sum when a recently moved HOLD balance is raised by 100 with SQL
+- [x] [예외] `reconcileRecent` — should keep the raised balance when it logs a mismatch
+- [x] [예외] `reconcileRecent` — should log mismatches=1 at INFO when one checked account diverges
+- [x] [예외] `reconcileRecent` — should log POINT_LEDGER_MISMATCH for an EARN account whose balance is lowered by 100 with SQL
+- [x] [예외] `runRecent` — should log a warning with only the exception type when the hourly reconciliation fails
 
 ---
 
@@ -156,3 +156,12 @@ DB를 다른 테스트와 같이 쓰므로 "ERROR가 없다"는 그 테스트가
 
 ### 단언 메모
 - `should log mismatches=1 at INFO when one checked account diverges` — DB를 다른 테스트와 같이 써서 이미 어긋난 계정(예: `PointHistoryIntegrationTest`가 잔액 0으로 만든 계정)이 회차에 섞인다. 그래서 계정 하나를 어긋나게 만들기 전후 두 회차의 `mismatches=` 차이가 1인지를 본다.
+
+---
+
+## Green 기록
+
+- 17/17 통과. 백엔드 전체 `./gradlew test` 통과(BUILD SUCCESSFUL). 프론트 `npm test`는 이 worktree에 `node_modules`가 없어 돌지 않았다 — 이 이슈는 `frontend/`를 건드리지 않는다(`git diff origin/main -- frontend` 없음).
+- 커버리지: 설정의 `coverage`가 비어 있어 측정하지 않았다.
+- 테스트를 한 곳 고쳤다(사용자 승인): `should log the number of checked accounts at INFO …`의 기대값 SQL이 `created_at >= SYSTIMESTAMP - …`라 JDBC 세션 시간대(Asia/Seoul)로 해석돼 9시간 밀렸다(기대 0, 실제 6). 구현과 같이 `CAST(SYSTIMESTAMP AS TIMESTAMP)`로 바꿨다. 단언과 시나리오 문장은 그대로다.
+- AC6 테스트가 실제로 스레드 수를 보는지 확인하려고 `pool.size`를 잠시 1로 바꿔 돌렸다 → 그 테스트만 실패. 4로 되돌렸다.

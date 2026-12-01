@@ -19,7 +19,7 @@ spring:
     redis:
       repository-type: indexed
     timeout: 7d   # 마지막 요청 후 7일
-  # 주기 작업(방송 대조, 시청자 집계, 데모 채팅, 요청 기록 지우기)이 한 스레드에 줄 서지 않게(PRD donation 작은 결정, 표준 9절)
+  # 주기 작업(방송 대조, 시청자 집계, 데모 채팅, 요청 기록 지우기, 원장 대조)이 한 스레드에 줄 서지 않게(PRD donation 작은 결정, 표준 9절)
   task:
     scheduling:
       pool:
