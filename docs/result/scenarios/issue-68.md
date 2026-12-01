@@ -139,3 +139,81 @@ interface ChatPanelProps {
 - Spring 채팅 처리기 단위 테스트 6개가 통과했다. 세션별 대기 바이트와 실제 Tomcat 쓰기 시간을 제한하고, 느린 연결의 쓰기 중과 종료 뒤 정상 연결의 수신을 확인했다.
 - 채널·스튜디오의 재연결 안내, 재시도 간격과 정리, #65 읽기 전용과 #66 도배 안내가 통과했다.
 - 전체 백엔드 773개와 프론트 265개가 모두 통과했다. 하네스 대조 결과 시나리오 17개와 추가한 테스트 17개가 일치했다. 하네스 커버리지 명령은 미설정이다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-01). 구현자 이견은 아래 `### 구현자 이견`에 기록한다.
+
+### AC 1 — 같은 IP의 11번째 연결은 429를 받고 앞의 10개는 유지된다
+
+✅ 충족
+
+- 테스트 `should return 429 for the eleventh connection and keep all ten receiving across both Spring instances` (`backend/src/test/java/com/livestream/chat/NginxChatConnectionLimitTest.java:246`), `should accept only one of two concurrent handshakes when the same IP has nine open connections` (같은 파일 `:284`).
+- 구현 `infra/nginx/nginx.conf:11`, `:21`, `:26`, `:129`. 신뢰 대역에서 복원한 `$binary_remote_addr`를 공용 `/ws` 공유 영역에서 두 업스트림에 앞서 집계한다.
+- 근거는 실제 nginx의 101·429 응답과 WebSocket 텍스트 응답이다. 처음 10개의 연결이 양쪽 업스트림에 분배됐음을 응답의 `api-1`·`api-2` 값으로 확인한다. 11번째가 거부된 다음 기존 연결 각각에서 새 응답을 받고 같은 업스트림을 확인한다. 9개가 열린 상태에서 두 요청을 동시에 보내면 결과가 `[101, 429]`다. 별도 테스트가 다른 복원 IP의 연결과 종료 후 자리 반환을 확인한다 (같은 테스트 파일 `:262`, `:273`).
+
+### AC 2 — 256 KiB를 넘게 쌓인 느린 연결만 닫히고 나머지는 메시지를 받는다
+
+✅ 충족
+
+- 테스트 `should keep healthy connections receiving while only the slow connection closes above 256 KiB queued` (`backend/src/test/java/com/livestream/chat/ChatWebSocketHandlerTest.java:69`).
+- 구현 `backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:133`, `:200`, `:204`, `:231`, `:262`. 연결별 대기열과 독립 송신 실행으로 전달을 분리하고, 임계값을 초과한 해당 대기열만 비워 해당 소켓을 닫는다.
+- 근거는 같은 방의 첫 송신을 붙잡은 상태에서 262,143·262,144바이트까지 느린 소켓이 닫히지 않고 정상 소켓이 메시지를 받는지, 다음 1바이트에 느린 소켓만 닫히며 정상 소켓은 이후 메시지도 받는지 직접 단언하는 것이다. 5초 조건은 실제 Tomcat 설정값 5,000ms와 제어된 쓰기 타임아웃 중·이후의 정상 전달을 별도 검증한다 (같은 테스트 파일 `:43`, `:107`, 구현 파일 `:53`).
+
+### AC 3 — 4 KiB를 초과하는 수신 메시지는 그 연결만 닫는다
+
+✅ 충족
+
+- 테스트 `should process valid text messages at 4095 and 4096 UTF-8 bytes` (`backend/src/test/java/com/livestream/chat/ChatWebSocketHandlerTest.java:143`), `should close only the sending connection with 1009 when its UTF-8 message exceeds 4096 bytes` (같은 파일 `:166`).
+- 구현 `backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java:34`, `:53`, `:71`.
+- 근거는 한글을 포함한 유효 JSON의 실제 크기를 확인한 후 4,095·4,096바이트에서는 서비스 호출과 연결 유지를, 4,097바이트에서는 발신자만 `1009`로 종료되고 서비스 호출 없이 정상 연결에는 이후 메시지가 전달되는 것을 단언하는 것이다. 처리기는 인증·파싱 진입 전에 UTF-8 페이로드 길이를 검사한다.
+
+### AC 4 — 채널 페이지에서 소켓이 닫히면 안내가 보이고 1~2초 뒤 첫 재시도를 한다
+
+✅ 충족
+
+- 테스트 `should show the reconnecting notice after the server closes the socket and hide it after the next socket opens` (`frontend/src/components/ChatPanel.test.tsx:234`), `should make the first retry after one second plus the chosen jitter when a socket closes` (`frontend/src/components/useChat.test.ts:90`).
+- 구현 `frontend/src/components/useChat.ts:40`, `frontend/src/components/ChatPanel.tsx:55`, `frontend/src/pages/ChannelPage.tsx:90`.
+- 근거는 상위 채팅 컴포넌트가 실제 훅에서 닫힘을 받아 `status`를 표시하는 검증과, 시계를 1,000·1,999ms로 맞춰 각각 예정 시각 1ms 전에는 새 소켓이 없고 예정 시각에 실제 새 소켓 객체가 생성되는 검증이다. `Math.random()`의 상한 1.0은 반환 범위 밖이므로 2,000ms 바로 전을 본다. 스튜디오도 별도 실제 훅 경로의 안내 표시·해제를 검증한다 (`frontend/src/pages/StudioBroadcastPage.test.tsx:242`, `frontend/src/pages/StudioBroadcastPage.tsx:369`).
+
+### AC 5 — 재연결 실패가 계속되면 2·4·8·16·30·30초에 각각 새 지터를 적용한다
+
+✅ 충족
+
+- 테스트 `should double failed retry delays up to a thirty second base and add fresh jitter each time` (`frontend/src/components/useChat.test.ts:106`).
+- 구현 `frontend/src/components/useChat.ts:40`. 닫힘 이벤트마다 현재 기본 지연에 새 난수를 더한 뒤 다음 기본 지연을 두 배 또는 최대 30,000ms로 정한다.
+- 근거는 각 실패 사이에 `open` 없이 해당 시도 소켓을 닫고, 예정 시각 직전과 예정 시각의 소켓 개수를 매번 단언하는 것이다. 첫 30초 상한 시도와 그 이후 시도에 다른 지터를 사용하므로 30초가 지속되고 매번 지터가 다시 계산되는 것을 함께 확인한다.
+
+### AC 6 — 재연결 성공 시 안내가 사라지고 다음 끊김은 1~2초부터 다시 시작한다
+
+✅ 충족
+
+- 테스트 `should show the reconnecting notice after the server closes the socket and hide it after the next socket opens` (`frontend/src/components/ChatPanel.test.tsx:234`), `should restart at the first retry delay when a reconnected socket closes` (`frontend/src/components/useChat.test.ts:123`).
+- 구현 `frontend/src/components/useChat.ts:34`, `frontend/src/components/ChatPanel.tsx:55`.
+- 근거는 소켓이 열린 직후 안내 부재를 확인하고, 이미 2초대로 밀린 재시도에서 소켓을 열었다가 새로 닫으면 1,249ms에는 열리지 않고 1,250ms에 다시 연결을 시도하는 것을 단언하는 것이다. #65·#66 회귀는 새 소켓에서 메시지를 받으면서 읽기 전용 상태를 유지하는지, 도배 안내를 보이면서 입력은 활성인지 확인한다 (`frontend/src/components/ChatPanel.test.tsx:244`, `:257`).
+
+### 요약
+
+AC 6개 중 ✅ 6 / ⚠️ 0 / ❌ 0. 추가 시나리오 제안과 가짜 테스트는 없다. 변이 검사는 요청 범위에 없어 생략했다.
+
+### 실행한 명령 목록
+
+1. `gh issue view 68`으로 열린 이슈의 AC 6개와 5초 송신 제한을 확인했다.
+2. `Get-Content -Raw -Encoding UTF8 .claude/harness.json`, `rg -n`으로 #68 시나리오, nginx 설정, Java·TypeScript 구현 및 테스트 위치를 확인했다. `git status --short --branch`와 `git rev-parse --short HEAD`로 Green 커밋 `0f10b69`를 확인했다.
+3. `Get-Content -Encoding UTF8`로 nginx 시험의 두 Spring WebSocket 어댑터와 독립 업스트림 단언, 채팅 처리기의 큐·송신·종료 로직, React 재연결 및 #65·#66 회귀 단언을 읽었다.
+4. `node C:/tdd-harness/scripts/check-scenarios.mjs 68 main`에서 시나리오 17개와 테스트 17개가 일치했다. `rg`로 Green 실행의 Gradle XML을 읽어 nginx 연결 테스트 4개와 채팅 처리기 대상 테스트 6개에서 실패·오류·건너뜀 0건을 확인했다. 이 검증에서는 Gradle을 별도로 재실행하지 않았다.
+5. `npm.cmd exec -- vitest run useChat.test.ts ChatPanel.test.tsx StudioBroadcastPage.test.tsx`를 재실행해 대상 3개 파일의 30개 테스트가 모두 통과했다.
+
+## 보안 점검
+
+| 분류 | 결과 |
+| --- | --- |
+| 즉시 수정 | 없음. Gradle `compileJava compileTestJava`와 프론트 `tsc -b`가 통과했다. 프론트 `npm audit`은 취약점 0건을 보고했다. |
+| 권장 수정 | 없음. 변경한 소스에서 비밀값 패턴, 브라우저 공개 환경변수 접두사, 새 로깅을 확인했고 후보 0건이었다. 브랜치 변경 경로에 `.env`가 없다. |
+| 무시 가능 | 없음. |
+
+nginx는 기존 신뢰 대역에서 복원한 IP를 제한 키로 사용한다. Spring의 WebSocket 연결 출처 허용 목록은 기존 설정을 따르며, 수신 크기는 채팅 처리 전에 제한한다. 송신 제한 위반은 해당 연결에서 처리하고 예외 세부 내용은 브라우저에 보내지 않는다.
+
+샌드박스에서 npm 레지스트리 DNS 조회가 실패해 샌드박스 밖에서 의존성 감사를 재실행했다. 위 결과는 프로젝트에 설정된 프론트 감사 범위다.
