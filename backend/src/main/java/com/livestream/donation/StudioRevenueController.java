@@ -22,6 +22,11 @@ class StudioRevenueController {
         return revenue.earnings(member.id());
     }
 
+    @GetMapping("/broadcast/donation-summary")
+    Object donationSummary(@AuthenticationPrincipal LoginMember member) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     @GetMapping("/donations")
     HistoryPage<ReceivedDonationItem> donations(@AuthenticationPrincipal LoginMember member,
                                                @RequestParam int year,
