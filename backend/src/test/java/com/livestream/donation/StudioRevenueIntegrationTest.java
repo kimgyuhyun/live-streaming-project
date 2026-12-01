@@ -41,6 +41,7 @@ class StudioRevenueIntegrationTest {
 
     private static final String EARNINGS = "/api/studio/earnings";
     private static final String DONATIONS = "/api/studio/donations";
+    private static final String SUMMARY = "/api/studio/broadcast/donation-summary";
     private static final String NOVEMBER = "2026-11-12 05:00:00";
 
     @Autowired private MockMvc mvc;
@@ -189,6 +190,93 @@ class StudioRevenueIntegrationTest {
         void rejectsInvalidMonth() throws Exception {
             donations(studioStreamer(), 13, null).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+    }
+
+    @Nested
+    @DisplayName("donationSummary")
+    class DonationSummary {
+
+        @Test
+        @DisplayName("should return three donations and 600 points for the current broadcast")
+        void totalsCurrentDonations() throws Exception {
+            LoginMember streamer = studioStreamer();
+            long channel = channel(streamer);
+            LoginMember donor = fundedDonor();
+            donationService.donate(donor.id(), channel, 100, "");
+            donationService.donate(donor.id(), channel, 200, "");
+            donationService.donate(donor.id(), channel, 300, "");
+
+            assertSummary(streamer, 3, 600);
+        }
+
+        @Test
+        @DisplayName("should exclude donations from a previous broadcast on the same channel")
+        void excludesEarlierBroadcast() throws Exception {
+            LoginMember streamer = studioStreamer();
+            long channel = channel(streamer);
+            LoginMember donor = fundedDonor();
+            donationService.donate(donor.id(), channel, 900, "");
+            endBroadcast(channel);
+            jdbc.update("INSERT INTO broadcast (channel_id) VALUES (?)", channel);
+            donationService.donate(donor.id(), channel, 100, "");
+
+            assertSummary(streamer, 1, 100);
+        }
+
+        @Test
+        @DisplayName("should exclude donations from another live channel")
+        void excludesOtherChannel() throws Exception {
+            LoginMember streamer = studioStreamer();
+            long channel = channel(streamer);
+            long otherChannel = channel(studioStreamer());
+            LoginMember donor = fundedDonor();
+            donationService.donate(donor.id(), channel, 200, "");
+            donationService.donate(donor.id(), otherChannel, 700, "");
+
+            assertSummary(streamer, 1, 200);
+        }
+
+        @Test
+        @DisplayName("should return zero donations and zero points for a live broadcast before its first donation")
+        void returnsZeroForEmptyLiveBroadcast() throws Exception {
+            LoginMember streamer = studioStreamer();
+            channel(streamer);
+
+            assertSummary(streamer, 0, 0);
+        }
+
+        @Test
+        @DisplayName("should return JSON null when the channel goes offline after receiving a donation")
+        void returnsNullOffline() throws Exception {
+            LoginMember streamer = studioStreamer();
+            long channel = channel(streamer);
+            donationService.donate(fundedDonor().id(), channel, 100, "");
+            endBroadcast(channel);
+
+            request(get(SUMMARY), streamer).andExpect(status().isOk())
+                    .andExpect(content().contentType("application/json"))
+                    .andExpect(content().string("null"));
+        }
+
+        @Test
+        @DisplayName("should forbid an operator who has agreed to studio terms from reading the summary")
+        void forbidsOperators() throws Exception {
+            LoginMember operator = member(Role.OPERATOR);
+            studioTerms.agree(operator.id(), Set.of(StudioTerms.values()));
+            channel(operator);
+
+            request(get(SUMMARY), operator).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+
+        private void assertSummary(LoginMember streamer, int count, int points) throws Exception {
+            request(get(SUMMARY), streamer).andExpect(status().isOk())
+                    .andExpect(content().json("{\"count\":%d,\"points\":%d}".formatted(count, points), JsonCompareMode.STRICT));
+        }
+
+        private void endBroadcast(long channel) {
+            jdbc.update("UPDATE broadcast SET ended_at = SYSTIMESTAMP WHERE channel_id = ? AND ended_at IS NULL", channel);
         }
     }
 

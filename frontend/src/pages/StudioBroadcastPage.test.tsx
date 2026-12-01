@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
@@ -75,11 +75,13 @@ beforeEach(() => {
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
   vi.mocked(fetchMe).mockReset().mockResolvedValue({ id: 12, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER' })
   vi.stubGlobal('WebSocket', ChatSocket)
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(null))))
 })
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('StudioBroadcastPage', () => {
@@ -177,5 +179,60 @@ describe('StudioBroadcastPage', () => {
 
     const row = channelChat.getByText('스튜디오에서 인사').closest('p')!
     expect(within(row).getByText('스트리머')).not.toBeNull()
+  })
+
+  it('should replace the previous total with a dash when the summary becomes null', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    const fetchSummary = vi.fn().mockResolvedValueOnce(Response.json({ count: 2, points: 600 }))
+      .mockResolvedValue(Response.json(null))
+    vi.stubGlobal('fetch', fetchSummary)
+    renderPage()
+    fireEvent.click(await screen.findByRole('switch', { name: '정보 보기' }))
+    await screen.findByText('2건 · 600P')
+
+    fetchMyChannelMock.mockResolvedValue(CHANNEL)
+    await vi.advanceTimersByTimeAsync(5000)
+
+    await waitFor(() => expect(screen.getByText('후원수').nextElementSibling?.textContent).toBe('-'))
+  })
+
+  it('should request the updated donation summary at 5 seconds and render the new total', async () => {
+    vi.useFakeTimers()
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    const requestedAt: number[] = []
+    const fetchSummary = vi.fn(() => {
+      requestedAt.push(Date.now())
+      return Promise.resolve(Response.json(requestedAt.length === 1 ? { count: 0, points: 0 } : { count: 1, points: 1000 }))
+    })
+    vi.stubGlobal('fetch', fetchSummary)
+    renderPage()
+
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    fireEvent.click(screen.getByRole('switch', { name: '정보 보기' }))
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByText('후원수').nextElementSibling?.textContent).toBe('0건 · 0P')
+
+    await act(() => vi.advanceTimersByTimeAsync(requestedAt[0] + 4999 - Date.now()))
+    expect(fetchSummary).toHaveBeenCalledTimes(1)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(fetchSummary).toHaveBeenCalledTimes(2)
+    expect(fetchSummary).toHaveBeenLastCalledWith('/api/studio/broadcast/donation-summary', expect.any(Object))
+    await act(() => vi.advanceTimersByTimeAsync(1))
+
+    expect(screen.getByText('후원수').nextElementSibling?.textContent).toBe('1건 · 1,000P')
+  })
+
+  it('should mask the donation total when turning off information visibility', async () => {
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ count: 1, points: 1000 })))
+    renderPage()
+    const visibility = await screen.findByRole('switch', { name: '정보 보기' })
+    fireEvent.click(visibility)
+    await screen.findByText('1건 · 1,000P')
+
+    fireEvent.click(visibility)
+
+    expect(screen.getByText('후원수').nextElementSibling?.textContent).toBe('•')
   })
 })

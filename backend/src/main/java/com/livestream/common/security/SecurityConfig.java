@@ -59,7 +59,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/channels/*").permitAll()
                         // 메인 화면 방송 목록(#41)도 비로그인으로 본다
                         .requestMatchers(HttpMethod.GET, "/api/broadcasts").permitAll()
-                        .requestMatchers("/api/studio/earnings", "/api/studio/donations").hasRole("STREAMER")
+                        .requestMatchers("/api/studio/earnings", "/api/studio/donations",
+                                "/api/studio/broadcast/donation-summary").hasRole("STREAMER")
                         // 운영자도 개발 편의상 스튜디오를 쓴다(채널은 OperatorChannelInitializer가 만든다)
                         .requestMatchers("/api/studio/**").hasAnyRole("STREAMER", "OPERATOR")
                         .anyRequest().authenticated());
