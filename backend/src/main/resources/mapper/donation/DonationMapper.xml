@@ -33,4 +33,15 @@
         WHERE d.donor_member_id = #{memberId}
         <include refid="historyWindow"/>
     </select>
+
+    <select id="findReceived" resultType="com.livestream.donation.ReceivedDonationItem">
+        SELECT d.id, FROM_TZ(d.created_at, '+00:00') AS donated_at, d.donor_nickname, d.amount, d.message
+        FROM donation d
+        <if test="period.beforeId != null">
+            JOIN donation cursor_row ON cursor_row.id = #{period.beforeId}
+                AND cursor_row.channel_id = d.channel_id
+        </if>
+        WHERE d.channel_id = #{channelId}
+        <include refid="historyWindow"/>
+    </select>
 </mapper>

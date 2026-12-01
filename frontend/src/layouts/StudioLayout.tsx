@@ -58,7 +58,7 @@ function StudioGate() {
       />
     )
   }
-  return <Outlet />
+  return <Outlet context={me.data} />
 }
 
 export default StudioLayout

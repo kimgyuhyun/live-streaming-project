@@ -11,6 +11,8 @@ public interface PointMapper {
 
     Optional<Long> findHoldBalance(@Param("memberId") long memberId);
 
+    Optional<Long> findEarnBalance(@Param("memberId") long memberId);
+
     Optional<Long> findHoldAccountId(@Param("memberId") long memberId);
 
     List<ChargeHistoryItem> findCharges(@Param("accountId") long accountId, @Param("period") HistoryPeriod period);

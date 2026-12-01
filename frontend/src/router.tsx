@@ -15,6 +15,7 @@ import NotFoundPage from './pages/NotFoundPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
 import StudioBroadcastPage from './pages/StudioBroadcastPage.tsx'
 import StudioDashboardPage from './pages/StudioDashboardPage.tsx'
+import StudioDonationsPage from './pages/StudioDonationsPage.tsx'
 import StudioFollowersPage from './pages/StudioFollowersPage.tsx'
 import StudioLiveAnalyticsPage from './pages/StudioLiveAnalyticsPage.tsx'
 import StudioObsGuidePage from './pages/StudioObsGuidePage.tsx'
@@ -65,6 +66,7 @@ export const router = createBrowserRouter([
       { path: 'viewers/followers', element: <StudioFollowersPage /> },
       { path: 'viewers/restrictions', element: <StudioRestrictionsPage /> },
       { path: 'content/videos', element: <StudioVideosPage /> },
+      { path: 'revenue/donations', element: <StudioDonationsPage /> },
       { path: 'guide/obs', element: <StudioObsGuidePage /> },
     ],
   },

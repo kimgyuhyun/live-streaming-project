@@ -12,4 +12,6 @@ public interface DonationMapper {
     void insert(Donation donation);
 
     List<DonationHistoryItem> findSent(@Param("memberId") long memberId, @Param("period") HistoryPeriod period);
+
+    List<ReceivedDonationItem> findReceived(@Param("channelId") long channelId, @Param("period") HistoryPeriod period);
 }

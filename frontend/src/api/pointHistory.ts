@@ -24,6 +24,18 @@ export interface DonationHistoryItem {
   message: string | null
 }
 
+export interface ReceivedDonationItem {
+  id: number
+  donatedAt: string
+  donorNickname: string
+  amount: number
+  message: string | null
+}
+
+export interface EarningsResponse {
+  earnedPoints: number
+}
+
 export function fetchChargeHistory(
   period: HistoryMonth,
   beforeId?: number,
@@ -38,6 +50,18 @@ export function fetchDonationHistory(
   signal?: AbortSignal,
 ): Promise<HistoryPage<DonationHistoryItem>> {
   return api<HistoryPage<DonationHistoryItem>>(`/me/points/donations?${historyParams(period, beforeId)}`, { signal })
+}
+
+export function fetchStudioEarnings(signal?: AbortSignal): Promise<EarningsResponse> {
+  return api<EarningsResponse>('/studio/earnings', { signal })
+}
+
+export function fetchReceivedDonations(
+  period: HistoryMonth,
+  beforeId?: number,
+  signal?: AbortSignal,
+): Promise<HistoryPage<ReceivedDonationItem>> {
+  return api<HistoryPage<ReceivedDonationItem>>(`/studio/donations?${historyParams(period, beforeId)}`, { signal })
 }
 import { api } from './client.ts'
 
