@@ -11,9 +11,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/studio")
 class StudioRevenueController {
 
+    private final StudioRevenueService revenue;
+
+    StudioRevenueController(StudioRevenueService revenue) {
+        this.revenue = revenue;
+    }
+
     @GetMapping("/earnings")
     EarningsResponse earnings(@AuthenticationPrincipal LoginMember member) {
-        throw new UnsupportedOperationException("not implemented");
+        return revenue.earnings(member.id());
     }
 
     @GetMapping("/donations")
@@ -21,6 +27,6 @@ class StudioRevenueController {
                                                @RequestParam int year,
                                                @RequestParam int month,
                                                @RequestParam(required = false) Long beforeId) {
-        throw new UnsupportedOperationException("not implemented");
+        return revenue.donations(member.id(), HistoryPeriod.of(year, month, beforeId));
     }
 }

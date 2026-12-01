@@ -11,9 +11,11 @@ import {
   type HistoryPage,
 } from '../api/pointHistory.ts'
 import { fetchPointBalance, type PointBalanceResponse } from '../api/points.ts'
-import { ChevronDownIcon, CoinIcon } from '../components/icons.tsx'
+import { CoinIcon } from '../components/icons.tsx'
 import PointChargeModal from '../components/PointChargeModal.tsx'
+import HistoryMonthPicker from './HistoryMonthPicker.tsx'
 import styles from './MyPointsPage.module.css'
+import { currentHistoryMonth, HISTORY_DATE } from './historyDates.ts'
 
 type Tab = 'use' | 'charge'
 
@@ -53,18 +55,6 @@ const CHARGE_NOTES = [
 const POINTS_KEY = ['points']
 const HISTORY_KEY = 'point-history'
 
-const KOREAN_MONTH = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric' })
-const HISTORY_DATE = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  year: 'numeric', month: 'numeric', day: 'numeric',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-})
-
-function currentMonth(): HistoryMonth {
-  const [month, year] = KOREAN_MONTH.format(new Date()).split('/').map(Number)
-  return { year, month }
-}
-
 function historyKey(memberId: number | undefined, tab: Tab, { year, month }: HistoryMonth) {
   return [HISTORY_KEY, memberId, tab, year, month]
 }
@@ -76,7 +66,7 @@ function MyPointsPage() {
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<Tab>('use')
   const [chargeOpen, setChargeOpen] = useState(false)
-  const [{ year: initialYear, month: initialMonth }] = useState(currentMonth)
+  const [{ year: initialYear, month: initialMonth }] = useState(currentHistoryMonth)
   const [period, setPeriod] = useState({ year: initialYear, month: initialMonth })
   const memberId = me.data?.id
   const history = useInfiniteQuery({
@@ -116,7 +106,6 @@ function MyPointsPage() {
   }
 
   const current = TABS.find((t) => t.value === tab) ?? TABS[0]
-  const years = [initialYear - 1, initialYear]
   const rows = history.data?.pages.flatMap((page) => page.items) ?? []
 
   return (
@@ -163,38 +152,7 @@ function MyPointsPage() {
         </div>
 
         <div className={styles.history} role="tabpanel" aria-label={current.label}>
-          <div className={styles.filters}>
-            <label className={styles.selectWrap}>
-              <span className={styles.srOnly}>연도</span>
-              <select
-                className={styles.select}
-                value={period.year}
-                onChange={(e) => selectHistory(tab, { ...period, year: Number(e.target.value) })}
-              >
-                {years.map((year) => (
-                  <option key={year} value={year}>
-                    {year}년
-                  </option>
-                ))}
-              </select>
-              <ChevronDownIcon className={styles.selectIcon} />
-            </label>
-            <label className={styles.selectWrap}>
-              <span className={styles.srOnly}>월</span>
-              <select
-                className={styles.select}
-                value={period.month}
-                onChange={(e) => selectHistory(tab, { ...period, month: Number(e.target.value) })}
-              >
-                {Array.from({ length: 12 }, (_, i) => i + 1).map((month) => (
-                  <option key={month} value={month}>
-                    {month}월
-                  </option>
-                ))}
-              </select>
-              <ChevronDownIcon className={styles.selectIcon} />
-            </label>
-          </div>
+          <HistoryMonthPicker currentYear={initialYear} period={period} onChange={(next) => selectHistory(tab, next)} />
           <div className={styles.tableWrap}>
             <table className={styles.table} aria-label={current.label}>
               <thead>
