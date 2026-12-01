@@ -113,3 +113,21 @@
 | 3. 시나리오·도구 버전·대상 커밋·원시 결과가 저장소(`perf/`)에 남고, 기준을 넘으면 원인과 다음 조치를 적는다 | 측정 기록 | 스크립트 `perf/compose.chat.yml`·`chat-prepare.js`·`chat-load.js`·`chat-run.sh`, 원시 결과 `docs/perf/issue-70/`(결정 6). `## 측정 환경` 절에 k6·이미지 버전, 대상 커밋, 떠 있던 컨테이너. 기준을 넘으면 `## 원인과 다음 조치` 절(load-test 병목 판정 표, PRD C2·C3 다시 여는 조건, 진단 직결 결과) |
 
 **커버리지:** AC 3개 / 시나리오 0개 / 미커버 0개 / 테스트 아닌 확인 3개
+
+---
+
+## Red 기록
+
+자동 테스트 시나리오는 0개다(사용자 결정 ④ A). 대신 합격 기준과 측정 유효 조건을 `perf/chat-load.js`의 `thresholds`에 먼저 박고, 본문은 stub(`throw new Error('not implemented')`)으로 두었다. `perf/chat-run.sh`도 stub이다.
+
+- 확인: `k6 inspect -e MODE=target -e RATE=50`에서 `chat_delivery_ms{phase:measure}: p(95)<=300`, `chat_send_rejected{phase:measure}: count==0`, `chat_sent{phase:measure}: count>=8100`(50/s × 180초 × 0.9)이 나온다. `k6 run --iterations 1`은 `Error: not implemented`와 `thresholds on metrics 'chat_sent{phase:measure}' have been crossed`로 실패한다(좋은 실패).
+- 처음 돌렸을 때 `no metric name "ws_connect_failed" found`로 thresholds가 파싱되지 않았다(나쁜 실패). 지표 선언(Counter·Trend)을 stub에 넣어 고쳤다.
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
