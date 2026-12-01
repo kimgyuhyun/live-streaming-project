@@ -53,3 +53,22 @@
 | 8. 스튜디오 채팅 | 페이지 테스트 | `StudioBroadcastPage`가 연결한 웹소켓에 후원 프레임을 주입한다. |
 
 AC 8개 / 시나리오 9개 / 미커버 0개 / 테스트 아닌 확인 0개. #65~#69의 표시와 입력, 연결 동작은 기존 테스트 전체를 다시 실행해 확인한다.
+
+## Red 기록
+
+- 후원 통합 테스트 6개 중 4개가 기대대로 실패했다. 두 서버 수신·재생·도배 제한 시나리오는 `WebSocket message`가 없었고, Redis 실패 시나리오는 `WARN`이 없었다.
+- 프런트 전체 268개 중 3개가 후원 행 제목을 찾지 못해 기대대로 실패했다. 기존 265개는 통과했다.
+- 새 진입점의 서명이 필요한 테스트가 없어 stub을 만들지 않았다. 백엔드는 컨테이너 시작 시간을 줄이기 위해 통합 테스트 묶음을 한 번에 실행했다.
+
+### 기존 구현으로 통과
+
+- `should send no donation frame on either server when points are insufficient` — `backend/src/main/java/com/livestream/donation/DonationService.java:48,64`
+- `should send no donation frame before or after a rollback following the ledger writes` — `backend/src/main/java/com/livestream/donation/DonationService.java:34,55`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음

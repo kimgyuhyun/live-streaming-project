@@ -257,4 +257,16 @@ describe('StudioChat', () => {
     act(() => ChatSocket.roomConnections[0]!.dispatchEvent(new Event('open')))
     expect(studioChat.queryByText('다시 연결하는 중…')).toBeNull()
   })
+
+  it('should show a viewer donation in the studio chat list', async () => {
+    renderPage()
+    const chat = await screen.findByRole('region', { name: '채팅' })
+
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(new MessageEvent('message', {
+      data: JSON.stringify({ type: 'DONATION', nickname: '별빛', amount: 1000, text: '응원해요', badge: null, sentAt: 1 }),
+    })))
+
+    const row = within(chat).getByText('별빛님이 1,000P 후원').parentElement!
+    expect(within(row).getByText('응원해요')).toBeTruthy()
+  })
 })
