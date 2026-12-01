@@ -424,3 +424,197 @@ cd backend && JAVA_HOME="$HOME/.jdks/liberica-21.0.7" ./gradlew test --tests 'co
   - `PointRequestPurgeScheduler`(시그니처에 적은 그대로)
   - 화면 훅 `components/usePointRequestKey.ts`: 두 팝업이 같은 키 수명 규칙을 쓴다. 시그니처 승인 7번 규칙을 옮긴 것이다
 - `ApiError`가 응답 헤더를 들도록 `api()`가 `res.headers`를 넘긴다(시그니처 승인 9번).
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-01). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+기준: `git diff origin/main...HEAD` (브랜치 `feat/donation/issue-74`, HEAD `1a8a37b`). 이 검증에서 #74 백엔드 테스트 47개와 화면 테스트 33개를 다시 돌렸고 모두 통과했다. 변이 검사는 띄운 쪽이 지정한 AC 2·4·5·7·8·9에만 했다(변이 7개, 모두 잡힘, 돌린 뒤 원본 복원, `git status` 깨끗).
+
+### AC 1 — Given 회원, When 키 없이 또는 UUID가 아닌 키로 충전·후원하면, Then 400 `POINT_REQUEST_KEY_REQUIRED`이고 아무것도 바뀌지 않는다
+
+✅ 충족
+- 테스트: `should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges without a key` (backend/src/test/java/com/livestream/donation/PointRequestIntegrationTest.java:352), `… charges with a key that is not a UUID` (:365), `… donates without a key` (:378), `… donates with a key that is not a UUID` (:392, 키 `1-1-1-1-1`)
+- 테스트(경계): `PointRequestKeys.require` 빈 값(PointRequestKeysTest.java:27)·UUID + 한 글자(:35)·null(:43)·`1-1-1-1-1`(:52)
+- 구현: `PointRequestKeys.require()` (backend/src/main/java/com/livestream/donation/PointRequestKeys.java:22, 8-4-4-4-12 정규식), 컨트롤러가 가드 호출 전에 부른다 (PointController.java:36, DonationController.java:32)
+- 근거: 400·`$.code`를 단언하고, `stateOf()`(보유·CHARGE/DONATE 원장 줄·요청 기록·후원 수, :216)를 요청 전후로 비교해 "아무것도 바뀌지 않음"을 직접 단언한다. 뺀 경계(35자)는 "형식 아님"·"한 글자 더"가 앞뒤를 덮어 성립한다
+
+### AC 2 — Given 키 K로 1,000 충전이 성공함, When 같은 K·같은 본문으로 다시 보내면, Then 처음과 같은 201·본문이고 원장은 1줄이다
+
+✅ 충족
+- 테스트: `should return the same 201 and body when a member charges 1,000 again with the same key and body` (PointRequestIntegrationTest.java:238), `should leave one CHARGE ledger line when a member charges 1,000 twice with the same key and body` (:252), 후원 `… donates 300 twice …` (:264), 정규화 경계 `… message that differs only by surrounding spaces` (:295)
+- 구현: `PointRequestClaimer.claim()` 유니크 위반 → `claimExisting()`의 DONE 재생 (PointRequestClaimer.java:42-44), 응답은 저장 문자열 그대로 (StoredResponse.java:9)
+- 근거: 두 번째 응답의 상태·본문 바이트가 첫 응답과 같음, 원장 CHARGE 줄 수 = 1을 단언
+- 변이: DONE이면 재생 대신 다시 처리(`return Optional.empty()`) → `:238`(본문 balance 2000), `:252`(2줄), `:264`, `:295` 실패. 잡힘
+
+### AC 3 — Given 키 K로 1,000 충전이 성공함, When 같은 K로 2,000 충전을 보내면, Then 422 `POINT_REQUEST_KEY_REUSED`다
+
+✅ 충족
+- 테스트: `should return 422 POINT_REQUEST_KEY_REUSED when a member charges 2,000 with the key of a successful 1,000 charge` (PointRequestIntegrationTest.java:406), `should keep the balance at 1,000 …` (:418), 다른 채널 경로 (:430), `RequestFingerprint.of` 단위 테스트(RequestFingerprintTest.java)
+- 구현: 지문 비교 (PointRequestClaimer.java:39-41), 지문 = SHA-256(경로 + "\n" + 정규화 본문) (RequestFingerprint.java:15), `ChargeRequest.canonical()`·`DonationRequest.canonical()`
+- 근거: 422 상태와 `$.code` = `POINT_REQUEST_KEY_REUSED`를 단언, 보유 1,000 유지를 별도로 단언
+
+### AC 4 — Given 보유 0에서 키 K 후원이 `POINT_INSUFFICIENT`로 실패, When 충전한 뒤 같은 K로 다시 보내면, Then 같은 409 `POINT_INSUFFICIENT`가 재생되고 후원은 생기지 않는다
+
+✅ 충족
+- 테스트: `should replay 409 POINT_INSUFFICIENT when a member retries a donation that failed for insufficient points with the same key after charging` (PointRequestIntegrationTest.java:445), `should create no donation and keep the charged balance …` (:459), 흐름 단위 `should record the business failure and return it …` (PointRequestGuardTest.java:78)
+- 구현: `PointRequestGuard.handle()`의 `catch (BusinessException)` → `PointRequestFailureRecorder.record()` (PointRequestGuard.java:33-35, PointRequestFailureRecorder.java:25-29, 별도 클래스의 별도 트랜잭션)
+- 근거: 충전 뒤라 다시 처리하면 201이 나와야 하는 상황에서 409·`POINT_INSUFFICIENT`를 단언하므로 재생임이 드러난다. 후원 0건·보유 1,000을 함께 단언
+- 변이 a: 실패 저장에서 `markDone` 제거 → `:445` 실패(`POINT_REQUEST_IN_PROGRESS`가 옴). `:459`는 통과(처리 중 409도 후원을 만들지 않는다 — 예상대로). 잡힘
+- 변이 b: DONE이지만 201이 아니면 다시 처리 → `:445`(201), `:459`([1, 700]) 둘 다 실패. 잡힘
+
+### AC 5 — Given 회원 A와 B, When 같은 키 문자열로 각각 충전하면, Then 둘 다 처리된다
+
+✅ 충족
+- 테스트: `should process both charges when members A and B charge with the same key string` (PointRequestIntegrationTest.java:282)
+- 구현: 유니크 `(member_id, request_key)` (backend/src/main/resources/db/migration/V13__create_point_request.sql:18), 모든 매퍼 조건이 `member_id`를 함께 본다 (PointRequestMapper.xml:23·30·37)
+- 근거: B도 201, A·B 보유가 각각 1,000임을 단언
+- 변이: 유니크를 `(request_key)` 단독으로 → B 충전이 409로 실패. 잡힘
+
+### AC 6 — Given 방어 전 코드, When 같은 키 후원 100건을 동시에 보내면, Then 생긴 원장 줄 수와 응답 종류별 수가 기록되고 PR 본문 "방어 전" 칸에 남는다
+
+✅ 충족 (확인 방법: PR 본문)
+- 근거 절: 이 문서 `## 방어 전 재현` → `### 재현 기준 3` (issue-74.md:371-386)
+- 근거: 실행 명령(:366), 방어 전 코드 조각(:349-361), 원장 `DONATE` 50줄(6회 모두)·`donation` 50·본 처리 95~100회·응답 201 1~2 / 409 `POINT_INSUFFICIENT` 49~50 / 500 49 / 처리 중 0·보유/적립 0/5,000·걸린 시간이 모두 적혀 있다. PR은 아직 없고, 이 절을 PR 본문 표로 옮기는 것은 `create-pr`의 몫이다
+- 참고: 이번 검증의 AC 7 변이(유니크 위반을 처리권으로 취급)에서도 원장 50줄, 201 50 / 409 50, 본 처리 100회가 나와 이 절의 수치와 같은 규모다
+
+### AC 7 — Given 방어 후 코드, 같은 조건, Then 원장 `DONATE` 1줄, 응답은 201 1건 + 409 `POINT_REQUEST_IN_PROGRESS` + 재생 201의 합이 100이다
+
+✅ 충족
+- 테스트: `should write exactly one DONATE ledger line when a hundred donations with the same key arrive at the same time` (PointRequestIntegrationTest.java:545), `should answer one 201 and only POINT_REQUEST_IN_PROGRESS or a replayed 201 for the rest, adding up to 100, …` (:554), `should keep the hold and earned balances equal to their ledger sums …` (:564)
+- 구현: 유니크 INSERT 선점 (PointRequestClaimer.java:26-33), 본 처리와 DONE 저장이 한 트랜잭션 (PointRequestCompleter.java:22-27)
+- 근거: 스레드 100개를 래치로 동시에 출발시키고(:497-531), DONATE 줄 = 1, 응답 키가 {`201`, `POINT_REQUEST_IN_PROGRESS`}의 부분집합·합 100, 201 본문 종류 1개(= 첫 201 + 재생)를 단언. 이번 실행 출력: `outcomes={201=29, POINT_REQUEST_IN_PROGRESS=71} distinct201Bodies=1 workRuns=1 donateLines=1`
+- 변이: 유니크 위반을 처리권으로 취급(`return Optional.empty()`) → `:545`(50줄), `:554`(응답에 `409` 등장, 본문 50종) 실패. 잡힘
+
+### AC 8 — Given 본 처리를 일부러 2초 늦춘 서버와 1초 뒤 끊는 클라이언트, When 끊긴 뒤 같은 키로 다시 보내면, Then 원장은 1줄이고 재전송은 첫 결과를 받는다(방어 전에는 2줄 — 기록)
+
+✅ 충족 (확인 방법: 테스트 + PR 본문)
+- 테스트: `should write one DONATE ledger line when the client gives up after 1 second on a donation the server delays by 2 seconds and resends the same key` (PointRequestIntegrationTest.java:621), `should give the resend the first result …` (:629). 상황 재현은 `resendAfterTimeout()` (:577-618) — 본 처리 Supplier가 2초 쉬고, `firstCall.get(1, SECONDS)` 시간 초과 뒤 같은 키로 재전송, 409면 `Retry-After`만큼 기다림
+- 구현: 만료 전 PROCESSING이면 `RetryLaterException(POINT_REQUEST_IN_PROGRESS, 1)` (PointRequestClaimer.java:46-49·53-55)
+- 근거: 원장 1줄, `resend`가 `first`와 같은 `StoredResponse`(상태·본문)임을 단언. 이번 실행 출력: `resendAttempts=[POINT_REQUEST_IN_PROGRESS, 201]`, 두 응답 모두 `donationId=1`
+- PR 본문 근거: `## 방어 전 재현` → `### 재현 기준 4` (issue-74.md:388-399) — 방어 전 원장 2줄(2회 모두), 재전송이 다른 `donationId`
+- HTTP가 아니라 서비스 수준 재현인 것은 AC 대조표에 이유(컨텍스트·Oracle 컨테이너 추가)가 적혀 있고, 판별 로직이 컨트롤러 밖(가드)에 있어 성립한다
+- 변이: 만료 전 PROCESSING도 처리권으로 취급 → `:621`(2줄), `:629`(재전송이 다른 결과) 실패. 잡힘
+
+### AC 9 — Given `PROCESSING`이고 만료가 지난 기록(본 처리는 커밋되지 않음), When 같은 키로 보내면, Then 한 번 처리되고 `DONE`이 된다
+
+✅ 충족
+- 테스트: `should write one CHARGE ledger line when the same key arrives after the lease of a PROCESSING record has expired` (PointRequestIntegrationTest.java:324), `should mark the record DONE with status 201 …` (:336), 만료 전 대조 `should return 409 POINT_REQUEST_IN_PROGRESS with Retry-After 1 …` (:311)
+- 구현: 조건부 UPDATE `takeOverExpired` (PointRequestMapper.xml:27-32, `status = 'PROCESSING' AND lease_until < CAST(SYSTIMESTAMP AS TIMESTAMP)`), 1행일 때만 처리권 (PointRequestClaimer.java:46-50)
+- 근거: 원장 없이 만료 1초 지난 PROCESSING 행을 심고(`seedProcessing(..., -1)`, :222), CHARGE 1줄과 `STATUS=DONE`·`RESPONSE_STATUS=201`을 단언. 만료 30초 전은 409 + `Retry-After: 1`. 뺀 경계(정확히 만료 시각)는 DB 시각으로 재서 고정할 수 없다는 이유가 성립한다
+- 변이: 넘겨받지 않고 늘 처리 중으로 응답 → `:324`(0줄), `:336`(PROCESSING 그대로) 실패. 잡힘
+
+### AC 10 — Given 24시간 지난 기록과 23시간 지난 기록, When 지우기가 돌면, Then 앞의 것만 지워진다. 서버 2개가 동시에 돌려도 한 대만 지운다
+
+✅ 충족
+- 테스트: `should delete a request record created 24 hours and 1 minute ago when the purge runs` (PointRequestIntegrationTest.java:658), `should keep a request record created 23 hours ago when the purge runs` (:669), `should delete all 1,001 old records when the purge runs` (:680), `should let only one of two purges that run at the same time delete` (:691)
+- 구현: `PointRequestPurger.purge()` Redis `SET NX` 50분 잠금 + 1,000행 반복 (PointRequestPurger.java:27-38), `deleteOlderThanDayBatch` (PointRequestMapper.xml:41-45), 1시간 주기 (PointRequestPurgeScheduler.java:27)
+- 근거: 24시간 1분 → 0건, 23시간 → 1건, 1,001건 → 0건, 동시 두 번 중 결과가 `[true, false]`(한 쪽만 잠금을 잡아 지움). 뺀 경계(정확히 24시간)는 DB 시각 이유로 성립한다. "서버 2개"를 한 JVM 스레드 2개로 본 것은 판정 수단이 공유 Redis 잠금이라 성립한다(서버 2개 실측은 #81)
+
+### AC 11 — Given 후원 팝업, When 첫 응답이 5초 안에 오지 않으면, Then 같은 키로 다시 보낸다(모의 API로 확인)
+
+✅ 충족
+- 테스트: `donate — should resend the donation with the same key when the first response does not arrive within 5 seconds` (frontend/src/api/donations.test.ts:27), `postPointRequest — should not resend when the response arrives 4.9 seconds after sending` (frontend/src/api/pointRequest.test.ts:52), 네트워크 오류 재전송 (:64), 세 번째 뒤 포기 (:74), Retry-After (:38), `DonationModal` 응답 없음 뒤 같은 키 (DonationModal.test.tsx:165)
+- 구현: `sendOnce()` 5초 `AbortController` (frontend/src/api/pointRequest.ts:19-32), `postPointRequest()` 재시도 루프 (:37-52), `donate()`가 이를 쓴다 (frontend/src/api/donations.ts:14-16)
+- 근거: abort될 때까지 응답하지 않는 가짜 fetch에서 5,000ms를 넘기면 두 번째 호출이 같은 `Idempotency-Key`로 나감을 단언. 4.9초 응답은 1회만 호출 — 앞뒤 경계가 있다
+
+### AC 12 — Given 후원 성공 뒤 팝업을 다시 열어 후원하면, Then 새 키로 보낸다
+
+✅ 충족
+- 테스트: `DonationModal — should send a new key when the popup is reopened after a successful donation and 후원하기 is clicked again` (frontend/src/components/DonationModal.test.tsx:146), DONATION_NOT_LIVE 뒤 새 키 (:181), 금액 바꾼 뒤 새 키 (:199), `keepsKey` 4개 (pointRequest.test.ts:90-106)
+- 구현: `usePointRequestKey()` — `useRef` 키, 성공·결과 받은 실패면 비움, 금액·메시지 바꾸면 비움 (frontend/src/components/usePointRequestKey.ts:7-21), `DonationModal`의 `onSuccess`·`onError`·`take()`
+- 근거: 성공 → `cleanup()` → 다시 렌더 → 후원 시 두 키가 모두 UUID이고 서로 다름을 단언
+
+### 요약
+
+```
+AC 12개 중 — ✅ 12 / ⚠️ 0 / ❌ 0
+```
+
+변이 검사(AC 2·4·5·7·8·9): 변이 7개 모두 해당 AC 테스트가 잡았다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+가짜 테스트는 없다. `rejects.toBeInstanceOf(TypeError)`는 인자가 있고, 비동기 호출은 모두 `await`되며, `donations.test.ts:37`의 `.catch((e) => e)`는 결과와 무관하게 이어지는 키 단언이 동작을 확인한다.
+
+- (선택) `PointRequestIntegrationTest.java:445` — 재생된 409의 `$.code`만 본다. 첫 실패 응답 본문을 받아 두고 두 번째 본문과 바이트 비교하면 "같은 응답 재생"이 더 직접 드러난다
+- (선택) `PointRequestIntegrationTest.java:691` — 잠금을 잡은 쪽이 지운 행 수(10)와 기록 0건을 함께 단언하면 "한 대만 지운다"의 "지운다" 쪽도 같은 테스트에서 보인다(지금은 `:658`·`:680`이 덮는다)
+
+### 실행한 명령 목록
+
+1. `cat .claude/harness.json && gh issue view 74 && git diff origin/main...HEAD --stat` → 설정 확인, AC 12개, 변경 파일 42개
+2. Read `docs/result/scenarios/issue-74.md` → AC 대조표·`## 방어 전 재현`(:341-412)·`## Green 기록` 확인
+3. `cat -n` PointRequest{Claimer,Completer,FailureRecorder,Guard,Keys,Purger,PurgeScheduler}.java·RequestFingerprint·ChargeRequest·DonationRequest·StoredResponse·PointController·DonationController·PointRequestMapper.xml·V13 → 구현 확인
+4. Read `PointRequestIntegrationTest.java` → 테스트 본문 확인(717줄)
+5. `cat -n RetryLaterException.java; grep GlobalExceptionHandler; git diff ErrorCode.java application.yml; cat PointRequestGuardTest.java PointRequestKeysTest.java` → `RetryLaterException extends BusinessException`, Retry-After 헤더, 오류 코드 3개 확인
+6. `cat -n pointRequest.ts usePointRequestKey.ts donations.ts; git diff client.ts DonationModal.tsx PointChargeModal.tsx points.ts` → 화면 구현 확인
+7. `cat -n pointRequest.test.ts donations.test.ts; git diff DonationModal.test.tsx` → 화면 테스트 확인
+8. `./gradlew test --tests "com.livestream.donation.PointRequest*" --tests RequestFingerprintTest --tests PointControllerTest --tests DonationControllerTest` → BUILD SUCCESSFUL, 결과 XML 합계 tests=47 failures=0 errors=0, race 출력 `donateLines=1 workRuns=1`
+9. `npx vitest run src/api/pointRequest.test.ts src/api/donations.test.ts src/components/DonationModal.test.tsx src/components/PointChargeModal.test.tsx` → 4 files, 33 passed
+10. `grep reuse TestcontainersConfiguration.java; cat ~/.testcontainers.properties` → 컨테이너 재사용 없음(마이그레이션 변이가 새 DB에 적용됨)
+11. 변이 M2 (Claimer DONE → `Optional.empty()`), `PointRequestIntegrationTest$Http` → exit 1, AC 2 테스트 4개 실패
+12. 변이 M4a (FailureRecorder `markDone` 주석), `$Http.replaysInsufficient`·`noDonationOnReplayedFailure` → exit 1, `:445` 실패(`:459` 통과)
+13. 변이 M4b (DONE이고 201 아니면 재처리), 같은 두 테스트 → exit 1, 둘 다 실패
+14. 변이 M5 (V13 유니크 `(request_key)`), `$Http.separatesMembers` → exit 1, 201 대신 409
+15. 변이 M7 (DuplicateKey → `Optional.empty()`), `$Race.raceWritesOneLine`·`raceAnswers` → exit 1, 원장 50줄, `outcomes={201=50, 409=50}`
+16. 변이 M8 (만료 전 PROCESSING도 처리권), `$Race.timeoutWritesOneLine`·`timeoutReplaysFirst` → exit 1, 원장 2줄, 재전송 다른 결과
+17. 변이 M9 (넘겨받기 없이 늘 처리 중), `$Http.takesOverExpiredLedger`·`takesOverExpiredRecord` → exit 1, 0줄·PROCESSING 그대로
+18. `git status --short` (M5 뒤·M9 뒤) → 출력 없음, 원본 복원 확인
+19. `grep -n` PointRequestKeysTest·donations.test.ts·usePointRequestKey.ts·donations.ts·DonationModal.test.tsx → 이 보고의 화면·키 테스트 줄 번호 확인
+
+---
+
+## 리팩터
+
+| 항목 | 기준 | 전 → 후 |
+| --- | --- | --- |
+| `PointRequestMapper.xml` `deleteOlderThanDayBatch` | 매직 넘버·두 곳에 같은 값 | `ROWNUM <= 1000` → `<bind name="batchSize" value="@com.livestream.donation.PointRequestPurger@BATCH_SIZE"/>`로 Java 상수 하나를 읽는다(`PointMapper.xml`의 `holdMax`와 같은 방식). Java 반복이 "지운 행 수 == BATCH_SIZE면 한 번 더"라서, 두 값이 어긋나면 조용히 덜 지운다 |
+
+- 포기한 것: 없음. package-private 클래스 상수도 OGNL로 읽혔다.
+- 점검만 하고 두기로 한 것: `toJson` 중복 2곳(세 번째가 나올 때 묶는다), 같은 XML 파일 안의 30초 만료 값 2회, 화면의 `isInsufficient`·`isInProgress`(서로 다른 코드를 본다).
+- 테스트: 시작 시점(Green 직후)과 끝난 뒤 모두 전체 통과. 끝난 뒤 백엔드 705개, 화면 241개.
+
+---
+
+## 보안 점검
+
+수집한 것:
+- 타입: `./gradlew compileJava compileTestJava` 통과, `npx tsc -b` 통과.
+- 의존성: `npm audit` 0건. 이번 이슈에서 의존성 변경은 없다.
+- 비밀값 패턴·알려진 접두사 grep: 없음.
+- 브랜치가 커밋한 `.env`: 없음.
+- 새 로그: `PointRequestPurgeScheduler`의 warn 1줄(예외 클래스 이름만 남긴다).
+- 예외 대장(`securityExceptions`)은 비어 있어 읽지 않았다.
+
+### 🔴 즉시 수정
+없음. 그래서 승인 게이트와 재스캔은 건너뛰었다.
+
+### 🟡 권장 수정 (이번 이슈에서 고치지 않음)
+
+1. **만료 넘겨받기와 늦게 끝나는 원래 처리가 둘 다 커밋될 수 있다.** `PointRequestMapper.xml`의 `markDone`과 `PointRequestCompleter.complete`가 관련된다.
+   - 문제: 원래 요청이 돈을 움직이기 전에 30초 넘게 멈추는 경우다(연결 대기, GC 멈춤 등). 그러면 같은 키의 재전송이 기록을 넘겨받아 처리하고, 원래 요청도 깨어나 처리를 마친다. `markDone`이 `WHERE status = 'PROCESSING'`을 보지 않으므로 둘 다 커밋되고 원장이 2줄 생긴다.
+   - 이 경로가 열리는 조건: 원래 요청이 계정 행을 잡은 뒤라면 넘겨받은 쪽은 행 잠금 3초 제한(`timeout="3"`)에 걸려 실패한다. 그래서 문제는 원래 요청이 계정 행을 잡기 전에 30초 넘게 멈출 때만 생긴다.
+   - 분류 이유: 정상 경로의 본 처리는 수십 ms다. 공격자가 일으킬 수 있는 경로도 아니다. 그래서 🟡로 둔다.
+   - 고치는 방법:
+     - `markDone`에 `AND status = 'PROCESSING'`을 붙인다.
+     - `complete`에서 0행이면 예외를 던져 롤백한다. 늦게 끝난 쪽은 앞선 커밋을 기다렸다가 0행을 받으므로 한쪽만 남는다.
+     - 테스트로 "넘겨받은 쪽과 원래 쪽이 둘 다 끝나도 원장 1줄"을 둔다.
+   - PRD D2의 "본 처리가 커밋되지 않았으므로 다시 해도 안전하다"는 원래 처리가 죽었다는 전제다. 원래 처리가 살아 있는 경우까지 막으려면 이 수정이 필요하다. #81 측정 전에 하는 것을 권한다.
+2. **`crypto.randomUUID()`는 보안 컨텍스트(HTTPS 또는 localhost)에서만 있다.** `frontend/src/components/usePointRequestKey.ts:11`.
+   - 문제: 배포를 HTTPS가 아닌 공인 주소로 열면 이 함수가 없다. 그러면 충전·후원 버튼이 TypeError로 아무것도 보내지 못한다.
+   - 지금은 로컬(:8000)이라 문제없다.
+   - 고치는 방법: 배포 이슈에서 HTTPS를 전제로 두거나, `crypto.getRandomValues`로 UUID v4를 만드는 대체를 둔다.
+
+### ⚪ 무시 가능
+
+- 요청 기록의 응답 본문(보유 잔액 포함)은 같은 회원에게만 재생된다. 키가 `(member_id, request_key)`로 묶여 있어, 다른 회원은 같은 키를 보내도 자기 기록만 만든다(AC 5 테스트).
+- 지문 계산이 메시지 규칙 검사보다 먼저 `MessageText.normalize`를 돈다. 요청 본문 크기는 서버 기본 한도(Tomcat POST 2MB) 안에 있고 정리는 선형 시간이라, 거부할 요청에 몇 ms를 더 쓰는 정도다.
+- 409 처리 중을 받고 다시 보내는 반복은 네트워크 재시도 2번에 세지 않는다. 그래도 끝이 있다. 서버가 30초 뒤 넘겨받고, 그 뒤에는 결과(201·저장된 실패)나 5xx로 끝난다(시그니처 승인 8번).
+- 선점의 유니크 위반(`DuplicateKeyException`)은 `PointRequestClaimer`가 잡는다. 그 밖의 DB 예외는 기존 처리 그대로 기본 오류 응답으로 나가며, 스택·SQL을 응답에 싣지 않는다.
+- 지우기 스케줄러의 warn 로그는 예외 클래스 이름만 남기고 메시지는 남기지 않는다(SQL 조각이 섞일 수 있다).
