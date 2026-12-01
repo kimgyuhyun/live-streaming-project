@@ -2,26 +2,186 @@ package com.livestream.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.websocket.Session;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.standard.StandardWebSocketSession;
 
 class ChatWebSocketHandlerTest {
 
     @Nested
+    @DisplayName("ChatWebSocketHandler.afterConnectionEstablished")
+    class ConnectionEstablished {
+
+        @Test
+        @DisplayName("should set a five second write deadline for a native chat connection")
+        void configuresNativeWriteDeadline() {
+            var handler = new ChatWebSocketHandler(mock(ChatService.class),
+                    mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var nativeSession = mock(Session.class);
+            Map<String, Object> properties = new HashMap<>();
+            when(nativeSession.getUserProperties()).thenReturn(properties);
+            var session = new StandardWebSocketSession(new HttpHeaders(), Map.of("channelId", 7L), null, null);
+            session.initializeNativeSession(nativeSession);
+
+            handler.afterConnectionEstablished(session);
+
+            assertThat(properties).containsEntry("org.apache.tomcat.websocket.BLOCKING_SEND_TIMEOUT", 5000L);
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatWebSocketHandler.onMessage")
+    class OnMessage {
+
+        private final ChatWebSocketHandler handler = new ChatWebSocketHandler(mock(ChatService.class),
+                mock(RedisMessageListenerContainer.class), new ObjectMapper());
+        private final WebSocketSession slow = chatSession("slow", Map.of("channelId", 7L));
+        private final WebSocketSession healthy = chatSession("healthy", Map.of("channelId", 7L));
+
+        @Test
+        @DisplayName("should keep healthy connections receiving while only the slow connection closes above 256 KiB queued")
+        void isolatesQueueOverflow() throws Exception {
+            var writing = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            doAnswer(invocation -> {
+                writing.countDown();
+                if (!release.await(10, TimeUnit.SECONDS)) throw new AssertionError("write was not released");
+                return null;
+            }).when(slow).sendMessage(any());
+            handler.afterConnectionEstablished(slow);
+            handler.afterConnectionEstablished(healthy);
+
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                try {
+                    var firstDelivery = executor.submit(() -> handler.onMessage(roomMessage("첫 채팅"), null));
+                    assertThat(writing.await(2, TimeUnit.SECONDS)).isTrue();
+                    String belowLimit = "x".repeat(256 * 1024 - 1);
+                    handler.onMessage(roomMessage(belowLimit), null);
+                    verify(healthy, timeout(2000)).sendMessage(argThat(message -> message.getPayload().equals(belowLimit)));
+                    verify(slow, never()).close(any());
+                    handler.onMessage(roomMessage("y"), null);
+                    verify(healthy, timeout(2000)).sendMessage(argThat(message -> message.getPayload().equals("y")));
+                    verify(slow, never()).close(any());
+
+                    handler.onMessage(roomMessage("z"), null);
+                    verify(slow, timeout(2000)).close(any());
+                    handler.onMessage(roomMessage("다음 채팅"), null);
+                    verify(healthy, timeout(2000)).sendMessage(argThat(message -> message.getPayload().equals("다음 채팅")));
+                    verify(healthy, never()).close(any());
+                    release.countDown();
+                    firstDelivery.get(2, TimeUnit.SECONDS);
+                } finally {
+                    release.countDown();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("should keep healthy connections receiving when a single slow write times out")
+        void isolatesSingleWriteTimeout() throws Exception {
+            var writing = new CountDownLatch(1);
+            var timeoutReached = new CountDownLatch(1);
+            doAnswer(invocation -> {
+                writing.countDown();
+                if (!timeoutReached.await(10, TimeUnit.SECONDS)) throw new AssertionError("write was not released");
+                throw new SocketTimeoutException("test write deadline reached");
+            }).when(slow).sendMessage(any());
+            handler.afterConnectionEstablished(slow);
+            handler.afterConnectionEstablished(healthy);
+
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                try {
+                    var firstDelivery = executor.submit(() -> handler.onMessage(roomMessage("첫 채팅"), null));
+                    assertThat(writing.await(2, TimeUnit.SECONDS)).isTrue();
+                    verify(healthy, timeout(2000)).sendMessage(argThat(message -> message.getPayload().equals("첫 채팅")));
+                    firstDelivery.get(2, TimeUnit.SECONDS);
+
+                    timeoutReached.countDown();
+                    verify(slow, timeout(2000)).close(any());
+                    handler.onMessage(roomMessage("다음 채팅"), null);
+                    verify(healthy, timeout(2000)).sendMessage(argThat(message -> message.getPayload().equals("다음 채팅")));
+                    verify(healthy, never()).close(any());
+                } finally {
+                    timeoutReached.countDown();
+                }
+            }
+        }
+    }
+
+    @Nested
     @DisplayName("ChatWebSocketHandler.handleTextMessage")
     class HandleTextMessage {
+
+        @Test
+        @DisplayName("should process valid text messages at 4095 and 4096 UTF-8 bytes")
+        void processesMessagesAtSizeBoundary() throws Exception {
+            var service = mock(ChatService.class);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var sender = mock(WebSocketSession.class);
+            when(sender.getId()).thenReturn("sender");
+            when(sender.getAttributes()).thenReturn(Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            when(service.send(7L, 12L, "session", "안녕", false)).thenReturn(ChatSendResult.SENT);
+            handler.afterConnectionEstablished(sender);
+
+            var belowLimit = textMessageOfSize(4095);
+            var atLimit = textMessageOfSize(4096);
+            assertThat(belowLimit.getPayloadLength()).isEqualTo(4095);
+            assertThat(atLimit.getPayloadLength()).isEqualTo(4096);
+
+            handler.handleTextMessage(sender, belowLimit);
+            verify(service).send(7L, 12L, "session", "안녕", false);
+            handler.handleTextMessage(sender, atLimit);
+            verify(service, times(2)).send(7L, 12L, "session", "안녕", false);
+            verify(sender, never()).close(any());
+        }
+
+        @Test
+        @DisplayName("should close only the sending connection with 1009 when its UTF-8 message exceeds 4096 bytes")
+        void closesOnlyOversizedSender() throws Exception {
+            var service = mock(ChatService.class);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var sender = chatSession("sender", Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            var observer = chatSession("observer", Map.of("channelId", 7L));
+            handler.afterConnectionEstablished(sender);
+            handler.afterConnectionEstablished(observer);
+            var oversized = textMessageOfSize(4097);
+            assertThat(oversized.getPayloadLength()).isEqualTo(4097);
+
+            handler.handleTextMessage(sender, oversized);
+            handler.onMessage(roomMessage("다음 채팅"), null);
+
+            verify(sender).close(CloseStatus.TOO_BIG_TO_PROCESS);
+            verifyNoInteractions(service);
+            verify(observer, timeout(2000)).sendMessage(argThat(message -> message.getPayload().equals("다음 채팅")));
+            verify(observer, never()).close(any());
+        }
 
         @Test
         @DisplayName("should send RATE_LIMITED only to the sending connection and not deliver the sixth message within five seconds")
@@ -54,5 +214,25 @@ class ChatWebSocketHandlerTest {
                     """));
             verify(observer, never()).sendMessage(any());
         }
+    }
+
+    private static WebSocketSession chatSession(String id, Map<String, Object> attributes) {
+        var session = mock(WebSocketSession.class);
+        when(session.getId()).thenReturn(id);
+        when(session.getAttributes()).thenReturn(attributes);
+        when(session.isOpen()).thenReturn(true);
+        return session;
+    }
+
+    private static Message roomMessage(String text) {
+        var message = mock(Message.class);
+        when(message.getChannel()).thenReturn("chat:7".getBytes(StandardCharsets.UTF_8));
+        when(message.getBody()).thenReturn(text.getBytes(StandardCharsets.UTF_8));
+        return message;
+    }
+
+    private static TextMessage textMessageOfSize(int bytes) {
+        String json = "{\"text\":\"안녕\"}";
+        return new TextMessage(json + " ".repeat(bytes - json.getBytes(StandardCharsets.UTF_8).length));
     }
 }

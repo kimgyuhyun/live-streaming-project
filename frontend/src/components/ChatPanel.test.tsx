@@ -42,6 +42,21 @@ class FakeWebSocket {
 
   close() {}
 
+  open() {
+    this.emit('open')
+  }
+
+  disconnect() {
+    this.readyState = 3
+    this.emit('close')
+  }
+
+  private emit(type: 'open' | 'close') {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener({ data: '' })
+    }
+  }
+
   receive(message: Omit<ChatMessage, 'badge'> & { badge: ChatMessage['badge'] | 'BOT' }) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
@@ -71,8 +86,28 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
+
+function openRetry() {
+  act(() => { vi.advanceTimersByTime(1000) })
+  expect(FakeWebSocket.instances).toHaveLength(2)
+  const socket = FakeWebSocket.instances[1]!
+  act(() => socket.open())
+  return socket
+}
+
+async function openMemberChat() {
+  fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+  fetchFollowStatusMock.mockResolvedValue({ following: false })
+  renderPanel()
+  await screen.findByRole('textbox', { name: '채팅 입력' })
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0)
+  return FakeWebSocket.instances[0]!
+}
 
 describe('ChatPanel', () => {
   it('should show a login prompt instead of a message input when an anonymous visitor opens the channel page', async () => {
@@ -194,5 +229,41 @@ describe('ChatPanel', () => {
     expect(chat.getByRole('status').textContent).toBe('잠시 후 다시 보내 주세요')
     expect(chat.getByRole('textbox', { name: '채팅 입력' })).toBe(input)
     expect(input).toHaveProperty('disabled', false)
+  })
+
+  it('should show the reconnecting notice after the server closes the socket and hide it after the next socket opens', async () => {
+    const socket = await openMemberChat()
+
+    act(() => socket.disconnect())
+    expect(screen.getByRole('status').textContent).toBe('다시 연결하는 중…')
+
+    openRetry()
+    expect(screen.queryByText('다시 연결하는 중…')).toBeNull()
+  })
+
+  it('should stay read only and receive messages after reconnecting following LOGIN_REQUIRED', async () => {
+    const socket = await openMemberChat()
+    act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
+    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
+
+    act(() => socket.disconnect())
+    const reconnected = openRetry()
+    act(() => reconnected.receive({ type: 'CHAT', nickname: '하늘', text: '다시 받은 메시지', badge: null }))
+
+    expect(screen.getByText('다시 받은 메시지')).not.toBeNull()
+    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
+  })
+
+  it('should display RATE_LIMITED and keep the input enabled on the reconnected socket', async () => {
+    const socket = await openMemberChat()
+    act(() => socket.disconnect())
+    const reconnected = openRetry()
+
+    act(() => reconnected.receive({
+      type: 'ERROR', code: 'RATE_LIMITED', message: '잠시 후 다시 보내 주세요', badge: null,
+    }))
+
+    expect(screen.getByRole('status').textContent).toBe('잠시 후 다시 보내 주세요')
+    expect(screen.getByRole('textbox', { name: '채팅 입력' })).toHaveProperty('disabled', false)
   })
 })
