@@ -6,9 +6,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.common.text.MessageText;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import org.apache.tomcat.websocket.Constants;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
@@ -18,7 +21,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.adapter.standard.StandardWebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
+import org.springframework.web.socket.handler.SessionLimitExceededException;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 @Component
@@ -26,12 +31,13 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
 
     private static final int SEND_TIME_LIMIT_MS = 5_000;
     private static final int BUFFER_SIZE_LIMIT_BYTES = 256 * 1024;
+    private static final int RECEIVE_SIZE_LIMIT_BYTES = 4 * 1024;
     private static final String CHAT_CHANNEL_PREFIX = "chat:";
 
     private final ChatService chatService;
     private final RedisMessageListenerContainer listenerContainer;
     private final ObjectMapper objectMapper;
-    private final ConcurrentMap<Long, ConcurrentMap<String, ConcurrentWebSocketSessionDecorator>> rooms =
+    private final ConcurrentMap<Long, ConcurrentMap<String, ChatConnection>> rooms =
             new ConcurrentHashMap<>();
 
     ChatWebSocketHandler(ChatService chatService,
@@ -44,20 +50,32 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
+        session.setTextMessageSizeLimit(RECEIVE_SIZE_LIMIT_BYTES);
+        if (session instanceof StandardWebSocketSession standardSession) {
+            // The emitting thread may be the only writer, so the transport needs its own deadline.
+            standardSession.getNativeSession().getUserProperties()
+                    .put(Constants.BLOCKING_SEND_TIMEOUT_PROPERTY, (long) SEND_TIME_LIMIT_MS);
+        }
         long channelId = channelIdOf(session);
         rooms.compute(channelId, (id, connections) -> {
             if (connections == null) {
                 connections = new ConcurrentHashMap<>();
                 listenerContainer.addMessageListener(this, new ChannelTopic(CHAT_CHANNEL_PREFIX + id));
             }
-            connections.put(session.getId(), new ConcurrentWebSocketSessionDecorator(
-                    session, SEND_TIME_LIMIT_MS, BUFFER_SIZE_LIMIT_BYTES));
+            connections.put(session.getId(), new ChatConnection(session));
             return connections;
         });
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        if (message.getPayloadLength() > RECEIVE_SIZE_LIMIT_BYTES) {
+            ChatConnection connection = connectionOf(session);
+            if (connection == null || connection.discardPending()) {
+                closeSession(session, CloseStatus.TOO_BIG_TO_PROCESS);
+            }
+            return;
+        }
         Long memberId = memberIdOf(session);
         if (memberId == null) {
             sendError(session, "LOGIN_REQUIRED", "로그인이 필요합니다");
@@ -89,9 +107,7 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
             } else if (result == ChatSendResult.BROADCAST_ENDED) {
                 sendError(session, "BROADCAST_ENDED", "방송이 종료되었습니다");
             } else if (result == ChatSendResult.RATE_LIMITED) {
-                var connections = rooms.get(channelId);
-                var sender = connections == null ? null : connections.get(session.getId());
-                sendError(sender == null ? session : sender, "RATE_LIMITED", "잠시 후 다시 보내 주세요");
+                sendError(session, "RATE_LIMITED", "잠시 후 다시 보내 주세요");
             }
         } catch (JsonProcessingException e) {
             sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
@@ -102,7 +118,10 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         long channelId = channelIdOf(session);
         rooms.computeIfPresent(channelId, (id, connections) -> {
-            connections.remove(session.getId());
+            ChatConnection connection = connections.remove(session.getId());
+            if (connection != null) {
+                connection.discardPending();
+            }
             if (connections.isEmpty()) {
                 listenerContainer.removeMessageListener(this, new ChannelTopic(CHAT_CHANNEL_PREFIX + id));
                 return null;
@@ -115,37 +134,43 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
     public void onMessage(Message message, byte[] pattern) {
         String channel = new String(message.getChannel(), StandardCharsets.UTF_8);
         long channelId = Long.parseLong(channel.substring(CHAT_CHANNEL_PREFIX.length()));
-        Map<String, ConcurrentWebSocketSessionDecorator> connections = rooms.get(channelId);
+        Map<String, ChatConnection> connections = rooms.get(channelId);
         if (connections == null) {
             return;
         }
 
-        TextMessage chatMessage = new TextMessage(new String(message.getBody(), StandardCharsets.UTF_8));
-        for (ConcurrentWebSocketSessionDecorator connection : connections.values()) {
-            try {
-                if (connection.isOpen()) {
-                    connection.sendMessage(chatMessage);
-                }
-            } catch (IOException e) {
-                try {
-                    connection.close(CloseStatus.SERVER_ERROR);
-                } catch (IOException ignored) {
-                    // The socket is already unusable.
-                }
+        TextMessage chatMessage = new TextMessage(message.getBody());
+        for (ChatConnection connection : connections.values()) {
+            if (connection.socket.isOpen()) {
+                connection.send(chatMessage, true);
             }
         }
     }
 
     private void sendError(WebSocketSession session, String code, String message) {
         try {
-            session.sendMessage(new TextMessage(objectMapper.writeValueAsString(
-                    new ChatError("ERROR", code, message))));
-        } catch (IOException e) {
-            try {
-                session.close(CloseStatus.SERVER_ERROR);
-            } catch (IOException ignored) {
-                // The socket is already unusable.
+            var error = new TextMessage(objectMapper.writeValueAsString(new ChatError("ERROR", code, message)));
+            ChatConnection connection = connectionOf(session);
+            if (connection == null) {
+                session.sendMessage(error);
+            } else {
+                connection.send(error, false);
             }
+        } catch (IOException e) {
+            closeSession(session, CloseStatus.SERVER_ERROR);
+        }
+    }
+
+    private ChatConnection connectionOf(WebSocketSession session) {
+        var connections = rooms.get(channelIdOf(session));
+        return connections == null ? null : connections.get(session.getId());
+    }
+
+    private static void closeSession(WebSocketSession session, CloseStatus status) {
+        try {
+            session.close(status);
+        } catch (IOException ignored) {
+            // The socket is already unusable.
         }
     }
 
@@ -163,5 +188,85 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
     }
 
     private record ChatError(String type, String code, String message) {
+    }
+
+    private static final class ChatConnection {
+        private final ConcurrentWebSocketSessionDecorator socket;
+        private final Queue<TextMessage> pending = new ArrayDeque<>();
+        private int pendingBytes;
+        private boolean draining;
+        private boolean closed;
+
+        ChatConnection(WebSocketSession session) {
+            socket = new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, BUFFER_SIZE_LIMIT_BYTES);
+        }
+
+        void send(TextMessage message, boolean asynchronous) {
+            int bytes = message.getPayloadLength();
+            synchronized (this) {
+                if (closed) {
+                    return;
+                }
+                if (bytes > BUFFER_SIZE_LIMIT_BYTES - pendingBytes) {
+                    discardPending();
+                    Thread.startVirtualThread(() -> closeSession(socket, CloseStatus.SESSION_NOT_RELIABLE));
+                    return;
+                }
+                pending.add(message);
+                pendingBytes += bytes;
+                if (draining) {
+                    return;
+                }
+                draining = true;
+            }
+
+            if (asynchronous) {
+                // Never make the room's delivery wait for a network write to one connection.
+                Thread.startVirtualThread(this::drain);
+            } else {
+                drain();
+            }
+        }
+
+        private void drain() {
+            TextMessage message;
+            while ((message = nextMessage()) != null) {
+                try {
+                    socket.sendMessage(message);
+                } catch (SessionLimitExceededException e) {
+                    close(e.getStatus());
+                    return;
+                } catch (IOException | IllegalStateException e) {
+                    close(CloseStatus.SERVER_ERROR);
+                    return;
+                }
+            }
+        }
+
+        private synchronized TextMessage nextMessage() {
+            TextMessage message = pending.poll();
+            if (message == null) {
+                draining = false;
+            } else {
+                pendingBytes -= message.getPayloadLength();
+            }
+            return message;
+        }
+
+        private void close(CloseStatus status) {
+            if (discardPending()) {
+                closeSession(socket, status);
+            }
+        }
+
+        synchronized boolean discardPending() {
+            if (closed) {
+                return false;
+            }
+            closed = true;
+            pending.clear();
+            pendingBytes = 0;
+            return true;
+        }
     }
 }

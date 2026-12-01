@@ -153,9 +153,15 @@
   color: var(--color-text-muted);
 }
 
-.notice {
+.notice,
+.reconnectNotice {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
+}
+
+.reconnectNotice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
 }
 
 .bar {

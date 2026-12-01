@@ -51,34 +51,35 @@ interface ChatPanelProps {
 
 `useChat`은 소켓이 닫히면 `reconnecting`을 켠다. 1·2·4·8·16·30·30초의 기본 간격에 매번 0~1초의 지터(재시도를 분산하는 무작위 지연)를 더한다. 소켓이 열리면 안내를 끄고 다음 끊김의 첫 기본 간격을 1초로 되돌린다. 채널 이동이나 컴포넌트 제거 시 해당 소켓과 예약된 재시도를 정리한다.
 
-`ChatPanel`은 제목 아래에 “다시 연결하는 중…”을 표시한다. 재연결과 `LOGIN_REQUIRED`(읽기 전용 전환), `RATE_LIMITED`(도배 제한 안내)는 각각의 상태를 사용한다. 끊긴 동안 놓친 메시지의 복원은 확정 사양의 범위 밖이다.
+채널 페이지의 `ChatPanel`과 스튜디오의 `StudioChat`은 제목 아래에 “다시 연결하는 중…”을 표시한다. 각 화면은 `useChat`의 상태를 사용한다. 재연결과 `LOGIN_REQUIRED`(읽기 전용 전환), `RATE_LIMITED`(도배 제한 안내)는 각각의 상태를 사용한다. 끊긴 동안 놓친 메시지의 복원은 확정 사양의 범위 밖이다.
 
 ## 테스트 시나리오
 
 ### 정상
 
-- [ ] [정상] `nginx /ws` — should accept a connection from a different client IP while the first IP is at its limit
-- [ ] [정상] `nginx /ws` — should accept a replacement connection after one of the ten connections closes
-- [ ] [정상] `ChatPanel` — should show the reconnecting notice after the server closes the socket and hide it after the next socket opens
-- [ ] [정상] `useChat` — should restart at the first retry delay when a reconnected socket closes
-- [ ] [정상] `ChatPanel` — should stay read only and receive messages after reconnecting following LOGIN_REQUIRED
-- [ ] [정상] `ChatPanel` — should display RATE_LIMITED and keep the input enabled on the reconnected socket
+- [x] [정상] `nginx /ws` — should accept a connection from a different client IP while the first IP is at its limit
+- [x] [정상] `nginx /ws` — should accept a replacement connection after one of the ten connections closes
+- [x] [정상] `ChatPanel` — should show the reconnecting notice after the server closes the socket and hide it after the next socket opens
+- [x] [정상] `StudioChat` — should show the reconnecting notice in studio chat until the replacement socket opens
+- [x] [정상] `useChat` — should restart at the first retry delay when a reconnected socket closes
+- [x] [정상] `ChatPanel` — should stay read only and receive messages after reconnecting following LOGIN_REQUIRED
+- [x] [정상] `ChatPanel` — should display RATE_LIMITED and keep the input enabled on the reconnected socket
 
 ### 경계
 
-- [ ] [경계] `nginx /ws` — should return 429 for the eleventh connection and keep all ten receiving across both Spring instances
-- [ ] [경계] `nginx /ws` — should accept only one of two concurrent handshakes when the same IP has nine open connections
-- [ ] [경계] `ChatWebSocketHandler.onMessage` — should keep healthy connections receiving while only the slow connection closes above 256 KiB queued
-- [ ] [경계] `ChatWebSocketHandler.afterConnectionEstablished` — should set a five second write deadline for a native chat connection
-- [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should process valid text messages at 4095 and 4096 UTF-8 bytes
-- [ ] [경계] `useChat` — should make the first retry after one second plus the chosen jitter when a socket closes
-- [ ] [경계] `useChat` — should double failed retry delays up to a thirty second base and add fresh jitter each time
+- [x] [경계] `nginx /ws` — should return 429 for the eleventh connection and keep all ten receiving across both Spring instances
+- [x] [경계] `nginx /ws` — should accept only one of two concurrent handshakes when the same IP has nine open connections
+- [x] [경계] `ChatWebSocketHandler.onMessage` — should keep healthy connections receiving while only the slow connection closes above 256 KiB queued
+- [x] [경계] `ChatWebSocketHandler.afterConnectionEstablished` — should set a five second write deadline for a native chat connection
+- [x] [경계] `ChatWebSocketHandler.handleTextMessage` — should process valid text messages at 4095 and 4096 UTF-8 bytes
+- [x] [경계] `useChat` — should make the first retry after one second plus the chosen jitter when a socket closes
+- [x] [경계] `useChat` — should double failed retry delays up to a thirty second base and add fresh jitter each time
 
 ### 예외
 
-- [ ] [예외] `ChatWebSocketHandler.onMessage` — should keep healthy connections receiving when a single slow write times out
-- [ ] [예외] `ChatWebSocketHandler.handleTextMessage` — should close only the sending connection with 1009 when its UTF-8 message exceeds 4096 bytes
-- [ ] [예외] `useChat` — should cancel a pending retry when the channel changes or the hook unmounts
+- [x] [예외] `ChatWebSocketHandler.onMessage` — should keep healthy connections receiving when a single slow write times out
+- [x] [예외] `ChatWebSocketHandler.handleTextMessage` — should close only the sending connection with 1009 when its UTF-8 message exceeds 4096 bytes
+- [x] [예외] `useChat` — should cancel a pending retry when the channel changes or the hook unmounts
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -104,8 +105,9 @@ interface ChatPanelProps {
 - **단독 송신도 5초에 제한한다.** Spring 6.2.19의 decorator는 진행 중인 송신과 새 송신이 경합할 때 시간과 대기량을 검사한다. 자체 타이머가 없다. 실제 Spring 송신이 사용하는 Tomcat의 동기 쓰기 기본 한도는 20초이므로 채팅 세션의 실제 쓰기 한도도 5,000ms로 맞춘다. 설정값은 테스트로 확인하고, 단독 쓰기 타임아웃을 재현하는 제어된 세션에서 그 연결만 닫히고 정상 연결에는 메시지가 전달되는지 확인한다. 운영망에서 4,999·5,000·5,001ms의 소켓 쓰기를 맞추는 검증은 생략한다. 5,000ms 설정값과 타임아웃 처리 결과를 각 테스트에서 확인한다.
 - **#65·#66 회귀.** 다시 열린 소켓에서 읽기 전용 화면이 메시지를 받고 입력칸은 숨겨진 상태인지 본다. 별도 테스트에서 로그인한 화면이 새 소켓으로부터 `RATE_LIMITED`를 받으면 안내가 보이고 입력이 활성인지 본다. 기존 백엔드 회귀 테스트로 발신자만 도배 안내를 받는 것도 확인한다.
 - **화면 정리.** 채널이 바뀌거나 화면을 떠났을 때 예약된 소켓이 열리지 않는지 확인한다.
+- **스튜디오 안내.** 시그니처 승인에서 채널과 스튜디오 모두의 안내를 확정했다. 스튜디오는 별도 `StudioChat`을 쓰므로, 닫힘 후 그 화면에도 안내가 보이고 새 소켓이 열리면 사라지는 시나리오를 추가했다.
 
-**커버리지** — AC 6개 / 시나리오 16개 / 미커버 0개 / 자동 테스트 외 별도 측정 0개
+**커버리지** — AC 6개 / 시나리오 17개 / 미커버 0개 / 자동 테스트 외 별도 측정 0개
 
 ## Red 기록
 
@@ -129,3 +131,11 @@ interface ChatPanelProps {
 - `NginxChatConnectionLimitTest`는 컨테이너를 사용하므로 파일 단위로 실행했다. 세 테스트에서 `429` 대신 `101`이 왔고, 마지막 자리 경합에서 실제 `[101, 101]`, 기대 `[101, 429]`였다.
 - 백엔드 전체 773개 중 이번 이슈에서 추가한 실패 테스트 8개만 실패했다. 사용자 승인으로 기존 동작으로 분류한 수신 경계 테스트는 통과했다.
 - 하네스 대조 결과 시나리오 16개와 추가한 테스트 16개가 일치했다. 새 stub은 필요하지 않았다.
+- 스튜디오 안내 시나리오를 추가했다. 안내 구현 전에는 닫힘 이벤트 뒤 접근 가능한 `status`가 없어 실패했다. 추가 Red 커밋은 `2bc2c1c`다.
+
+## Green 기록
+
+- 공용 nginx와 서로 다른 Spring WebSocket 업스트림 두 곳을 연결한 테스트 4개가 통과했다. 기존 10개는 계속 메시지를 받았고 11번째만 `429`였다. 다른 IP, 자리 반환, 마지막 자리 경합도 확인했다.
+- Spring 채팅 처리기 단위 테스트 6개가 통과했다. 세션별 대기 바이트와 실제 Tomcat 쓰기 시간을 제한하고, 느린 연결의 쓰기 중과 종료 뒤 정상 연결의 수신을 확인했다.
+- 채널·스튜디오의 재연결 안내, 재시도 간격과 정리, #65 읽기 전용과 #66 도배 안내가 통과했다.
+- 전체 백엔드 773개와 프론트 265개가 모두 통과했다. 하네스 대조 결과 시나리오 17개와 추가한 테스트 17개가 일치했다. 하네스 커버리지 명령은 미설정이다.
