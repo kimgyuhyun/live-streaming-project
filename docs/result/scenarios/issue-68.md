@@ -1,0 +1,104 @@
+# 이슈 #68 — 연결이 끊겨도 다시 붙고, 느린 연결·과한 연결은 그 연결만 끊긴다
+
+> GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/68
+> PRD: `docs/result/prd/chat.md`
+> 담당: 미지정
+> 상태: 시나리오 승인
+
+## 시그니처
+
+### 관련 ADR
+
+채팅 PRD C1의 WebSocket(양방향 채팅 연결) 송수신 한도, C2의 Redis Pub/Sub(채팅방별 메시지 발행·구독), C3의 로그인 및 도배 제한을 따른다.
+
+`GET /ws/chat?channelId={채널ID}`는 공용 nginx의 `/ws`를 거친다. nginx는 신뢰하는 edge 대역이 전달한 `X-Forwarded-For`로 복원한 클라이언트 IP(`$binary_remote_addr`)를 집계한다. `limit_conn`(키별 동시 연결 수 제한)의 공유 영역에서 뒤쪽 Spring 두 대의 연결을 합산해 IP당 최대 10개를 허용한다.
+
+### 타입
+
+```java
+// com.livestream.chat.ChatWebSocketHandler
+public void afterConnectionEstablished(WebSocketSession session);
+protected void handleTextMessage(WebSocketSession session, TextMessage message);
+public void onMessage(Message message, byte[] pattern);
+```
+
+연결마다 `ConcurrentWebSocketSessionDecorator`(같은 소켓으로 쓰기를 직렬화하고 대기량을 제한하는 Spring 래퍼)를 사용한다. 대기량 한도는 256 KiB이고 송신 시간 한도는 5초다. 같은 방의 다른 연결은 계속 메시지를 받는다. UTF-8 기준 4,096바이트 이하의 수신 메시지는 기존 형식·길이·권한 검사를 거친다.
+
+### 에러 케이스
+
+| 상황 | 결과 |
+| --- | --- |
+| 같은 IP에서 10개가 이미 열려 있음 | nginx가 새 연결 요청에 HTTP `429`를 반환한다. 기존 연결은 계속 메시지를 받는다. |
+| 보낼 메시지가 256 KiB를 초과해 쌓이거나 송신이 5초를 넘음 | 해당 세션을 닫는다. |
+| 받은 메시지의 UTF-8 크기가 4,096바이트를 넘음 | 해당 세션을 `1009`(메시지 크기 초과)로 닫는다. |
+
+### 컴포넌트 Props
+
+```ts
+function useChat(channelId: number): {
+  messages: ChatMessage[]
+  send(text: string): void
+  loginRequired: boolean
+  reconnecting: boolean
+}
+
+interface ChatPanelProps {
+  channelId: number
+  live: boolean
+  onClose: () => void
+}
+```
+
+`useChat`은 소켓이 닫히면 `reconnecting`을 켠다. 1·2·4·8·16·30·30초의 기본 간격에 매번 0~1초의 지터(재시도를 분산하는 무작위 지연)를 더한다. 소켓이 열리면 안내를 끄고 다음 끊김의 첫 기본 간격을 1초로 되돌린다. 채널 이동이나 컴포넌트 제거 시 해당 소켓과 예약된 재시도를 정리한다.
+
+`ChatPanel`은 제목 아래에 “다시 연결하는 중…”을 표시한다. 재연결과 `LOGIN_REQUIRED`(읽기 전용 전환), `RATE_LIMITED`(도배 제한 안내)는 각각의 상태를 사용한다. 끊긴 동안 놓친 메시지의 복원은 확정 사양의 범위 밖이다.
+
+## 테스트 시나리오
+
+### 정상
+
+- [ ] [정상] `nginx /ws` — should accept a connection from a different client IP while the first IP is at its limit
+- [ ] [정상] `nginx /ws` — should accept a replacement connection after one of the ten connections closes
+- [ ] [정상] `ChatPanel` — should show the reconnecting notice after the server closes the socket and hide it after the next socket opens
+- [ ] [정상] `useChat` — should restart at the first retry delay when a reconnected socket closes
+- [ ] [정상] `ChatPanel` — should stay read only and receive messages after reconnecting following LOGIN_REQUIRED
+- [ ] [정상] `ChatPanel` — should display RATE_LIMITED and keep the input enabled on the reconnected socket
+
+### 경계
+
+- [ ] [경계] `nginx /ws` — should return 429 for the eleventh connection and keep all ten receiving across both Spring instances
+- [ ] [경계] `nginx /ws` — should accept only one of two concurrent handshakes when the same IP has nine open connections
+- [ ] [경계] `ChatWebSocketHandler.onMessage` — should keep healthy connections receiving while only the slow connection closes above 256 KiB queued
+- [ ] [경계] `ChatWebSocketHandler.afterConnectionEstablished` — should set a five second write deadline for a native chat connection
+- [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should process valid text messages at 4095 and 4096 UTF-8 bytes
+- [ ] [경계] `useChat` — should make the first retry after one second plus the chosen jitter when a socket closes
+- [ ] [경계] `useChat` — should double failed retry delays up to a thirty second base and add fresh jitter each time
+
+### 예외
+
+- [ ] [예외] `ChatWebSocketHandler.onMessage` — should keep healthy connections receiving when a single slow write times out
+- [ ] [예외] `ChatWebSocketHandler.handleTextMessage` — should close only the sending connection with 1009 when its UTF-8 message exceeds 4096 bytes
+- [ ] [예외] `useChat` — should cancel a pending retry when the channel changes or the hook unmounts
+
+## 기존 구현으로 이미 동작하는 시나리오
+
+없음. #65의 읽기 전용과 #66의 도배 안내는 이미 동작하며 이번 테스트에는 재연결 이후라는 새 조건이 있다. 각각의 기존 테스트도 회귀 확인에 포함한다.
+
+## AC 대조
+
+| AC | 확인 방법 | 커버하는 시나리오 · 근거 |
+| --- | --- | --- |
+| 1. IP A의 첫 10개 유지, 11번째 요청은 `429` | 테스트 | `nginx /ws`에 실제 WebSocket 핸드셰이크(연결을 여는 HTTP 요청)를 보낸다. 저장소 nginx 설정과 신뢰 edge 대역을 Testcontainers로 재현한다. 독립 Spring WebSocket 인스턴스 두 대 중 어디에 연결됐는지 응답 또는 수신 메시지의 인스턴스 식별값으로 확인한다. 같은 복원 IP로 9개와 10개가 각각 열리는지 확인하고, 11번째가 `429`를 받은 뒤 앞선 10개 모두 새 메시지를 받는지 단언한다. IP B의 추가 연결, 연결 종료 후 자리 반환, 9개 상태에서 동시에 두 요청 중 하나만 통과하는 경우를 별도로 확인한다. |
+| 2. 같은 방에서 대기량이 256 KiB를 초과한 느린 연결만 닫히고 정상 연결은 이후에도 수신 | 테스트 | 첫 송신을 잠시 붙잡는 테스트 세션과 정상 세션을 쓴다. 느린 연결의 대기량이 262,143·262,144바이트에서 연결이 유지되고 262,145바이트에서 닫히는지 확인한다. 정상 세션은 느린 쓰기가 풀리기 전과 한도 위반 이후에 각각 새 메시지를 받아야 한다. |
+| 3. 받은 메시지가 4 KiB를 넘으면 해당 연결 종료 | 테스트 | UTF-8 실제 바이트로 4,095·4,096바이트의 유효 JSON은 처리되고 4,097바이트는 `1009`로 닫히는지 본다. 한글 등 멀티바이트 문자를 사용해 문자 수와 바이트 수를 구분한다. 같은 방의 정상 세션이 이후 메시지를 받는지도 확인한다. |
+| 4. 서버가 연결을 닫으면 안내가 보이고 1~2초 뒤 첫 재시도 | 테스트 | `ChatPanel`에서 실제 `useChat`을 사용한다. 서버 닫힘 이벤트 직후 안내 표시를 확인한다. `useChat`의 가짜 시계와 난수로 첫 재시도 직전에는 새 소켓이 없고 예정 시각에 열기를 시도하는지 확인한다. 지터 0과 1초 미만 상단을 사용한다. 난수 입력의 정확히 1.0은 브라우저 `Math.random()`의 반환 범위에 없다. |
+| 5. 계속 실패하면 재시도 기본 간격이 2·4·8·16·30·30초이고 매번 0~1초 지터 추가 | 테스트 | 소켓별 닫힘 이벤트와 가짜 시계로 매 회 지터를 바꾼다. 각 예정 시각 바로 전과 예정 시각에 시도 횟수를 확인한다. 30초 상한 직전의 자연스러운 두 배 간격은 16초이고 다음 32초가 30초로 제한된다. |
+| 6. 다시 열리면 안내 해제, 다음 끊김의 첫 간격을 1~2초로 초기화 | 테스트 | 한 번 이상 재시도에 실패한 뒤 소켓을 열어 안내 해제를 확인한다. 새 소켓이 다시 닫히면 첫 기본 지연 1초와 새 지터로 재시도하는지 확인한다. |
+
+### 이슈 본문과 사용자 요청의 추가 검증
+
+- **단독 송신도 5초에 제한한다.** Spring 6.2.19의 decorator는 진행 중인 송신과 새 송신이 경합할 때 시간과 대기량을 검사한다. 자체 타이머가 없다. 실제 Spring 송신이 사용하는 Tomcat의 동기 쓰기 기본 한도는 20초이므로 채팅 세션의 실제 쓰기 한도도 5,000ms로 맞춘다. 설정값은 테스트로 확인하고, 단독 쓰기 타임아웃을 재현하는 제어된 세션에서 그 연결만 닫히고 정상 연결에는 메시지가 전달되는지 확인한다. 운영망에서 4,999·5,000·5,001ms의 소켓 쓰기를 맞추는 검증은 생략한다. 5,000ms 설정값과 타임아웃 처리 결과를 각 테스트에서 확인한다.
+- **#65·#66 회귀.** 다시 열린 소켓에서 읽기 전용 화면이 메시지를 받고 입력칸은 숨겨진 상태인지 본다. 별도 테스트에서 로그인한 화면이 새 소켓으로부터 `RATE_LIMITED`를 받으면 안내가 보이고 입력이 활성인지 본다. 기존 백엔드 회귀 테스트로 발신자만 도배 안내를 받는 것도 확인한다.
+- **화면 정리.** 채널이 바뀌거나 화면을 떠났을 때 예약된 소켓이 열리지 않는지 확인한다.
+
+**커버리지** — AC 6개 / 시나리오 16개 / 미커버 0개 / 자동 테스트 외 별도 측정 0개
