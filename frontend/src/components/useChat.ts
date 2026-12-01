@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+const INITIAL_RETRY_DELAY_MS = 1000
+const MAX_RETRY_DELAY_MS = 30_000
+const RETRY_JITTER_MS = 1000
+
 export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
   nickname?: string
@@ -24,7 +28,7 @@ export function useChat(channelId: number): {
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const url = protocol + '//' + window.location.host + '/ws/chat?channelId=' + channelId
-    let retryDelay = 1000
+    let retryDelay = INITIAL_RETRY_DELAY_MS
     let retryTimer: number | undefined
 
     function connect() {
@@ -33,7 +37,7 @@ export function useChat(channelId: number): {
 
       socket.addEventListener('open', () => {
         if (socketRef.current !== socket) return
-        retryDelay = 1000
+        retryDelay = INITIAL_RETRY_DELAY_MS
         setReconnecting(false)
       })
 
@@ -41,8 +45,8 @@ export function useChat(channelId: number): {
         if (socketRef.current !== socket) return
         socketRef.current = null
         setReconnecting(true)
-        retryTimer = window.setTimeout(connect, retryDelay + Math.random() * 1000)
-        retryDelay = Math.min(retryDelay * 2, 30_000)
+        retryTimer = window.setTimeout(connect, retryDelay + Math.random() * RETRY_JITTER_MS)
+        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS)
       })
 
       socket.addEventListener('message', (event) => {
