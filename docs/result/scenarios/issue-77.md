@@ -111,3 +111,104 @@ fetchDonationHistory(period: HistoryMonth, beforeId?: number, signal?: AbortSign
 | 월별 보낸 후원 | `DONATION TABLE ACCESS FULL` 및 `SORT ORDER BY STOPKEY` → `IDX_DONATION_DONOR INDEX RANGE SCAN DESCENDING` | 2.961 → 0.254 ms | 823 → 51 buffers | 전체 100,000행(필터 통과 173행) → 색인 엔트리 21개 |
 
 실행 계획 해시는 충전 1559077480 → 3848329469, 후원 1896898510 → 3277538381이다. Oracle에서 저장 시각과 세션·DB 시간대가 UTC임을 확인했다. #78의 받은 후원 조회는 V12의 채널 복합 색인과 `HistoryPeriod`, `HistoryPage`, `DonationMapper.xml`의 `historyWindow`를 쓸 수 있다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-01).
+
+### AC 1 — 10월 한 건을 제외하고 11월 충전 세 건을 최신순으로 읽는다
+
+✅ 충족
+
+- 테스트는 10월 한 건과 11월 세 건을 Oracle에 적재하고, 응답 ID 세 개의 정확한 순서와 금액·충전 후 잔액을 확인한다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:52`
+- 조회는 해당 계정의 `CHARGE` 행을 월 범위로 제한하고 기록 시각·ID의 내림차순으로 정렬한다. 금액과 당시 잔액을 각 원장 행에서 직접 읽는다. 세 건은 월 필터를 확인하는 표본이며 페이지 개수의 19·20·21 경계는 AC 3에서 확인했다. `backend/src/main/resources/mapper/donation/PointMapper.xml:13`
+
+### AC 2 — 한국 시간 자정 앞뒤의 충전은 해당 월에만 속한다
+
+✅ 충족
+
+- 테스트는 한국 시간 11월 30일 23:59:59, 12월 1일 00:00:00, 00:00:01을 Oracle에 적재한다. 11월 조회는 직전 행만, 12월 조회는 자정과 이후 행만 반환하는지 확인한다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:87`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:98`
+- `HistoryPeriod`는 서울 시간 월초 두 시점을 UTC로 변환하고, SQL은 시작 시각을 포함하고 다음 달 시작 시각을 제외한다. `backend/src/main/java/com/livestream/donation/HistoryPeriod.java:14`, `backend/src/main/resources/mapper/donation/PointMapper.xml:21`
+
+### AC 3 — 21건을 20건과 1건으로 나누고 각 페이지의 hasMore를 반환한다
+
+✅ 충족
+
+- 19건과 20건에 다음 페이지가 없음을 검증한다. 21건에서는 첫 20건의 정확한 ID와 `hasMore: true`, 마지막 ID를 커서로 사용한 두 번째 페이지의 한 건과 `hasMore: false`를 확인한다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:111`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:133`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:250`
+- SQL은 21건까지 읽고 `HistoryPage`가 앞의 20건과 다음 페이지 존재 여부를 반환한다. 동일 시각의 21건은 ID로 구분되며, 기록 시각과 삽입 순서가 엇갈리는 충전도 별도로 검증한다. `backend/src/main/resources/mapper/donation/PointMapper.xml:27`, `backend/src/main/java/com/livestream/donation/HistoryPage.java:10`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:155`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:223`
+
+### AC 4 — 첫 페이지 이후 새 충전이 생겨도 기존 행을 빠뜨리거나 반복하지 않는다
+
+✅ 충족
+
+- 첫 페이지를 읽은 뒤 더 최근 시각의 행을 실제로 추가한다. 두 페이지의 ID를 처음 기대한 21개 순서와 대조한다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:142`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:250`
+- 마지막 행의 시각과 ID를 조회하고 해당 행보다 뒤에 정렬되는 행을 읽는다. 새로 추가된 위쪽 행은 후속 페이지에 들어오지 않는다. `backend/src/main/resources/mapper/donation/PointMapper.xml:16`
+
+### AC 5 — 로그인한 회원은 자기 내역만 읽는다
+
+✅ 충족
+
+- 테스트는 다른 회원의 충전, 자기 사용 원장, 자기 적립 원장과 자기 충전을 함께 준비하고 자기 충전의 ID만 반환되는지 확인한다. 다른 회원의 커서는 빈 응답이 되고, 후원 조회는 비로그인 401도 확인한다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:72`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:166`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:243`
+- 두 컨트롤러가 인증 주체 ID로 소유 범위를 결정한다. 충전은 해당 회원의 보유 계정 ID로 원장을 제한하고, 후원은 보낸 회원 ID로 제한한다. 두 커서 조인도 각 소유 범위를 적용한다. `backend/src/main/java/com/livestream/donation/PointHistoryController.java:20`, `backend/src/main/resources/mapper/donation/PointMapper.xml:9`, `backend/src/main/resources/mapper/donation/DonationMapper.xml:24`
+
+### AC 6 — 보낸 후원만 채널 이름과 메시지와 함께 나온다
+
+✅ 충족
+
+- 같은 스트리머에게 보낸 후원과 받은 후원을 준비하고 보낸 행의 ID만 반환되는지 확인한다. 보낸 행의 채널 ID·이름, 메시지, 시각, 금액을 단언한다. 다른 달과 메시지 없음도 확인한다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:189`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:209`
+- SQL은 `donation.donor_member_id`를 기준으로 조회하며 대상 채널 이름을 조인하고 원래 후원 메시지를 반환한다. 화면은 사용내용에 ‘후원’을 표시한다. `backend/src/main/resources/mapper/donation/DonationMapper.xml:24`, `frontend/src/pages/MyPointsPage.tsx:255`
+
+### AC 7 — 10만 행에서 두 색인의 추가 전후 실행 계획과 실측 시간이 있다
+
+✅ 충족
+
+- 격리 Oracle 적재 로그에서 원장 100,000행과 후원 100,000행을 확인했다. 첫 실행을 제외한 다섯 회 측정에서 충전 중앙값은 2.572 → 0.199 ms, 후원은 2.961 → 0.254 ms다. 원본의 네 실행 계획에서 전체 스캔이 각 기존 복합 색인의 내림차순 범위 스캔으로 바뀌는 것을 확인했다. 시나리오의 측정 요약과 PR용 본문에 해당 증거가 있다. `docs/result/scenarios/issue-77.md:104`, `backend/build/issue77-bench/final-prepare.log:114`, `backend/build/issue77-bench/pr-measurement.md:10`
+- 두 색인은 V10·V12에 있으며 해당 조회가 사용한다. V12의 채널 복합 색인, 공통 월 경계와 후원 페이지 SQL도 #78에서 재사용할 수 있다. `backend/src/main/resources/db/migration/V10__create_point_account.sql:28`, `backend/src/main/resources/db/migration/V12__create_donation.sql:23`, `backend/src/main/resources/mapper/donation/DonationMapper.xml:13`
+
+### AC 8 — 선택한 연·월의 행을 표시하고 두 탭의 빈 안내를 구분한다
+
+✅ 충족
+
+- 화면 테스트는 충전 월과 사용 연도를 각각 바꾼 뒤 결과 행과 요청 연·월을 확인한다. 결과가 없을 때 각 탭의 정확한 안내 문구 및 더 보기 숨김을 검증한다. 이미 읽었던 달로 돌아오면 이전 후속 페이지가 표시되지 않는다. `frontend/src/pages/MyPointsHistory.test.tsx:64`, `frontend/src/pages/MyPointsHistory.test.tsx:80`, `frontend/src/pages/MyPointsHistory.test.tsx:137`, `frontend/src/pages/MyPointsHistory.test.tsx:160`
+- 화면은 탭·회원·연·월별 쿼리를 사용하고 연·월을 바꾸면 커서 없이 첫 페이지를 요청한다. 성공한 빈 응답에 해당 탭의 안내를 사용한다. `frontend/src/pages/MyPointsPage.tsx:68`, `frontend/src/pages/MyPointsPage.tsx:82`, `frontend/src/pages/MyPointsPage.tsx:112`, `frontend/src/pages/MyPointsPage.tsx:210`
+
+### AC 9 — 더 보기를 누르면 다음 20건이 기존 행 아래에 붙는다
+
+✅ 충족
+
+- 첫 20행을 확인하고 버튼을 누른 뒤 40행의 순서, 요청 커서, 마지막 페이지의 버튼 제거를 확인한다. 19·20·21건 API 경계와 두 탭의 빈 상태 테스트가 페이지 크기 및 버튼이 필요 없는 경우를 보완한다. `frontend/src/pages/MyPointsHistory.test.tsx:102`, `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:111`, `frontend/src/pages/MyPointsHistory.test.tsx:137`
+- 화면은 `hasMore`가 있을 때만 마지막 ID를 다음 커서로 쓰고, 받은 페이지의 순서대로 행을 합친다. 클릭은 후속 페이지만 요청한다. `frontend/src/pages/MyPointsPage.tsx:90`, `frontend/src/pages/MyPointsPage.tsx:120`, `frontend/src/pages/MyPointsPage.tsx:224`
+
+### 요약
+
+AC 9개 중 ✅ 9 / ⚠️ 0 / ❌ 0.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음. (선택) 11월 충전 응답 테스트는 세 행의 ID와 잔액을 전부, 충전 금액과 시각은 첫 행에서 확인한다. 나머지 두 행의 금액과 시각도 개별 단언하면 회귀 진단이 더 구체적이다. `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:63`
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw C:/tdd-harness/agents/ac-verifier.md`로 검증 절차를 확인했다.
+2. `gh issue view 77 --json title,body,state`에서 열린 이슈의 AC 9개를 확인했다.
+3. `Get-Content -Raw .claude/harness.json,docs/result/scenarios/issue-77.md`, `git status --short --branch`, `git rev-parse --short HEAD`로 범위와 Green 커밋 `3782e45`를 확인했다. `node C:/tdd-harness/scripts/check-scenarios.mjs 77 main...feat/donation/issue-77`에서 23개가 일치했다.
+4. `rg -n -A18 '@DisplayName\("should' backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java`, `rg -n -A22 '^  it\(' frontend/src/pages/MyPointsHistory.test.tsx`로 fixture, 요청, 단언을 읽었다.
+5. `rg -n '.'`으로 백엔드 내역 클래스와 화면·API 구현, `rg -n -A22 'id="findHoldAccountId"|id="historyWindow"' backend/src/main/resources/mapper/donation`으로 조회와 소유 조건을 확인했다. 마이그레이션에서 기존 세 색인을 찾았다.
+6. `rg -n -C2 '^EXECUTIONS|^PLAN_|^WARMUP_BASE|DB_TIMEZONE|SESSION_TIME' backend/build/issue77-bench -g 'final*log'` 및 적재 행 수·계획·PR 본문 검색으로 측정 원본과 표를 대조했다.
+7. `rg -n 'BUILD SUCCESSFUL|Tests  ' backend/build/issue77-green-back.log backend/build/issue77-green-front.log`로 Green 실행 로그를 읽었다. 독립 검증 중 테스트를 다시 실행하지 않았다.
+
+## 리팩터링
+
+월 경계와 페이지 응답은 공통화했고, 보유 원장과 후원 쿼리는 각 소유 조건을 드러낸다. 화면은 탭·회원·연·월을 쿼리 키로 사용하고, API 요청과 행 표시를 분리했다. Green 변경 범위에서 추가 리팩터링 대상은 없었다.
+
+## 보안 점검
+
+- 즉시 수정 및 권장 수정 항목 0건. `gradlew compileJava compileTestJava`와 `npx tsc -b`가 통과했고 `npm audit --json` 결과는 0건이었다.
+- 두 GET은 기존 Spring Security 인증을 거친다. 서버의 로그인 회원 ID에서 보유 계정 또는 후원자를 결정한다. 커서에 쓴 행에도 같은 소유 범위와 월 조건을 적용한다. Oracle 통합 테스트로 회원 간 분리, 다른 회원 커서 차단, 비로그인 거부를 확인했다.
+- 쿼리 입력은 MyBatis 매개변수로 바인딩한다. 화면은 후원 메시지와 채널 이름을 React 텍스트로 표시한다. 변경 경로와 Git diff에서 비밀값 패턴, 클라이언트 비밀값 노출, 개인정보 로그 및 `.env` 변경이 발견되지 않았다.
