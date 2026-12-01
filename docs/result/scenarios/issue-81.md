@@ -142,3 +142,21 @@ class DonationPerfSqlTest {
 | 5. 시나리오·도구 버전·대상 커밋·원시 결과가 `perf/`에 남고, 기준을 넘으면 원인과 다음 조치(PRD D4 대비책 B 이슈 열기)를 적는다 | 측정 기록 | 스크립트는 `perf/`, 원시 결과는 `docs/perf/issue-81/`(결정 3). `## 측정 환경` 절에 k6·Oracle 이미지 버전, 대상 커밋 SHA, 데이터 규모, 켜져 있던 다른 컨테이너. 기준을 넘으면 `## 원인과 다음 조치` 절(load-test 병목 판정 표 + D4 대비책 B 이슈 번호) |
 
 **커버리지:** AC 5개 / 시나리오 9개 / 미커버 0개 / 테스트 아닌 확인 5개(AC 3은 테스트 + 측정 기록)
+
+---
+
+## Red 기록
+
+`DonationPerfSqlTest`(9개)는 컨테이너를 띄우는 통합 테스트라 다 쓰고 파일 단위로 한 번 돌렸다. stub(`perf/donation-verify.sql`·`perf/donation-reset.sql`)은 `CAST('not implemented' AS NUMBER)`를 실행해 9개 모두 `ORA-01722 … not implemented`로 실패했다(좋은 실패). `check-scenarios.mjs 81 main`: 시나리오 9 · 테스트 9 · 불일치 0.
+
+- 시그니처 주석과 다른 점 하나: verify 테스트는 reset 파일 대신 테스트 안의 `DELETE` 네 줄로 포인트 표를 비운다(롤백된다). verify 테스트가 reset 구현에 기대지 않게 하려는 것이고, 검사 대상 SQL은 그대로다.
+- `ScriptUtils.splitSqlScript(String, …)`가 이 Spring 버전에 없어(컴파일 오류) reset 파일은 주석 줄을 빼고 `;`로 나눠 실행한다. `COMMIT`은 테스트 트랜잭션 롤백을 위해 뺀다.
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
