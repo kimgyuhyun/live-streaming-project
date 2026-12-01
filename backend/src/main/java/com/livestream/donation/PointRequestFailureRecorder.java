@@ -25,7 +25,10 @@ class PointRequestFailureRecorder {
     StoredResponse record(long memberId, String requestKey, BusinessException failure) {
         StoredResponse response = new StoredResponse(failure.getCode().getStatus().value(),
                 toJson(new ErrorResponse(failure.getCode().name(), failure.getMessage())));
-        pointRequestMapper.markDone(memberId, requestKey, response.status(), response.body());
+        // 0행이면 다른 요청이 같은 키를 먼저 끝냈다. 그 결과를 이 실패로 덮지 않는다
+        if (pointRequestMapper.markDone(memberId, requestKey, response.status(), response.body()) == 0) {
+            throw new PointRequestAlreadyDoneException();
+        }
         return response;
     }
 

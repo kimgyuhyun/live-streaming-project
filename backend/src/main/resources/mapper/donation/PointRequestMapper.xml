@@ -31,10 +31,12 @@
           AND status = 'PROCESSING' AND lease_until &lt; CAST(SYSTIMESTAMP AS TIMESTAMP)
     </update>
 
+    <!-- PROCESSING일 때만. 만료를 넘겨받은 쪽과 늦게 깬 원래 쪽이 둘 다 여기 오면 먼저 커밋한 쪽만 1행이다
+         (늦은 쪽은 행 잠금을 기다렸다가 DONE을 보고 0행) -->
     <update id="markDone">
         UPDATE point_request
         SET status = 'DONE', response_status = #{responseStatus}, response_body = #{responseBody}
-        WHERE member_id = #{memberId} AND request_key = #{requestKey}
+        WHERE member_id = #{memberId} AND request_key = #{requestKey} AND status = 'PROCESSING'
     </update>
 
     <!-- 24시간 지난 기록 1,000행. 한 번에 다 지우면 긴 트랜잭션이 된다(PRD 작은 결정).

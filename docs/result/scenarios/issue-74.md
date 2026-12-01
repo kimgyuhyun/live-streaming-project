@@ -235,6 +235,8 @@ export function donate(channelId: number, amount: number, message: string, key: 
 - [x] [경계] `PointRequestRace` — should keep the hold and earned balances equal to their ledger sums when a hundred donations with the same key arrive at the same time
 - [x] [경계] `PointRequestRace` — should write one DONATE ledger line when the client gives up after 1 second on a donation the server delays by 2 seconds and resends the same key
 - [x] [경계] `PointRequestRace` — should give the resend the first result when the client gives up after 1 second on a donation the server delays by 2 seconds
+- [x] [경계] `PointRequestRace` — should write one DONATE ledger line when a stalled original request wakes up after a resend took over its expired lease and finished
+- [x] [경계] `PointRequestRace` — should give the stalled original request the takeover result when it wakes up after a resend took over its expired lease and finished
 - [x] [경계] `PointRequestPurger` — should delete all 1,001 old records when the purge runs
 - [x] [경계] `PointRequestPurger` — should let only one of two purges that run at the same time delete
 - [x] [경계] `postPointRequest` — should not resend when the response arrives 4.9 seconds after sending
@@ -248,6 +250,7 @@ export function donate(channelId: number, amount: number, message: string, key: 
 - [x] [예외] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is not in the 8-4-4-4-12 hex form
 - [x] [예외] `PointRequestGuard.handle` — should record the business failure and return it when the work throws a BusinessException
 - [x] [예외] `PointRequestGuard.handle` — should rethrow without recording when the work throws a non-business exception
+- [x] [예외] `PointRequestGuard.handle` — should return the stored response of the request that finished first when the business failure cannot be recorded because the record is already DONE
 - [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges without a key
 - [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges with a key that is not a UUID
 - [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and create no donation when a member donates without a key
@@ -597,7 +600,7 @@ AC 12개 중 — ✅ 12 / ⚠️ 0 / ❌ 0
 
 ### 🟡 권장 수정 (이번 이슈에서 고치지 않음)
 
-1. **만료 넘겨받기와 늦게 끝나는 원래 처리가 둘 다 커밋될 수 있다.** `PointRequestMapper.xml`의 `markDone`과 `PointRequestCompleter.complete`가 관련된다.
+1. **(PR #89 리뷰 중 고침)** **만료 넘겨받기와 늦게 끝나는 원래 처리가 둘 다 커밋될 수 있다.** `PointRequestMapper.xml`의 `markDone`과 `PointRequestCompleter.complete`가 관련된다.
    - 문제: 원래 요청이 돈을 움직이기 전에 30초 넘게 멈추는 경우다(연결 대기, GC 멈춤 등). 그러면 같은 키의 재전송이 기록을 넘겨받아 처리하고, 원래 요청도 깨어나 처리를 마친다. `markDone`이 `WHERE status = 'PROCESSING'`을 보지 않으므로 둘 다 커밋되고 원장이 2줄 생긴다.
    - 이 경로가 열리는 조건: 원래 요청이 계정 행을 잡은 뒤라면 넘겨받은 쪽은 행 잠금 3초 제한(`timeout="3"`)에 걸려 실패한다. 그래서 문제는 원래 요청이 계정 행을 잡기 전에 30초 넘게 멈출 때만 생긴다.
    - 분류 이유: 정상 경로의 본 처리는 수십 ms다. 공격자가 일으킬 수 있는 경로도 아니다. 그래서 🟡로 둔다.
@@ -606,6 +609,12 @@ AC 12개 중 — ✅ 12 / ⚠️ 0 / ❌ 0
      - `complete`에서 0행이면 예외를 던져 롤백한다. 늦게 끝난 쪽은 앞선 커밋을 기다렸다가 0행을 받으므로 한쪽만 남는다.
      - 테스트로 "넘겨받은 쪽과 원래 쪽이 둘 다 끝나도 원장 1줄"을 둔다.
    - PRD D2의 "본 처리가 커밋되지 않았으므로 다시 해도 안전하다"는 원래 처리가 죽었다는 전제다. 원래 처리가 살아 있는 경우까지 막으려면 이 수정이 필요하다. #81 측정 전에 하는 것을 권한다.
+   - **고친 내용(PR #89 리뷰 중, 사용자 결정):**
+     - `markDone`에 `AND status = 'PROCESSING'`을 붙였다.
+     - `PointRequestCompleter`·`PointRequestFailureRecorder`는 0행이면 `PointRequestAlreadyDoneException`을 던진다. 본 처리 쪽은 이 예외로 돈 이동이 롤백되고, 실패 저장 쪽은 먼저 끝난 결과를 실패로 덮지 않는다.
+     - `PointRequestGuard`가 이 예외를 받으면 다시 선점해서 먼저 끝난 결과를 재생한다.
+     - 재현 테스트(`PointRequestRace`의 stalled original 2개)는 고치기 전에 원장 2줄, 서로 다른 `donationId`로 실패했고, 고친 뒤 통과했다. 원래 요청이 멈춘 동안 `lease_until`을 과거로 돌려 30초를 기다리지 않는다.
+     - 백엔드 전체 708개 통과.
 2. **`crypto.randomUUID()`는 보안 컨텍스트(HTTPS 또는 localhost)에서만 있다.** `frontend/src/components/usePointRequestKey.ts:11`.
    - 문제: 배포를 HTTPS가 아닌 공인 주소로 열면 이 함수가 없다. 그러면 충전·후원 버튼이 TypeError로 아무것도 보내지 못한다.
    - 지금은 로컬(:8000)이라 문제없다.

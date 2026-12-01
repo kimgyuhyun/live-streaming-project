@@ -29,6 +29,15 @@ public class PointRequestGuard {
             return replay.get();
         }
         try {
+            return completeOrRecordFailure(command, work);
+        } catch (PointRequestAlreadyDoneException lost) {
+            // 만료를 넘겨받은 다른 요청이 먼저 끝냈다. 기록이 DONE이라 다시 선점하면 그 결과가 재생된다
+            return claimer.claim(command).orElseThrow();
+        }
+    }
+
+    private StoredResponse completeOrRecordFailure(PointRequestCommand command, Supplier<?> work) {
+        try {
             return completer.complete(command.memberId(), command.requestKey(), work);
         } catch (BusinessException failure) {
             return failureRecorder.record(command.memberId(), command.requestKey(), failure);
