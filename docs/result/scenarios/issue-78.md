@@ -56,3 +56,21 @@ PRD D3·D4에 따라 요청한 스트리머의 EARN 계정 잔액을 한 행에�
 | 6. 21건은 20+1로 읽는다 | 테스트 | 19·20·21건에서 페이지 길이와 hasMore를 확인한다. 시각이 같은 21건에서 ID 순서와 다음 묶음이 겹치지 않는지 확인한다. |
 | 7. 사이드바에서 적립과 받은 후원 표를 연다 | 테스트 | 실제 스튜디오 라우트와 사이드바를 타고 잔액과 표 필드를 확인한다. 한국 시간 새해 기본 월과 더 보기·월 전환을 확인한다. |
 | 구현 조건. 채널별 복합 색인 실행 계획 | 측정 기록 | 격리 Oracle의 `## 색인 측정`에 대조 계획·시간·버퍼를 기록한다. 10만 행에서 동일 SQL의 기존 색인 적용 전후를 비교한다. 환경별 계획 변화는 테스트 단언에 고정하지 않는다. |
+
+## Red 기록
+
+### 기존 구현으로 통과
+
+- `should forbid a signed-in member from reading either studio revenue endpoint` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:63`
+- `should forbid a streamer who has not agreed to studio terms from reading either studio revenue endpoint` — `backend/src/main/java/com/livestream/channel/StudioTermsWebConfig.java:22`과 `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java:29`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+- 처음 백엔드 테스트 컴파일에서 후원 결과 접근자를 `id()`에서 기존 `donationId()`로 바로잡았다.
+- 닉네임 변경 검증용 값이 Oracle의 `VARCHAR2(12 CHAR)`를 넘겨 `ORA-12899`가 났다. 스키마 범위 안에서 다른 닉네임으로 변경하도록 고쳤다.
+- 백엔드 통합 테스트는 격리 Oracle을 사용하므로 파일 단위로 실행했다. 구현이 비어 있는 진입점에서 `UnsupportedOperationException: not implemented`를 확인했다.
+- 화면 테스트 3개는 후원 내역 링크, 연도 선택, 후원자 셀이 없는 상태에서 각각 실패했다.
