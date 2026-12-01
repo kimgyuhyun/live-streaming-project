@@ -13,15 +13,17 @@ public class PointRequestGuard {
     private final PointRequestClaimer claimer;
     private final PointRequestCompleter completer;
     private final PointRequestFailureRecorder failureRecorder;
+    private final PointRateLimiter rateLimiter;
 
     PointRequestGuard(PointRequestClaimer claimer, PointRequestCompleter completer,
-                      PointRequestFailureRecorder failureRecorder) {
+                      PointRequestFailureRecorder failureRecorder, PointRateLimiter rateLimiter) {
         this.claimer = claimer;
         this.completer = completer;
         this.failureRecorder = failureRecorder;
+        this.rateLimiter = rateLimiter;
     }
 
-    // 선점 → (처리권이면) 본 처리 → 업무 오류면 그 실패를 저장해 돌려준다.
+    // 선점 → (처리권이면) 횟수 제한 → 본 처리. 업무 오류면 그 실패를 저장해 돌려준다.
     // 그 밖의 예외(DB 끊김 등)는 저장하지 않고 던진다 — 기록이 PROCESSING으로 남아 만료 뒤 같은 키로 다시 처리된다
     public StoredResponse handle(PointRequestCommand command, Supplier<?> work) {
         Optional<StoredResponse> replay = claimer.claim(command);
@@ -38,6 +40,7 @@ public class PointRequestGuard {
 
     private StoredResponse completeOrRecordFailure(PointRequestCommand command, Supplier<?> work) {
         try {
+            rateLimiter.check(command.memberId(), command.requestKey());
             return completer.complete(command.memberId(), command.requestKey(), work);
         } catch (BusinessException failure) {
             return failureRecorder.record(command.memberId(), command.requestKey(), failure);
