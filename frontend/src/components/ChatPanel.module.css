@@ -75,6 +75,21 @@
   overflow-wrap: anywhere;
 }
 
+.donation {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.donation strong {
+  color: var(--color-link);
+}
+
 .author {
   display: inline-flex;
   align-items: baseline;

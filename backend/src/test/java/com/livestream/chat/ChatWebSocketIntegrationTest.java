@@ -1,16 +1,23 @@
 package com.livestream.chat;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.broadcast.BroadcastService;
+import com.livestream.donation.DonationService;
 import com.livestream.member.ChangeNicknameRequest;
 import com.livestream.member.ChangePasswordRequest;
 import com.livestream.member.MemberService;
@@ -42,14 +49,18 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
@@ -60,6 +71,10 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.http.server.ServletServerHttpResponse;
@@ -95,7 +110,7 @@ class ChatWebSocketIntegrationTest {
     @Autowired
     private BroadcastService broadcastService;
 
-    @Autowired
+    @MockitoSpyBean
     private StringRedisTemplate redis;
 
     @Autowired
@@ -103,6 +118,12 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private MemberService memberService;
+
+    @Autowired
+    private DonationService donationService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private MockMvc mockMvc;
@@ -338,6 +359,174 @@ class ChatWebSocketIntegrationTest {
 
     private record SessionCapture(ChatWebSocketHandler handler, WebSocketSession session,
                                   BlockingQueue<String> received) {
+    }
+
+    @Nested
+    @DisplayName("DonationService.donate")
+    class DonationNotices {
+
+        private long liveChannel() {
+            long channelId = newChannelIdFor(newMemberId());
+            broadcastService.onAvailable("live/" + channelId);
+            return channelId;
+        }
+
+        private record Donor(long id, String nickname, Cookie cookie) {
+        }
+
+        private Donor donorWithPoints(long points) throws Exception {
+            String suffix = UUID.randomUUID().toString().substring(0, 8);
+            String email = "donor" + suffix + "@example.com";
+            String nickname = "후원" + suffix;
+            long id = memberService.signUp(new SignUpRequest(email, "abcd1234", nickname)).id();
+            if (points > 0) {
+                jdbcTemplate.update("INSERT INTO point_account (member_id, type, balance) VALUES (?, 'HOLD', ?)", id, points);
+                jdbcTemplate.update("""
+                        INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after)
+                        SELECT id, point_transfer_seq.NEXTVAL, 'CHARGE', ?, ? FROM point_account
+                        WHERE member_id = ? AND type = 'HOLD'""", points, points, id);
+            }
+            String sessionId = loginSessionId(email);
+            String cookie = java.util.Base64.getEncoder().encodeToString(sessionId.getBytes(StandardCharsets.UTF_8));
+            return new Donor(id, nickname, new Cookie("SESSION", cookie));
+        }
+
+        private ResultActions donate(long channelId, Donor donor, String key) throws Exception {
+            return mockMvc.perform(post("/api/channels/" + channelId + "/donations")
+                    .header("Origin", "http://localhost:8000")
+                    .cookie(donor.cookie())
+                    .header("Idempotency-Key", key)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            {"amount":1000,"message":"응원해요"}
+                            """));
+        }
+
+        private long committedTransfers(long donorId) {
+            return jdbcTemplate.queryForObject("""
+                    SELECT COUNT(*) FROM donation d
+                    JOIN point_ledger sent ON sent.transfer_id = d.transfer_id AND sent.kind = 'DONATE'
+                    JOIN point_ledger received ON received.transfer_id = d.transfer_id AND received.kind = 'RECEIVE'
+                    WHERE d.donor_member_id = ? AND sent.amount = -1000 AND received.amount = 1000
+                    """, Long.class, donorId);
+        }
+
+        @Test
+        @DisplayName("should deliver the committed donation payload on both chat servers only for its channel")
+        void deliversToBothServers() throws Exception {
+            long channelId = liveChannel();
+            long otherChannel = liveChannel();
+            Donor donor = donorWithPoints(1000);
+            SessionCapture first = open(firstHandler, channelId, null);
+            SessionCapture second = open(secondHandler, channelId, null);
+            SessionCapture other = open(secondHandler, otherChannel, null);
+            awaitSubscriberCount(channelId, 2);
+            awaitSubscriberCount(otherChannel, 1);
+
+            donate(channelId, donor, UUID.randomUUID().toString()).andExpect(status().isCreated());
+
+            JsonNode event = takeMessage(first);
+            assertThat(takeMessage(second)).isEqualTo(event);
+            assertThat(event.path("type").asText()).isEqualTo("DONATION");
+            assertThat(event.path("nickname").asText()).isEqualTo(donor.nickname());
+            assertThat(event.path("amount").asLong()).isEqualTo(1000);
+            assertThat(event.path("text").asText()).isEqualTo("응원해요");
+            assertThat(event.path("badge").isNull()).isTrue();
+            assertThat(event.path("sentAt").asLong()).isPositive();
+            assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should send no donation frame on either server when points are insufficient")
+        void skipsInsufficientPoints() throws Exception {
+            long channelId = liveChannel();
+            Donor donor = donorWithPoints(0);
+            SessionCapture first = open(firstHandler, channelId, null);
+            SessionCapture second = open(secondHandler, channelId, null);
+            awaitSubscriberCount(channelId, 2);
+
+            donate(channelId, donor, UUID.randomUUID().toString())
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("POINT_INSUFFICIENT"));
+
+            assertThat(first.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(second.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should send no donation frame before or after a rollback following the ledger writes")
+        void skipsRolledBackDonation() throws Exception {
+            long channelId = liveChannel();
+            Donor donor = donorWithPoints(1000);
+            SessionCapture viewer = open(firstHandler, channelId, null);
+            awaitSubscriberCount(channelId, 1);
+
+            IllegalStateException fail = new IllegalStateException("rollback after ledger writes");
+            assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> {
+                donationService.donate(donor.id(), channelId, 1000, "응원해요");
+                assertThat(committedTransfers(donor.id())).isEqualTo(1);
+                assertThat(viewer.received()).isEmpty();
+                throw fail;
+            })).isSameAs(fail);
+
+            assertThat(committedTransfers(donor.id())).isZero();
+            assertThat(viewer.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @ExtendWith(OutputCaptureExtension.class)
+        @DisplayName("should keep the created response and committed rows and warn when Redis publishing fails")
+        void preservesDonationDuringPublishFailure(CapturedOutput logs) throws Exception {
+            long channelId = liveChannel();
+            Donor donor = donorWithPoints(1000);
+            doThrow(new RedisConnectionFailureException("test publish failure"))
+                    .when(redis).convertAndSend(eq("chat:" + channelId), anyString());
+
+            donate(channelId, donor, UUID.randomUUID().toString()).andExpect(status().isCreated());
+
+            assertThat(committedTransfers(donor.id())).isEqualTo(1);
+            assertThat(logs.getAll()).containsPattern("WARN[^\r\n]*could not publish donation notification");
+        }
+
+        @Test
+        @DisplayName("should publish exactly once when the successful donation key is replayed")
+        void skipsSuccessfulReplay() throws Exception {
+            long channelId = liveChannel();
+            Donor donor = donorWithPoints(2000);
+            SessionCapture viewer = open(secondHandler, channelId, null);
+            awaitSubscriberCount(channelId, 1);
+            String key = UUID.randomUUID().toString();
+
+            var first = donate(channelId, donor, key).andExpect(status().isCreated()).andReturn().getResponse();
+            var replay = donate(channelId, donor, key).andExpect(status().isCreated()).andReturn().getResponse();
+
+            assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
+            assertThat(takeMessage(viewer).path("type").asText()).isEqualTo("DONATION");
+            assertThat(viewer.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        @Test
+        @DisplayName("should notify without changing the chat rate records when five messages fill the window")
+        void skipsChatRateCounting() throws Exception {
+            long channelId = liveChannel();
+            Donor donor = donorWithPoints(1000);
+            SessionCapture viewer = open(secondHandler, channelId, null);
+            SessionCapture sender = open(firstHandler, channelId, donor.id());
+            awaitSubscriberCount(channelId, 2);
+            for (int i = 0; i < 5; i++) {
+                send(firstHandler, sender.session(), "채팅 " + i);
+                assertThat(takeMessage(viewer).path("type").asText()).isEqualTo("CHAT");
+                assertThat(takeMessage(sender).path("type").asText()).isEqualTo("CHAT");
+            }
+            var before = redis.opsForZSet().rangeWithScores(rateKey(donor.id()), 0, -1);
+            assertThat(before).hasSize(5);
+            send(firstHandler, sender.session(), "채팅 제한 확인");
+            assertThat(takeMessage(sender).path("code").asText()).isEqualTo("RATE_LIMITED");
+
+            donate(channelId, donor, UUID.randomUUID().toString()).andExpect(status().isCreated());
+
+            assertThat(takeMessage(viewer).path("type").asText()).isEqualTo("DONATION");
+            assertThat(redis.opsForZSet().rangeWithScores(rateKey(donor.id()), 0, -1)).isEqualTo(before);
+        }
     }
 
     @Nested

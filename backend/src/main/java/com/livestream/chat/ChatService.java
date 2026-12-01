@@ -7,6 +7,8 @@ import com.livestream.member.MemberMapper;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -16,6 +18,7 @@ import org.springframework.session.Session;
 @Service
 public class ChatService {
 
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final String NICKNAME_KEY_PREFIX = "member:nickname:";
     private static final String LIVE_CHANNEL_KEY_PREFIX = "chat:live:";
     private static final String RATE_KEY_PREFIX = "chat:rate:";
@@ -95,12 +98,28 @@ public class ChatService {
     }
 
     private void publish(long channelId, String nickname, String text) {
-
         ChatMessage message = new ChatMessage("CHAT", nickname, text, null, System.currentTimeMillis());
         try {
-            redis.convertAndSend("chat:" + channelId, objectMapper.writeValueAsString(message));
+            publish(channelId, message);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Could not encode chat message", e);
         }
+    }
+
+    public void publishDonation(long channelId, String nickname, long amount, String text) {
+        DonationMessage message = new DonationMessage("DONATION", nickname, amount, text, null, System.currentTimeMillis());
+        try {
+            publish(channelId, message);
+        } catch (JsonProcessingException | RuntimeException failure) {
+            log.warn("could not publish donation notification for channel {} ({})", channelId,
+                    failure.getClass().getSimpleName());
+        }
+    }
+
+    private void publish(long channelId, Object message) throws JsonProcessingException {
+        redis.convertAndSend("chat:" + channelId, objectMapper.writeValueAsString(message));
+    }
+
+    private record DonationMessage(String type, String nickname, long amount, String text, String badge, long sentAt) {
     }
 }

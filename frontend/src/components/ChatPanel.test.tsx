@@ -6,6 +6,7 @@ import { fetchFollowStatus } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
 import ChatPanel from './ChatPanel.tsx'
+import styles from './ChatPanel.module.css'
 import type { ChatMessage } from './useChat.ts'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
@@ -57,7 +58,8 @@ class FakeWebSocket {
     }
   }
 
-  receive(message: Omit<ChatMessage, 'badge'> & { badge: ChatMessage['badge'] | 'BOT' }) {
+  receive(message: (Omit<ChatMessage, 'badge'> & { badge: ChatMessage['badge'] | 'BOT' })
+    | { type: 'DONATION'; nickname: string; amount: number; text: string; badge: null; sentAt: number }) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -265,5 +267,33 @@ describe('ChatPanel', () => {
 
     expect(screen.getByRole('status').textContent).toBe('잠시 후 다시 보내 주세요')
     expect(screen.getByRole('textbox', { name: '채팅 입력' })).toHaveProperty('disabled', false)
+  })
+
+  it('should distinguish a formatted donation with a message from ordinary chat', () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+    const socket = FakeWebSocket.instances[0]!
+
+    act(() => {
+      socket.receive({ type: 'CHAT', nickname: '하늘', text: '안녕하세요', badge: null, sentAt: 1 })
+      socket.receive({ type: 'DONATION', nickname: '별빛', amount: 1000, text: '응원해요', badge: null, sentAt: 2 })
+    })
+
+    const row = screen.getByText('별빛님이 1,000P 후원').parentElement!
+    expect(within(row).getByText('응원해요')).toBeTruthy()
+    expect(row.className).toContain(styles.donation)
+    expect(screen.getByText('안녕하세요').parentElement?.className).toContain(styles.message)
+  })
+
+  it('should omit the message line when a donation has empty text', () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+
+    act(() => FakeWebSocket.instances[0]!.receive({
+      type: 'DONATION', nickname: '별빛', amount: 100, text: '', badge: null, sentAt: 1,
+    }))
+
+    const row = screen.getByText('별빛님이 100P 후원').parentElement!
+    expect(row.children).toHaveLength(1)
   })
 })

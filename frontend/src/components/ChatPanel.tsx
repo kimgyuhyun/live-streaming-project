@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
 import tip from '../styles/tooltip.module.css'
 import ChatAuthor from './ChatAuthor.tsx'
+import ChatDonation from './ChatDonation.tsx'
 import DonateButton from './DonateButton.tsx'
 import styles from './ChatPanel.module.css'
 import { CoinIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
@@ -62,6 +63,8 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
               {item.nickname && <ChatAuthor nickname={item.nickname} badge={item.badge} />}
               <span>{item.text}</span>
             </p>
+          ) : item.type === 'DONATION' ? (
+            <ChatDonation {...item} key={String(item.sentAt ?? index) + '-' + index} />
           ) : (
             <p className={styles.notice} role="status" key={'error-' + index}>
               {item.message}

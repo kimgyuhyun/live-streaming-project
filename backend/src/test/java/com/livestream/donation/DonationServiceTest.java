@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.member.Member;
@@ -21,11 +22,13 @@ import com.livestream.member.MemberMapper;
 import com.livestream.member.Role;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class DonationServiceTest {
 
@@ -52,7 +55,14 @@ class DonationServiceTest {
         donationMapper = mock(DonationMapper.class);
         channelMapper = mock(ChannelMapper.class);
         memberMapper = mock(MemberMapper.class);
-        donationService = new DonationService(pointMapper, donationMapper, channelMapper, memberMapper);
+        donationService = new DonationService(pointMapper, donationMapper, channelMapper, memberMapper,
+                mock(ChatService.class));
+        TransactionSynchronizationManager.initSynchronization();
+    }
+
+    @AfterEach
+    void clearSynchronization() {
+        TransactionSynchronizationManager.clearSynchronization();
     }
 
     private static Channel channel(long ownerId, Long liveBroadcastId) {
