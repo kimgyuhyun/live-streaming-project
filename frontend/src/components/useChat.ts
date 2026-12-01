@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+const INITIAL_RETRY_DELAY_MS = 1000
+const MAX_RETRY_DELAY_MS = 30_000
+const RETRY_JITTER_MS = 1000
+
 export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
   nickname?: string
@@ -14,47 +18,74 @@ export function useChat(channelId: number): {
   messages: ChatMessage[]
   send(text: string): void
   loginRequired: boolean
+  reconnecting: boolean
 } {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [loginRequired, setLoginRequired] = useState(false)
+  const [reconnecting, setReconnecting] = useState(false)
   const socketRef = useRef<WebSocket | null>(null)
 
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(protocol + '//' + window.location.host + '/ws/chat?channelId=' + channelId)
-    socketRef.current = socket
+    const url = protocol + '//' + window.location.host + '/ws/chat?channelId=' + channelId
+    let retryDelay = INITIAL_RETRY_DELAY_MS
+    let retryTimer: number | undefined
 
-    socket.addEventListener('message', (event) => {
-      try {
-        const received = JSON.parse(event.data as string) as ChatMessage
-        if (received.type !== 'CHAT' && received.type !== 'ERROR') return
-        if (received.type === 'ERROR' && received.code === 'LOGIN_REQUIRED') {
-          setLoginRequired(true)
+    function connect() {
+      const socket = new WebSocket(url)
+      socketRef.current = socket
+
+      socket.addEventListener('open', () => {
+        if (socketRef.current !== socket) return
+        retryDelay = INITIAL_RETRY_DELAY_MS
+        setReconnecting(false)
+      })
+
+      socket.addEventListener('close', () => {
+        if (socketRef.current !== socket) return
+        socketRef.current = null
+        setReconnecting(true)
+        retryTimer = window.setTimeout(connect, retryDelay + Math.random() * RETRY_JITTER_MS)
+        retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS)
+      })
+
+      socket.addEventListener('message', (event) => {
+        if (socketRef.current !== socket) return
+        try {
+          const received = JSON.parse(event.data as string) as ChatMessage
+          if (received.type !== 'CHAT' && received.type !== 'ERROR') return
+          if (received.type === 'ERROR' && received.code === 'LOGIN_REQUIRED') {
+            setLoginRequired(true)
+          }
+
+          const message: ChatMessage = received.type === 'CHAT'
+            ? {
+                type: 'CHAT',
+                nickname: received.nickname,
+                text: received.text,
+                badge: received.badge === 'STREAMER' || received.badge === 'BOT' ? received.badge : null,
+                sentAt: received.sentAt,
+              }
+            : {
+                type: 'ERROR',
+                code: received.code,
+                message: received.message,
+                badge: null,
+              }
+          setMessages((current) => [...current, message].slice(-200))
+        } catch {
+          // Ignore malformed server frames.
         }
+      })
+    }
 
-        const message: ChatMessage = received.type === 'CHAT'
-          ? {
-              type: 'CHAT',
-              nickname: received.nickname,
-              text: received.text,
-              badge: received.badge === 'STREAMER' || received.badge === 'BOT' ? received.badge : null,
-              sentAt: received.sentAt,
-            }
-          : {
-              type: 'ERROR',
-              code: received.code,
-              message: received.message,
-              badge: null,
-            }
-        setMessages((current) => [...current, message].slice(-200))
-      } catch {
-        // Ignore malformed server frames.
-      }
-    })
-
+    connect()
     return () => {
-      socket.close()
+      window.clearTimeout(retryTimer)
+      const socket = socketRef.current
       socketRef.current = null
+      socket?.close()
+      setReconnecting(false)
     }
   }, [channelId])
 
@@ -65,5 +96,5 @@ export function useChat(channelId: number): {
     }
   }, [])
 
-  return { messages, send, loginRequired }
+  return { messages, send, loginRequired, reconnecting }
 }

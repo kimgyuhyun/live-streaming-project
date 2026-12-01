@@ -52,6 +52,8 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
         </button>
       </div>
 
+      {chat.reconnecting && <p className={styles.reconnectNotice} role="status">다시 연결하는 중…</p>}
+
       <div className={styles.messages} ref={messagesRef} aria-live="polite">
         {chat.messages.length === 0 && <p className={styles.empty}>아직 채팅이 없습니다</p>}
         {chat.messages.map((item, index) =>

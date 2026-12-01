@@ -366,6 +366,7 @@ function StudioChat({ channelId, settings }: { channelId: number; settings: Chat
         <h2 className={styles.panelTitle}>채팅</h2>
         <ChatMenu settings={settings} />
       </div>
+      {chat.reconnecting && <p className={chatStyles.reconnectNotice} role="status">다시 연결하는 중…</p>}
       <div className={`${chatStyles.messages} ${styles.chatMessages}`} ref={messagesRef} aria-live="polite">
         {chat.messages.length === 0 && <p className={chatStyles.empty}>아직 채팅이 없습니다</p>}
         {chat.messages.map((item, index) => item.type === 'CHAT' ? (
