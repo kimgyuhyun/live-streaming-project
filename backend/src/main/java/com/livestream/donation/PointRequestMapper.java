@@ -21,4 +21,7 @@ public interface PointRequestMapper {
 
     // created_at < 지금 - 24시간인 것을 1,000행까지 지운다
     int deleteOlderThanDayBatch();
+
+    // 남은 요청 기록 수(#80, 원장 대조 로그)
+    long countAll();
 }
