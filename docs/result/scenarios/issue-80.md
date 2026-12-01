@@ -137,3 +137,22 @@ DB를 다른 테스트와 같이 쓰므로 "ERROR가 없다"는 그 테스트가
 **AC에 없는데 추가한 시나리오:** `[예외] runRecent — should log a warning with only the exception type …` — 기존 스케줄러(`BroadcastReconciler`·`PointRequestPurgeScheduler`)와 같이 실패 시 SQL 조각이 섞인 예외 메시지를 로그에 남기지 않는다(보안 관례). 이슈 "정한 것"의 INFO 항목(어긋난 수·남은 요청 기록 수)은 AC 1에 묶었다.
 
 **커버리지:** AC 6개 / 시나리오 17개 / 미커버 0개 / 테스트 아닌 확인 0개
+
+---
+
+## Red 기록
+
+실행: `PointLedgerReconcileSchedulerTest`(2개, 컨테이너 없음)와 `PointLedgerReconcilerIntegrationTest`(15개, Testcontainers)를 파일 단위로 한 번씩 돌렸다(컨테이너 기동을 시나리오마다 내지 않으려고). 17개 모두 stub의 `UnsupportedOperationException("not implemented")`로 실패했다(동시 실행 테스트 3개는 그 예외를 감싼 `ExecutionException`, 붙잡힘 테스트는 "원장 대조가 시작되지 않았다" 단언). `check-scenarios.mjs 80 origin/main`: 시나리오 17 · 테스트 17 · 불일치 0.
+전체 `{test}`는 Green에서 돌린다 — 이번 변경은 새 파일과 매퍼 인터페이스 선언 2개뿐이고, 통합 테스트 컨텍스트가 그 선언을 실은 채 떴다.
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
+
+### 단언 메모
+- `should log mismatches=1 at INFO when one checked account diverges` — DB를 다른 테스트와 같이 써서 이미 어긋난 계정(예: `PointHistoryIntegrationTest`가 잔액 0으로 만든 계정)이 회차에 섞인다. 그래서 계정 하나를 어긋나게 만들기 전후 두 회차의 `mismatches=` 차이가 1인지를 본다.
