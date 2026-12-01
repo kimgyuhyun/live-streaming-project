@@ -9,6 +9,7 @@ import form from '../styles/form.module.css'
 import { CloseIcon, CoinIcon } from './icons.tsx'
 import PointChargeModal from './PointChargeModal.tsx'
 import styles from './PointChargeModal.module.css'
+import { usePointRequestKey } from './usePointRequestKey.ts'
 
 const QUICK_ADDS = [
   { label: '+100', amount: 100 },
@@ -31,7 +32,8 @@ function isInsufficient(e: unknown): boolean {
 // 후원 팝업(#73). 충전 팝업과 같은 틀(같은 스타일)이다.
 // 보유 포인트는 열 때 다시 읽는다. 읽기 전·실패면 "-"를 보이고 후원하기를 막는다.
 // 보유가 모자라면(화면 규칙이든 서버 POINT_INSUFFICIENT든) "충전하기"로 충전 팝업을 연다.
-// 성공하면 보유 포인트 캐시를 응답 값으로 고치고 닫는다. 그 밖의 실패는 서버 문구를 보이고 팝업은 그대로 둔다
+// 성공하면 보유 포인트 캐시를 응답 값으로 고치고 닫는다. 그 밖의 실패는 서버 문구를 보이고 팝업은 그대로 둔다.
+// 누를 때 Idempotency-Key를 만들어 싣는다(#74, usePointRequestKey)
 function DonationModal({ channelId, onClose }: Props): ReactElement {
   const titleId = useId()
   const amountId = useId()
@@ -41,12 +43,16 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
   const [message, setMessage] = useState('')
   const [charging, setCharging] = useState(false)
   const points = useQuery({ queryKey: ['points'], queryFn: fetchPointBalance, refetchOnMount: 'always' })
+  const requestKey = usePointRequestKey()
   const mutation = useMutation({
-    mutationFn: ({ value, text }: { value: number; text: string }) => donate(channelId, value, text),
+    mutationFn: ({ value, text, key }: { value: number; text: string; key: string }) =>
+      donate(channelId, value, text, key),
     onSuccess: (result) => {
+      requestKey.settle()
       queryClient.setQueryData(['points'], { balance: result.balance })
       onClose()
     },
+    onError: (error) => requestKey.settle(error),
   })
   const balance = points.data?.balance
   const amountError = balance === undefined ? null : donationError(amount, balance)
@@ -57,17 +63,19 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (blocked) return
-    mutation.mutate({ value: amount, text: normalizeMessage(message) })
+    mutation.mutate({ value: amount, text: normalizeMessage(message), key: requestKey.take() })
   }
 
-  // 금액·메시지를 바꾸면 지난 실패 문구를 지운다
+  // 금액·메시지를 바꾸면 지난 실패 문구를 지우고 키를 버린다(다른 요청이다)
   function changeAmount(next: number) {
     setAmount(next)
+    requestKey.reset()
     mutation.reset()
   }
 
   function changeMessage(next: string) {
     setMessage(next)
+    requestKey.reset()
     mutation.reset()
   }
 

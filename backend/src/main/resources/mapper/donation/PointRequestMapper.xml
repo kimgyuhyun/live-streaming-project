@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.donation.PointRequestMapper">
+
+    <!-- 선점(#74, PRD D2). 같은 회원·키가 있으면 uk_point_request_key에 걸린다(DuplicateKeyException).
+         앞선 선점이 아직 커밋 전이면 그 커밋까지 유니크 색인에서 기다린다 — 선점 트랜잭션이 짧아 금방 풀린다.
+         시각은 DB 시계로 잰다(서버 2대의 시계가 어긋나도 만료 판정이 같다).
+         TIMESTAMP 컬럼에는 SYSTIMESTAMP가 DB 시간대의 벽시계 값으로 들어간다. 비교도 CAST(SYSTIMESTAMP AS TIMESTAMP)로 한다 —
+         SYSTIMESTAMP(시간대 있음)와 바로 비교하면 컬럼을 세션(JVM) 시간대로 읽어, 둘이 다르면 몇 시간씩 어긋난다 -->
+    <insert id="insertProcessing">
+        INSERT INTO point_request (member_id, request_key, kind, fingerprint, status, lease_until)
+        VALUES (#{memberId}, #{requestKey}, #{kind}, #{fingerprint}, 'PROCESSING', SYSTIMESTAMP + INTERVAL '30' SECOND)
+    </insert>
+
+    <!-- 만료 여부도 DB가 계산한다(1이면 lease_until이 지났다) -->
+    <select id="findByKey" resultType="com.livestream.donation.PointRequest">
+        SELECT fingerprint,
+               status,
+               CASE WHEN lease_until &lt; CAST(SYSTIMESTAMP AS TIMESTAMP) THEN 1 ELSE 0 END AS expired,
+               response_status,
+               response_body
+        FROM point_request
+        WHERE member_id = #{memberId} AND request_key = #{requestKey}
+    </select>
+
+    <!-- 만료된 PROCESSING 넘겨받기. 조건을 WHERE에 둬서 동시에 넘겨받으려는 요청 중 한 쪽만 1행이다 -->
+    <update id="takeOverExpired">
+        UPDATE point_request
+        SET lease_until = SYSTIMESTAMP + INTERVAL '30' SECOND
+        WHERE member_id = #{memberId} AND request_key = #{requestKey}
+          AND status = 'PROCESSING' AND lease_until &lt; CAST(SYSTIMESTAMP AS TIMESTAMP)
+    </update>
+
+    <!-- PROCESSING일 때만. 만료를 넘겨받은 쪽과 늦게 깬 원래 쪽이 둘 다 여기 오면 먼저 커밋한 쪽만 1행이다
+         (늦은 쪽은 행 잠금을 기다렸다가 DONE을 보고 0행) -->
+    <update id="markDone">
+        UPDATE point_request
+        SET status = 'DONE', response_status = #{responseStatus}, response_body = #{responseBody}
+        WHERE member_id = #{memberId} AND request_key = #{requestKey} AND status = 'PROCESSING'
+    </update>
+
+    <!-- 24시간 지난 기록 1,000행. 한 번에 다 지우면 긴 트랜잭션이 된다(PRD 작은 결정).
+         묶음 크기는 PointRequestPurger.BATCH_SIZE 하나에 둔다 — 그쪽 반복이 "지운 행 수 == BATCH_SIZE면 한 번 더"라 둘이 같아야 한다 -->
+    <delete id="deleteOlderThanDayBatch">
+        <bind name="batchSize" value="@com.livestream.donation.PointRequestPurger@BATCH_SIZE"/>
+        DELETE FROM point_request
+        WHERE created_at &lt; CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '24' HOUR
+          AND ROWNUM &lt;= #{batchSize}
+    </delete>
+</mapper>

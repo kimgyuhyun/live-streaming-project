@@ -5,6 +5,7 @@ import { errorMessage } from '../api/client.ts'
 import { CHARGE_MIN, chargeError, parseAmount } from '../pages/pointCharge.ts'
 import { CloseIcon, CoinIcon } from './icons.tsx'
 import styles from './PointChargeModal.module.css'
+import { usePointRequestKey } from './usePointRequestKey.ts'
 
 const QUICK_ADDS = [
   { label: '+1천', amount: 1_000 },
@@ -40,21 +41,27 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
   const titleId = useId()
   const [amount, setAmount] = useState(CHARGE_MIN)
   const [noticeOpen, setNoticeOpen] = useState(false)
+  const requestKey = usePointRequestKey()
   const mutation = useMutation({
-    mutationFn: (value: number) => chargePoints(value),
-    onSuccess: (result) => onCharged(result.balance),
+    mutationFn: ({ value, key }: { value: number; key: string }) => chargePoints(value, key),
+    onSuccess: (result) => {
+      requestKey.settle()
+      onCharged(result.balance)
+    },
+    onError: (error) => requestKey.settle(error),
   })
   const error = chargeError(amount, balance)
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (error || mutation.isPending) return
-    mutation.mutate(amount)
+    mutation.mutate({ value: amount, key: requestKey.take() })
   }
 
-  // 금액을 바꾸면 지난 실패 문구를 지운다
+  // 금액을 바꾸면 지난 실패 문구를 지우고 키를 버린다(다른 요청이다)
   function changeAmount(next: number) {
     setAmount(next)
+    requestKey.reset()
     mutation.reset()
   }
 
