@@ -25,17 +25,25 @@ export interface DonationHistoryItem {
 }
 
 export function fetchChargeHistory(
-  _period: HistoryMonth,
-  _beforeId?: number,
-  _signal?: AbortSignal,
+  period: HistoryMonth,
+  beforeId?: number,
+  signal?: AbortSignal,
 ): Promise<HistoryPage<ChargeHistoryItem>> {
-  throw new Error('not implemented')
+  return api<HistoryPage<ChargeHistoryItem>>(`/me/points/charges?${historyParams(period, beforeId)}`, { signal })
 }
 
 export function fetchDonationHistory(
-  _period: HistoryMonth,
-  _beforeId?: number,
-  _signal?: AbortSignal,
+  period: HistoryMonth,
+  beforeId?: number,
+  signal?: AbortSignal,
 ): Promise<HistoryPage<DonationHistoryItem>> {
-  throw new Error('not implemented')
+  return api<HistoryPage<DonationHistoryItem>>(`/me/points/donations?${historyParams(period, beforeId)}`, { signal })
+}
+import { api } from './client.ts'
+
+
+function historyParams({ year, month }: HistoryMonth, beforeId?: number) {
+  const params = new URLSearchParams({ year: String(year), month: String(month) })
+  if (beforeId !== undefined) params.set('beforeId', String(beforeId))
+  return params
 }
