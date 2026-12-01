@@ -33,7 +33,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
 
-  if (!res.ok) throw new ApiError(res.status, body)
+  if (!res.ok) throw new ApiError(res.status, body, res.headers)
   return body as T
 }
 

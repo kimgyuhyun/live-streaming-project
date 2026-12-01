@@ -5,6 +5,6 @@ public record ChargeRequest(long amount) {
 
     // 지문에 넣는 본문(#74). 필드 순서를 고정한다
     public String canonical() {
-        throw new UnsupportedOperationException("not implemented");
+        return "amount=" + amount;
     }
 }

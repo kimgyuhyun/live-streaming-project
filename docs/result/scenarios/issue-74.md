@@ -198,69 +198,69 @@ export function donate(channelId: number, amount: number, message: string, key: 
 
 ### 정상
 
-- [ ] [정상] `PointRequestKeys.require` — should return the key in lower case when the header is an upper-case UUID
-- [ ] [정상] `RequestFingerprint.of` — should return 64 hex characters that are equal for the same path and body
-- [ ] [정상] `RequestFingerprint.of` — should return different fingerprints when the charge amounts differ
-- [ ] [정상] `RequestFingerprint.of` — should return different fingerprints when the same donation body goes to different channel paths
-- [ ] [정상] `PointRequestGuard.handle` — should run the work and return its stored 201 when the claim is acquired
-- [ ] [정상] `PointRequestGuard.handle` — should return the stored response without running the work when the claim returns a replay
-- [ ] [정상] `PointController` — should send the stored status and JSON body as they are when the guard returns a stored response
-- [ ] [정상] `DonationController` — should send the stored status and JSON body as they are when the guard returns a stored response
-- [ ] [정상] `PointRequestIntegration` — should return the same 201 and body when a member charges 1,000 again with the same key and body
-- [ ] [정상] `PointRequestIntegration` — should leave one CHARGE ledger line when a member charges 1,000 twice with the same key and body
-- [ ] [정상] `PointRequestIntegration` — should return the same 201 and body and leave one DONATE ledger line when a member donates 300 twice with the same key and body
-- [ ] [정상] `PointRequestIntegration` — should process both charges when members A and B charge with the same key string
-- [ ] [정상] `PointRequestPurger` — should delete a request record created 24 hours and 1 minute ago when the purge runs
-- [ ] [정상] `PointRequestPurger` — should keep a request record created 23 hours ago when the purge runs
-- [ ] [정상] `postPointRequest` — should send the key in the Idempotency-Key header
-- [ ] [정상] `postPointRequest` — should wait the Retry-After seconds and resend with the same key when the server answers 409 POINT_REQUEST_IN_PROGRESS
-- [ ] [정상] `keepsKey` — should keep the key after a network error
-- [ ] [정상] `keepsKey` — should keep the key after a 500 response
-- [ ] [정상] `donate` — should resend the donation with the same key when the first response does not arrive within 5 seconds
-- [ ] [정상] `DonationModal` — should send a new key when the popup is reopened after a successful donation and 후원하기 is clicked again
-- [ ] [정상] `DonationModal` — should send the same key when 후원하기 is clicked again after a request that got no response
-- [ ] [정상] `PointChargeModal` — should send a UUID key with the charge when 포인트 충전하기 is clicked
+- [x] [정상] `PointRequestKeys.require` — should return the key in lower case when the header is an upper-case UUID
+- [x] [정상] `RequestFingerprint.of` — should return 64 hex characters that are equal for the same path and body
+- [x] [정상] `RequestFingerprint.of` — should return different fingerprints when the charge amounts differ
+- [x] [정상] `RequestFingerprint.of` — should return different fingerprints when the same donation body goes to different channel paths
+- [x] [정상] `PointRequestGuard.handle` — should run the work and return its stored 201 when the claim is acquired
+- [x] [정상] `PointRequestGuard.handle` — should return the stored response without running the work when the claim returns a replay
+- [x] [정상] `PointController` — should send the stored status and JSON body as they are when the guard returns a stored response
+- [x] [정상] `DonationController` — should send the stored status and JSON body as they are when the guard returns a stored response
+- [x] [정상] `PointRequestIntegration` — should return the same 201 and body when a member charges 1,000 again with the same key and body
+- [x] [정상] `PointRequestIntegration` — should leave one CHARGE ledger line when a member charges 1,000 twice with the same key and body
+- [x] [정상] `PointRequestIntegration` — should return the same 201 and body and leave one DONATE ledger line when a member donates 300 twice with the same key and body
+- [x] [정상] `PointRequestIntegration` — should process both charges when members A and B charge with the same key string
+- [x] [정상] `PointRequestPurger` — should delete a request record created 24 hours and 1 minute ago when the purge runs
+- [x] [정상] `PointRequestPurger` — should keep a request record created 23 hours ago when the purge runs
+- [x] [정상] `postPointRequest` — should send the key in the Idempotency-Key header
+- [x] [정상] `postPointRequest` — should wait the Retry-After seconds and resend with the same key when the server answers 409 POINT_REQUEST_IN_PROGRESS
+- [x] [정상] `keepsKey` — should keep the key after a network error
+- [x] [정상] `keepsKey` — should keep the key after a 500 response
+- [x] [정상] `donate` — should resend the donation with the same key when the first response does not arrive within 5 seconds
+- [x] [정상] `DonationModal` — should send a new key when the popup is reopened after a successful donation and 후원하기 is clicked again
+- [x] [정상] `DonationModal` — should send the same key when 후원하기 is clicked again after a request that got no response
+- [x] [정상] `PointChargeModal` — should send a UUID key with the charge when 포인트 충전하기 is clicked
 
 ### 경계
 
-- [ ] [경계] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is empty
-- [ ] [경계] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when a valid UUID has one extra character
-- [ ] [경계] `RequestFingerprint.of` — should return the same fingerprint when two donation messages differ only by a line break and surrounding spaces
-- [ ] [경계] `PointRequestIntegration` — should replay the first 201 when a member donates again with the same key and a message that differs only by surrounding spaces
-- [ ] [경계] `PointRequestIntegration` — should return 409 POINT_REQUEST_IN_PROGRESS with Retry-After 1 when the same key arrives while the first request is still processing
-- [ ] [경계] `PointRequestIntegration` — should write one CHARGE ledger line when the same key arrives after the lease of a PROCESSING record has expired
-- [ ] [경계] `PointRequestIntegration` — should mark the record DONE with status 201 when the same key arrives after the lease of a PROCESSING record has expired
-- [ ] [경계] `PointRequestRace` — should write exactly one DONATE ledger line when a hundred donations with the same key arrive at the same time
-- [ ] [경계] `PointRequestRace` — should answer one 201 and only POINT_REQUEST_IN_PROGRESS or a replayed 201 for the rest, adding up to 100, when a hundred donations with the same key arrive at the same time
-- [ ] [경계] `PointRequestRace` — should keep the hold and earned balances equal to their ledger sums when a hundred donations with the same key arrive at the same time
-- [ ] [경계] `PointRequestRace` — should write one DONATE ledger line when the client gives up after 1 second on a donation the server delays by 2 seconds and resends the same key
-- [ ] [경계] `PointRequestRace` — should give the resend the first result when the client gives up after 1 second on a donation the server delays by 2 seconds
-- [ ] [경계] `PointRequestPurger` — should delete all 1,001 old records when the purge runs
-- [ ] [경계] `PointRequestPurger` — should let only one of two purges that run at the same time delete
-- [ ] [경계] `postPointRequest` — should not resend when the response arrives 4.9 seconds after sending
-- [ ] [경계] `postPointRequest` — should resend with the same key when a network error occurs
-- [ ] [경계] `postPointRequest` — should throw after the third attempt when every attempt fails with a network error
-- [ ] [경계] `DonationModal` — should send a new key when the amount is changed after a request that got no response
+- [x] [경계] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is empty
+- [x] [경계] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when a valid UUID has one extra character
+- [x] [경계] `RequestFingerprint.of` — should return the same fingerprint when two donation messages differ only by a line break and surrounding spaces
+- [x] [경계] `PointRequestIntegration` — should replay the first 201 when a member donates again with the same key and a message that differs only by surrounding spaces
+- [x] [경계] `PointRequestIntegration` — should return 409 POINT_REQUEST_IN_PROGRESS with Retry-After 1 when the same key arrives while the first request is still processing
+- [x] [경계] `PointRequestIntegration` — should write one CHARGE ledger line when the same key arrives after the lease of a PROCESSING record has expired
+- [x] [경계] `PointRequestIntegration` — should mark the record DONE with status 201 when the same key arrives after the lease of a PROCESSING record has expired
+- [x] [경계] `PointRequestRace` — should write exactly one DONATE ledger line when a hundred donations with the same key arrive at the same time
+- [x] [경계] `PointRequestRace` — should answer one 201 and only POINT_REQUEST_IN_PROGRESS or a replayed 201 for the rest, adding up to 100, when a hundred donations with the same key arrive at the same time
+- [x] [경계] `PointRequestRace` — should keep the hold and earned balances equal to their ledger sums when a hundred donations with the same key arrive at the same time
+- [x] [경계] `PointRequestRace` — should write one DONATE ledger line when the client gives up after 1 second on a donation the server delays by 2 seconds and resends the same key
+- [x] [경계] `PointRequestRace` — should give the resend the first result when the client gives up after 1 second on a donation the server delays by 2 seconds
+- [x] [경계] `PointRequestPurger` — should delete all 1,001 old records when the purge runs
+- [x] [경계] `PointRequestPurger` — should let only one of two purges that run at the same time delete
+- [x] [경계] `postPointRequest` — should not resend when the response arrives 4.9 seconds after sending
+- [x] [경계] `postPointRequest` — should resend with the same key when a network error occurs
+- [x] [경계] `postPointRequest` — should throw after the third attempt when every attempt fails with a network error
+- [x] [경계] `DonationModal` — should send a new key when the amount is changed after a request that got no response
 
 ### 예외
 
-- [ ] [예외] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is missing
-- [ ] [예외] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is not in the 8-4-4-4-12 hex form
-- [ ] [예외] `PointRequestGuard.handle` — should record the business failure and return it when the work throws a BusinessException
-- [ ] [예외] `PointRequestGuard.handle` — should rethrow without recording when the work throws a non-business exception
-- [ ] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges without a key
-- [ ] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges with a key that is not a UUID
-- [ ] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and create no donation when a member donates without a key
-- [ ] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and create no donation when a member donates with a key that is not a UUID
-- [ ] [예외] `PointRequestIntegration` — should return 422 POINT_REQUEST_KEY_REUSED when a member charges 2,000 with the key of a successful 1,000 charge
-- [ ] [예외] `PointRequestIntegration` — should keep the balance at 1,000 when a member charges 2,000 with the key of a successful 1,000 charge
-- [ ] [예외] `PointRequestIntegration` — should return 422 POINT_REQUEST_KEY_REUSED when a member donates to another channel with the key of an earlier donation
-- [ ] [예외] `PointRequestIntegration` — should replay 409 POINT_INSUFFICIENT when a member retries a donation that failed for insufficient points with the same key after charging
-- [ ] [예외] `PointRequestIntegration` — should create no donation and keep the charged balance when a member retries a donation that failed for insufficient points with the same key after charging
-- [ ] [예외] `postPointRequest` — should throw the ApiError without resending when the server answers 409 POINT_INSUFFICIENT
-- [ ] [예외] `keepsKey` — should drop the key after 409 POINT_INSUFFICIENT
-- [ ] [예외] `keepsKey` — should drop the key after 422 POINT_REQUEST_KEY_REUSED
-- [ ] [예외] `DonationModal` — should send a new key when 후원하기 is clicked again after the server rejects with DONATION_NOT_LIVE
+- [x] [예외] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is missing
+- [x] [예외] `PointRequestKeys.require` — should throw POINT_REQUEST_KEY_REQUIRED when the header is not in the 8-4-4-4-12 hex form
+- [x] [예외] `PointRequestGuard.handle` — should record the business failure and return it when the work throws a BusinessException
+- [x] [예외] `PointRequestGuard.handle` — should rethrow without recording when the work throws a non-business exception
+- [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges without a key
+- [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and keep the balance, ledger and request records when a member charges with a key that is not a UUID
+- [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and create no donation when a member donates without a key
+- [x] [예외] `PointRequestIntegration` — should return 400 POINT_REQUEST_KEY_REQUIRED and create no donation when a member donates with a key that is not a UUID
+- [x] [예외] `PointRequestIntegration` — should return 422 POINT_REQUEST_KEY_REUSED when a member charges 2,000 with the key of a successful 1,000 charge
+- [x] [예외] `PointRequestIntegration` — should keep the balance at 1,000 when a member charges 2,000 with the key of a successful 1,000 charge
+- [x] [예외] `PointRequestIntegration` — should return 422 POINT_REQUEST_KEY_REUSED when a member donates to another channel with the key of an earlier donation
+- [x] [예외] `PointRequestIntegration` — should replay 409 POINT_INSUFFICIENT when a member retries a donation that failed for insufficient points with the same key after charging
+- [x] [예외] `PointRequestIntegration` — should create no donation and keep the charged balance when a member retries a donation that failed for insufficient points with the same key after charging
+- [x] [예외] `postPointRequest` — should throw the ApiError without resending when the server answers 409 POINT_INSUFFICIENT
+- [x] [예외] `keepsKey` — should drop the key after 409 POINT_INSUFFICIENT
+- [x] [예외] `keepsKey` — should drop the key after 422 POINT_REQUEST_KEY_REUSED
+- [x] [예외] `DonationModal` — should send a new key when 후원하기 is clicked again after the server rejects with DONATION_NOT_LIVE
 
 테스트 위치:
 - 백엔드 `backend/src/test/java/com/livestream/donation/`
@@ -335,3 +335,92 @@ export function donate(channelId: number, amount: number, message: string, key: 
 
 ### 그 밖
 - 워크트리에 `frontend/node_modules`가 없어 `npm ci`를 돌렸다(lock 파일 그대로, `package.json` 변경 없음).
+
+---
+
+## 방어 전 재현
+
+AC 6·8의 "방어 전" 수치. PR 본문 표의 "방어 전" 칸에 이 절의 값을 옮긴다. defect-repro 절차에 따라 방어(선점·유니크 판정)를 넣기 전에 같은 테스트를 돌려 남겼다. (2026-12-01, 로컬 Testcontainers Oracle Free·Redis, 한 JVM 스레드 100개)
+
+### 방어 전 코드 ("키를 받지만 조회해서 없으면 처리")
+
+`PointRequestGuard`의 흐름(조회 → 처리 → 업무 오류면 실패 저장)은 방어 후와 같다. 선점과 본 처리 두 단계만 아래처럼 두었다. `point_request`의 `(member_id, request_key)` 유니크 제약은 마이그레이션에 그대로 있다. 그래서 늦게 끝난 요청은 기록 INSERT에서 걸려 500(`DuplicateKeyException`)이 되는데, 돈은 이미 움직인 뒤다.
+
+```java
+// PointRequestClaimer.claim — 선점하지 않는다. DONE 기록이 있으면 재생, 없으면 처리권
+return pointRequestMapper.findByKey(command.memberId(), command.requestKey())
+        .filter(found -> "DONE".equals(found.status()))
+        .map(found -> new StoredResponse(found.responseStatus(), found.responseBody()));
+
+// PointRequestCompleter.complete — 트랜잭션을 걸지 않는다. 처리(각자 커밋)한 뒤에 결과를 기록한다
+Object result = work.get();
+StoredResponse response = new StoredResponse(201, toJson(result));
+pointRequestMapper.insertProcessing(new PointRequestCommand(memberId, requestKey, PointRequestKind.DONATION, "0".repeat(64)));
+pointRequestMapper.markDone(memberId, requestKey, response.status(), response.body());
+return response;
+```
+
+### 명령
+
+```bash
+cd backend && JAVA_HOME="$HOME/.jdks/liberica-21.0.7" ./gradlew test --tests 'com.livestream.donation.PointRequestIntegrationTest$Race' -i | grep '\[defect-repro\]'
+```
+
+`PointRequestRace`의 테스트 5개가 각자 상황을 다시 만들어 돌린다. 그래서 같은 상황 수치가 여러 줄 나온다. 아래 표는 두 번 실행한 줄을 모두 모은 것이다.
+
+### 재현 기준 3 — 같은 키 후원 100건 동시 (보유 5,000, 100포인트씩)
+
+| 항목 | 방어 전 (실행 6회) | 방어 후 기대(AC 7) |
+| --- | --- | --- |
+| 원장 `DONATE` 줄 수 | **50** (6회 모두) | 1 |
+| `donation` 줄 수 | 50 | 1 |
+| 본 처리 실행 수 | 95~100 | 1 |
+| 응답 201 | 1~2 (본문 1종류) | 첫 1 + 재생 |
+| 응답 409 `POINT_INSUFFICIENT` (저장된 실패) | 49~50 | 0 |
+| 응답 500 (`DuplicateKeyException`, 기록 INSERT에서) | 49 | 0 |
+| 응답 409 `POINT_REQUEST_IN_PROGRESS` | 0 | 나머지 |
+| 보유 / 적립 | 0 / 5,000 | 4,900 / 100 |
+| 보유·적립 = 원장 합 | 맞음(#73 조건부 UPDATE가 지킨다) | 맞음 |
+| 걸린 시간 | 583~981ms | 측정값 |
+
+같은 요청 한 번이 50번 처리됐다. 보유가 바닥나 멈췄을 뿐이다. 보유가 더 많았다면 본 처리가 실행된 수(95~100)만큼 빠져나갔을 것이다. 원장 합이 맞는 것은 #73의 조건부 차감 덕분이고, "같은 요청 한 번"은 지켜지지 않았다.
+
+### 재현 기준 4 — 본 처리 2초 지연 + 1초 뒤 끊고 같은 키로 재전송 (보유 5,000, 300포인트)
+
+| 항목 | 방어 전 (실행 2회) | 방어 후 기대(AC 8) |
+| --- | --- | --- |
+| 원장 `DONATE` 줄 수 | **2** (2회 모두) | 1 |
+| `donation` 줄 수 | 2 | 1 |
+| 재전송 응답 | 201, 자기 처리 결과(`donationId`가 첫 요청과 다름) | 첫 결과 재생 |
+| 첫 요청 결과 | 돈 이동 커밋 뒤 기록 INSERT에서 `DuplicateKeyException`(500) | 201 |
+
+재전송은 첫 요청이 끝나기 전(1초)에 도착했다. 조회해도 기록이 없어 그대로 한 번 더 처리했다. 늦게 끝난 첫 요청은 결과를 남기지 못했다.
+
+이 두 줄은 첫 요청의 `ExecutionException`을 잡아 출력하도록 테스트를 잠시 고쳐서 얻었다. 고친 테스트로는 이 수치만 재고 바로 되돌렸으며, 커밋된 테스트는 그대로다. 그대로 두면 첫 요청이 예외로 끝나 출력 전에 테스트가 멈춘다.
+
+### 방어 후 — 같은 명령 (선점 + 유니크 판정을 넣은 뒤)
+
+| 상황 | 방어 후 측정 |
+| --- | --- |
+| 기준 3: 원장 `DONATE` 줄 수 · `donation` 줄 수 · 본 처리 실행 수 | 1 · 1 · 1 (3회 모두) |
+| 기준 3: 응답 | 201 1~9건(본문 1종류 = 첫 201 + 재생) + 409 `POINT_REQUEST_IN_PROGRESS` 91~99건, 합 100 |
+| 기준 3: 보유 / 적립 (= 원장 합) | 4,900 / 100 |
+| 기준 3: 걸린 시간 | 99~184ms |
+| 기준 4: 원장 `DONATE` 줄 수 | 1 (2회 모두) |
+| 기준 4: 재전송 | 1초에 409 처리 중 → `Retry-After` 1초 뒤 201, 본문이 첫 결과와 같음(`donationId` 같음) |
+
+처음 방어를 넣고 돌렸을 때는 원장이 16~19줄 생겼다. 원인은 만료 판정이었다. `TIMESTAMP` 컬럼을 `SYSTIMESTAMP`(시간대 있음)와 바로 비교하면 Oracle이 컬럼 값을 세션(JVM, +09:00) 시간대로 읽는다. 컨테이너 DB 시간대(UTC)와 9시간 어긋나서, 방금 선점한 기록도 만료된 것으로 보고 넘겨받았다. 비교를 `CAST(SYSTIMESTAMP AS TIMESTAMP)`로 바꿔 고쳤다(`PointRequestMapper.xml`). 같은 원인으로 23시간 된 기록이 지워지던 것도 함께 고쳐졌다.
+
+---
+
+## Green 기록
+
+- 시나리오 57개 전부 통과(체크박스 57/57). 전체 회귀: 백엔드 705개, 화면 241개 모두 통과. `npx tsc -b`·`npm run lint`도 통과했다.
+- 커버리지: `harness.json`의 `coverage` 명령이 비어 있어 재지 않았다.
+- 5회 루프에 걸린 묶음은 없다. `PointRequestIntegration`·`PointRequestRace`·`PointRequestPurger`는 두 번째 실행에서 통과했다. 첫 실행 6개 실패의 원인은 위 "방어 후" 절의 시간대 비교였다.
+- 시그니처 밖에서 더한 것:
+  - `PointRequestKeys.HEADER` 상수
+  - `StoredResponse.toResponseEntity()`(패키지 안에서만 쓴다)
+  - `PointRequestPurgeScheduler`(시그니처에 적은 그대로)
+  - 화면 훅 `components/usePointRequestKey.ts`: 두 팝업이 같은 키 수명 규칙을 쓴다. 시그니처 승인 7번 규칙을 옮긴 것이다
+- `ApiError`가 응답 헤더를 들도록 `api()`가 `res.headers`를 넘긴다(시그니처 승인 9번).
