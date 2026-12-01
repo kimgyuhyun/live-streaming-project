@@ -32,6 +32,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
@@ -48,6 +49,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
@@ -279,6 +281,29 @@ class ChatWebSocketIntegrationTest {
         String payload = capture.received().poll(5, TimeUnit.SECONDS);
         assertThat(payload).as("WebSocket message").isNotNull();
         return OBJECT_MAPPER.readTree(payload);
+    }
+
+    private static String rateKey(long memberId) {
+        return "chat:rate:" + memberId;
+    }
+
+    private void seedRecentMessages(long memberId, long... agesInMillis) {
+        long now = redis.execute((RedisCallback<Long>) connection -> connection.serverCommands().time(TimeUnit.MILLISECONDS));
+        for (int i = 0; i < agesInMillis.length; i++) {
+            redis.opsForZSet().add(rateKey(memberId), "prior-" + i, now - agesInMillis[i]);
+        }
+        redis.expire(rateKey(memberId), Duration.ofSeconds(7));
+    }
+
+    private void assertRateLimitActive(ChatService service, long channelId) {
+        long memberId = newMemberId();
+        String sessionId = createActiveSession();
+        redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+        seedRecentMessages(memberId, 0, 0, 0, 0, 0);
+
+        assertThat(service.send(channelId, memberId, sessionId, "제한 적용 확인", false))
+                .as("Rate limit must be active before exercising simultaneous delivery")
+                .isEqualTo(ChatSendResult.RATE_LIMITED);
     }
 
     private int subscriberCount(long channelId) throws Exception {
@@ -595,6 +620,222 @@ class ChatWebSocketIntegrationTest {
             assertThat(List.of(error.get("type").asText(), error.get("code").asText()))
                     .containsExactly("ERROR", "INVALID_MESSAGE");
             assertThat(other.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatWebSocketHandler.handleTextMessage")
+    class HandleTextMessage {
+
+        @Test
+        @DisplayName("should deliver the first five messages sent within four seconds")
+        void deliversFirstFiveMessages() throws Exception {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            SessionCapture sender = open(firstHandler, channelId, memberId);
+            SessionCapture observer = open(firstHandler, channelId, null);
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+            List<String> messages = List.of("하나", "둘", "셋", "넷", "다섯");
+
+            long started = System.nanoTime();
+            for (String message : messages) {
+                send(firstHandler, sender.session(), message);
+            }
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThanOrEqualTo(Duration.ofSeconds(4));
+
+            List<String> delivered = new ArrayList<>();
+            for (int i = 0; i < messages.size(); i++) {
+                delivered.add(takeMessage(observer).path("text").asText());
+            }
+            assertThat(delivered).containsExactlyInAnyOrderElementsOf(messages);
+        }
+
+        @Test
+        @DisplayName("should deliver exactly five of ten concurrent messages from the same member across two servers")
+        void enforcesLimitAcrossServers() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture observer = open(firstHandler, channelId, null);
+            assertRateLimitActive(firstChatService, channelId);
+            assertRateLimitActive(secondChatService, channelId);
+
+            long memberId = newMemberId();
+            List<SessionCapture> senders = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                senders.add(open(firstHandler, channelId, memberId));
+                senders.add(open(secondHandler, channelId, memberId));
+            }
+            awaitSubscriberCount(channelId, 2);
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+
+            CountDownLatch ready = new CountDownLatch(senders.size());
+            CountDownLatch start = new CountDownLatch(1);
+            List<String> messages = new ArrayList<>();
+            try (ExecutorService executor = Executors.newFixedThreadPool(senders.size())) {
+                List<Future<?>> tasks = new ArrayList<>();
+                for (int i = 0; i < senders.size(); i++) {
+                    SessionCapture sender = senders.get(i);
+                    String message = "채팅 " + i;
+                    messages.add(message);
+                    tasks.add(executor.submit(() -> {
+                        ready.countDown();
+                        assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+                        send(sender.handler(), sender.session(), message);
+                        return null;
+                    }));
+                }
+                boolean allReady = ready.await(5, TimeUnit.SECONDS);
+                start.countDown();
+                assertThat(allReady).isTrue();
+                for (var task : tasks) {
+                    task.get(10, TimeUnit.SECONDS);
+                }
+            }
+
+            List<String> delivered = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                JsonNode frame = takeMessage(observer);
+                assertThat(frame.path("type").asText()).isEqualTo("CHAT");
+                delivered.add(frame.path("text").asText());
+            }
+            assertThat(delivered).doesNotHaveDuplicates().allMatch(messages::contains);
+            assertThat(observer.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+
+            for (int i = 0; i < senders.size(); i++) {
+                int expectedErrors = delivered.contains(messages.get(i)) ? 0 : 1;
+                assertBatchFrames(senders.get(i), delivered, expectedErrors);
+            }
+        }
+
+        private void assertBatchFrames(SessionCapture sender, List<String> expectedMessages, int expectedErrors)
+                throws Exception {
+            List<String> delivered = new ArrayList<>();
+            List<JsonNode> errors = new ArrayList<>();
+            for (int i = 0; i < expectedMessages.size() + expectedErrors; i++) {
+                JsonNode frame = takeMessage(sender);
+                if ("CHAT".equals(frame.path("type").asText())) {
+                    delivered.add(frame.path("text").asText());
+                } else {
+                    errors.add(frame);
+                }
+            }
+            assertThat(delivered).containsExactlyInAnyOrderElementsOf(expectedMessages);
+            assertThat(errors).hasSize(expectedErrors).allSatisfy(this::assertRateLimitError);
+            assertThat(sender.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+        }
+
+        private void assertRateLimitError(JsonNode frame) {
+            assertThat(List.of(frame.path("type").asText(), frame.path("code").asText(), frame.path("message").asText()))
+                    .containsExactly("ERROR", "RATE_LIMITED", "잠시 후 다시 보내 주세요");
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatService.send")
+    class MemberRateLimit {
+
+        @Test
+        @DisplayName("should deliver another member's message when one member has reached the rate limit")
+        void allowsAnotherMember() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture observer = open(firstHandler, channelId, null);
+            assertRateLimitActive(firstChatService, channelId);
+
+            assertThat(firstChatService.send(channelId, newMemberId(), createActiveSession(), "다른 회원", false))
+                    .isEqualTo(ChatSendResult.SENT);
+            assertThat(takeMessage(observer).path("text").asText()).isEqualTo("다른 회원");
+        }
+
+        @Test
+        @DisplayName("should deliver at 5.1 seconds when the first message is at zero and the fifth is at four seconds")
+        void allowsAfterOldestRecordLeavesWindow() throws Exception {
+            long channelId = newChannelId();
+            SessionCapture observer = open(firstHandler, channelId, null);
+            long memberId = newMemberId();
+            String sessionId = createActiveSession();
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+            seedRecentMessages(memberId, 5100, 4100, 3100, 2100, 1100);
+
+            assertThat(firstChatService.send(channelId, memberId, sessionId, "시간 경과", false))
+                    .isEqualTo(ChatSendResult.SENT);
+            assertThat(takeMessage(observer).path("text").asText()).isEqualTo("시간 경과");
+            assertThat(redis.opsForZSet().range(rateKey(memberId), 0, -1)).hasSize(5).doesNotContain("prior-0");
+        }
+
+        @Test
+        @DisplayName("should reject at 5.1 seconds when five messages were sent between 4.0 and 4.9 seconds")
+        void rejectsWhileAllPreviousSendsAreWithinWindow() throws Exception {
+            long channelId = newChannelId();
+            open(firstHandler, channelId, null);
+            long memberId = newMemberId();
+            String sessionId = createActiveSession();
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+            seedRecentMessages(memberId, 1100, 900, 700, 500, 200);
+
+            assertThat(firstChatService.send(channelId, memberId, sessionId, "제한 중", false))
+                    .isEqualTo(ChatSendResult.RATE_LIMITED);
+        }
+
+        @Test
+        @DisplayName("should set a ten-second expiry for the member's rate key after an accepted send")
+        void expiresAcceptedRateRecords() throws Exception {
+            long channelId = newChannelId();
+            open(firstHandler, channelId, null);
+            long memberId = newMemberId();
+            String sessionId = createActiveSession();
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+            seedRecentMessages(memberId, 0);
+
+            assertThat(firstChatService.send(channelId, memberId, sessionId, "만료 확인", false))
+                    .isEqualTo(ChatSendResult.SENT);
+
+            assertThat(redis.getExpire(rateKey(memberId), TimeUnit.MILLISECONDS)).isBetween(9500L, 10_000L);
+        }
+
+        @Test
+        @DisplayName("should reject the sixth message after the same member sends three in one channel and two in another")
+        void aggregatesChannelsByMember() throws Exception {
+            long firstChannel = newChannelId();
+            long secondChannel = newChannelId();
+            open(firstHandler, firstChannel, null);
+            open(firstHandler, secondChannel, null);
+            assertRateLimitActive(firstChatService, firstChannel);
+
+            for (long destination : List.of(firstChannel, secondChannel)) {
+                long memberId = newMemberId();
+                String sessionId = createActiveSession();
+                redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+                for (long channelId : List.of(firstChannel, firstChannel, firstChannel, secondChannel, secondChannel)) {
+                    assertThat(firstChatService.send(channelId, memberId, sessionId, "허용된 채팅", false))
+                            .isEqualTo(ChatSendResult.SENT);
+                }
+
+                assertThat(firstChatService.send(destination, memberId, sessionId, "채널 합산 제한", false))
+                        .isEqualTo(ChatSendResult.RATE_LIMITED);
+            }
+        }
+
+        @Test
+        @DisplayName("should leave the accepted message count unchanged when a send is rate limited")
+        void doesNotRecordOrDeliverRejectedMessage() throws Exception {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            SessionCapture sender = open(firstHandler, channelId, memberId);
+            SessionCapture otherConnection = open(firstHandler, channelId, memberId);
+            SessionCapture observer = open(firstHandler, channelId, null);
+            redis.opsForValue().set("member:nickname:" + memberId, nickname(memberId));
+            seedRecentMessages(memberId, 0, 0, 0, 0, 0);
+            var accepted = redis.opsForZSet().rangeWithScores(rateKey(memberId), 0, -1);
+
+            send(firstHandler, sender.session(), "제한된 채팅");
+
+            JsonNode error = takeMessage(sender);
+            assertThat(List.of(error.path("type").asText(), error.path("code").asText(), error.path("message").asText()))
+                    .containsExactly("ERROR", "RATE_LIMITED", "잠시 후 다시 보내 주세요");
+            assertThat(sender.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(otherConnection.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(observer.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
+            assertThat(redis.opsForZSet().rangeWithScores(rateKey(memberId), 0, -1)).hasSize(5).isEqualTo(accepted);
+            assertThat(redis.getExpire(rateKey(memberId), TimeUnit.MILLISECONDS)).isBetween(1L, 7000L);
         }
     }
 

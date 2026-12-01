@@ -4,7 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
+import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -16,15 +18,23 @@ public class ChatService {
 
     private static final String NICKNAME_KEY_PREFIX = "member:nickname:";
     private static final String LIVE_CHANNEL_KEY_PREFIX = "chat:live:";
+    private static final String RATE_KEY_PREFIX = "chat:rate:";
     private static final DefaultRedisScript<Long> SEND_SCRIPT = new DefaultRedisScript<>("""
             if redis.call('exists', KEYS[1]) == 0 then return 0 end
             if redis.call('exists', KEYS[2]) == 0 then return 1 end
             local nickname = redis.call('get', KEYS[3])
             if not nickname then return 2 end
+            local rateKey = KEYS[4]
+            local time = redis.call('TIME')
+            local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+            redis.call('ZREMRANGEBYSCORE', rateKey, '-inf', '(' .. (now - 5000))
+            if redis.call('ZCARD', rateKey) >= 5 then return 4 end
             local badge = cjson.null
             if ARGV[4] == 'true' then badge = 'STREAMER' end
             local message = cjson.encode({type='CHAT', nickname=nickname, text=ARGV[2], badge=badge,
                 sentAt=tonumber(ARGV[3])})
+            redis.call('ZADD', rateKey, now, ARGV[5])
+            redis.call('EXPIRE', rateKey, 10)
             redis.call('publish', ARGV[1], message)
             return 3
             """, Long.class);
@@ -58,11 +68,11 @@ public class ChatService {
         }
 
         String nicknameKey = NICKNAME_KEY_PREFIX + memberId;
-        Long result = sendScript(channelId, sessionId, nicknameKey, text, streamer);
+        Long result = sendScript(channelId, memberId, sessionId, text, streamer);
         if (result != null && result == 2) {
             Member member = memberMapper.findById(memberId).orElseThrow();
             redis.opsForValue().set(nicknameKey, member.getNickname());
-            result = sendScript(channelId, sessionId, nicknameKey, text, streamer);
+            result = sendScript(channelId, memberId, sessionId, text, streamer);
         }
         if (result == null || result == 0) {
             return ChatSendResult.LOGIN_REQUIRED;
@@ -70,14 +80,18 @@ public class ChatService {
         if (result == 1) {
             return ChatSendResult.BROADCAST_ENDED;
         }
+        if (result == 4) {
+            return ChatSendResult.RATE_LIMITED;
+        }
         return ChatSendResult.SENT;
     }
 
-    private Long sendScript(long channelId, String sessionId, String nicknameKey, String text, boolean streamer) {
+    private Long sendScript(long channelId, long memberId, String sessionId, String text, boolean streamer) {
         return redis.execute(SEND_SCRIPT,
-                java.util.List.of("spring:session:sessions:" + sessionId,
-                        LIVE_CHANNEL_KEY_PREFIX + channelId, nicknameKey),
-                "chat:" + channelId, text, String.valueOf(System.currentTimeMillis()), String.valueOf(streamer));
+                List.of("spring:session:sessions:" + sessionId,
+                        LIVE_CHANNEL_KEY_PREFIX + channelId, NICKNAME_KEY_PREFIX + memberId, RATE_KEY_PREFIX + memberId),
+                "chat:" + channelId, text, String.valueOf(System.currentTimeMillis()), String.valueOf(streamer),
+                UUID.randomUUID().toString());
     }
 
     private void publish(long channelId, String nickname, String text) {

@@ -88,6 +88,10 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 sendError(session, "LOGIN_REQUIRED", "로그인이 필요합니다");
             } else if (result == ChatSendResult.BROADCAST_ENDED) {
                 sendError(session, "BROADCAST_ENDED", "방송이 종료되었습니다");
+            } else if (result == ChatSendResult.RATE_LIMITED) {
+                var connections = rooms.get(channelId);
+                var sender = connections == null ? null : connections.get(session.getId());
+                sendError(sender == null ? session : sender, "RATE_LIMITED", "잠시 후 다시 보내 주세요");
             }
         } catch (JsonProcessingException e) {
             sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
