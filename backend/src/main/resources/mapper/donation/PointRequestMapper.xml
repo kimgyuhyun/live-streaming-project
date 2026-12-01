@@ -37,10 +37,12 @@
         WHERE member_id = #{memberId} AND request_key = #{requestKey}
     </update>
 
-    <!-- 24시간 지난 기록 1,000행. 한 번에 다 지우면 긴 트랜잭션이 된다(PRD 작은 결정) -->
+    <!-- 24시간 지난 기록 1,000행. 한 번에 다 지우면 긴 트랜잭션이 된다(PRD 작은 결정).
+         묶음 크기는 PointRequestPurger.BATCH_SIZE 하나에 둔다 — 그쪽 반복이 "지운 행 수 == BATCH_SIZE면 한 번 더"라 둘이 같아야 한다 -->
     <delete id="deleteOlderThanDayBatch">
+        <bind name="batchSize" value="@com.livestream.donation.PointRequestPurger@BATCH_SIZE"/>
         DELETE FROM point_request
         WHERE created_at &lt; CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '24' HOUR
-          AND ROWNUM &lt;= 1000
+          AND ROWNUM &lt;= #{batchSize}
     </delete>
 </mapper>
