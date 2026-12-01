@@ -95,3 +95,103 @@ docker exec livestream-issue78-bench sqlplus -s '/ as sysdba' '@/tmp/issue78-ben
 ```
 
 원본 계획은 로컬 `backend/build/issue78-bench/baseline.log`와 `indexed.log`에 저장했다. 측정 컨테이너는 사용 후 정리했다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-01).
+
+### AC 1 — 100·200·300포인트를 받은 스트리머의 적립 포인트는 600이다
+
+✅ 충족
+- 테스트: `returnsAccumulatedEarnings`, `returnsZeroWhenOnlyHoldAccountExists` (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:57`, `:73`).
+- 구현: `StudioRevenueController.earnings`는 인증 주체 ID를 전달하고, 서비스는 해당 회원의 EARN 잔액을 읽는다. 계정 부재는 0으로 처리한다 (`backend/src/main/java/com/livestream/donation/StudioRevenueController.java:20`, `backend/src/main/java/com/livestream/donation/StudioRevenueService.java:21`, `backend/src/main/resources/mapper/donation/PointMapper.xml:5`, `:13`).
+- 근거: 실제 후원 서비스로 같은 채널에 서로 다른 세 달의 100·200·300을 지급하고, 다른 채널에도 700을 지급한다. MockMvc가 응답 전체를 엄격히 비교한다. 599·601은 분기 경계가 아니며 적립 계정이 생기기 전의 0과 보유 계정의 분리는 별도로 확인한다.
+- 변이: Green 커밋의 격리 복제본에서 적립 응답을 0으로 고정했다. Oracle 통합 테스트 1개가 `earnedPoints Expected: 600, got: 0` 단언으로 실패했다. 원래 소스를 복원하고 원본과 해시가 같은지 확인했다.
+
+### AC 2 — 선택한 달의 후원 3건을 최근순으로 돌려주고 닉네임·포인트·메시지를 포함한다
+
+✅ 충족
+- 테스트: `returnsNovemberRowsWithAllFields`, `usesKoreanMonthBoundary` (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:88`, `:138`).
+- 구현: `findReceived`는 후원 당시 닉네임·포인트·메시지와 UTC 시각·ID를 읽고, `historyWindow`는 시각과 ID를 내림차순으로 맞춘다. `HistoryPeriod`는 한국 시간 월의 시작과 끝을 UTC로 변환한다 (`backend/src/main/resources/mapper/donation/DonationMapper.xml:13`, `:37`, `backend/src/main/java/com/livestream/donation/HistoryPeriod.java:18`).
+- 근거: ID 생성 순서와 시간 순서를 다르게 준비하고, 배열 순서와 모든 필드 및 빈 메시지의 null을 엄격히 비교한다. 한국 시간 월 변경 1초 전·정각·1초 후를 두 달 응답에서 각각 확인한다. 예시에서 3건 전후로 별도 동작하는 규칙은 없으며 묶음의 19·20·21건 경계는 AC 6이 확인한다.
+
+### AC 3 — 닉네임을 바꿔도 후원 당시의 닉네임을 표시한다
+
+✅ 충족
+- 테스트: `preservesNicknameSnapshot` (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:110`).
+- 구현: 후원 생성 시 읽은 닉네임을 후원 행에 저장하고, 조회는 그 행의 `d.donor_nickname`을 사용한다 (`backend/src/main/java/com/livestream/donation/DonationService.java:67`, `backend/src/main/resources/mapper/donation/DonationMapper.xml:6`, `:38`).
+- 근거: 후원 이후에 회원 행의 닉네임을 다른 값으로 갱신한 뒤, 실제 조회에서 변경 전 닉네임을 확인한다.
+
+### AC 4 — 다른 채널이 받은 후원은 내 채널의 목록에 포함되지 않는다
+
+✅ 충족
+- 테스트: `excludesOtherChannelsAndSentDonations`, `rejectsAnotherChannelsCursor` (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:123`, `:177`).
+- 구현: 컨트롤러는 인증 주체에게서 회원 ID를 얻고, 서비스는 해당 회원의 채널 ID를 조회한다. 매퍼는 그 채널의 행만 읽으며 커서에도 같은 채널을 요구한다 (`backend/src/main/java/com/livestream/donation/StudioRevenueController.java:25`, `backend/src/main/java/com/livestream/donation/StudioRevenueService.java:25`, `backend/src/main/resources/mapper/donation/DonationMapper.xml:41`).
+- 근거: 같은 시각 내 채널이 받은 후원, 타 채널이 받은 후원, 내가 보낸 후원을 함께 넣고 결과의 ID 전체를 비교한다. 다른 채널의 ID를 커서로 보내면 빈 페이지와 `hasMore: false`를 확인한다.
+
+### AC 5 — 스트리머 역할이 없는 회원이 두 API를 호출하면 403이다
+
+✅ 충족
+- 테스트: `forbidsMembers`, `forbidsOperators`, `requiresAgreedTerms` (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:200`, `:206`, `:216`).
+- 구현: 두 경로의 STREAMER 인가 규칙이 일반 스튜디오 규칙에 앞선다. 기존 약관 인터셉터도 두 경로에 적용된다 (`backend/src/main/java/com/livestream/common/security/SecurityConfig.java:62`, `backend/src/main/java/com/livestream/channel/StudioTermsWebConfig.java:22`, `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java:29`).
+- 근거: 세 테스트는 공통 헬퍼로 양쪽 경로에서 각각 403과 에러 코드를 검사한다 (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:246`). 회원과 약관에 동의한 운영자는 `FORBIDDEN`, 약관 미동의 스트리머는 `STUDIO_TERMS_NOT_AGREED`를 받는다. Red에서 먼저 통과한 회원과 미동의 시나리오도 두 API와 코드까지 실제로 단언한다.
+
+### AC 6 — 한 달 21건에서 첫 묶음은 20건과 hasMore true, 다음 묶음은 1건이다
+
+✅ 충족
+- 테스트: `returnsNineteen`, `returnsTwenty`, `breaksTiesAcrossPages` (`backend/src/test/java/com/livestream/donation/StudioRevenueIntegrationTest.java:152`, `:159`, `:166`).
+- 구현: `historyWindow`는 커서의 시각 및 ID보다 이전인 행을 순서대로 최대 21건 읽는다. `HistoryPage.from`은 20건까지 반환하며 21번째 행 여부로 `hasMore`를 정한다 (`backend/src/main/resources/mapper/donation/DonationMapper.xml:15`, `backend/src/main/java/com/livestream/donation/HistoryPage.java:7`).
+- 근거: 19건과 정확히 20건은 다음 묶음이 없다. 동일 시각 21건에서는 순서가 정해진 20건을 읽고 그 묶음의 마지막 ID를 커서로 보내 나머지 1건을 확인한다. 각 요청에서 ID 배열과 `hasMore`를 함께 단언한다.
+
+### AC 7 — 수익 관리를 펼쳐 후원 내역으로 이동하면 적립 포인트와 받은 후원 표가 보인다
+
+✅ 충족
+- 테스트: `should open donation history from revenue management and show earned points and received donation fields`, 한국 시간 월 선택 및 이어 보기 시나리오 (`frontend/src/pages/StudioDonationsPage.test.tsx:64`, `:85`, `:96`).
+- 구현: 메뉴가 `/studio/revenue/donations`에 연결되고, 실제 라우터가 약관 확인 후 잔액 카드와 후원 표를 렌더링한다 (`frontend/src/components/StudioSidebar.tsx:52`, `frontend/src/router.tsx:69`, `frontend/src/layouts/StudioLayout.tsx:53`, `frontend/src/pages/StudioDonationsPage.tsx:49`, `:61`).
+- 근거: 네트워크 응답을 대역으로 제공하고 실제 메뉴 버튼과 링크를 클릭한다. 렌더링된 잔액 형식과 표의 한국 시각·닉네임·포인트·메시지 셀을 비교한다. 다른 달로 바꿀 때 기존 행을 지우고 잔액 표시를 유지하는 것도 확인한다.
+
+### 구현 조건 — 기존 채널 복합 색인의 전후 실행 계획
+
+✅ 충족
+- 근거: `## 색인 측정`의 Oracle 격리 실행에서 후원 100,000행과 채널 40개를 확인했다. 기존 V12 색인 적용 전 두 요청 모두 `TABLE ACCESS FULL`과 `SORT ORDER BY STOPKEY`가 있었고, 적용 후 `IDX_DONATION_CHANNEL INDEX RANGE SCAN DESCENDING`을 사용했다. 첫 조회 2.861 → 0.151ms와 논리 읽기 821 → 5, 다음 조회 2.736 → 0.186ms와 논리 읽기 824 → 8을 원본 로그에서 확인했다. 실행 간 누적 시간 차이의 중앙값이 기록과 일치한다.
+- 구현: 측정 SQL의 필드·채널 조건·월 경계·커서 조건·정렬과 조회 SQL이 일치한다. V12가 채널 색인을 제공하며 `main...HEAD`에 마이그레이션 변경이 없다 (`backend/src/main/resources/db/migration/V12__create_donation.sql:23`, `backend/src/main/resources/mapper/donation/DonationMapper.xml:37`).
+
+### 요약
+
+AC 7개 중 — ✅ 7 / ⚠️ 0 / ❌ 0. 색인 측정 조건도 충족한다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/ac-verifier.md`, `Get-Content .claude/harness.json`, `git status --short --branch`로 검증 절차와 브랜치를 확인했다.
+2. `gh issue view 78 --json number,title,url,body`, `git rev-parse --short HEAD`, `git ls-files backend`, `rg`로 인수 조건 7개와 Green 커밋 `b87312f`, 시나리오 목록을 확인했다.
+3. `git archive --format=zip --output=<복제본>/green.zip b87312f backend`, `Expand-Archive`로 `backend/build/issue78-ac-verify`에 소스를 복제하고 복제본의 적립 응답만 0으로 바꿨다.
+4. 복제본에서 JDK 21의 `gradlew.bat test --tests 'com.livestream.donation.StudioRevenueIntegrationTest*returnsAccumulatedEarnings'`를 실행했다. Gradle이 기존 nginx 설정 파일을 입력으로 요구해 첫 실행은 테스트 전에 멈췄다.
+5. `rg -n 'inputs|file\(' backend/build.gradle.kts`, `git archive`의 `infra` 경로와 `Expand-Archive`로 그 입력을 동일 커밋의 복제본에 추가했다. `rg`로 컨트롤러·서비스·매퍼·권한 구현을 대조했다.
+6. 같은 테스트 명령을 다시 실행했다. Docker Oracle에서 1개가 실행됐고 적립 금액 단언으로 실패했다.
+7. `rg`, `Get-Content`로 새 API·화면 테스트의 본문과 보존된 Green XML·빌드 로그를 확인했다. 신규 백엔드 테스트 14개는 실패·스킵 0개다.
+8. `rg`로 라우트·화면·측정 SQL·Oracle 계획을 대조하고, `git diff --name-only main...HEAD -- backend/src/main/resources/db/migration`로 마이그레이션 변경이 없음을 확인했다. `node C:/tdd-harness/scripts/check-scenarios.mjs 78 main...HEAD` 결과 시나리오와 신규 테스트는 각각 17개로 불일치 0이다.
+9. `npm test -- StudioDonationsPage.test.tsx`로 화면 테스트 3개가 모두 통과하는 것을 확인했다.
+10. 변이 테스트 XML을 `rg`로 읽어 기대 600·실제 0을 확인했다. 복제본의 원본 파일을 압축에서 복원하고 `Get-FileHash`로 공유 작업 트리와 일치하는 것을 확인했다.
+11. `Get-Content`와 PowerShell 정규식으로 측정 로그의 각 페이지당 6개 누적 실행값에서 처음 이후 다섯 차이의 중앙값을 다시 계산했다. 시나리오의 두 페이지 적용 전후 수치와 일치했다.
+
+## 리팩토링 점검
+
+변경된 조회·권한·라우트·화면의 책임과 중복을 확인했다. 월 범위, 정렬, 커서, 페이지 계산은 #77의 구현을 사용한다. 두 화면은 연·월 선택과 한국 시간 표시를 공유한다. Green 커밋의 전체 테스트 결과를 기준으로 추가 리팩토링 항목은 없었다.
+
+## 보안 점검
+
+- 즉시 수정 0건, 권장 수정 0건. `gradlew.bat compileJava compileTestJava`와 `npm exec -- tsc -b`가 통과했고 `npm audit --json`은 취약점 0건을 보고했다.
+- 두 API는 인증 주체 ID를 사용한다. 받은 후원의 채널과 커서는 해당 회원의 채널에 묶이고, 월·커서 입력은 `HistoryPeriod`를 거친다. MyBatis가 SQL 파라미터를 바인딩한다.
+- Spring Security 경로 제한과 기존 스튜디오 약관 검사가 응답 전에 적용된다. 화면은 React의 텍스트 렌더링을 쓰고 조회 키를 로그인한 회원 ID로 구분한다.
+- 변경 범위에서 비밀값 접두사, 공개 환경변수 접두사, 추가 로깅, `.env` 및 의존성 파일 변경을 확인했다. 해당 항목은 0건이다.
+- Green 전체 확인은 백엔드 758개 및 프론트 254개, 실패·스킵 0개다. 프론트 린트와 빌드도 통과했다. Playwright 설정이 없어 브라우저 E2E는 미실행이다.
