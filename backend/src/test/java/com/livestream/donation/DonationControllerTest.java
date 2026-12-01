@@ -1,11 +1,14 @@
 package com.livestream.donation;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.member.LoginMember;
@@ -32,18 +35,28 @@ class DonationControllerTest {
 
     private static final long MEMBER_ID = 1L;
     private static final String DONATE_PATH = "/api/channels/10/donations";
+    private static final String KEY_HEADER = "Idempotency-Key";
+    private static final String KEY = "3f2b8c1e-9a4d-4e7b-b6c5-0d1e2f3a4b5c";
 
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @MockitoBean
     private DonationService donationService;
+
+    // 같은 요청 판별(선점·재생)은 PointRequestIntegrationTest에서 본다. 여기서는 처리를 그대로 부르게 한다
+    @MockitoBean
+    private PointRequestGuard pointRequestGuard;
 
     // 필터를 껐으므로 SecurityContextHolder에 직접 올린다
     @BeforeEach
     void logIn() {
         TestSecurityContextHolder.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 new LoginMember(MEMBER_ID, Role.MEMBER), null, List.of()));
+        GuardPassThrough.install(pointRequestGuard, objectMapper);
     }
 
     @Nested
@@ -51,11 +64,24 @@ class DonationControllerTest {
     class Endpoints {
 
         @Test
+        @DisplayName("should send the stored status and JSON body as they are when the guard returns a stored response")
+        void sendsStoredResponse() throws Exception {
+            String stored = "{\"donationId\":900,\"amount\":300,\"balance\":700}";
+            willReturn(new StoredResponse(201, stored)).given(pointRequestGuard).handle(any(), any());
+
+            mockMvc.perform(post(DONATE_PATH).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"amount\":300,\"message\":\"화이팅\"}"))
+                    .andExpect(status().isCreated())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(content().string(stored));
+        }
+
+        @Test
         @DisplayName("should return 201 with donationId, amount and balance when a member donates")
         void returnsCreated() throws Exception {
             given(donationService.donate(MEMBER_ID, 10L, 300, "화이팅")).willReturn(new DonationResponse(900, 300, 700));
 
-            mockMvc.perform(post(DONATE_PATH).contentType(MediaType.APPLICATION_JSON)
+            mockMvc.perform(post(DONATE_PATH).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"amount\":300,\"message\":\"화이팅\"}"))
                     .andExpect(status().isCreated())
                     .andExpect(content().json("{\"donationId\":900,\"amount\":300,\"balance\":700}", JsonCompareMode.STRICT));
@@ -67,7 +93,7 @@ class DonationControllerTest {
             given(donationService.donate(MEMBER_ID, 10L, 300, ""))
                     .willThrow(new BusinessException(ErrorCode.POINT_INSUFFICIENT));
 
-            mockMvc.perform(post(DONATE_PATH).contentType(MediaType.APPLICATION_JSON)
+            mockMvc.perform(post(DONATE_PATH).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"amount\":300,\"message\":\"\"}"))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("POINT_INSUFFICIENT"));

@@ -30,6 +30,13 @@ function renderModal({ balance = 1_000, onClose = () => {} }: { balance?: number
   return queryClient
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+// donate를 부를 때마다 넘긴 키(네 번째 인자)
+function sentKeys(): unknown[] {
+  return donateMock.mock.calls.map((call) => call[3])
+}
+
 function amountInput() {
   return screen.getByLabelText('후원할 포인트') as HTMLInputElement
 }
@@ -59,7 +66,7 @@ describe('DonationModal', () => {
 
     fireEvent.click(donateButton())
 
-    await waitFor(() => expect(donateMock).toHaveBeenCalledWith(7, 300, '화이팅'))
+    await waitFor(() => expect(donateMock).toHaveBeenCalledWith(7, 300, '화이팅', expect.any(String)))
   })
 
   it('should update the cached balance and close the popup when the donation succeeds', async () => {
@@ -134,5 +141,75 @@ describe('DonationModal', () => {
 
     expect(await screen.findByText('-')).not.toBeNull()
     expect(donateButton().disabled).toBe(true)
+  })
+
+  it('should send a new key when the popup is reopened after a successful donation and 후원하기 is clicked again', async () => {
+    donateMock.mockResolvedValue({ donationId: 1, amount: 300, balance: 700 })
+    const onClose = vi.fn()
+    renderModal({ onClose })
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    cleanup()
+
+    renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledTimes(2))
+    const [first, second] = sentKeys()
+    expect([first, second]).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)])
+    expect(second).not.toBe(first)
+  })
+
+  it('should send the same key when 후원하기 is clicked again after a request that got no response', async () => {
+    donateMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    donateMock.mockResolvedValueOnce({ donationId: 1, amount: 300, balance: 700 })
+    renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await waitFor(() => expect(donateButton().disabled).toBe(false))
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledTimes(2))
+    const [first, second] = sentKeys()
+    expect(first).toMatch(UUID)
+    expect(second).toBe(first)
+  })
+
+  it('should send a new key when 후원하기 is clicked again after the server rejects with DONATION_NOT_LIVE', async () => {
+    donateMock.mockRejectedValueOnce(
+      new ApiError(409, { code: 'DONATION_NOT_LIVE', message: '방송 중인 채널에만 후원할 수 있습니다' }),
+    )
+    donateMock.mockResolvedValueOnce({ donationId: 1, amount: 300, balance: 700 })
+    renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await screen.findByText('방송 중인 채널에만 후원할 수 있습니다')
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledTimes(2))
+    const [first, second] = sentKeys()
+    expect([first, second]).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)])
+    expect(second).not.toBe(first)
+  })
+
+  it('should send a new key when the amount is changed after a request that got no response', async () => {
+    donateMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    donateMock.mockResolvedValueOnce({ donationId: 1, amount: 400, balance: 600 })
+    renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await waitFor(() => expect(donateButton().disabled).toBe(false))
+
+    fireEvent.change(amountInput(), { target: { value: '400' } })
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledTimes(2))
+    const [first, second] = sentKeys()
+    expect([first, second]).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)])
+    expect(second).not.toBe(first)
   })
 })

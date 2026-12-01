@@ -16,6 +16,7 @@ import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
 import jakarta.servlet.http.Cookie;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -112,6 +113,7 @@ class PointIntegrationTest {
         return mockMvc.perform(post(CHARGE_PATH)
                 .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
                 .cookie(session)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\":" + amount + "}"));
     }

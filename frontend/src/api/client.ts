@@ -4,11 +4,14 @@
 export class ApiError extends Error {
   readonly status: number
   readonly body: unknown
+  // 응답 헤더(Retry-After를 읽는다, #74). 응답 없이 만든 것이면 null
+  readonly headers: Headers | null
 
-  constructor(status: number, body: unknown) {
+  constructor(status: number, body: unknown, headers?: Headers) {
     super(`API ${status}`)
     this.status = status
     this.body = body
+    this.headers = headers ?? null
   }
 }
 

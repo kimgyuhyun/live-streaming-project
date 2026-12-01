@@ -87,7 +87,17 @@ describe('PointChargeModal', () => {
 
     fireEvent.click(chargeButton())
 
-    await waitFor(() => expect(chargePointsMock).toHaveBeenCalledWith(5_000))
+    await waitFor(() => expect(chargePointsMock).toHaveBeenCalledWith(5_000, expect.any(String)))
+  })
+
+  it('should send a UUID key with the charge when 포인트 충전하기 is clicked', async () => {
+    chargePointsMock.mockResolvedValue({ amount: 1_000, balance: 1_000 })
+    renderModal()
+
+    fireEvent.click(chargeButton())
+
+    await waitFor(() => expect(chargePointsMock).toHaveBeenCalledTimes(1))
+    expect(chargePointsMock.mock.calls[0][1]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   })
 
   it('should pass the new balance to onCharged when the charge succeeds', async () => {

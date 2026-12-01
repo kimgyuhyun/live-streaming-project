@@ -311,3 +311,27 @@ export function donate(channelId: number, amount: number, message: string, key: 
 - `PointController`·`DonationController` 응답 통과 2개: 첫 응답과 재생이 같은 바이트가 되는지 확인한다.
 
 **커버리지:** AC 12개 / 시나리오 57개 / 미커버 0개 / 테스트 아닌 확인 2개(AC 6은 PR 본문, AC 8은 테스트 + PR 본문)
+
+---
+
+## Red 기록
+
+실행 방식: 단위·컨트롤러 테스트는 클래스별로 돌려 실패를 봤다. 컨테이너를 띄우는 `PointRequestIntegrationTest`는 파일을 다 쓴 뒤 파일 단위로 한 번 돌렸다(`PointIntegrationTest`·`DonationIntegrationTest`와 함께). 화면 테스트는 파일 단위로 돌렸다.
+
+결과: 새 시나리오 테스트 57개 중 56개 실패, 1개 통과(아래 선언한 것). 실패 이유는 둘 중 하나다 — stub의 `not implemented`(`UnsupportedOperationException`·`Error: not implemented`), 또는 아직 키를 보지 않는 컨트롤러·팝업에 대한 단언 실패(`AssertionError`). 컴파일·모듈 오류는 없다.
+
+손질한 기존 테스트 중 화면 2개(`DonationModal — should send the channel id, the amount and the message …`, `PointChargeModal — should send the amount 5,000 …`)는 키 인자 단언을 더해 Green 전까지 실패한다. 백엔드 기존 테스트(`PointControllerTest`·`DonationControllerTest`의 기존 4개, `PointIntegrationTest`·`DonationIntegrationTest`)는 키를 붙인 채 통과한다 — 컨트롤러가 아직 헤더를 보지 않는다.
+
+`check-scenarios.mjs 74 origin/main`: 시나리오 57 · 더한 테스트 57 · 불일치 0.
+
+### 기존 구현으로 통과
+- `should process both charges when members A and B charge with the same key string` — `backend/src/main/java/com/livestream/donation/PointController.java:29`
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- `PointController — should send the stored status and JSON body as they are when the guard returns a stored response`, `DonationController` 같은 문장 — 원인: `@BeforeEach`에서 처리를 그대로 부르게 한 목을 `given(guard.handle(any(), any()))`로 다시 스텁하면서, 스텁하는 호출 자체가 앞의 답(null work로 `get()`)을 불러 NPE가 났다(나쁜 실패) / 고친 것: `willReturn(...).given(guard).handle(any(), any())` 꼴로 스텁 / 고친 뒤 실패: `AssertionError`(기대 409·201, 컨트롤러가 아직 가드를 부르지 않아 서비스 목의 null 응답)
+
+### 그 밖
+- 워크트리에 `frontend/node_modules`가 없어 `npm ci`를 돌렸다(lock 파일 그대로, `package.json` 변경 없음).

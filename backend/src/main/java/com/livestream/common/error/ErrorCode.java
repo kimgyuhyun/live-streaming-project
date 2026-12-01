@@ -29,7 +29,13 @@ public enum ErrorCode {
     POINT_INSUFFICIENT(HttpStatus.CONFLICT, "보유 포인트가 부족합니다"),
     DONATION_NOT_LIVE(HttpStatus.CONFLICT, "방송 중인 채널에만 후원할 수 있습니다"),
     // 401·403이 아니라 400. 401이면 화면이 "로그인이 풀렸다"로 읽는다
-    DONATION_OWN_CHANNEL(HttpStatus.BAD_REQUEST, "내 채널에는 후원할 수 없습니다");
+    DONATION_OWN_CHANNEL(HttpStatus.BAD_REQUEST, "내 채널에는 후원할 수 없습니다"),
+    // 충전·후원 POST의 Idempotency-Key가 없거나 UUID가 아니다(#74)
+    POINT_REQUEST_KEY_REQUIRED(HttpStatus.BAD_REQUEST, "잘못된 요청입니다. 다시 시도해 주세요"),
+    // 같은 키의 처음 요청이 아직 처리 중이다. RetryLaterException(Retry-After: 1)으로만 던진다
+    POINT_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT, "처리 중입니다. 잠시 후 다시 시도해 주세요"),
+    // 같은 키로 경로·본문이 다른 요청이 왔다
+    POINT_REQUEST_KEY_REUSED(HttpStatus.UNPROCESSABLE_ENTITY, "이미 처리한 요청과 내용이 다릅니다. 다시 시도해 주세요");
 
     private final HttpStatus status;
     private final String message;

@@ -18,6 +18,7 @@ import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -150,6 +151,7 @@ class DonationIntegrationTest {
         return mockMvc.perform(post("/api/channels/" + channelId + "/donations")
                 .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
                 .cookie(session)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
     }
