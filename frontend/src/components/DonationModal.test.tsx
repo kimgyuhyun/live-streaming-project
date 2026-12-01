@@ -212,4 +212,17 @@ describe('DonationModal', () => {
     expect([first, second]).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)])
     expect(second).not.toBe(first)
   })
+
+  it('should show 잠시 후 다시 시도해 주세요 in the donation popup when the server responds with POINT_RATE_LIMITED', async () => {
+    const message = '잠시 후 다시 시도해 주세요'
+    donateMock.mockRejectedValue(new ApiError(429, { code: 'POINT_RATE_LIMITED', message }))
+    renderModal()
+    await typeAmount('300')
+
+    fireEvent.click(donateButton())
+
+    const alert = await screen.findByRole('alert')
+    const popup = screen.getByRole('dialog', { name: '후원하기' })
+    expect([alert.textContent, popup.contains(alert)]).toEqual([message, true])
+  })
 })

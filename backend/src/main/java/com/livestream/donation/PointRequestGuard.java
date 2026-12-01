@@ -13,12 +13,14 @@ public class PointRequestGuard {
     private final PointRequestClaimer claimer;
     private final PointRequestCompleter completer;
     private final PointRequestFailureRecorder failureRecorder;
+    private final PointRateLimiter rateLimiter;
 
     PointRequestGuard(PointRequestClaimer claimer, PointRequestCompleter completer,
-                      PointRequestFailureRecorder failureRecorder) {
+                      PointRequestFailureRecorder failureRecorder, PointRateLimiter rateLimiter) {
         this.claimer = claimer;
         this.completer = completer;
         this.failureRecorder = failureRecorder;
+        this.rateLimiter = rateLimiter;
     }
 
     // 선점 → (처리권이면) 본 처리 → 업무 오류면 그 실패를 저장해 돌려준다.

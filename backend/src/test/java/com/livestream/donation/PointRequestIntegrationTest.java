@@ -7,14 +7,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.common.error.RetryLaterException;
+import com.livestream.member.LoginMember;
 import com.livestream.member.LoginRequest;
 import com.livestream.member.MemberService;
+import com.livestream.member.Role;
 import com.livestream.member.SignUpRequest;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
@@ -37,11 +40,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,6 +59,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.oracle.OracleContainer;
 
 // 같은 충전·후원 요청 판별(#74, PRD donation D2). 진짜 Oracle·Redis와 보안·세션 필터를 모두 거친다.
 // 테스트 트랜잭션이 없다 — 선점·본 처리·실패 저장이 각자 커밋해야 판별이 재현된다(defect-repro).
@@ -90,6 +103,16 @@ class PointRequestIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    private PointController pointController;
+
+    @Autowired
+    private OracleContainer oracle;
+
+    @Autowired
+    @Qualifier("redisContainer")
+    private GenericContainer<?> redisContainer;
 
     private static String unique() {
         return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
@@ -471,6 +494,250 @@ class PointRequestIntegrationTest {
     }
 
     // 사양 재현 기준 3·4. 서비스 수준에서 스레드로 보낸다(HTTP 서버를 따로 띄우지 않는다 — 컨텍스트가 갈린다)
+    @Nested
+    @DisplayName("PointRequestGuard.handle — point rate limit")
+    class RateLimit {
+
+        private static final long CHARGE_AMOUNT = 1_000;
+        private static final long DONATION_AMOUNT = 100;
+        private static final String RATE_CODE = "POINT_RATE_LIMITED";
+        private static final String RATE_MESSAGE = "잠시 후 다시 시도해 주세요";
+        private static final RedisScript<Long> SEED_WINDOW = RedisScript.of("""
+                local time = redis.call('TIME')
+                local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+                local first = now - tonumber(ARGV[1])
+                redis.call('ZADD', KEYS[1], first, 'first')
+                for i = 2, 30 do
+                    redis.call('ZADD', KEYS[1], first + 50000, 'request-' .. i)
+                end
+                return redis.call('ZCARD', KEYS[1])
+                """, Long.class);
+
+        private String rateKey(long memberId) {
+            return "point:rate:" + memberId;
+        }
+
+        private void seedWindow(long memberId, long oldestAgeMillis) {
+            assertThat(redis.execute(SEED_WINDOW, List.of(rateKey(memberId)), Long.toString(oldestAgeMillis)))
+                    .isEqualTo(30L);
+        }
+
+        private void fillWithChargesAndDonations(Member member, long channelId) throws Exception {
+            for (int i = 0; i < 20; i++) {
+                charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isCreated());
+            }
+            for (int i = 0; i < 10; i++) {
+                donate(member, newKey(), channelId, DONATION_AMOUNT, "").andExpect(status().isCreated());
+            }
+        }
+
+        private ConfigurableApplicationContext secondServer() {
+            return new SpringApplicationBuilder(LiveStreamingApplication.class)
+                    .run("--server.port=0",
+                            "--spring.datasource.url=" + oracle.getJdbcUrl(),
+                            "--spring.datasource.username=" + oracle.getUsername(),
+                            "--spring.datasource.password=" + oracle.getPassword(),
+                            "--spring.data.redis.host=" + redisContainer.getHost(),
+                            "--spring.data.redis.port=" + redisContainer.getMappedPort(6379),
+                            "--spring.data.redis.timeout=2s",
+                            "--app.scheduling.enabled=false",
+                            "--app.operator.email=",
+                            "--app.operator.password=");
+        }
+
+        @Test
+        @DisplayName("should replay the first success when its key is retried after thirty other point requests fill the window")
+        void replaysSuccessAtLimit() throws Exception {
+            Member member = newMember();
+            String key = newKey();
+            var first = charge(member, key, CHARGE_AMOUNT).andExpect(status().isCreated()).andReturn().getResponse();
+            redis.delete(rateKey(member.id()));
+            seedWindow(member.id(), 50_000);
+
+            var replay = charge(member, key, CHARGE_AMOUNT).andReturn().getResponse();
+
+            assertThat(List.of(replay.getStatus(), replay.getContentAsString()))
+                    .containsExactly(first.getStatus(), first.getContentAsString());
+        }
+
+        @Test
+        @DisplayName("should allow another member to charge when one member is rate limited")
+        void grantsOtherMember() throws Exception {
+            Member limited = newMember();
+            Member other = newMember();
+            seedWindow(limited.id(), 50_000);
+            charge(limited, newKey(), CHARGE_AMOUNT).andExpect(status().isTooManyRequests());
+
+            charge(other, newKey(), CHARGE_AMOUNT).andExpect(status().isCreated());
+        }
+
+        @Test
+        @ExtendWith(OutputCaptureExtension.class)
+        @DisplayName("should allow a charge and log a warning when Redis does not respond")
+        void allowsChargeDuringRedisOutage(CapturedOutput logs) {
+            LoginMember member = new LoginMember(signUp(), Role.MEMBER);
+            try (var server = secondServer()) {
+                var chargeController = server.getBean(PointController.class);
+                var docker = DockerClientFactory.instance().client();
+                String container = redisContainer.getContainerId();
+                docker.pauseContainerCmd(container).exec();
+                try {
+                    var response = chargeController.charge(newKey(), new ChargeRequest(CHARGE_AMOUNT), member);
+                    assertThat(response.getStatusCode().value()).isEqualTo(201);
+                } finally {
+                    docker.unpauseContainerCmd(container).exec();
+                }
+            }
+
+            assertThat(balanceOf(member.id(), "HOLD")).isEqualTo(CHARGE_AMOUNT);
+            assertThat(logs.getAll()).containsPattern("WARN[^\r\n]*point rate limiter could not reach Redis");
+        }
+
+        @Test
+        @DisplayName("should reject the thirty-first request with POINT_RATE_LIMITED when twenty charges and ten donations have succeeded")
+        void limitsChargeAfterMixedRequests() throws Exception {
+            Member member = newMember();
+            LiveChannel channel = newLiveChannel();
+            fillWithChargesAndDonations(member, channel.id());
+
+            charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value(RATE_CODE))
+                    .andExpect(jsonPath("$.message").value(RATE_MESSAGE));
+        }
+
+        @Test
+        @DisplayName("should reject the thirty-first donation when twenty charges and ten donations have succeeded")
+        void limitsDonationAfterMixedRequests() throws Exception {
+            Member member = newMember();
+            LiveChannel channel = newLiveChannel();
+            fillWithChargesAndDonations(member, channel.id());
+
+            donate(member, newKey(), channel.id(), DONATION_AMOUNT, "")
+                    .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value(RATE_CODE));
+        }
+
+        @Test
+        @DisplayName("should leave the balance and ledger unchanged when the thirty-first charge is rejected")
+        void leavesLedgerUnchanged() throws Exception {
+            Member member = newMember();
+            for (int i = 0; i < 30; i++) {
+                charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isCreated());
+            }
+
+            charge(member, newKey(), CHARGE_AMOUNT);
+
+            assertThat(List.of(balanceOf(member.id(), "HOLD"), ledgerSumOf(member.id(), "HOLD"),
+                    ledgerLinesOf(member.id(), "CHARGE"))).containsExactly(30_000L, 30_000L, 30L);
+        }
+
+        @Test
+        @DisplayName("should reject a new charge when the oldest of thirty requests is still within sixty seconds")
+        void rejectsWithinWindow() throws Exception {
+            Member member = newMember();
+            seedWindow(member.id(), 57_000);
+
+            charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isTooManyRequests());
+        }
+
+        @Test
+        @DisplayName("should allow a charge at sixty point one seconds when the thirtieth request arrived at fifty seconds")
+        void allowsAfterFirstAgesOut() throws Exception {
+            Member member = newMember();
+            seedWindow(member.id(), 60_100);
+            String key = newKey();
+
+            charge(member, key, CHARGE_AMOUNT).andExpect(status().isCreated());
+
+            var requests = redis.opsForZSet().range(rateKey(member.id()), 0, -1);
+            assertThat(requests).hasSize(30).contains(key).doesNotContain("first");
+        }
+
+        @Test
+        @DisplayName("should replay the first rate-limit response when its key is retried after the window clears")
+        void replaysRateLimitWhenWindowClears() throws Exception {
+            Member member = newMember();
+            seedWindow(member.id(), 50_000);
+            String blockedKey = newKey();
+            var first = charge(member, blockedKey, CHARGE_AMOUNT).andExpect(status().isTooManyRequests())
+                    .andReturn().getResponse();
+            redis.delete(rateKey(member.id()));
+
+            var replay = charge(member, blockedKey, CHARGE_AMOUNT).andReturn().getResponse();
+
+            assertThat(List.of(replay.getStatus(), replay.getContentAsString()))
+                    .containsExactly(first.getStatus(), first.getContentAsString());
+            charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("should count a taken-over request once when its key is still in a full window")
+        void countsTakeoverOnce() throws Exception {
+            Member member = newMember();
+            String key = newKey();
+            seedProcessing(member.id(), key, chargeFingerprint(CHARGE_AMOUNT), -1);
+            seedWindow(member.id(), 50_000);
+            var requests = redis.opsForZSet();
+            Double alreadyCountedAt = requests.score(rateKey(member.id()), "request-30");
+            requests.remove(rateKey(member.id()), "request-30");
+            requests.add(rateKey(member.id()), key, alreadyCountedAt);
+
+            charge(member, key, CHARGE_AMOUNT).andExpect(status().isCreated());
+
+            assertThat(requests.score(rateKey(member.id()), key)).isEqualTo(alreadyCountedAt);
+            charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isTooManyRequests());
+        }
+
+        @Test
+        @DisplayName("should allow exactly thirty of forty concurrent charges from the same member across two servers")
+        void limitsAcrossServers() throws Exception {
+            int attempts = 40;
+            LoginMember member = new LoginMember(signUp(), Role.MEMBER);
+            seedHold(member.id(), CHARGE_AMOUNT);
+            CountDownLatch ready = new CountDownLatch(attempts);
+            CountDownLatch start = new CountDownLatch(1);
+
+            var results = new ArrayList<Integer>();
+            try (var server = secondServer(); var pool = Executors.newFixedThreadPool(attempts)) {
+                PointController secondController = server.getBean(PointController.class);
+                var calls = new ArrayList<Future<Integer>>();
+                for (int i = 0; i < attempts; i++) {
+                    PointController target = i % 2 == 0 ? pointController : secondController;
+                    calls.add(pool.submit(() -> {
+                        String key = newKey();
+                        ready.countDown();
+                        assertThat(start.await(5, TimeUnit.SECONDS)).isTrue();
+                        var response = target.charge(key, new ChargeRequest(CHARGE_AMOUNT), member);
+                        return response.getStatusCode().value();
+                    }));
+                }
+                boolean allReady = ready.await(5, TimeUnit.SECONDS);
+                start.countDown();
+                assertThat(allReady).isTrue();
+                for (var call : calls) {
+                    results.add(call.get(30, TimeUnit.SECONDS));
+                }
+            }
+
+            long accepted = results.stream().filter(status -> status == 201).count();
+            long rejected = results.stream().filter(status -> status == 429).count();
+            long balance = balanceOf(member.id(), "HOLD");
+            long chargeLines = ledgerLinesOf(member.id(), "CHARGE") - 1;
+            System.out.printf("RATE_RACE attempts=%d accepted=%d rejected=%d chargeLines=%d balance=%d%n",
+                    attempts, accepted, rejected, chargeLines, balance);
+            assertThat(List.of(accepted, rejected, chargeLines, balance)).containsExactly(30L, 10L, 30L, 31_000L);
+        }
+
+        @Test
+        @DisplayName("should set a seventy-second expiry when it records a new request")
+        void expiresInactiveWindow() throws Exception {
+            Member member = newMember();
+
+            charge(member, newKey(), CHARGE_AMOUNT).andExpect(status().isCreated());
+
+            assertThat(redis.getExpire(rateKey(member.id()), TimeUnit.MILLISECONDS)).isBetween(69_000L, 70_000L);
+        }
+    }
+
     @Nested
     @DisplayName("PointRequestRace")
     class Race {

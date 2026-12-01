@@ -58,3 +58,20 @@
 TTL(키의 자동 삭제까지 남은 시간)은 Redis에서 확인한다.
 
 **커버리지:** AC 8개 / 시나리오 13개 / 미커버 0개 / 테스트 아닌 확인 1개
+
+## Red 기록
+
+Oracle·Redis를 쓰는 백엔드 통합 테스트 12개를 한 번에 실행했다. 11개가 의도대로 실패했다. 한도 초과에는 429 대신 201이 왔고, 31번째 충전으로 원장과 보유가 늘었다. 시간 범위 청소와 TTL 적용, Redis 응답 지연 경고도 없었다. 제한을 붙이기 전에는 두 앱에서 보낸 40건 모두 승인됐다. 별도의 비원자적 제한을 적용한 측정값은 `## 방어 전 재현`에 남긴다.
+
+### 기존 구현으로 통과
+
+- `should replay the first success when its key is retried after thirty other point requests fill the window` — `backend/src/main/java/com/livestream/donation/PointRequestGuard.java:25`
+- `should show 잠시 후 다시 시도해 주세요 in the donation popup when the server responds with POINT_RATE_LIMITED` — `frontend/src/components/DonationModal.tsx:177`
+
+### 선언했지만 실패
+
+없음
+
+### Red에서 고친 테스트
+
+없음

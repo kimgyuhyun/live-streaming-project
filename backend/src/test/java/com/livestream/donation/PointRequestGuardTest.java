@@ -39,7 +39,8 @@ class PointRequestGuardTest {
         }
     };
 
-    private final PointRequestGuard guard = new PointRequestGuard(claimer, completer, failureRecorder);
+    private final PointRequestGuard guard =
+            new PointRequestGuard(claimer, completer, failureRecorder, mock(PointRateLimiter.class));
 
     private Supplier<Object> countingWork(Object result) {
         return () -> {
