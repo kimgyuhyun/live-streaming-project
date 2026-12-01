@@ -107,21 +107,21 @@ class DonationPerfSqlTest {
 
 ### 정상
 
-- [ ] [정상] `donation-verify.sql` — should count zero mismatched accounts when every balance equals its ledger sum
-- [ ] [정상] `donation-verify.sql` — should report how many accounts it checked
-- [ ] [정상] `donation-reset.sql` — should leave no donations, ledger lines, point requests or point accounts
-- [ ] [정상] `donation-reset.sql` — should keep members, channels and broadcasts
+- [x] [정상] `donation-verify.sql` — should count zero mismatched accounts when every balance equals its ledger sum
+- [x] [정상] `donation-verify.sql` — should report how many accounts it checked
+- [x] [정상] `donation-reset.sql` — should leave no donations, ledger lines, point requests or point accounts
+- [x] [정상] `donation-reset.sql` — should keep members, channels and broadcasts
 
 ### 경계
 
-- [ ] [경계] `donation-verify.sql` — should count a balance that is off by one point from its ledger sum as mismatched
-- [ ] [경계] `donation-verify.sql` — should count an account with a nonzero balance and no ledger lines as mismatched
-- [ ] [경계] `donation-verify.sql` — should not count an account with a zero balance and no ledger lines
+- [x] [경계] `donation-verify.sql` — should count a balance that is off by one point from its ledger sum as mismatched
+- [x] [경계] `donation-verify.sql` — should count an account with a nonzero balance and no ledger lines as mismatched
+- [x] [경계] `donation-verify.sql` — should not count an account with a zero balance and no ledger lines
 
 ### 예외
 
-- [ ] [예외] `donation-verify.sql` — should count a hold account whose balance differs from its ledger sum
-- [ ] [예외] `donation-verify.sql` — should count an earned account whose balance differs from its ledger sum
+- [x] [예외] `donation-verify.sql` — should count a hold account whose balance differs from its ledger sum
+- [x] [예외] `donation-verify.sql` — should count an earned account whose balance differs from its ledger sum
 
 ---
 
@@ -160,3 +160,90 @@ class DonationPerfSqlTest {
 
 ### Red에서 고친 테스트
 없음
+
+---
+
+## Green 기록
+
+- `perf/donation-verify.sql`·`perf/donation-reset.sql` 구현 → `DonationPerfSqlTest` 9개 통과. 회귀: 백엔드 `./gradlew test` BUILD SUCCESSFUL, 프론트 `npm test` 36파일 265개 통과(worktree에 node_modules가 없어 `npm ci` 뒤). 커버리지 명령은 설정에 없다(`coverage` 비어 있음).
+- 측정 도구: `perf/compose.donation.yml`, `perf/donation-common.js`, `perf/donation-prepare.js`, `perf/donation-load.js`, `perf/donation-repro.js`, `perf/donation-repro-check.sql`, `perf/donation-sql.sh`, `perf/donation-run.sh`, `perf/sample-locks.sh`, `perf/sample-stats.sh`(세 번째 인자 추가), `.env.example`(`PERF_PASSWORD`).
+- 측정 도구를 고친 것(측정 조건·합격 기준은 그대로):
+  1. **k6 쿠키 통.** 첫 스모크에서 충전이 500(`creationTime key must not be null`)으로 멈췄다. k6는 VU마다 쿠키 통을 두고 받은 `Set-Cookie`를 다음 요청에 자동으로 싣는다. 한 VU가 2,000명을 차례로 로그인하니 앞 회원의 세션 쿠키가 다음 로그인에 실려 그 세션의 ID가 바뀌었다(`AuthController`의 `changeSessionId`). 같은 쿠키가 실린 로그인이 동시에 여럿 가면 세션 해시가 반쪽이 된다. 요청마다 빈 쿠키 통을 주고 세션은 `Cookie` 헤더로만 싣게 고쳤다(`params()`).
+  2. **nginx 별칭.** k6가 `nginx`로 붙으면 기본 망 주소가 잡혀 nginx가 `X-Forwarded-For`를 믿지 않는다. perf-edge 망에만 있는 별칭 `nginx-edge`로 붙는다.
+  3. **잠금 표본 간격.** `docker exec … sqlplus`가 한 번에 약 9초 걸려 1초 표본이 10초가 됐다. sqlplus 하나를 열어 두고 질의를 흘려 보내게 고쳤다(실측 약 1초 간격, 3분에 167~172개).
+  4. **재현 대기.** `sleep(61)`만 두었을 때 재현 1이 3회 모두 성공 20·부족 9·횟수 제한 71로 기대(20·10·70)와 1건 어긋났다. Redis의 `point:rate:{repro1}`를 0.5초마다 떠 보니 준비 충전과 후원 100건의 간격이 59.4초라 충전 1건이 창에 남아 처리 대상이 29건이었다. 마지막 준비 충전에서 65초를 시계로 재게 고치고 3회 다시 쟀다. 앞 결과는 `docs/perf/issue-81/repro-wait61-*`에 그대로 둔다(방어가 아니라 측정 준비의 문제 — 차감·상한·같은 요청 판정은 그때도 기대대로였다).
+  5. Git Bash가 `/nolog`·`/perf` 같은 컨테이너 경로를 윈도 경로로 바꿔 `MSYS_NO_PATHCONV=1`을 넣었다.
+  6. k6 요약(`summary.json`)에 setup이 돌려준 세션 쿠키 2,000개(`setup_data`)가 들어갔다. 결과 파일을 커밋하므로 `handleSummary`에서 지우고, 이미 쓴 파일에서도 지웠다(측정 전용 스택의 세션이고 스택을 내리면 쓸 데가 없다).
+
+## 측정 환경
+
+| 항목 | 값 |
+| --- | --- |
+| 대상 커밋 | `66604dc`(앱 코드는 `origin/main` `3befb6b`와 같다 — 이 이슈는 앱 코드를 바꾸지 않는다). 측정 스크립트는 같은 이슈의 feat 커밋 |
+| 구성 | 별도 compose 프로젝트 `live-streaming-perf`(`perf/compose.donation.yml`). api 2대(각 `cpus: 1.0`·512MB, Hikari 풀 기본 10, Tomcat 스레드 기본 200), Oracle `gvenzl/oracle-free:23.26.4-slim-faststart`(`cpus: 1.0`·2GB), Redis `redis:8.8.4-alpine`, nginx(`nginx:1.30.7-alpine` 기반, `cpus: 0.25`), MediaMTX + 데모 송출(채널 3) |
+| 도구 | k6 `grafana/k6:2.1.0`(`sha256:65c920dc067d…`), 같은 호스트의 컨테이너. edge 대역에서 nginx로(부하), api-1·api-2 직접(재현) |
+| 호스트 | 12코어, Docker 메모리 12.5GB. 측정 중 사용자 스택 `live-streaming`과 ott-* 컨테이너가 켜져 있었다(유휴). Codex #75 작업은 끝난 뒤 |
+| 데이터 | 회원 2,003명(부하 2,000 + 재현 3) + 데모 스트리머·운영자, 채널 1, 방송 1. 측정마다 포인트 표·횟수 제한 키를 비우고 시작 |
+| 원시 결과 | `docs/perf/issue-81/{smoke, repro-r1..3, repro-wait61-*, target-100-r1..3, target-500-r1..3, steps, steps-down}/` — `summary.json`(k6), `k6.log`, `stats.csv`(약 2초 `docker stats`), `locks.csv`(약 1초 `v$session`), `lock-event.csv`(앞뒤 `v$system_event`), `verify.txt`, `meta.txt` |
+
+자원 지표는 `setup done` 시각(k6.log) 뒤 워밍업 30초를 빼고 측정 구간만 평균했다. CPU는 코어 하나 = 100%. 잠금 대기 수는 `enq: TX - row lock contention`으로 기다리는 세션 수(활성 세션 중), 누적 대기는 그 회차의 `v$system_event` 증가분(setup·워밍업 포함).
+
+## 서버 2개 재현
+
+사양 재현 기준 1·2·3을 api-1·api-2에 절반씩(요청 순번 짝·홀) 직접, `http.batch` 100건 동시. 3회 모두 k6 thresholds 통과(`k6 exit 0`), 회차마다 어긋난 계정 0.
+
+| # | 상황 | 단위 재현(한 JVM, 방어 뒤) | 서버 2개(k6, 3회) |
+| --- | --- | --- | --- |
+| 1 | 한 회원 100포인트 후원 100건 동시 | #73: 보유 5,000 → 성공 50, 부족 50, 보유 0(횟수 제한 없이) | **B안** 보유 2,000 → 3회 모두 성공 20, `POINT_INSUFFICIENT` 10, `POINT_RATE_LIMITED` 70, 보유 0, 원장 후원 20줄, 원장 합 = 보유 |
+| 2 | 보유 990,000에서 10,000 충전 10건 동시 | #72: 성공 1, `POINT_BALANCE_LIMIT` 9, 보유 1,000,000 | 3회 모두 성공 1, `POINT_BALANCE_LIMIT` 9, 보유 1,000,000, 원장 충전 11줄, 원장 합 = 보유 |
+| 3 | 같은 키 후원 100건 동시(보유 5,000) | #74: 원장 1줄, 나머지 처리 중 또는 첫 결과 재생 | 3회 모두 원장 후원 1줄, 201의 `donationId` 1종, 나머지 `POINT_REQUEST_IN_PROGRESS`(201 39·53·56 / 409 61·47·44), 그 밖 0, 보유 4,900 |
+
+## 후원 부하 측정
+
+한 채널(3)에 회원 2,000명, 1건 100포인트, 차례로 돌림, 횟수 제한 켬, 워밍업 50/s 30초 뒤 3분. 합격 기준: p95 ≤ 300ms, 부족 외 실패 0, 어긋난 계정 0.
+
+| 조합 | 회차 | 처리량(/s) | p50 | p95 | p99 | max | 응답 | 부족 외 실패 | 못 보낸 요청(dropped) | 어긋난 계정 | api-1 / api-2 | Oracle | nginx | k6 | 잠금 대기 세션(평균/최대, 활성 평균) | `enq: TX` 누적(건 / 초) | 판정 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100/s | 1 | 100.0 | 14.4 | 51.6 | 141.1 | 659.8 | 201 18,001 | 0 | 0 | 0 / 2,001 | 24 / 25% | 38% | 3% | 10% | 0.1 / 14, 2.1 | 4,570 / 25.5 | ✅ |
+| 100/s | 2 | 100.0 | 14.1 | 43.7 | 133.1 | 394.2 | 201 18,001 | 0 | 0 | 0 / 2,001 | 24 / 24% | 37% | 3% | 10% | 0.0 / 5, 1.9 | 3,818 / 13.4 | ✅ |
+| 100/s | 3 | 100.0 | 15.1 | 117.0 | 436.1 | 1,649.9 | 201 18,001 | 0 | 0 | 0 / 2,001 | 24 / 24% | 41% | 3% | 10% | 0.4 / 17, 2.9 | 12,441 / 62.4 | ✅ |
+| **100/s 중앙값** | | 100.0 | 14.4 | **51.6** | 141.1 | | | 0 | 0 | 0 | | | | | | | **합격** |
+| 500/s | 1 | 151.8 | 6,432 | 8,518 | 10,089 | 13,534 | 201 27,319 | 0 | 62,682 | 0 / 2,001 | 49 / 50% | 100% | 5% | 19% | 15.0 / 18, 19.3 | 409,735 / 2,779 | ❌ |
+| 500/s | 2 | 146.9 | 6,654 | 8,594 | 9,193 | 12,007 | 201 26,438 | 0 | 63,563 | 0 / 2,001 | 44 / 45% | 91% | 4% | 19% | 13.0 / 19, 19.5 | 365,166 / 2,360 | ❌ |
+| 500/s | 3 | 157.8 | 6,244 | 8,020 | 9,205 | 12,458 | 201 28,413 | 0 | 61,587 | 0 / 2,001 | 48 / 49% | 99% | 5% | 22% | 14.4 / 18, 19.2 | 427,254 / 2,703 | ❌ |
+| **500/s 중앙값** | | 151.8 | 6,432 | **8,518** | 9,205 | | | 0 | 약 6.3만 | 0 | | | | | | | **불합격** |
+
+(지연은 ms. 응답 종류는 `donation_responses{outcome}` — 3분 동안 201 말고는 없었다. 500/s에서 k6는 VU 1,000개가 모두 응답을 기다려 목표의 약 30%만 보냈다.)
+
+스모크(같은 조건 100/s, 스택을 띄운 직후 첫 측정, 판정에 쓰지 않음): p95 1,032ms, dropped 261, 잠금 대기 평균 1.8. 워밍업 30초로는 막 뜬 JVM·Oracle을 데우기에 모자랐다 — 이후 회차는 앞 회차가 데운 상태다.
+
+## 인기 채널 한계
+
+같은 조건(회원 2,000명, 횟수 제한 켬, 회원 차례로)에서 단계당 60초. 판정하지 않고 기록한다.
+
+| 초당 목표 | 처리량(/s) | p50 | p95 | p99 | max | dropped | api-1 / api-2 | Oracle | 잠금 대기 세션(평균/최대, 활성) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 100 (target 3회 중앙값) | 100.0 | 14.4 | 51.6 | 141.1 | — | 0 | 24 / 25% | 38% | 0.1 / 14, 2.1 |
+| 120 | 120.0 | 11.0 | 27.4 | 131.1 | 190.8 | 0 | 31 / 31% | 51% | 0.4 / 16, 2.0 |
+| 140 | 140.0 | 11.4 | **138.2** | 342.5 | 656.0 | 0 | 35 / 35% | 59% | 1.9 / 19, 3.9 |
+| 160 | 115.6 | 2,472 | **3,993** | 4,604 | 6,560 | 2,665 | 33 / 34% | 99% | 14.9 / 19, 18.9 |
+| 180 | 175.3 | 1,388 | 2,072 | 2,605 | 3,743 | 283 | 45 / 47% | 95% | 14.5 / 18, 18.8 |
+| 200 | 170.9 | 2,203 | **4,163** | 4,577 | 6,015 | 1,744 | 44 / 50% | 100% | 16.9 / 19, 19.3 |
+| 300 | 179.1 | 2,274 | 6,107 | 6,523 | 7,896 | 7,257 | 45 / 47% | 95% | 15.1 / 19, 19.3 |
+| 400 | 178.8 | 4,159 | 6,702 | 7,374 | 8,986 | 13,273 | 44 / 44% | 91% | 13.6 / 18, 19.0 |
+| 500 | 177.3 | 5,964 | 7,216 | 7,608 | 9,536 | 19,364 | 47 / 49% | 99% | 17.0 / 19, 19.5 |
+| 600 | 183.4 | 6,509 | 8,693 | 9,494 | 10,622 | 24,998 | 45 / 48% | 100% | 17.2 / 19, 19.6 |
+| 700 | 186.8 | 7,511 | 9,971 | 12,075 | 13,133 | 30,794 | 47 / 49% | 101% | 16.7 / 18, 19.6 |
+| 800 | 169.4 | 9,711 | 14,085 | 16,585 | 18,180 | 37,838 | 46 / 48% | 98% | 15.1 / 19, 19.5 |
+| 900 | 173.5 | 10,203 | 15,914 | 18,413 | 19,885 | 43,592 | 47 / 45% | 93% | 13.9 / 19, 18.5 |
+
+(500~900은 `steps`, 200~400은 결정 5대로 내려가 잰 `steps-down`, 120~180은 사용자 승인으로 더 좁혀 잰 `steps-fine`(`enq: TX` 누적 272,902건 / 1,826초). 모든 단계 응답은 201뿐, 어긋난 계정 0.)
+
+**포화 지점:** 처리량이 초당 약 150~185건에서 더 늘지 않고 지연만 늘어난다. **인기 채널 한계(p95 300ms를 넘는 지점)는 초당 140(p95 138ms, 잠금 대기 평균 1.9세션)과 160(p95 3.99초, 처리량 115.6/s, Oracle CPU 99%, 잠금 대기 14.9세션) 사이**다. 140에서 160으로 넘어가며 잠금 대기가 연결 풀(20)을 거의 다 채우고 지연이 수십 배로 뛴다. 180의 처리량이 160보다 높은 것은 160 단계에서 쌓인 줄이 풀린 몫이 섞였기 때문으로 추정한다(단계 사이에 쉬지 않는다. 확인하지 않았다).
+
+## 원인과 다음 조치
+
+- **병목: 인기 채널 `EARN` 행 하나의 잠금 + Oracle CPU 한도.** 포화 구간에서 Oracle CPU가 한도(`cpus: 1.0`)에 붙고(91~101%), api 두 대는 약 45~50%로 여유가 있다. 활성 세션 약 19개(= api 2대 × Hikari 10) 가운데 평균 13~17개가 `enq: TX - row lock contention`으로 기다린다. 모든 후원이 스트리머의 `EARN` 행 하나를 잠그므로 처리량이 "그 행을 잡고 커밋까지 걸리는 시간"으로 묶이고(초당 약 180건 = 한 건 약 5.5ms), 줄이 연결 풀을 다 차지해 나머지 요청은 연결을 기다린다. load-test 판정 표의 "DB CPU 높고 앱 CPU 낮음" + "락 대기"에 해당한다.
+- 초당 100에서는 잠금 대기가 거의 없다(평균 0~0.4세션). 사양 기준 중 **100은 합격, 500은 불합격**이다.
+- **다음 조치(PRD D4 다시 여는 조건 "측정에서 사양 기준을 넘으면 B"):** 대비책 B — `EARN`을 슬롯 16개로 나누고 후원마다 무작위 슬롯 하나에 더한다(적립 포인트 = 슬롯 합, 원장·요청 기록·API는 그대로) — 이슈를 열었다: **#97**. 같은 조건(Oracle CPU 1코어 포함)으로 다시 재서 이 표와 비교한다(한 번에 한 가지만: 풀·스레드·Oracle CPU는 그대로 둔다).
+- 참고로 함께 볼 것(이번에 바꾸지 않는다): Hikari 풀 10·Tomcat 200 기본값과 연결 획득 대기 상한(ARCHITECTURE 12절 — 정해 둔 적이 없다), 로컬 Oracle `cpus: 1.0`. 배포 서버(2코어)에서 다시 잰다(PRD D4 Consequences).

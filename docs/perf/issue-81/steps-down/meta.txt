@@ -1,0 +1,6 @@
+commit 66604dcf0ec80027f4cec4adee15a7e2966c26f3
+started 2026-12-01T16:39:41Z
+script donation-load.js -e MODE=steps -e STEPS=200,300,400
+channel 3
+ended 2026-12-01T16:45:18Z
+k6 exit 0

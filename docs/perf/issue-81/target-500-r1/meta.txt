@@ -1,0 +1,6 @@
+commit 66604dcf0ec80027f4cec4adee15a7e2966c26f3
+started 2026-12-01T16:15:06Z
+script donation-load.js -e MODE=target -e RATE=500
+channel 3
+ended 2026-12-01T16:20:40Z
+k6 exit 99
