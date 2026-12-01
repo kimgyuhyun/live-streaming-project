@@ -48,6 +48,14 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
 - **커밋:** `type: 설명` (type은 `feat`·`fix`·`test`·`refactor`·`docs`·`chore`). 이슈 PR에서는 `docs:` → `test:` → `feat:` → `refactor:` 순서로 TDD 단계가 남는다. 본문에 `closes #N`.
 - **머지:** 이슈 PR은 merge commit(`--no-ff`). squash·rebase로 머지하지 않는다 — 단계별 커밋이 사라진다.
 
+### 절차 스킬
+
+하네스의 작업 agent(`harness:issue-worker`)에는 Skill 도구가 없어서 절차 스킬이 저절로 열리지 않는다. 해당 작업을 시작하기 전에 아래 파일을 읽고 따른다.
+
+| 이런 작업이면 | 이 파일을 읽고 따른다 |
+| --- | --- |
+| 부하 측정(AC 확인 방법이 `측정 기록`인 k6 측정) | C:\dev-standards\skills\load-test\SKILL.md |
+
 ## 명령
 
 | 무엇 | 명령 |
