@@ -14,13 +14,22 @@ export interface ChatMessage {
   message?: string
 }
 
+export interface ChatDonationMessage {
+  type: 'DONATION'
+  nickname: string
+  amount: number
+  text?: string
+  badge: null
+  sentAt?: number
+}
+
 export function useChat(channelId: number): {
-  messages: ChatMessage[]
+  messages: (ChatMessage | ChatDonationMessage)[]
   send(text: string): void
   loginRequired: boolean
   reconnecting: boolean
 } {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [messages, setMessages] = useState<(ChatMessage | ChatDonationMessage)[]>([])
   const [loginRequired, setLoginRequired] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const socketRef = useRef<WebSocket | null>(null)
@@ -52,26 +61,32 @@ export function useChat(channelId: number): {
       socket.addEventListener('message', (event) => {
         if (socketRef.current !== socket) return
         try {
-          const received = JSON.parse(event.data as string) as ChatMessage
-          if (received.type !== 'CHAT' && received.type !== 'ERROR') return
-          if (received.type === 'ERROR' && received.code === 'LOGIN_REQUIRED') {
-            setLoginRequired(true)
+          const received = JSON.parse(event.data as string) as ChatMessage | ChatDonationMessage
+          let message: ChatMessage | ChatDonationMessage
+          if (received.type === 'CHAT') {
+            message = {
+              type: 'CHAT',
+              nickname: received.nickname,
+              text: received.text,
+              badge: received.badge === 'STREAMER' || received.badge === 'BOT' ? received.badge : null,
+              sentAt: received.sentAt,
+            }
+          } else if (received.type === 'DONATION') {
+            if (typeof received.nickname !== 'string' || !Number.isSafeInteger(received.amount)) return
+            message = {
+              type: 'DONATION',
+              nickname: received.nickname,
+              amount: received.amount,
+              text: typeof received.text === 'string' ? received.text : undefined,
+              badge: null,
+              sentAt: received.sentAt,
+            }
+          } else if (received.type === 'ERROR') {
+            if (received.code === 'LOGIN_REQUIRED') setLoginRequired(true)
+            message = { type: 'ERROR', code: received.code, message: received.message, badge: null }
+          } else {
+            return
           }
-
-          const message: ChatMessage = received.type === 'CHAT'
-            ? {
-                type: 'CHAT',
-                nickname: received.nickname,
-                text: received.text,
-                badge: received.badge === 'STREAMER' || received.badge === 'BOT' ? received.badge : null,
-                sentAt: received.sentAt,
-              }
-            : {
-                type: 'ERROR',
-                code: received.code,
-                message: received.message,
-                badge: null,
-              }
           setMessages((current) => [...current, message].slice(-200))
         } catch {
           // Ignore malformed server frames.

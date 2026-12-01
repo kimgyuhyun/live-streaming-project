@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/75
 > PRD: `docs/result/prd/donation.md`
-> 상태: 시나리오 승인
+> 상태: Green 완료
 
 ## 시그니처
 
@@ -16,21 +16,21 @@
 
 ### 정상
 
-- [ ] [정상] `donate` — should deliver the committed donation payload on both chat servers only for its channel
-- [ ] [정상] `ChatPanel` — should distinguish a formatted donation with a message from ordinary chat
-- [ ] [정상] `StudioChat` — should show a viewer donation in the studio chat list
+- [x] [정상] `donate` — should deliver the committed donation payload on both chat servers only for its channel
+- [x] [정상] `ChatPanel` — should distinguish a formatted donation with a message from ordinary chat
+- [x] [정상] `StudioChat` — should show a viewer donation in the studio chat list
 
 ### 경계
 
-- [ ] [경계] `donate` — should publish exactly once when the successful donation key is replayed
-- [ ] [경계] `donate` — should notify without changing the chat rate records when five messages fill the window
-- [ ] [경계] `ChatPanel` — should omit the message line when a donation has empty text
+- [x] [경계] `donate` — should publish exactly once when the successful donation key is replayed
+- [x] [경계] `donate` — should notify without changing the chat rate records when five messages fill the window
+- [x] [경계] `ChatPanel` — should omit the message line when a donation has empty text
 
 ### 예외
 
-- [ ] [예외] `donate` — should send no donation frame on either server when points are insufficient
-- [ ] [예외] `donate` — should send no donation frame before or after a rollback following the ledger writes
-- [ ] [예외] `donate` — should keep the created response and committed rows and warn when Redis publishing fails
+- [x] [예외] `donate` — should send no donation frame on either server when points are insufficient
+- [x] [예외] `donate` — should send no donation frame before or after a rollback following the ledger writes
+- [x] [예외] `donate` — should keep the created response and committed rows and warn when Redis publishing fails
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -56,7 +56,7 @@ AC 8개 / 시나리오 9개 / 미커버 0개 / 테스트 아닌 확인 0개. #65
 
 ## Red 기록
 
-- 후원 통합 테스트 6개 중 4개가 기대대로 실패했다. 두 서버 수신·재생·도배 제한 시나리오는 `WebSocket message`가 없었고, Redis 실패 시나리오는 `WARN`이 없었다.
+- 백엔드 전체 796개 중 #75 통합 테스트 4개만 기대대로 실패했다. 두 서버 수신·재생·도배 제한 시나리오는 `WebSocket message`가 없었고, Redis 실패 시나리오는 `WARN`이 없었다.
 - 프런트 전체 268개 중 3개가 후원 행 제목을 찾지 못해 기대대로 실패했다. 기존 265개는 통과했다.
 - 새 진입점의 서명이 필요한 테스트가 없어 stub을 만들지 않았다. 백엔드는 컨테이너 시작 시간을 줄이기 위해 통합 테스트 묶음을 한 번에 실행했다.
 

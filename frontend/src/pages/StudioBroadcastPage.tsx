@@ -6,6 +6,7 @@ import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import chatStyles from '../components/ChatPanel.module.css'
+import ChatDonation from '../components/ChatDonation.tsx'
 import HelpTip from '../components/HelpTip.tsx'
 import {
   BotIcon,
@@ -374,6 +375,8 @@ function StudioChat({ channelId, settings }: { channelId: number; settings: Chat
             {item.nickname && <ChatAuthor nickname={item.nickname} badge={item.badge} />}
             <span>{item.text}</span>
           </p>
+        ) : item.type === 'DONATION' ? (
+          <ChatDonation {...item} key={`${item.sentAt}-${index}`} />
         ) : (
           <p className={chatStyles.notice} role="status" key={`error-${index}`}>{item.message}</p>
         ))}

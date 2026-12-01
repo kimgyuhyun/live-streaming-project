@@ -2,6 +2,7 @@ package com.livestream.donation;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.common.text.MessageText;
@@ -10,6 +11,8 @@ import com.livestream.member.MemberMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 // 방송 중인 채널에 후원(#73, PRD donation D1·D3)
 @Service
@@ -25,13 +28,15 @@ public class DonationService {
     private final DonationMapper donationMapper;
     private final ChannelMapper channelMapper;
     private final MemberMapper memberMapper;
+    private final ChatService chatService;
 
     public DonationService(PointMapper pointMapper, DonationMapper donationMapper, ChannelMapper channelMapper,
-                           MemberMapper memberMapper) {
+                           MemberMapper memberMapper, ChatService chatService) {
         this.pointMapper = pointMapper;
         this.donationMapper = donationMapper;
         this.channelMapper = channelMapper;
         this.memberMapper = memberMapper;
+        this.chatService = chatService;
     }
 
     // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 후원자 HOLD 차감 → 스트리머 EARN 더하기
@@ -67,6 +72,12 @@ public class DonationService {
         String nickname = memberMapper.findById(memberId).map(Member::getNickname).orElseThrow();
         Donation donation = new Donation(transferId, memberId, channelId, broadcastId, amount, text, nickname);
         donationMapper.insert(donation);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                chatService.publishDonation(channelId, nickname, amount, text);
+            }
+        });
         return new DonationResponse(donation.getId(), amount, hold.getBalance());
     }
 
