@@ -39,22 +39,22 @@ void handleTextMessage(WebSocketSession session, TextMessage message);
 
 ### 정상
 
-- [ ] [정상] `ChatService.send` — should deliver another member's message when one member has reached the rate limit
-- [ ] [정상] `ChatPanel` — should show the rate limit message in the sending connection's chat list and keep the input enabled
+- [x] [정상] `ChatService.send` — should deliver another member's message when one member has reached the rate limit
+- [x] [정상] `ChatPanel` — should show the rate limit message in the sending connection's chat list and keep the input enabled
 
 ### 경계
 
-- [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should deliver the first five messages sent within four seconds
-- [ ] [경계] `ChatService.send` — should deliver at 5.1 seconds when the first message is at zero and the fifth is at four seconds
-- [ ] [경계] `ChatService.send` — should reject at 5.1 seconds when five messages were sent between 4.0 and 4.9 seconds
-- [ ] [경계] `ChatWebSocketHandler.handleTextMessage` — should deliver exactly five of ten concurrent messages from the same member across two servers
-- [ ] [경계] `ChatService.send` — should set a ten-second expiry for the member's rate key after an accepted send
+- [x] [경계] `ChatWebSocketHandler.handleTextMessage` — should deliver the first five messages sent within four seconds
+- [x] [경계] `ChatService.send` — should deliver at 5.1 seconds when the first message is at zero and the fifth is at four seconds
+- [x] [경계] `ChatService.send` — should reject at 5.1 seconds when five messages were sent between 4.0 and 4.9 seconds
+- [x] [경계] `ChatWebSocketHandler.handleTextMessage` — should deliver exactly five of ten concurrent messages from the same member across two servers
+- [x] [경계] `ChatService.send` — should set a ten-second expiry for the member's rate key after an accepted send
 
 ### 예외
 
-- [ ] [예외] `ChatWebSocketHandler.handleTextMessage` — should send RATE_LIMITED only to the sending connection and not deliver the sixth message within five seconds
-- [ ] [예외] `ChatService.send` — should reject the sixth message after the same member sends three in one channel and two in another
-- [ ] [예외] `ChatService.send` — should leave the accepted message count unchanged when a send is rate limited
+- [x] [예외] `ChatWebSocketHandler.handleTextMessage` — should send RATE_LIMITED only to the sending connection and not deliver the sixth message within five seconds
+- [x] [예외] `ChatService.send` — should reject the sixth message after the same member sends three in one channel and two in another
+- [x] [예외] `ChatService.send` — should leave the accepted message count unchanged when a send is rate limited
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -99,3 +99,10 @@ void handleTextMessage(WebSocketSession session, TextMessage message);
 ### Red에서 고친 테스트
 
 없음
+
+## Green 기록
+
+- `ZREMRANGEBYSCORE`의 상한을 `(현재 Redis 시각 − 5,000ms)`로 지정했다. 상한을 포함하지 않으므로 5,000ms 전 기록은 유지되고 5,001ms 이상 지난 기록은 제거된다. 5.1초 시나리오 두 개는 Redis 시각을 기준으로 만든 기록으로 확인한다.
+- 두 서버를 나타내는 독립 Spring 애플리케이션 컨텍스트가 같은 Redis를 사용한다. 각 컨텍스트에서 제한이 활성화됐음을 먼저 확인했다. 같은 회원의 열 개 연결에서 동시에 보낸 결과, `CHAT` 5개가 전달됐고 나머지 5개에 대해 각각 발신 연결만 `RATE_LIMITED`를 받았다.
+- 프런트엔드 226개가 통과했고, 하네스 대조는 시나리오와 테스트 이름 10개가 일치했다. 하네스 커버리지 명령은 설정되어 있지 않다.
+- 지정된 JDK와 Docker로 실행한 백엔드 전체 673개 중 672개가 통과했다. #66 시나리오는 모두 통과했다. 유일한 실패는 Red 전체 실행에서도 실패한 `NginxChannelCacheTest`의 만료 케이스였다. Spring 호출 2회를 기대했고 실제로는 1회였다. 해당 테스트와 Nginx 설정의 `main` 대비 차이는 없다.
