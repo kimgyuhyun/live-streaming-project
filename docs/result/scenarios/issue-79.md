@@ -17,15 +17,15 @@ PRD D3과 이번 방송 후원수 결정에 따라 `donation`에서 `broadcast_i
 
 ## 테스트 시나리오
 
-- [ ] [정상] `donationSummary` — should return three donations and 600 points for the current broadcast
-- [ ] [정상] `donationSummary` — should exclude donations from a previous broadcast on the same channel
-- [ ] [정상] `donationSummary` — should exclude donations from another live channel
-- [ ] [경계] `donationSummary` — should return zero donations and zero points for a live broadcast before its first donation
-- [ ] [경계] `donationSummary` — should return JSON null when the channel goes offline after receiving a donation
-- [ ] [예외] `donationSummary` — should forbid an operator who has agreed to studio terms from reading the summary
-- [ ] [경계] `StudioBroadcastPage` — should replace the previous total with a dash when the summary becomes null
-- [ ] [경계] `StudioBroadcastPage` — should request the updated donation summary at 5 seconds and render the new total
-- [ ] [정상] `StudioBroadcastPage` — should mask the donation total when turning off information visibility
+- [x] [정상] `donationSummary` — should return three donations and 600 points for the current broadcast
+- [x] [정상] `donationSummary` — should exclude donations from a previous broadcast on the same channel
+- [x] [정상] `donationSummary` — should exclude donations from another live channel
+- [x] [경계] `donationSummary` — should return zero donations and zero points for a live broadcast before its first donation
+- [x] [경계] `donationSummary` — should return JSON null when the channel goes offline after receiving a donation
+- [x] [예외] `donationSummary` — should forbid an operator who has agreed to studio terms from reading the summary
+- [x] [경계] `StudioBroadcastPage` — should replace the previous total with a dash when the summary becomes null
+- [x] [경계] `StudioBroadcastPage` — should request the updated donation summary at 5 seconds and render the new total
+- [x] [정상] `StudioBroadcastPage` — should mask the donation total when turning off information visibility
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -41,12 +41,23 @@ PRD D3과 이번 방송 후원수 결정에 따라 `donation`에서 `broadcast_i
 | 4. 오프라인 API JSON `null`, 화면 `-` | 테스트 | 후원 이력이 있는 방송을 종료하고 응답 본문 `null`을 확인한다. 화면에 있던 집계가 다음 조회의 `null` 이후 `-`로 바뀌는지도 확인한다. |
 | 5. 정보 보기 중 후원 발생 후 5초 안에 `1건 · 1,000P` | 테스트 | 첫 조회 직후 후원 응답을 준비한다. 4,999ms까지 추가 호출이 없고 5,000ms에 다시 호출하는지 확인한다. 응답 처리 이후 새 금액을 확인한다. 5초 이후는 응답 렌더링 단계에서 확인한다. |
 | 구현 조건. 정보 가리기와 접근 제어 | 테스트 | 실제 후원수가 표시된 상태에서 정보 보기를 끄면 값이 가려진다. 약관에 동의한 운영자의 요약 API 요청은 403이다. |
-| 구현 조건. `donation(broadcast_id)` 색인 | 기존 마이그레이션 및 SQL | V12가 `idx_donation_broadcast`를 만든다. 조인 조건에서 함수 적용 없이 `d.broadcast_id`를 사용해 해당 색인이 집계에 쓰일 수 있다. |
+| 구현 조건. `donation(broadcast_id)` 색인 | 측정 기록 | V12의 `idx_donation_broadcast`를 사용해 현재 방송에 해당하는 행만 찾는다. `## 색인 측정`에 10만 행에서 적용 전후 실제 실행 계획을 기록했다. |
 
 **커버리지:** AC 5개 / 시나리오 9개 / 미커버 0개
 
 ## Red 기록
 
-- Oracle 통합 테스트는 컨테이너 시작 비용을 줄이기 위해 클래스 단위로 실행했다. 신규 6개가 각각 컨트롤러의 `UnsupportedOperationException: not implemented`로 실패했고 기존 14개는 통과했다.
+- Oracle 통합 테스트는 컨테이너 시작 비용을 줄이기 위해 클래스 단위로 실행했다. 신규 6개가 각각 컨트롤러의 `UnsupportedOperationException: not implemented`로 실패했고 기존 14개는 통과했다. 백엔드 전체 764개를 실행했을 때도 같은 6개만 실패했다.
 - 화면 테스트는 각각 실행했다. 후원수가 `-`로 남아 `0건 · 0P`, `2건 · 600P`, `1건 · 1,000P`를 찾는 단언이 실패했다. 프론트 전체 실행에서는 같은 3개가 실패했고 기존 254개는 통과했다.
 - 기존 구현으로 통과한 테스트, 기존 구현으로 선언했으나 실패한 테스트, Red에서 고친 테스트는 모두 0개다. 하네스 대조에서 시나리오와 신규 테스트 각 9개, 불일치 0개를 확인했다.
+
+## 색인 측정
+
+Oracle Free 23.26.4의 격리 컨테이너에서 V1~V13의 스키마와 #78의 합성 데이터인 후원 100,000행 및 채널 40개를 사용했다. 기준선에는 방송별 색인 정의만 제외했다. 통계를 갱신한 뒤 `findLiveSummary`의 SQL을 동일한 숫자 바인드(`member_id = 201`)로 실행했다. 첫 호출을 제외한 다섯 호출의 `V$SQL.ELAPSED_TIME` 및 `BUFFER_GETS` 차이에서 중앙값을 구했고, `DBMS_XPLAN.DISPLAY_CURSOR`로 마지막 실행을 확인했다. 두 경우 모두 2,600건과 2,600,000P를 반환했다.
+
+| 조건 | 후원 테이블 접근 | 조회당 중앙값 | 조회당 논리 읽기 | 실행 계획 해시 |
+| --- | --- | ---: | ---: | ---: |
+| 방송별 색인 적용 전 | `TABLE ACCESS FULL`이 100,000행 처리 | 4.480ms | 829 | 2686629872 |
+| V12의 기존 방송별 색인 적용 후 | `IDX_DONATION_BROADCAST INDEX RANGE SCAN`과 테이블 접근으로 2,600행 처리 | 0.756ms | 31 | 2558127696 |
+
+측정 스크립트와 원본 계획은 로컬 `backend/build/issue79-bench`에 저장했다. `livestream-issue79-bench`는 호스트 포트와 공유 볼륨 없이 실행했다.

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link } from 'react-router'
 import { fetchMyChannel, updateTitle } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
+import { fetchDonationSummary } from '../api/donations.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import chatStyles from '../components/ChatPanel.module.css'
 import HelpTip from '../components/HelpTip.tsx'
@@ -27,13 +28,14 @@ import styles from './StudioBroadcastPage.module.css'
 import parts from './StudioSettingsPage.module.css'
 
 const OBS_GUIDE_PATH = '/studio/guide/obs'
+const BROADCAST_REFETCH_INTERVAL = 5000
 
 // 스튜디오 > 방송 관리 > 방송하기. 왼쪽: 미리보기·스트림 상태·방송 정보 / 가운데: 채팅 / 오른쪽: 빠른 설정.
-// 실제로 동작하는 것: 미리보기(송출 중이면 내 방송 재생), 상태(송출 여부), 팔로워 수, 방송 제목 저장, 채팅.
+// 실제로 동작하는 것: 미리보기(송출 중이면 내 방송 재생), 상태(송출 여부), 팔로워·후원 수, 방송 제목 저장, 채팅.
 // 나머지는 아직 데이터(API)가 없어 모양만 있다. 중간 광고는 광고 기능이 없어 넣지 않았다
 function StudioBroadcastPage() {
   // 송출을 켜고 끈 뒤 몇 초 안에 미리보기·상태가 바뀌도록 5초마다 다시 읽는다
-  const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: 5000 })
+  const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
   const [chatSettings, setChatSettings] = useState<ChatSettings>({
     audience: 'all',
     emoticonMode: false,
@@ -71,7 +73,7 @@ function StudioBroadcastPage() {
           <div className={styles.below}>
             <div className={styles.stats}>
               <StreamStatus channelId={id} live={live} />
-              <LiveStats followerCount={followerCount} />
+              <LiveStats channelId={id} followerCount={followerCount} />
             </div>
             <BroadcastInfo title={title} />
           </div>
@@ -133,9 +135,16 @@ function StreamStatus({ channelId, live }: { channelId: number; live: boolean })
 }
 
 // 방송 화면에 통계가 그대로 비치지 않게 "정보 보기"를 켰을 때만 값을 보인다.
-// 팔로워 수만 실제 값이다. 시청자·채팅·후원 수는 아직 집계하지 않는다
-function LiveStats({ followerCount }: { followerCount: number }) {
+function LiveStats({ channelId, followerCount }: { channelId: number; followerCount: number }) {
   const [shown, setShown] = useState(false)
+  const { data: donationSummary } = useQuery({
+    queryKey: ['broadcastDonationSummary', channelId],
+    queryFn: ({ signal }) => fetchDonationSummary(signal),
+    refetchInterval: BROADCAST_REFETCH_INTERVAL,
+  })
+  const donations = donationSummary
+    ? `${donationSummary.count.toLocaleString('ko-KR')}건 · ${donationSummary.points.toLocaleString('ko-KR')}P`
+    : '-'
   const value = (v: string) => (shown ? v : '•')
 
   return (
@@ -155,7 +164,7 @@ function LiveStats({ followerCount }: { followerCount: number }) {
         <Cell label="평균 동시 시청자" value={value('-')} />
         <Cell label="채팅 참여자" value={value('-')} />
         <Cell label="팔로워수" value={value(followerCount.toLocaleString())} />
-        <Cell label="후원수" value={value('-')} />
+        <Cell label="후원수" value={value(donations)} />
       </dl>
     </Panel>
   )

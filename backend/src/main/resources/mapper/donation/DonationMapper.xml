@@ -44,4 +44,13 @@
         WHERE d.channel_id = #{channelId}
         <include refid="historyWindow"/>
     </select>
+
+    <select id="findLiveSummary" resultType="com.livestream.donation.DonationSummary">
+        SELECT COUNT(d.broadcast_id) AS count, NVL(SUM(d.amount), 0) AS points
+        FROM channel c
+        JOIN broadcast b ON b.channel_id = c.id AND b.ended_at IS NULL
+        LEFT JOIN donation d ON d.broadcast_id = b.id
+        WHERE c.member_id = #{memberId}
+        GROUP BY b.id
+    </select>
 </mapper>

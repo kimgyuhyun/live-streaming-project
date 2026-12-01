@@ -22,6 +22,10 @@ class StudioRevenueService {
         return new EarningsResponse(pointMapper.findEarnBalance(memberId).orElse(0L));
     }
 
+    DonationSummary donationSummary(long memberId) {
+        return donationMapper.findLiveSummary(memberId);
+    }
+
     HistoryPage<ReceivedDonationItem> donations(long memberId, HistoryPeriod period) {
         long channelId = channelMapper.findByMemberId(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND))
