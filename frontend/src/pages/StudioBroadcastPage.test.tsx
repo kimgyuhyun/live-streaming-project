@@ -80,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -234,5 +235,26 @@ describe('StudioBroadcastPage', () => {
     fireEvent.click(visibility)
 
     expect(screen.getByText('후원수').nextElementSibling?.textContent).toBe('•')
+  })
+})
+
+describe('StudioChat', () => {
+  it('should show the reconnecting notice in studio chat until the replacement socket opens', async () => {
+    renderPage()
+    const studioChat = within(await screen.findByRole('region', { name: '채팅' }))
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const disconnected = ChatSocket.roomConnections[0]!
+
+    act(() => {
+      disconnected.close()
+      disconnected.dispatchEvent(new Event('close'))
+    })
+    expect(studioChat.getByRole('status').textContent).toBe('다시 연결하는 중…')
+
+    act(() => { vi.advanceTimersByTime(1000) })
+    expect(ChatSocket.roomConnections).toHaveLength(1)
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(new Event('open')))
+    expect(studioChat.queryByText('다시 연결하는 중…')).toBeNull()
   })
 })
