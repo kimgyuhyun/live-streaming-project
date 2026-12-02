@@ -10,4 +10,5 @@ db-exec-per-run perf/donation-run.sh  # #97 짝 측정 중. 회차 앞(초기화
 errexit-subshell perf/donation-run.sh  # #97이 이 파일을 고치는 중이라 머지 뒤 shopt -s inherit_errexit를 넣는다
 global-msys-noconv perf/donation-run.sh  # #97이 이 파일을 고치는 중이라 머지 뒤 docker 호출 앞으로 옮긴다
 global-msys-noconv perf/donation-sql.sh  # docker만 부르는 스크립트라 지금은 영향 없음. #97이 고치는 중이라 머지 뒤 옮긴다
+runner-guards perf/donation-run.sh  # #97 짝 측정 중. 머지 뒤 이 파일(k6를 띄우는 곳)에서 preflight와 회차별 prep-ratio를 부른다
 fixed-image-name perf/compose.donation.yml  # #97이 고치는 중인 파일. 머지 뒤 ${COMPOSE_PROJECT_NAME}-nginx:local로
