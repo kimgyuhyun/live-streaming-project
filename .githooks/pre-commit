@@ -1,0 +1,19 @@
+#!/bin/sh
+# perf/가 바뀐 커밋이면 perf-guard lint를 돌린다(load-test 스킬 "재발 방지").
+# 하네스 verify를 거치지 않는 커밋(구조·설정 작업을 main에 바로 합칠 때, 터미널에서 직접 한 커밋)도 거르기 위해서다.
+# 켜기(클론마다 한 번, git은 저장소가 스스로 훅 경로를 정하지 못하게 한다): git config core.hooksPath .githooks
+# - 검사 대상은 작업 트리의 perf/다. 스테이지에 올린 내용만 따로 보지 않는다
+# - 허용 목록(perf/.perf-guard-allow)이 없는 브랜치는 perf-guard를 들이기 전 브랜치라 검사하지 않는다
+# - node나 perf-guard(C:/dev-standards, 다른 위치면 PERF_GUARD)가 없으면 경고만 하고 통과한다 — 자기 배관 문제로 커밋을 막지 않는다
+GUARD="${PERF_GUARD:-C:/dev-standards/skills/load-test/scripts/perf-guard.mjs}"
+
+git diff --cached --name-only | grep -q '^perf/' || exit 0
+[ -f perf/.perf-guard-allow ] || exit 0
+if ! command -v node >/dev/null 2>&1 || [ ! -f "$GUARD" ]; then
+  echo "pre-commit: node나 perf-guard를 찾지 못해 perf lint를 건너뛴다 ($GUARD)" >&2
+  exit 0
+fi
+if ! node "$GUARD" lint; then
+  echo "pre-commit: perf lint 실패 — 고치거나, 이미 있던 위반이면 이유와 함께 perf/.perf-guard-allow에 둔다" >&2
+  exit 1
+fi
