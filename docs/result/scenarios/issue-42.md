@@ -77,3 +77,22 @@ Red는 측정 스택 없이 재생할 수 있는 판정 입력 픽스처를 사�
 | 초기 0건 로그 또는 한쪽 앱 로그만 읽어 집계 판정을 왜곡함 | 관측 조건 | 적재 완료부터의 두 앱 로그를 수집한다. Redis 잠금을 획득한 쪽에만 성공 로그가 남을 수 있다. |
 | Redis 판의 한쪽 키 또는 메모리 값 누락이 0바이트로 합산됨 | 픽스처와 측정 기록 | 누락을 판정 불가로 기록하고 실제 표본에 두 키가 모두 있는지 확인한다. |
 | 프로필과 실제 방송·세션 수가 달라 다른 규모를 측정함 | 픽스처와 측정 기록 | 두 개수를 회차 로그에서 확인한다. 어느 하나라도 다르면 해당 집계에 합격을 기록하지 않는다. |
+
+## Red 기록
+
+- `perf/viewer-check.test.mjs`에서 시간 경계 3개, 메모리 경계 3개, 집계 누락 2개, 메모리 누락 3개와 규모 불일치 2개를 검증한다. `perf/viewer-check.mjs`에는 `judgeAggregation(rounds)`와 `judgeMemory(snapshots)`의 stub만 둔다.
+- Node v22.17.0으로 각 픽스처를 이름으로 골라 실행하고, 마지막에 `node --test --test-reporter=tap perf/viewer-check.test.mjs`로 전체를 확인했다. 13개 실행, 13개 실패, 0개 건너뜀, 종료 코드 1. 모든 실패는 `Error: not implemented`였다.
+- `node C:/tdd-harness/scripts/check-scenarios.mjs 42 main`은 종료 코드 1과 `시나리오 문장을 하나도 읽지 못했습니다`를 출력했다. 측정 시나리오는 표로 기록했고 `perf/`의 Node 테스트는 현재 `testGlobs` 대상 밖이다. 픽스처 실행 결과로 검증했다.
+- `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint`는 위반 0으로 통과했다. Gradle·Docker·실측은 실행하지 않았다. 판정 로직을 구현한 뒤 Green에서 뮤테이션을 검증한다.
+
+### 기존 구현으로 통과
+
+없음
+
+### 선언했지만 실패
+
+없음
+
+### Red에서 고친 테스트
+
+없음
