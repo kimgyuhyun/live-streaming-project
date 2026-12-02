@@ -3,6 +3,7 @@ package com.livestream.donation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -21,6 +22,7 @@ import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
 import com.livestream.member.Role;
 import java.util.Optional;
+import org.mockito.ArgumentCaptor;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,11 +92,11 @@ class DonationServiceTest {
             return null;
         }).given(pointMapper).subtractFromHold(any(HoldChange.class));
         willAnswer(invocation -> {
-            HoldChange change = invocation.getArgument(0);
+            EarnChange change = invocation.getArgument(0);
             change.setAccountId(EARN_ACCOUNT_ID);
             change.setBalance(earnAfter);
             return null;
-        }).given(pointMapper).addToEarn(any(HoldChange.class));
+        }).given(pointMapper).addToEarn(any(EarnChange.class));
         willAnswer(invocation -> {
             Donation donation = invocation.getArgument(0);
             donation.setId(DONATION_ID);
@@ -217,6 +219,52 @@ class DonationServiceTest {
         }
 
         @Test
+        @DisplayName("should add the received amount to exactly one earn slot between 0 and 15 when a member donates 300")
+        void addsToOneEarnSlot() {
+            liveChannelWith(700L, 300L);
+            ArgumentCaptor<EarnChange> added = ArgumentCaptor.forClass(EarnChange.class);
+
+            donationService.donate(DONOR_ID, CHANNEL_ID, 300, "");
+
+            verify(pointMapper).addToEarn(added.capture());
+            assertThat(added.getAllValues()).singleElement()
+                    .satisfies(change -> assertThat(change.getSlot()).isBetween(0, 15));
+        }
+
+        @Test
+        @DisplayName("should create sixteen earn slots when this donation creates the streamer's earn account")
+        void createsSlotsWithAccount() {
+            liveChannelWith(700L, 300L);
+            given(pointMapper.createEarnAccountIfAbsent(STREAMER_ID)).willReturn(1);
+
+            donationService.donate(DONOR_ID, CHANNEL_ID, 300, "");
+
+            verify(pointMapper).createEarnSlots(STREAMER_ID, 16);
+        }
+
+        @Test
+        @DisplayName("should not create earn slots when the streamer's earn account already exists")
+        void skipsSlotsForExistingAccount() {
+            liveChannelWith(700L, 300L);
+            given(pointMapper.createEarnAccountIfAbsent(STREAMER_ID)).willReturn(0);
+
+            donationService.donate(DONOR_ID, CHANNEL_ID, 300, "");
+
+            verify(pointMapper, never()).createEarnSlots(anyLong(), anyInt());
+        }
+
+        @Test
+        @DisplayName("should not create earn slots when another donation created the streamer's earn account first")
+        void skipsSlotsAfterAccountRace() {
+            liveChannelWith(700L, 300L);
+            given(pointMapper.createEarnAccountIfAbsent(STREAMER_ID)).willThrow(new DuplicateKeyException("uk"));
+
+            donationService.donate(DONOR_ID, CHANNEL_ID, 300, "");
+
+            verify(pointMapper, never()).createEarnSlots(anyLong(), anyInt());
+        }
+
+        @Test
         @DisplayName("should throw INVALID_INPUT without touching any account when the amount is 50")
         void rejectsBelowMinimum() {
             assertRejected(() -> donationService.donate(DONOR_ID, CHANNEL_ID, 50, ""), ErrorCode.INVALID_INPUT);
@@ -278,7 +326,7 @@ class DonationServiceTest {
             liveChannelWith(null, 300L);
 
             assertRejected(() -> donationService.donate(DONOR_ID, CHANNEL_ID, 300, ""), ErrorCode.POINT_INSUFFICIENT);
-            verify(pointMapper, never()).addToEarn(any(HoldChange.class));
+            verify(pointMapper, never()).addToEarn(any(EarnChange.class));
             verify(pointMapper, never()).insertLedger(anyLong(), anyLong(), anyString(), anyLong(), anyLong());
         }
     }

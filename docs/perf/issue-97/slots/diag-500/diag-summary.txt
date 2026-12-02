@@ -1,0 +1,54 @@
+window 2026-12-02T13:11:40Z ~ 2026-12-02T13:14:50Z (190s)
+
+# 시간 모델(초, 구간 차이)
+DB time: 2267.3
+DB CPU: 148.2
+background cpu time: 0.0
+sql execute elapsed time: 696.7
+PL/SQL execution elapsed time: 5.6
+parse time elapsed: 15.8
+hard parse elapsed time: 4.3
+Oracle CPU 합(DB CPU + background) / 구간: 78%
+
+# SQL별 CPU 상위 15(구간 차이). SQL CPU 합 59.7s — PL/SQL 블록과 그 안의 SQL이 겹쳐 세지므로 몫의 합은 100%를 넘는다
+cpu_s | 몫 | 실행 | 실행당_cpu_us | 실행당_경과_us | 실행당_buffer_gets | sql_id | sql_text
+7.73 | 5% | 40515 | 191 | 7327 | 20.6 | 7y1pjn3z74t79 | DECLARE             v_account_id NUMBER;         BEGIN             UPDATE point_account_sl
+7.04 | 5% | 81185 | 87 | 432 | 9.5 | g1h0scxzaqwxm | INSERT INTO point_ledger (account_id  transfer_id  kind  amount  balance_after)         VA
+6.92 | 5% | 40491 | 171 | 3046 | 6.2 | a6p35vxj7g70u | BEGIN             UPDATE point_account             SET balance = balance - :1 WHERE member
+5.86 | 4% | 40446 | 145 | 3448 | 11.7 | d96mbu4f6h41v | INSERT INTO point_request (member_id  request_key  kind  fingerprint  status  lease_until)
+3.99 | 3% | 40579 | 98 | 2853 | 6.2 | 4vm1xscwuy3z2 | UPDATE POINT_ACCOUNT SET BALANCE = BALANCE - :B1 WHERE MEMBER_ID = :B3 AND TYPE = 'HOLD' A
+3.86 | 3% | 40590 | 95 | 1109 | 16.7 | fy8dcdg0t94j0 | INSERT INTO donation (transfer_id  donor_member_id  channel_id  broadcast_id  amount  mess
+3.67 | 2% | 166 | 22085 | 74196 | 11082.7 | 3kcdydr8zg8bu | SELECT 'W|' || TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP)  'HH24:MI:SS') || '|' || NVL(o.object
+2.74 | 2% | 40599 | 68 | 597 | 13.3 | 51ua46najcn4u | SELECT SUM(BALANCE) FROM POINT_ACCOUNT_SLOT WHERE ACCOUNT_ID = :B1
+2.61 | 2% | 40563 | 64 | 310 | 4.3 | 5x8cjqnfpxy4t | UPDATE point_request         SET status = 'DONE'  response_status = :1   response_body = :
+2.44 | 2% | 40563 | 60 | 245 | 3.0 | 8jh1b206swcp2 | MERGE INTO point_account a         USING (SELECT :1 AS member_id FROM dual) s         ON (
+2.35 | 2% | 40499 | 58 | 163 | 5.0 | 3yrs6jxh9tw1j | SELECT           c.id  c.member_id  c.name  c.description  c.stream_key_hash  c.stream_key
+2.26 | 2% | 40611 | 56 | 6492 | 7.2 | 8a1qrw8rj8r21 | UPDATE POINT_ACCOUNT_SLOT SET BALANCE = BALANCE + :B1 WHERE ACCOUNT_ID = (SELECT ID FROM P
+1.38 | 1% | 40610 | 34 | 74 | 0.0 | 2fys95gjn8dg1 | SELECT point_transfer_seq.NEXTVAL FROM dual
+1.23 | 1% | 3 | 411359 | 5179109 | 10015.3 | b39m8n96gxk7c | call dbms_autotask_prvt.run_autotask ( :0 :1 )
+1.17 | 1% | 1 | 1166031 | 15192226 | 28662.0 | ampw9ddqufjd3 | begin /*KAPI:capture*/ dbms_auto_index_internal.capture_sts; end;
+
+# 대기 이벤트 상위 10(Idle 제외, 구간 차이)
+wait_class | event | 건 | 초
+Commit | log file sync | 80960 | 1463.4
+Application | enq: TX - row lock contention | 11661 | 232.6
+Configuration | log file switch (checkpoint incomplete) | 507 | 227.4
+Concurrency | buffer busy waits | 19131 | 60.0
+Configuration | log file switch completion | 358 | 29.0
+Other | enq: CR - block range reuse ckpt | 20 | 8.7
+Concurrency | latch: cache buffers chains | 1090 | 7.8
+Network | SQL*Net message to client | 567803 | 6.4
+Concurrency | library cache: mutex X | 561 | 5.8
+Other | enq: TX - contention | 3 | 4.2
+class 합: Commit 1463.4s, Configuration 257.5s, Application 232.6s, Concurrency 81.6s, Other 18.2s, Network 6.4s, User I/O 3.0s, Scheduler 2.7s
+
+# 통계(구간 차이)
+user commits: 80980 (426.2/s)
+session logical reads: 5581346 (29375.5/s)
+physical reads: 717 (3.8/s)
+redo size: 296003628 (1557913.8/s)
+redo synch time (usec): 1465366962 (7712457.7/s)
+redo synch writes: 81011 (426.4/s)
+parse count (total): 569842 (2999.2/s)
+parse count (hard): 392 (2.1/s)
+execute count: 571918 (3010.1/s)

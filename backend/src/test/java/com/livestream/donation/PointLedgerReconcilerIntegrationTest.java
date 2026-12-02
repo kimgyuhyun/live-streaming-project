@@ -12,6 +12,7 @@ import com.livestream.member.SignUpRequest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -120,6 +121,24 @@ class PointLedgerReconcilerIntegrationTest {
                 INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after, created_at)
                 VALUES (?, point_transfer_seq.NEXTVAL, ?, ?, ?, SYSTIMESTAMP - NUMTODSINTERVAL(?, 'MINUTE'))""",
                 accountId, "HOLD".equals(type) ? "CHARGE" : "RECEIVE", amount, amount, minutesAgo);
+        return accountId;
+    }
+
+    // 적립 계정(계정 행 0)과 슬롯 16개(주어진 슬롯에만 잔액), 1분 전에 쓴 RECEIVE 원장 줄들. 반환: 계정 ID
+    private long seedEarnWithSlots(Map<Integer, Long> slotBalances, long... ledgerAmounts) {
+        long memberId = signUp();
+        jdbcTemplate.update("INSERT INTO point_account (member_id, type, balance) VALUES (?, 'EARN', 0)", memberId);
+        long accountId = accountIdOf(memberId, "EARN");
+        for (int slot = 0; slot < 16; slot++) {
+            jdbcTemplate.update("INSERT INTO point_account_slot (account_id, slot, balance) VALUES (?, ?, ?)",
+                    accountId, slot, slotBalances.getOrDefault(slot, 0L));
+        }
+        for (long amount : ledgerAmounts) {
+            jdbcTemplate.update("""
+                    INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after, created_at)
+                    VALUES (?, point_transfer_seq.NEXTVAL, 'RECEIVE', ?, ?, SYSTIMESTAMP - INTERVAL '1' MINUTE)""",
+                    accountId, amount, amount);
+        }
         return accountId;
     }
 
@@ -344,6 +363,20 @@ class PointLedgerReconcilerIntegrationTest {
         }
 
         @Test
+        @DisplayName("should log POINT_LEDGER_MISMATCH for an EARN account when one of its earn slots is raised by 100 with SQL")
+        void alertsRaisedEarnSlot(CapturedOutput output) {
+            long accountId = seedEarnWithSlots(Map.of(3, 500L), 500);
+            jdbcTemplate.update("UPDATE point_account_slot SET balance = balance + 100 WHERE account_id = ? AND slot = 3",
+                    accountId);
+
+            reconciler.reconcileRecent();
+
+            assertThat(mismatchLineOf(output, accountId))
+                    .hasValueSatisfying(line -> assertThat(line).endsWith(
+                            "POINT_LEDGER_MISMATCH accountId=" + accountId + " balance=600 ledgerSum=500"));
+        }
+
+        @Test
         @DisplayName("should log POINT_LEDGER_MISMATCH for an EARN account whose balance is lowered by 100 with SQL")
         void alertsLoweredEarn(CapturedOutput output) {
             long accountId = seedAccount("EARN", 500, 1);
@@ -384,6 +417,43 @@ class PointLedgerReconcilerIntegrationTest {
             assertThat(mismatchLineOf(output, accountId))
                     .hasValueSatisfying(line -> assertThat(line).endsWith(
                             "POINT_LEDGER_MISMATCH accountId=" + accountId + " balance=100 ledgerSum=0"));
+        }
+
+        @Test
+        @DisplayName("should log no POINT_LEDGER_MISMATCH for an EARN account whose three ledger lines landed in three different slots")
+        void slotsMatchingLedger(CapturedOutput output) {
+            long accountId = seedEarnWithSlots(Map.of(1, 100L, 5, 200L, 12, 300L), 100, 200, 300);
+
+            reconciler.reconcileAll();
+
+            assertThat(mismatchedIds(output)).doesNotContain(accountId);
+        }
+
+        @Test
+        @DisplayName("should log POINT_LEDGER_MISMATCH for an EARN account whose account row balance is raised by 100 with SQL while its slots match the ledger")
+        void alertsRaisedEarnRow(CapturedOutput output) {
+            long accountId = seedEarnWithSlots(Map.of(0, 200L, 9, 300L), 200, 300);
+            shiftBalance(accountId, 100);
+
+            reconciler.reconcileAll();
+
+            assertThat(mismatchLineOf(output, accountId))
+                    .hasValueSatisfying(line -> assertThat(line).endsWith(
+                            "POINT_LEDGER_MISMATCH accountId=" + accountId + " balance=600 ledgerSum=500"));
+        }
+
+        // 공유 DB라 계정 하나를 더하기 전후 회차의 accounts 차이로 본다
+        @Test
+        @DisplayName("should count an EARN account with sixteen slots as one checked account")
+        void countsSlottedAccountOnce(CapturedOutput output) {
+            reconciler.reconcileAll();
+            long before = Long.parseLong(lastSummary(output).group(2));
+            seedEarnWithSlots(Map.of(4, 100L), 100);
+            redis.delete(PointLedgerReconciler.ALL_LOCK_KEY);
+
+            reconciler.reconcileAll();
+
+            assertThat(Long.parseLong(lastSummary(output).group(2)) - before).isEqualTo(1);
         }
 
         @Test

@@ -5,10 +5,10 @@ setup-login perf/donation-load.js  # #97 짝 측정 중. 머지 뒤 donation-pre
 setup-login perf/donation-repro.js  # #97 짝 측정 중. 재현 회원 3명의 로그인·충전을 준비 스크립트로 옮긴다
 setup-marker perf/donation-repro.js  # 위와 같이 준비를 옮기면 사라진다
 long-wait perf/donation-repro.js  # #97 짝 측정 중. 65초 대기 대신 준비 충전 뒤 그 회원의 point:rate 키를 지운다
-zero-fill perf/donation-run.sh  # #97 작업 트리에서 이미 고쳤다 — 머지되면 지울 줄로 뜬다
 db-exec-per-run perf/donation-run.sh  # #97 짝 측정 중. 회차 앞(초기화·잠금 앞)·뒤(잠금 뒤·대조) 접속 두 번으로 묶는다
 errexit-subshell perf/donation-run.sh  # #97이 이 파일을 고치는 중이라 머지 뒤 shopt -s inherit_errexit를 넣는다
 global-msys-noconv perf/donation-run.sh  # #97이 이 파일을 고치는 중이라 머지 뒤 docker 호출 앞으로 옮긴다
 global-msys-noconv perf/donation-sql.sh  # docker만 부르는 스크립트라 지금은 영향 없음. #97이 고치는 중이라 머지 뒤 옮긴다
 runner-guards perf/donation-run.sh  # #97 짝 측정 중. 머지 뒤 이 파일(k6를 띄우는 곳)에서 preflight와 회차별 prep-ratio를 부른다
 fixed-image-name perf/compose.donation.yml  # #97이 고치는 중인 파일. 머지 뒤 ${COMPOSE_PROJECT_NAME}-nginx:local로
+long-wait-sh perf/donation-diag.sh  # 준비 대기가 아니다. 부하가 도는 중에 측정 구간(setup 뒤 30초부터 180초)의 앞뒤 표본 시각을 맞추는 sleep이다

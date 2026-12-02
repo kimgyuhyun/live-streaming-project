@@ -29,8 +29,11 @@ public interface PointMapper {
     // MERGE. 적립 계정이 없으면 만들고 1, 있으면 0
     int createEarnAccountIfAbsent(@Param("memberId") long memberId);
 
+    // 그 회원 EARN 계정에 슬롯 0..slotCount-1을 만든다(#97)
+    int createEarnSlots(@Param("memberId") long memberId, @Param("slotCount") int slotCount);
+
     // 적립 포인트에 더한다(#73). 상한이 없다
-    void addToEarn(HoldChange change);
+    void addToEarn(EarnChange change);
 
     long nextTransferId();
 

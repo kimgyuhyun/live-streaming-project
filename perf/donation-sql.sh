@@ -6,7 +6,7 @@ set -euo pipefail
 # Git Bash(Windows)가 /nolog를 윈도 경로로 바꾸지 않게
 export MSYS_NO_PATHCONV=1
 set -a; . ./.env; set +a
-P="docker compose -p live-streaming-perf -f compose.yml -f perf/compose.perf.yml -f perf/compose.donation.yml"
+P="docker compose -p ${PERF_PROJECT:-live-streaming-perf} -f compose.yml -f perf/compose.perf.yml -f perf/compose.donation.yml"
 case "$1" in
   app) USER_PASS="${DB_USERNAME}/\"${DB_PASSWORD}\"" ;;
   system) USER_PASS="system/\"${ORACLE_PASSWORD}\"" ;;

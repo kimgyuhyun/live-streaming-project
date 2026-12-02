@@ -10,8 +10,13 @@
         <include refid="accountBalance"/> AND type = 'HOLD'
     </select>
 
+    <!-- 적립 포인트 = 계정 행 + 슬롯 합(#97). 계정 행은 V14 뒤로 0이다 -->
     <select id="findEarnBalance" resultType="long">
-        <include refid="accountBalance"/> AND type = 'EARN'
+        SELECT a.balance + NVL(SUM(s.balance), 0)
+        FROM point_account a
+        LEFT JOIN point_account_slot s ON s.account_id = a.id
+        WHERE a.member_id = #{memberId} AND a.type = 'EARN'
+        GROUP BY a.id, a.balance
     </select>
 
     <select id="findHoldAccountId" resultType="long">
@@ -85,14 +90,30 @@
             INSERT (member_id, type, balance) VALUES (s.member_id, 'EARN', 0)
     </insert>
 
-    <!-- 적립(#73, PRD D1·D4). 상한이 없다. 잠금 순서는 언제나 후원자 HOLD 다음이다(데드락이 생기지 않는다) -->
+    <!-- 적립 슬롯 0..slotCount-1(#97). 계정을 만든 트랜잭션에서만 부른다 -->
+    <insert id="createEarnSlots">
+        INSERT INTO point_account_slot (account_id, slot)
+        SELECT a.id, s.n
+        FROM point_account a
+        CROSS JOIN (SELECT LEVEL - 1 AS n FROM dual CONNECT BY LEVEL &lt;= #{slotCount}) s
+        WHERE a.member_id = #{memberId} AND a.type = 'EARN'
+    </insert>
+
+    <!-- 적립(#73, PRD D1·D4 대비책 B #97). 상한이 없다. 슬롯 하나만 잠근다 — 같은 채널 후원이 16줄로 나뉜다.
+         잠금 순서는 언제나 후원자 HOLD 다음 슬롯 하나다(데드락이 생기지 않는다).
+         balance는 갱신 뒤 슬롯 합(이 트랜잭션이 보는 적립 포인트). 합을 읽는 SELECT는 잠그지 않는다 -->
     <update id="addToEarn" statementType="CALLABLE" timeout="3">
+        DECLARE
+            v_account_id NUMBER;
         BEGIN
-            UPDATE point_account
+            UPDATE point_account_slot
             SET balance = balance + #{amount}
-            WHERE member_id = #{memberId} AND type = 'EARN'
-            RETURNING id, balance INTO #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long},
-                                       #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long};
+            WHERE account_id = (SELECT id FROM point_account WHERE member_id = #{memberId} AND type = 'EARN')
+              AND slot = #{slot}
+            RETURNING account_id INTO v_account_id;
+            #{accountId, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long} := v_account_id;
+            SELECT SUM(balance) INTO #{balance, mode=OUT, jdbcType=NUMERIC, javaType=java.lang.Long}
+            FROM point_account_slot WHERE account_id = v_account_id;
         END;
     </update>
 
@@ -119,14 +140,18 @@
         <include refid="ledgerTargets"/>
     </select>
 
-    <!-- 한 문장이라 Oracle이 같은 시점으로 읽는다. 진행 중 후원(계정 UPDATE와 원장 INSERT가 한 트랜잭션)은
-         둘 다 보이거나 둘 다 안 보여 오탐하지 않는다. 원장 줄이 없는 계정은 합 0으로 본다 -->
+    <!-- 한 문장이라 Oracle이 같은 시점으로 읽는다. 진행 중 후원(계정·슬롯 UPDATE와 원장 INSERT가 한 트랜잭션)은
+         둘 다 보이거나 둘 다 안 보여 오탐하지 않는다. 원장 줄이 없는 계정은 합 0으로 본다.
+         잔액 = 계정 행 + 슬롯 합(#97, HOLD는 슬롯이 없다). 슬롯과 원장을 한 번에 조인하면 서로의 줄 수만큼
+         합이 부풀므로 계정마다 따로 더한다 -->
     <select id="findLedgerMismatches" resultType="com.livestream.donation.LedgerMismatch">
-        SELECT a.id AS account_id, a.balance, NVL(SUM(l.amount), 0) AS ledger_sum
-        FROM point_account a
-        LEFT JOIN point_ledger l ON l.account_id = a.id
-        <include refid="ledgerTargets"/>
-        GROUP BY a.id, a.balance
-        HAVING a.balance &lt;&gt; NVL(SUM(l.amount), 0)
+        SELECT account_id, balance, ledger_sum
+        FROM (SELECT a.id AS account_id,
+                     a.balance + NVL((SELECT SUM(s.balance) FROM point_account_slot s
+                                      WHERE s.account_id = a.id), 0) AS balance,
+                     NVL((SELECT SUM(l.amount) FROM point_ledger l WHERE l.account_id = a.id), 0) AS ledger_sum
+              FROM point_account a
+              <include refid="ledgerTargets"/>)
+        WHERE balance &lt;&gt; ledger_sum
     </select>
 </mapper>

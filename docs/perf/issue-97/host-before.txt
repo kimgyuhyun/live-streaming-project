@@ -1,0 +1,45 @@
+2026-12-02T04:14:08Z
+live-streaming-nginx-1 Up 26 hours
+live-streaming-api-2-1 Up 26 hours
+live-streaming-api-1-1 Up 26 hours
+live-streaming-demo-1 Up 26 hours
+live-streaming-mediamtx-1 Up 26 hours
+live-streaming-oracle-1 Up 26 hours (healthy)
+live-streaming-redis-1 Up 26 hours (healthy)
+ott-app-2 Up 26 hours
+ott-app Up 26 hours
+ott-smtp-proxy Up 26 hours
+ott-egress-proxy Up 26 hours
+ott-frontend Up 26 hours
+ott-grafana Up 26 hours
+ott-alloy Up 26 hours
+ott-nginx Up 26 hours
+ott-prometheus Up 26 hours
+ott-loki Up 26 hours
+ott-kafka Up 26 hours
+ott-rabbitmq Up 26 hours
+ott-postgres Up 26 hours
+ott-redis Up 26 hours
+fixer-postgres Up 26 hours (healthy)
+live-streaming-nginx-1 0.01% 4.77MiB / 64MiB
+live-streaming-api-2-1 0.14% 149.3MiB / 512MiB
+live-streaming-api-1-1 0.13% 198.9MiB / 512MiB
+live-streaming-demo-1 3.44% 7.176MiB / 128MiB
+live-streaming-mediamtx-1 2.65% 23.54MiB / 256MiB
+live-streaming-oracle-1 8.27% 1000MiB / 2GiB
+live-streaming-redis-1 0.16% 7.215MiB / 128MiB
+ott-app-2 0.65% 403.6MiB / 2GiB
+ott-app 0.47% 419.4MiB / 2GiB
+ott-smtp-proxy 0.00% 4.035MiB / 256MiB
+ott-egress-proxy 0.00% 8.469MiB / 256MiB
+ott-frontend 0.00% 8.312MiB / 1GiB
+ott-grafana 0.92% 152.4MiB / 512MiB
+ott-alloy 0.41% 61.39MiB / 256MiB
+ott-nginx 0.00% 6.16MiB / 256MiB
+ott-prometheus 0.19% 42.3MiB / 512MiB
+ott-loki 0.63% 76.43MiB / 512MiB
+ott-kafka 1.28% 694.1MiB / 3GiB
+ott-rabbitmq 0.14% 23.71MiB / 1GiB
+ott-postgres 0.00% 40.07MiB / 2GiB
+ott-redis 0.33% 2.816MiB / 512MiB
+fixer-postgres 2.32% 19.71MiB / 11.68GiB

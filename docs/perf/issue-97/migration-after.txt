@@ -1,0 +1,13 @@
+-- V14 적용 뒤 2026-12-02T04:53:37Z
+TYPE	     ACCOUNTS	 ROW_SUM      SLOTS   SLOT_SUM
+---------- ---------- ---------- ---------- ----------
+HOLD		 2000	18049800	  0	     0
+EARN		    1	       0	 16    1950200
+      SLOT    BALANCE
+---------- ----------
+	 0    1950200
+	 1	    0
+-- donation-verify.sql(작업 트리)
+  ACCOUNTS MISMATCHED
+---------- ----------
+      2001	    0
