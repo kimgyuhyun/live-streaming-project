@@ -1,0 +1,6 @@
+[1/3] steps 21:08:29 k6=0 warmup:sent=100,skipped=0,lag99=6 s5:sent=75,skipped=0,lag99=3 s8:sent=120,skipped=0,lag99=8 s11:sent=165,skipped=0,lag99=13 s17:sent=255,skipped=0,lag99=25 s25:sent=375,skipped=0,lag99=45 s38:sent=570,skipped=0,lag99=94 s56:sent=840,skipped=0,lag99=224 upstream=1000/1000/ s56_p95=526 OK
+fine steps: 12.2,13.4,14.6,15.8
+[2/3] steps-fine(12.2,13.4,14.6,15.8) 21:10:54 k6=0 warmup:sent=100,skipped=0,lag99=5 s12.2:sent=183,skipped=0,lag99=14 s13.4:sent=201,skipped=0,lag99=16 s14.6:sent=219,skipped=0,lag99=25 s15.8:sent=237,skipped=0,lag99=21 upstream=1000/1000/ s15.8_p95=298 OK
+[3/3] 500x10 run1 21:13:46 k6=0 warmup:sent=100,skipped=0,lag99=2 measure:sent=1300,skipped=0,lag99=2 upstream=250/250/ measure_p95=10 OK
+failed combos: 없음
+done 8분

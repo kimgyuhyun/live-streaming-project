@@ -1,0 +1,320 @@
+{
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 232902.610161
+  },
+  "metrics": {
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 25,
+        "rate": 0.10734100396177654
+      }
+    },
+    "chat_delivery_ms{phase:measure}": {
+      "values": {
+        "p(99)": 16,
+        "max": 88,
+        "min": -584,
+        "med": 5,
+        "avg": 5.383886075949367,
+        "p(90)": 9,
+        "p(95)": 11
+      },
+      "thresholds": {
+        "p(99)>=0": {
+          "ok": true
+        },
+        "p(95)<=300": {
+          "ok": true
+        }
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "chat_received{phase:warmup}": {
+      "values": {
+        "count": 147500,
+        "rate": 633.3119233744816
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "chat_sent{phase:warmup}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 300,
+        "rate": 1.2880920475413185
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_delivery_ms": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 5,
+        "avg": 5.408315738025416,
+        "p(90)": 9,
+        "p(95)": 10,
+        "p(99)": 15,
+        "max": 96,
+        "min": -584
+      }
+    },
+    "chat_send_rejected{phase:measure}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 0,
+        "rate": 0
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        },
+        "count==0": {
+          "ok": true
+        }
+      }
+    },
+    "ws_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 3.447031,
+        "avg": 4.192466014000001,
+        "p(90)": 6.7447905,
+        "p(95)": 7.863685649999997,
+        "p(99)": 11.56243149999999,
+        "max": 26.471761,
+        "min": 2.398744
+      }
+    },
+    "ws_msgs_received": {
+      "contains": "default",
+      "values": {
+        "count": 1041869,
+        "rate": 4473.410578266086
+      },
+      "type": "counter"
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 238095.260521,
+        "avg": 238875.16943108002,
+        "p(90)": 239338.006516,
+        "p(95)": 240958.81207359998,
+        "p(99)": 242878.78136676,
+        "max": 243358.743327,
+        "min": 238007.861636
+      }
+    },
+    "data_received": {
+      "contains": "data",
+      "values": {
+        "count": 97043363,
+        "rate": 416669.2804898848
+      },
+      "type": "counter"
+    },
+    "chat_received{phase:measure}": {
+      "values": {
+        "count": 869000,
+        "rate": 3731.1732977113525
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "chat_sent{phase:measure}": {
+      "thresholds": {
+        "count>=1620": {
+          "ok": true
+        },
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 1746,
+        "rate": 7.496695716690474
+      }
+    },
+    "ws_connect_failed": {
+      "contains": "default",
+      "values": {
+        "count": 0,
+        "rate": 0
+      },
+      "thresholds": {
+        "count==0": {
+          "ok": true
+        }
+      },
+      "type": "counter"
+    },
+    "ws_sessions": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "rate": 2.146820079235531,
+        "count": 500
+      }
+    },
+    "vus": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "max": 25,
+        "value": 1,
+        "min": 1
+      }
+    },
+    "ws_unexpected_close": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 0,
+        "rate": 0
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_send_rejected": {
+      "contains": "default",
+      "values": {
+        "count": 0,
+        "rate": 0
+      },
+      "type": "counter"
+    },
+    "chat_sent": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 2046,
+        "rate": 8.784787764231792
+      }
+    },
+    "ws_msgs_sent": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 2546,
+        "rate": 10.931607843467322
+      }
+    },
+    "chat_received": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 1023000,
+        "rate": 4392.393882115896
+      }
+    },
+    "chat_delivery_ms{phase:warmup}": {
+      "values": {
+        "p(90)": 8,
+        "p(95)": 10,
+        "p(99)": 13,
+        "max": 96,
+        "min": 0,
+        "med": 5,
+        "avg": 5.5196745762711865
+      },
+      "thresholds": {
+        "p(99)>=0": {
+          "ok": true
+        }
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "chat_send_rejected{phase:warmup}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 0,
+        "rate": 0
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 25,
+        "min": 25,
+        "max": 25
+      }
+    },
+    "ws_session_duration": {
+      "values": {
+        "p(95)": 234107.4678737,
+        "p(99)": 234822.54442406,
+        "max": 235002.492087,
+        "min": 218342.244698,
+        "med": 226092.9975915,
+        "avg": 226444.8398244362,
+        "p(90)": 233211.0118108
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "data_sent": {
+      "contains": "data",
+      "values": {
+        "count": 194151,
+        "rate": 833.6145304073151
+      },
+      "type": "counter"
+    }
+  },
+  "root_group": {
+    "name": "",
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [],
+    "checks": []
+  },
+  "options": {
+    "summaryTrendStats": [
+      "min",
+      "med",
+      "avg",
+      "p(90)",
+      "p(95)",
+      "p(99)",
+      "max"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": false
+  }
+}

@@ -1,0 +1,9 @@
+[1/4] steps 21:24:08 k6=0 warmup:sent=100/100,recv=99.0%,skipped=0,lag99=8 s5:sent=75/75,recv=98.7%,skipped=0,lag99=5 s8:sent=120/120,recv=99.2%,skipped=0,lag99=8 s11:sent=165/165,recv=100.0%,skipped=0,lag99=11 s17:sent=255/255,recv=99.6%,skipped=0,lag99=30 s25:sent=375/375,recv=99.7%,skipped=0,lag99=39 s38:sent=570/570,recv=99.6%,skipped=0,lag99=59 s56:sent=840/840,recv=99.5%,skipped=0,lag99=236 unexpected_close=0 clock_steps=8(-1408~60ms) upstream=1000/1000/ s56_p95=582 OK
+fine steps: 18.6,20.2,21.8,23.4
+[2/4] steps-fine(18.6,20.2,21.8,23.4) 21:26:31 k6=0 warmup:sent=100/100,recv=100.0%,skipped=0,lag99=2 s18.6:sent=279/279,recv=100.0%,skipped=0,lag99=36 s20.2:sent=303/303,recv=99.0%,skipped=0,lag99=39 s21.8:sent=327/327,recv=100.0%,skipped=0,lag99=27 s23.4:sent=351/351,recv=99.7%,skipped=0,lag99=33 unexpected_close=0 clock_steps=6(-1398~-603ms) upstream=1000/1000/ s23.4_p95=308 OK
+[3/4] 500x10 run1 21:29:24 k6=0 warmup:sent=100/100,recv=100.0%,skipped=0,lag99=2 measure:sent=1300/1300,recv=100.0%,skipped=0,lag99=2 unexpected_close=0 clock_steps=10(-1414~-601ms) upstream=250/250/ measure_p95=10 OK
+[4/4] 2000x50 run1 21:32:16 k6=99 warmup:sent=500/500,recv=98.4%,skipped=0,lag99=304 measure:sent=6500/6500,recv=100.1%,skipped=0,lag99=164 unexpected_close=0 clock_steps=9(-1431~136ms) upstream=1000/1000/ measure_p95=457 OK
+failed combos: 2000x50
+[5/5] 2000x50 direct 21:35:07 k6=0 warmup:sent=500/500,recv=100.0%,skipped=0,lag99=63 measure:sent=6500/6500,recv=100.0%,skipped=0,lag99=110 unexpected_close=0 clock_steps=12(-1442~138ms) upstream= measure_p95=194 OK
+done 14분
+21:35:08 EXIT code=0 line=1
