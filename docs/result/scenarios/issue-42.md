@@ -58,8 +58,8 @@ Red는 측정 스택 없이 재생할 수 있는 판정 입력 픽스처를 사�
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `collect_logs` — should reject the aggregation result when a six-second round starts one second before the observation cutoff and its completion is released five seconds after the cutoff
-- [ ] [예외] `viewer-report` — should hold the snapshot verdict when scheduled aggregation stops at 75 seconds without an error log and only a partial set of unexpired snapshots remains at 180 seconds
+- [x] [경계] `collect_logs` — should reject the aggregation result when a six-second round starts one second before the observation cutoff and its completion is released five seconds after the cutoff
+- [x] [예외] `viewer-report` — should hold the snapshot verdict when scheduled aggregation stops at 75 seconds without an error log and only a partial set of unexpired snapshots remains at 180 seconds
 
 두 항목은 `perf/viewer-report.test.mjs`의 Node 테스트에서 확인한다. Docker 로그 명령의 시간 범위를 응답하는 픽스처로 Bash 수집기를 실행하고, 실제 판정 CLI에 임시 원시 파일을 입력한다.
 
@@ -203,3 +203,10 @@ AC 3개 중 ✅ 3 / ⚠️ 0 / ❌ 0. 두 제품 기준 통과. 추가 시나리
 4. `rg -n '^'`로 실행기·판정기·가짜 MediaMTX·Compose·Oracle 적재·Redis 표본 코드의 줄과 입력 계약을 확인했다.
 5. `rg -n`으로 기존 집계 완료 로그, 스케줄 주기, Redis TTL과 preflight의 스택 필터를 확인했다. `Get-Content -Encoding UTF8`로 실제 마지막 집계·관측 시각·판 표본을 대조했다.
 6. `git diff --check`와 `rg -n '^## 코드 리뷰'`로 기록 전 공백 상태와 기존 리뷰 절 유무를 확인했다.
+
+## 결함 처리
+
+- 🔴 1 — 고침. Redis 표본을 먼저 수집하고 10초 뒤까지 두 앱의 완료 로그를 수집한다. 집계는 완료 시각에서 `elapsedMs`를 뺀 추정 시작이 원래 관측 구간에 속할 때 비교한다. 마지막 추정 시작부터 컷오프까지 4초 락이 유지되는지와 인접 시작 간격이 8초 미만인지 확인한다. 관측 종료를 확인할 수 없으면 판정을 보류하고 이미 읽은 최대값을 남긴다. 179초 시작·185초 완료 픽스처는 수정 전 35회·100ms 통과에서 수정 후 **36회·6,000ms 기준 초과(종료 1)**로 바뀌었다.
+- 🔴 2 — 고침. Redis 표본 시각에서 2분을 거슬러 올라간 구간의 집계 완료 기록이 이어지고, 방송·세션 규모와 살아 있는 판 수가 실제 발행 기록에 맞는지 확인한다. 75초 뒤 집계가 멈춘 픽스처는 수정 전 3판·통과에서 수정 후 **3판·판정 불가(종료 2)**로 바뀌었다.
+
+Node 경계·회귀 픽스처 15개가 모두 통과했다. 로그 수집 여유와 Redis 발행 확인을 각각 제거하면 해당 테스트가 실패해 원복했다. 기존 원시 자료를 다시 읽었을 때 집계 36회 최대 984ms, Redis 24판 총 3,482,424바이트로 두 기준 모두 통과했다. Bash·Node 문법 검사, `perf-guard lint`, `git diff --check`를 통과했다. 새 Docker·Gradle 실행과 실측은 하지 않았다.

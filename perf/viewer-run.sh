@@ -107,8 +107,13 @@ measure() {
     rm -f "$OUT/redis-memory.json.part"
     phase 'Redis 메모리 수집 실패'
   fi
-  collect_logs api-1 "$api1" "$started" "$ended"
-  collect_logs api-2 "$api2" "$started" "$ended"
+  # 컷오프 전에 시작한 집계는 완료될 때 로그가 남는다. Redis 표본은 컷오프 직후의 값을 유지한다.
+  sleep 10
+  local collect_until
+  collect_until=$(compose exec -T mediamtx node -p 'new Date().toISOString()')
+  printf 'log_collection_end %s\n' "$collect_until" >> "$OUT/meta.txt"
+  collect_logs api-1 "$api1" "$started" "$collect_until"
+  collect_logs api-2 "$api2" "$started" "$collect_until"
   phase verdict
   node perf/viewer-report.mjs "$OUT" | tee "$OUT/result.json"
 }
