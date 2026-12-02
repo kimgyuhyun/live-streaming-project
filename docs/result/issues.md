@@ -952,6 +952,8 @@ PRD: docs/result/prd/chat.md (C2)
 
 **대비책 이슈 #97.** #81에서 인기 채널 후원이 사양 기준(한 채널 초당 500건, p95 300ms 이하)을 넘지 못해(초당 약 152건에서 멈춤) PRD D4의 대비책 B(적립 슬롯 16개로 나누기) 이슈 #97을 열었다. 승인 루프, 선행 #81.
 
+**측정 도구 정리 이슈 #103.** #81·#97 측정 스크립트가 회차마다 회원 2,000명 로그인·충전, sqlplus 4~5번, 재현 65초 대기를 되풀이한다(#81: 회당 5~6분 중 부하 3.5분). perf-guard가 찾은 위반을 `perf/.perf-guard-allow`에 남겨 두었고, #97 측정이 끝난 뒤 고친다. 승인 루프, 선행 #97.
+
 **후속 이슈 #104.** #97로 적립 행 잠금 대기는 사라졌지만(500/s `enq: TX` 2,748초 → 304초) 500/s p95는 5.3초로 기준을 넘지 못했다. 진단 회차에서 세션 대기의 65%가 커밋 대기(`log file sync`, 후원 1건에 커밋 2번)였다. 커밋 대기를 줄이는 이슈 #104를 열었다. 승인 루프, 선행 #97.
 
 ---
@@ -1239,3 +1241,53 @@ PRD: docs/result/prd/donation.md
 - [ ] Given 측정, Then 시나리오·도구 버전·대상 커밋·원시 결과가 `perf/`에 남고, 기준을 넘으면 원인과 다음 조치(PRD D4 대비책 B 이슈 열기)를 적는다
 
 PRD: docs/result/prd/donation.md
+
+---
+
+## #103 후원 측정이 회차마다 다시 하던 준비를 스택당 한 번으로 줄인다
+
+#81·#97 후원 측정 스크립트는 회차마다 처음부터 준비한다. 회원 2,000명 로그인과 충전을 k6 setup에서 매번 다시 하고, 회차 앞뒤 DB 작업(초기화·잠금 대기 앞뒤·원장 대조)마다 sqlplus를 따로 띄우고, 재현은 횟수 제한 창이 지나가기를 65초 기다린다. #81 기록으로 회당 5~6분 중 부하는 3.5분이었다.
+
+perf-guard(load-test 스킬의 재발 방지 검사)가 이 위반들을 찾았지만, #97이 같은 스크립트로 기준선·개선본을 짝지어 재는 중이라 `perf/.perf-guard-allow`에 이유와 함께 남겨 두었다. 이 이슈에서 고치고 허용 목록에서 지운다.
+
+**선행**: #97 (같은 파일을 쓰고 고친다. 측정 중에 바꾸면 짝 비교가 깨진다)
+
+## 확인된 것 (허용 목록 11줄)
+
+| 파일 | 규칙 | 지금 |
+| --- | --- | --- |
+| `perf/donation-load.js` | setup-login | setup에서 2,000명 로그인 + 충전을 회차마다 |
+| `perf/donation-repro.js` | setup-login, setup-marker, long-wait | 재현 회원 3명 로그인·충전 + 65초 대기, setup 끝 시각을 찍지 않음 |
+| `perf/donation-run.sh` | db-exec-per-run, zero-fill, errexit-subshell, global-msys-noconv, runner-guards | sqlplus 4~5번, 잠금 표본 실패를 `0,0`으로 채움(#97에서 고침), `inherit_errexit` 없음, `MSYS_NO_PATHCONV` 전역, preflight·prep-ratio를 부르지 않음 |
+| `perf/donation-sql.sh` | global-msys-noconv | `MSYS_NO_PATHCONV` 전역 |
+| `perf/compose.donation.yml` | fixed-image-name | nginx 이미지 이름 고정 — 다른 측정 스택(채팅)과 이미지를 덮어쓴다 |
+
+## 합격 기준 (측정 전에 정함, 바꾸지 않는다)
+
+- perf lint 위반 0, 허용 목록에 후원 파일 줄 0
+- 스모크 target 100의 회차 안 준비가 본 측정 부하(워밍업 30초 + 측정 180초 = 210초)의 20% 이하(`perf-guard prep-ratio`). #81 기록으로는 약 40~70%
+- 정합성 대조(계정별 잔액 = 원장 합) 어긋난 계정 0, 재현 기대값은 #81과 같다
+
+## 이 이슈에서 정할 것
+
+- 회차 사이 잔액을 다시 채우는 방법: 충전 API를 회차마다 부를지, 초기화 SQL이 잔액과 원장 행을 같이 넣을지(원장 대조가 맞아야 한다). 충전 API를 빼면 충전 경로 예열이 빠지는데, 측정 구간은 후원만이라 영향이 없을 것으로 본다(확인 안 함 — 스모크에서 본다)
+- 재현 회원의 로그인·준비 충전을 어디서 할지(준비 스크립트 + 그 회원의 `point:rate` 키 삭제). 대기 없이 같은 재현 조건을 만든다
+- 세션 유효 기간이 측정 계획 전체보다 긴지(채팅 측정 세션은 7일)
+
+## 측정 범위와 시간 예산
+
+- 판정 측정은 하지 않는다. 도구가 맞는지만 스모크로 본다: target 100 1회, steps 짧게 1회, repro 1회
+- 스택은 남아 있는 측정 스택을 쓴다(새로 띄우면 preflight가 이유를 묻는다)
+- 이후 측정과 #81·#97 결과를 비교할 때 측정 구간(워밍업 뒤)은 같다. 준비 방식이 바뀐 것은 회차 meta에 남긴다
+- 예상: 준비 약 5분 + 스모크 3회 약 10분 ≈ 15분
+
+## Acceptance Criteria
+
+- [ ] Given perf lint, Then 위반이 0이고 `perf/.perf-guard-allow`에 후원 파일 줄이 하나도 없다
+- [ ] Given 측정 스택에서 준비 스크립트를 한 번 돌린 뒤, When `donation-run.sh`로 target 100 스모크를 돌리면, Then `prep-ratio --load-seconds 210`이 20% 이하다
+- [ ] Given 같은 스모크, Then 정합성 대조의 어긋난 계정이 0이다
+- [ ] Given repro 스모크, When 돌리면, Then 30초 이상 기다리지 않고 #81과 같은 재현 기대값(thresholds)을 통과한다
+- [ ] Given 다른 측정 스택이 떠 있을 때, When `donation-run.sh`를 부르면, Then preflight가 k6를 띄우기 전에 멈춘다
+- [ ] Given 스모크 회차 meta, Then `started`·`load_start`·`load_end`·`ended`와 바뀐 준비 방식이 남는다
+
+절차: C:\dev-standards\skills\load-test\SKILL.md ("회차 비용", "재발 방지") · 파일: perf/donation-*.js, perf/donation-run.sh, perf/donation-sql.sh, perf/compose.donation.yml, perf/.perf-guard-allow
