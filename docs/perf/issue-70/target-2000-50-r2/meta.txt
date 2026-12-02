@@ -1,0 +1,7 @@
+commit a058a0f8963abe841b1911c53ff81a380b49bfe6
+started 2026-12-01T23:02:31Z
+script chat-load.js -e MODE=target -e CONNS=2000 -e RATE=50 -e MEASURE_SECONDS=180 -e WARMUP_SECONDS=30
+channel 3
+ended 2026-12-01T23:06:34Z
+k6 exit 99
+tool_note 위 commit 줄은 측정 당시 HEAD다. 측정 도구(perf/)는 커밋 전 작업 트리였고 feat 커밋(issue-70.md "Green 기록")에 들어갔다. 앱 코드(backend·infra·compose.yml)는 origin/main 9b38e2d와 같다

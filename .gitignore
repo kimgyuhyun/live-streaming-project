@@ -33,3 +33,6 @@ Thumbs.db
 
 # Claude Code 개인 설정
 .claude/settings.local.json
+
+# 부하 측정 세션 파일(#70) — 비밀값
+perf/.secrets/

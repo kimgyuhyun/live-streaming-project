@@ -1,0 +1,10 @@
+mode=target target=direct conns=2000 rate=50 senders=100
+phase  sent  sent/s  received  p50  p95  p99  max  rejected
+warmup  1500  50.0  2990000  68.0  868.0  1358.0  2605.0  0
+measure  9000  50.0  18002000  145.0  978.0  1546.0  3798.0  3
+warmup: send_lag_p99=813.0 skipped=0 negative=37071  measure: send_lag_p99=2059.0 skipped=0 negative=173745
+clock_steps=66 clock_step_min=-1609.0 clock_step_max=1760.0
+ws_connect_failed=0 ws_unexpected_close=0
+thresholds FAILED: chat_send_rejected{phase:measure}, chat_delivery_ms{phase:measure}
+time="2026-12-01T23:21:43Z" level=error msg="thresholds on metrics 'chat_delivery_ms{phase:measure}, chat_send_rejected{phase:measure}' have been crossed"
+

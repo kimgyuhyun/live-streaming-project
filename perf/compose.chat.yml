@@ -1,0 +1,45 @@
+# 채팅 전달 지연 측정 전용(#70). 사용자가 띄워 둔 스택(live-streaming)과 따로, 별도 프로젝트로 띄운다(#81 compose.donation.yml과 같은 방식).
+#   P="docker compose -p live-streaming-perf -f compose.yml -f perf/compose.perf.yml -f perf/compose.chat.yml"
+#   $P up -d --build oracle redis api-1 api-2 mediamtx nginx
+#   DEMO_BASE_URL=http://localhost:18000 node --env-file=.env demo/setup.mjs 1   → $P --profile demo up -d demo
+#   끝나면 $P --profile demo --profile perf down   (볼륨 옵션 없이) 후 perf/.secrets/ 삭제
+# 자원 한도는 compose.yml(운영 값) 그대로 잰다. 사용자 스택과 겹치지 않게 호스트 포트를 열지 않고(nginx만 18000),
+# 망 대역과 nginx 이미지 이름을 바꾼다.
+services:
+  oracle:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  mediamtx:
+    ports: !reset []
+  nginx:
+    # compose.yml의 이름(live-streaming-nginx:local)을 쓰면 사용자 스택의 이미지를 덮어쓴다
+    image: live-streaming-perf-nginx:local
+    # k6가 edge 대역 주소로 붙어야 nginx가 X-Forwarded-For를 믿는다. perf-edge 망에만 별칭을 단다
+    networks:
+      default:
+      perf-edge:
+        aliases:
+          - nginx-edge
+    ports: !override
+      - "127.0.0.1:18000:80"
+  api-1:
+    environment:
+      APP_ALLOWED_ORIGINS: http://localhost:8000,http://localhost:18000
+  api-2:
+    environment:
+      APP_ALLOWED_ORIGINS: http://localhost:8000,http://localhost:18000
+  # TARGET=direct(진단)는 nginx를 거치지 않고 api-1·api-2에 직접 붙는다
+  k6:
+    networks:
+      - default
+      - perf-edge
+    volumes:
+      # 보내는 회원의 세션 파일(chat-prepare.js가 쓰고 chat-load.js가 읽는다). gitignore, 결과 폴더 밖
+      - ./perf/.secrets:/secrets
+
+networks:
+  default:
+    ipam: !override
+      config:
+        - subnet: 172.29.0.0/16

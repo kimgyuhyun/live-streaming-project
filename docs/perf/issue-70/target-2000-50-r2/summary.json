@@ -1,0 +1,464 @@
+{
+  "root_group": {
+    "checks": [],
+    "name": "",
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": []
+  },
+  "options": {
+    "summaryTrendStats": [
+      "count",
+      "min",
+      "med",
+      "avg",
+      "p(90)",
+      "p(95)",
+      "p(99)",
+      "max"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": false
+  },
+  "state": {
+    "isStdOutTTY": false,
+    "isStdErrTTY": false,
+    "testRunDurationMs": 239232.820934
+  },
+  "metrics": {
+    "chat_delivery_negative": {
+      "values": {
+        "count": 81416,
+        "rate": 340.3211970754682
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "chat_sent{phase:measure}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "rate": 19.56253319142664,
+        "count": 4680
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        },
+        "count>=8100": {
+          "ok": false
+        }
+      }
+    },
+    "clock_step_ms": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "min": -1597,
+        "med": -871.5,
+        "avg": -858.7142857142857,
+        "p(90)": 114.10000000000008,
+        "p(95)": 421.9499999999997,
+        "p(99)": 846.7899999999994,
+        "max": 953,
+        "count": 14
+      },
+      "thresholds": {
+        "min<=0": {
+          "ok": true
+        }
+      }
+    },
+    "ws_unexpected_close": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 528,
+        "rate": 2.2070550267250564
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "clock_steps": {
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 14,
+        "rate": 0.05852039843589165
+      }
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 835672439,
+        "rate": 3493134.578012383
+      }
+    },
+    "chat_send_skipped": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "rate": 18.902088694793004,
+        "count": 4522
+      }
+    },
+    "ws_session_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(99)": 247458.39316959,
+        "max": 247716.737633,
+        "count": 2000,
+        "min": 24533.553319,
+        "med": 235444.4076955,
+        "avg": 184389.3165713034,
+        "p(90)": 244704.528661,
+        "p(95)": 246111.51762425
+      }
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 100,
+        "rate": 0.4180028459706546
+      }
+    },
+    "k6_send_lag_ms": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "min": 0,
+        "med": 1,
+        "avg": 4.397523809523809,
+        "p(90)": 5,
+        "p(95)": 15,
+        "p(99)": 83.01000000000022,
+        "max": 612,
+        "count": 10500
+      }
+    },
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 100,
+        "min": 100,
+        "max": 100
+      }
+    },
+    "chat_send_rejected{phase:measure}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 1,
+        "rate": 0.004180028459706546
+      },
+      "thresholds": {
+        "count==0": {
+          "ok": false
+        },
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "ws_msgs_received": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 9002017,
+        "rate": 37628.687254762146
+      }
+    },
+    "k6_send_lag_ms{phase:warmup}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "max": 612,
+        "count": 1500,
+        "min": 0,
+        "med": 1,
+        "avg": 12.831333333333333,
+        "p(90)": 18,
+        "p(95)": 55.09999999999991,
+        "p(99)": 312.1999999999998
+      },
+      "thresholds": {
+        "p(99)>=0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_delivery_ms{phase:measure}": {
+      "values": {
+        "p(95)": 309,
+        "p(99)": 431,
+        "max": 942,
+        "count": 6887488,
+        "min": -769,
+        "med": 120,
+        "avg": 145.49548296853658,
+        "p(90)": 249
+      },
+      "thresholds": {
+        "p(95)<=300": {
+          "ok": false
+        },
+        "p(99)>=0": {
+          "ok": true
+        }
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "chat_delivery_negative{phase:warmup}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 11891,
+        "rate": 49.70471841437055
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_sent": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 5978,
+        "rate": 24.988210132125733
+      }
+    },
+    "ws_connect_failed": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 0,
+        "rate": 0
+      },
+      "thresholds": {
+        "count==0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_delivery_ms": {
+      "contains": "time",
+      "values": {
+        "p(99)": 4135,
+        "max": 9107,
+        "count": 8939725,
+        "min": -1062,
+        "med": 138,
+        "avg": 411.23947492792,
+        "p(90)": 1075,
+        "p(95)": 2063
+      },
+      "type": "trend"
+    },
+    "chat_send_skipped{phase:measure}": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 4320,
+        "rate": 18.05772294593228
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_send_rejected{phase:warmup}": {
+      "values": {
+        "count": 58,
+        "rate": 0.24244165066297968
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "chat_delivery_negative{phase:measure}": {
+      "contains": "default",
+      "values": {
+        "count": 69525,
+        "rate": 290.61647866109763
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter"
+    },
+    "k6_send_lag_ms{phase:measure}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(99)": 49.01000000000022,
+        "max": 287,
+        "count": 9000,
+        "min": 0,
+        "med": 1,
+        "avg": 2.991888888888889,
+        "p(90)": 4,
+        "p(95)": 13
+      },
+      "thresholds": {
+        "p(99)>=0": {
+          "ok": true
+        }
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "med": 252113.4805775,
+        "avg": 252011.07151501003,
+        "p(90)": 252414.9897361,
+        "p(95)": 252417.87530505,
+        "p(99)": 252420.0226399,
+        "max": 252421.765525,
+        "count": 100,
+        "min": 251189.419114
+      }
+    },
+    "chat_send_skipped{phase:warmup}": {
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 202,
+        "rate": 0.8443657488607224
+      }
+    },
+    "ws_sessions": {
+      "contains": "default",
+      "values": {
+        "count": 2000,
+        "rate": 8.360056919413093
+      },
+      "type": "counter"
+    },
+    "data_sent": {
+      "values": {
+        "count": 697172,
+        "rate": 2914.1988013105324
+      },
+      "type": "counter",
+      "contains": "data"
+    },
+    "chat_delivery_ms{phase:warmup}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "min": -1062,
+        "med": 914,
+        "avg": 1309.7260815080513,
+        "p(90)": 3192,
+        "p(95)": 4001,
+        "p(99)": 5403,
+        "max": 9107,
+        "count": 2040461
+      },
+      "thresholds": {
+        "p(99)>=0": {
+          "ok": true
+        }
+      }
+    },
+    "chat_send_rejected": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 59,
+        "rate": 0.24662167912268623
+      }
+    },
+    "ws_msgs_sent": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 7450,
+        "rate": 31.141212024813772
+      }
+    },
+    "chat_sent{phase:warmup}": {
+      "values": {
+        "count": 1298,
+        "rate": 5.4256769406990975
+      },
+      "thresholds": {
+        "count>=0": {
+          "ok": true
+        }
+      },
+      "type": "counter",
+      "contains": "default"
+    },
+    "ws_connecting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "max": 132.925301,
+        "count": 2000,
+        "min": 1.790679,
+        "med": 2.624395,
+        "avg": 3.7345672859999968,
+        "p(90)": 3.8771837000000007,
+        "p(95)": 6.432403649999995,
+        "p(99)": 33.21384578999999
+      }
+    },
+    "vus": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 67,
+        "min": 67,
+        "max": 100
+      }
+    }
+  },
+  "plan": {
+    "conns": 2000,
+    "phases": [
+      {
+        "name": "warmup",
+        "start": 20,
+        "end": 50,
+        "rate": 50,
+        "planned": 1500
+      },
+      {
+        "name": "measure",
+        "start": 50,
+        "end": 230,
+        "rate": 50,
+        "planned": 9000
+      }
+    ]
+  }
+}
