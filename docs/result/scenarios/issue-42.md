@@ -56,6 +56,22 @@ Red는 측정 스택 없이 재생할 수 있는 판정 입력 픽스처를 사�
 | 규모 불일치 | 한 회차에서 방송 1,000개·세션 9,999개 | 해당 집계 판정 불가. 실제 세션 수를 기록하고 합격을 내지 않음 |
 | 규모 불일치 | 한 회차에서 방송 999개·세션 10,000개 | 해당 집계 판정 불가. 실제 방송 수를 기록하고 합격을 내지 않음 |
 
+### 리뷰 후 추가
+
+- [ ] [경계] `collect_logs` — should reject the aggregation result when a six-second round starts one second before the observation cutoff and its completion is released five seconds after the cutoff
+- [ ] [예외] `viewer-report` — should hold the snapshot verdict when scheduled aggregation stops at 75 seconds without an error log and only a partial set of unexpired snapshots remains at 180 seconds
+
+두 항목은 `perf/viewer-report.test.mjs`의 Node 테스트에서 확인한다. Docker 로그 명령의 시간 범위를 응답하는 픽스처로 Bash 수집기를 실행하고, 실제 판정 CLI에 임시 원시 파일을 입력한다.
+
+#### 리뷰 결함 Red 재현
+
+| 결함 | 입력 순서 | 수정 전 실제 판정 | 기대 판정 |
+| --- | --- | --- | --- |
+| 관측 경계를 넘은 집계가 누락됨 | 179초 집계 시작, 180초 관측 종료, 185초 완료 로그 공개. 소요 6,000ms | 종료 0, 집계 통과, 35회, 최대 100ms | 종료 1, 집계 기준 초과, 36회, 최대 6,000ms |
+| 일부 판만 남아도 메모리가 통과함 | 오류 로그 없이 75초에 집계 종료. 2분 TTL을 적용하면 180초에 65·70·75초 판만 생존 | 종료 0, 메모리 통과, 3판 | 종료 2, 메모리 판정 불가, 관측값 3판 유지 |
+
+`node --test --test-reporter=tap perf/viewer-report.test.mjs`에서 두 픽스처가 모두 위 판정 차이로 실패했다. Git Bash는 Docker를 대체하는 함수만 호출했다. 기존 측정 원시 자료와 제품 코드는 그대로 두었다.
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 없음. 기존 제품 코드가 내는 집계 로그와 Redis 판은 이번 측정 도구의 입력이다.
@@ -101,3 +117,89 @@ Red는 측정 스택 없이 재생할 수 있는 판정 입력 픽스처를 사�
 
 - 판정 픽스처 13개 중 13개 통과. 시간·메모리 경계, 값 누락과 규모 검증을 각각 무력화하는 뮤테이션 6종에서 총 7개가 실패했고, 원복 뒤 13개가 다시 통과했다. Node·Bash 구문 검사와 `perf-guard lint`도 통과했다.
 - 단일 측정을 1회 실행했다. 집계 36회 최대 984ms, 살아 있는 Redis 판 24개의 메모리 합계 3,482,424바이트였다. 종료 코드 0. 두 앱 로그의 규모·시간, Redis 키별 합계와 스크립트 해시를 원시 자료에서 다시 확인했다. [측정 기록](../../../perf/issue-42/README.md)에 결과와 한계를 남겼다.
+- 제품 코드 변경 전 회귀 실행에서 백엔드 825개 중 Redis 잠금 TTL 테스트 1개가 4,119ms로 실패했다(상한 4,000ms). 해당 테스트는 단독 재실행에서 통과했고, 측정 스택 종료 후 백엔드 전체 재실행에서도 825개 모두 통과했다. 프런트엔드 전체 테스트는 제품 코드가 같은 상태에서 실행한 결과(268개 통과)를 재사용했다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-03). 구현자 이견은 `### 구현자 이견`에 기록한다.
+
+### AC 1 — 약 3분 동안 두 인스턴스의 모든 집계 회차를 기록하고 기준과 비교
+
+**측정 유효: 유효 | 제품 기준: 통과 | AC 충족: ✅**
+
+- `perf/viewer-run.sh:85`에서 적재하고 `:94`에서 관측을 시작한다. `:99`에서 끝을 기록하고 `:110`과 `:111`에서 같은 구간의 두 인스턴스 로그를 수집한다. `ViewerCountScheduler.java:23`의 5초 스케줄러와 `ViewerCounter.java:36`의 Redis 잠금에 따라 잠금을 잡은 인스턴스만 집계를 수행한다.
+- `perf/issue-42/raw/meta.txt:21`의 시작·종료 시각 차이는 181.703초다. `raw/api-1-aggregation.tsv`의 36개 행은 모두 이 구간에 있고, 모든 행이 세션 10,000개·방송 1,000개다. 인접 성공 로그 간격은 4.299–5.487초였다. `raw/api-2-aggregation.tsv`는 정상 기동한 두 번째 앱의 관측 로그로 추적되고 성공 행이 0개다. 두 앱의 기동 상태는 `raw/measurement-compose-ps.txt:2`와 `:3`에 남았다.
+- 원시 자료에서 `elapsedMs`를 다시 계산한 범위는 98–984ms이며 최댓값은 기준 5,000ms 이하다. `raw/result.json:2`의 판정, 회차 수, 최댓값과 일치한다. `perf/viewer-check.test.mjs:8`부터 `:24`까지 4,999·5,000·5,001ms의 통과·초과를, `:26`부터 `:46`까지 누락과 규모 불일치를 확인했다. `perf/viewer-check.mjs:4`에서 각 회차를 확인하고 최댓값을 판정한다.
+
+### AC 2 — 살아 있는 판 수, 키별 메모리, 합계와 `used_memory`를 기록하고 기준과 비교
+
+**측정 유효: 유효 | 제품 기준: 통과 | AC 충족: ✅**
+
+- `perf/viewer-run.sh:104`는 하나의 Redis `EVAL_RO`로 표본을 수집한다. `perf/viewer-memory.lua:3`에서 살아 있는 판 ID를 찾고 `:12`와 `:13`에서 각 키의 `MEMORY USAGE`를 읽으며 `:18`에서 Redis 전체 `used_memory`를 읽는다. `raw/redis-memory.json:1`의 표본은 관측 종료 약 476ms 뒤에 기록됐고 서로 다른 판 24개에 두 키 값이 모두 있었다.
+- 원시 자료에서 `rank` 2,445,888바이트와 `count` 1,036,536바이트를 다시 합산한 3,482,424바이트는 기준 10,000,000바이트 이하다. 살아 있는 판 수와 참고값 `used_memory` 4,583,856바이트도 `raw/result.json:7`과 일치한다. `perf/viewer-check.test.mjs:48`부터 `:64`까지 9,999,999·10,000,000·10,000,001바이트의 경계를, `:66`부터 `:80`까지 표본·값 누락을 확인했다.
+
+### AC 3 — 측정 조건, 도구 버전, 대상 커밋, 원시 자료와 판정을 보관
+
+**측정 유효: 유효 | 제품 기준: 두 항목 통과 | AC 충족: ✅**
+
+- `perf/issue-42/README.md:3`에 환경·버전·대상 커밋, `:5`에 측정 조건과 소요 시간, `:9`와 `:10`에 기준과 관측값, `:14`부터 `:18`까지 세 판정·후속 행동·한계가 있다. `:16`에서 두 앱 로그, Redis 원시 표본, 판정과 승인 시나리오를 연결한다. 기준 초과 또는 판정 불가에 해당하는 관측 결과는 없었다.
+- 측정 진입점은 `perf/viewer-run.sh`이며 `raw/progress.tsv:1`부터 `:8`까지 실행 순서, 총 274초, 종료 코드 0이 기록돼 있다. `raw/meta.txt:1`의 앱 대상 커밋과 구현 완료 커밋 사이에서 `backend/`와 `compose.yml`의 내용이 일치하고, `:13`부터 `:20`까지 스크립트 해시 8개가 실행 도구의 현재 파일과 일치한다. 판정 도구로 원시 자료를 재생한 결과와 별도 계산 결과 모두 기록된 판정과 일치했다.
+
+### 요약
+
+AC 3개 중 ✅ 3 / ⚠️ 0 / ❌ 0. 두 제품 기준 통과. 추가 시나리오 제안과 가짜 테스트 발견 사항 없음. 실측 재실행과 변이 검사는 생략했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content`와 `rg`로 `C:/tdd-harness/agents/ac-verifier.md`, `.claude/harness.json`, #42 이슈·시나리오·실행기·판정·테스트·원시 자료·README를 읽어 근거와 파일 위치를 확인했다. 첫 검색에서 경로에 포함한 `backend/src/main/java/com/livestream/viewer`는 존재하지 않았다. 스케줄러와 잠금 구현은 `backend/src/main/java/com/livestream/broadcast/`에서 확인했다.
+2. `git status --short --branch`, `git rev-parse HEAD`, `git diff --name-only d279108...HEAD`로 검증 대상 기능 브랜치의 커밋 `95cd6ad`와 변경 범위를 확인했다.
+3. `node --test --test-reporter=spec perf/viewer-check.test.mjs`는 13개 통과, 실패·건너뜀 0개였다. `node perf/viewer-report.mjs perf/issue-42/raw`는 두 통과 판정을 재현했고 `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint`는 위반 0개를 보고했다.
+4. `gh issue view 42 --json title,body,state,url`로 GitHub #42 본문의 세 AC가 로컬 이슈 문서와 일치함을 확인했다.
+5. 원시 자료를 읽는 별도 `node --input-type=module` 검산으로 두 앱의 집계 36·0회, 181.703초, 98–984ms, 살아 있는 판 24개와 바이트 합계, 스크립트 해시 8개, 고유 채널 ID 1,000개, 총 274초를 확인했다. 인접 간격 계산을 보정해 다시 실행한 결과는 4.299–5.487초였다.
+6. `git diff --exit-code de94c4e 95cd6ad -- backend compose.yml`은 차이 없이 종료했고 `git ls-files --stage perf/issue-42/raw/api-2-aggregation.tsv`로 빈 두 번째 앱 로그가 추적됨을 확인했다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-03). 구현자 이견은 아래 별도 절에 기록한다.
+
+### 🔴 1 — 관측 종료 직전에 시작한 집계가 합격 판정에서 빠질 수 있다
+
+- 위치 — `perf/viewer-run.sh:30`, `perf/viewer-run.sh:98`, `perf/viewer-run.sh:110`
+- 상황 — 앞선 회차들이 5초 이내이고 마지막 회차가 관측 종료 1초 전에 시작해 6초 만에 성공한다. 종료 시각까지의 완료 로그만 남으므로 마지막 회차는 누락되고 집계가 통과한다.
+- 근거 — 기존 앱은 잠금을 획득한 후부터의 `elapsedMs`를 완료 로그에서만 남긴다(`ViewerCounter.java:39`, `ViewerCounter.java:54`). 실행기는 관측을 끝낼 때 시각을 먼저 정하고, 그 이후 완료 로그를 `docker logs --until`로 잘라낸다. 판정기는 남아 있는 성공 회차의 최댓값만 비교한다(`perf/viewer-check.mjs:4`–`13`). 종료 전에 시작한 회차의 완료까지 포함하거나 해당 회차를 관찰할 수 없으면 판정을 보류하는 방식으로 구간을 닫아야 한다.
+- 제안 시나리오 — - [ ] [경계] `collect_logs` — should reject the aggregation result when a six-second round starts one second before the observation cutoff and its completion is released five seconds after the cutoff
+
+### 🔴 2 — 판이 충분히 쌓이기 전에 집계가 멈춰도 두 기준이 통과할 수 있다
+
+- 위치 — `perf/viewer-run.sh:96`–`104`, `perf/viewer-report.mjs:31`–`40`, `perf/viewer-check.mjs:17`
+- 상황 — 처음 75초간 집계가 5초마다 5초 이내에 끝나고, 두 인스턴스의 집계 작업이 로그를 더 남기지 않은 채 정지한다. 180초 단일 시점에는 TTL 2분으로 인해 초기에 만들어진 일부 판이 여전히 존재한다. 실행기는 완료된 집계와 남은 판만 판정해 두 지표를 모두 통과시킬 수 있다. 이 표본으로는 2분 TTL 구간에 판이 쌓였을 때의 메모리를 판정할 수 없다.
+- 근거 — 실행기의 대기 조건은 경과 시간뿐이다. 집계 판정은 성공 로그가 한 개 이상이고, Redis 판정은 완전한 판이 한 개 이상이면 각각 계산한다. 관측 종료 직전까지 집계가 진행됐는지와 표본이 정상 집계 구간에서 쌓였는지를 확인해야 한다. 정상 주기의 편차까지 막는 정확히 24판 조건은 필요하지 않다.
+- 제안 시나리오 — - [ ] [예외] `viewer-report` — should hold the snapshot verdict when scheduled aggregation stops at 75 seconds without an error log and only a partial set of unexpired snapshots remains at 180 seconds
+
+### ⚪ 1 — 보관된 결과로 재판정할 수 있고, 동일 위치의 재측정은 보호한다
+
+- `perf/viewer-run.sh:7`, `perf/viewer-run.sh:116`–`120`에서 기존 관측 기록을 덮어쓰지 않는다. 같은 체크아웃에서는 이미 커밋된 `progress.tsv`가 있어 실행기가 재측정을 거부한다. 이번 단일 실측과 원시 자료 재판정에는 영향이 없다.
+
+### 요약
+
+- 🔴 2 / 🟡 0 / ⚪ 1
+- 두 결함은 성공 판정이 제한된 로그 또는 판 표본을 근거로 내려질 수 있는 경로다. 저장된 실측은 종료 직전까지 36회 집계와 24판을 기록했다. 기존 실측에서 위 상황이 발생했다고 확인할 근거는 없다.
+
+### 판단하지 않은 것
+
+- AC 충족 판정은 독립 AC 검증 결과를 따른다.
+- 비밀값·의존성·개인정보 검토는 보안 점검 범위다.
+- 제품 앱 자체와 목록 API p95, k6, 반복·튜닝은 이번 변경 범위 밖이다. 테스트·Gradle·Docker·실측은 재실행하지 않았다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:/tdd-harness/agents/code-reviewer.md` — 리뷰 절차와 기록 범위를 확인했다.
+2. `Get-Content -Raw -Encoding UTF8 .claude/harness.json`, `git diff d279108...95cd6ad --stat`, `git status --short --branch` — 운영 코드와 수정 가능한 기록 파일의 범위를 확인했다.
+3. `rg -n`과 `Get-Content -Encoding UTF8`로 #42 이슈·시나리오, viewer PRD V1·V2, CLAUDE.md의 측정 규칙을 읽었다.
+4. `rg -n '^'`로 실행기·판정기·가짜 MediaMTX·Compose·Oracle 적재·Redis 표본 코드의 줄과 입력 계약을 확인했다.
+5. `rg -n`으로 기존 집계 완료 로그, 스케줄 주기, Redis TTL과 preflight의 스택 필터를 확인했다. `Get-Content -Encoding UTF8`로 실제 마지막 집계·관측 시각·판 표본을 대조했다.
+6. `git diff --check`와 `rg -n '^## 코드 리뷰'`로 기록 전 공백 상태와 기존 리뷰 절 유무를 확인했다.
