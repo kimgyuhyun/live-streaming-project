@@ -28,6 +28,11 @@
   "generatedGlobs": ["**/build/**", "**/dist/**", "**/node_modules/**"],
   "blockedCommands": [
     {
+      "pattern": "\\bk6(\\.exe)?\\s+run\\b",
+      "unless": "prepare\\.js\\b",
+      "reason": "k6 부하를 손으로 띄우면 측정 전 점검(perf-guard preflight: 측정 겹침·이유 없는 새 스택·perf lint)과 스모크 뒤 준비 시간 검사(prep-ratio)를 건너뛴다. perf/의 실행기(예: perf/chat-run.sh)로 돌린다. 스택당 한 번 하는 준비 스크립트(*prepare.js)만 손으로 띄운다 (load-test 스킬 \"재발 방지\")"
+    },
+    {
       "pattern": "\\bdocker\\b.*\\b(compose\\b.*\\bdown\\b.*\\s(-v|--volumes)\\b|volume\\s+(rm|prune)\\b|system\\s+prune\\b)",
       "unless": null,
       "reason": "Oracle 데이터 볼륨이 지워진다. 같은 도커에 다른 프로젝트(ott) 컨테이너·볼륨도 있다. 컨테이너만 내릴 때는 docker compose down(볼륨 옵션 없이)을 쓴다"
