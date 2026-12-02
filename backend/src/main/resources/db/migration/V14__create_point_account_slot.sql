@@ -11,6 +11,10 @@ CREATE TABLE point_account_slot (
     CONSTRAINT ck_point_account_slot_range CHECK (slot BETWEEN 0 AND 15)
 );
 
+-- 옮기는 동안 계정 표의 쓰기를 막는다. 다른 세션(배포 중인 옛 버전 api)이 커밋 전에 더한 적립이 슬롯 0으로 옮겨지지 않은 채
+-- 아래 UPDATE에서 0으로 덮이지 않게 한다. 잠금은 Flyway가 이 마이그레이션을 커밋할 때 풀린다. CREATE TABLE 뒤에 둔다(DDL이 커밋하며 잠금을 푼다)
+LOCK TABLE point_account IN EXCLUSIVE MODE;
+
 -- 행이 있는 DB: 기존 적립 계정마다 슬롯 16개를 만들고 기존 잔액을 슬롯 0으로 옮긴다. 계정 행은 0으로 둔다
 -- (적립 포인트 = 계정 행 + 슬롯 합이라 옮기기 전후 값이 같다)
 INSERT INTO point_account_slot (account_id, slot, balance)
