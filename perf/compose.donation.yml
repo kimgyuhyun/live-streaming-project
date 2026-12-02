@@ -1,4 +1,5 @@
 # 후원 측정 전용(#81). 사용자가 띄워 둔 스택(live-streaming)과 따로, 별도 프로젝트로 띄운다.
+# 프로젝트 이름은 perf 스크립트의 PERF_PROJECT(기본 live-streaming-perf)와 맞춘다.
 #   P="docker compose -p live-streaming-perf -f compose.yml -f perf/compose.perf.yml -f perf/compose.donation.yml"
 #   $P up -d --build oracle redis api-1 api-2 mediamtx nginx
 #   DEMO_BASE_URL=http://localhost:18000 node --env-file=.env demo/setup.mjs 1   → $P --profile demo up -d demo
@@ -22,12 +23,16 @@ services:
           - nginx-edge
     ports: !override
       - "127.0.0.1:18000:80"
+  # Hikari 30초 주기 통계(Pool stats … waiting=N)를 로그로 남긴다(#97 — 연결 획득 대기). 앱 설정·풀 크기는 그대로.
+  # 환경변수 LOGGING_LEVEL_… 는 로거 이름을 소문자로 바꿔 클래스(HikariPool)를 못 가리킨다
   api-1:
     environment:
       APP_ALLOWED_ORIGINS: http://localhost:8000,http://localhost:18000
+      SPRING_APPLICATION_JSON: '{"logging.level.com.zaxxer.hikari.pool.HikariPool":"DEBUG"}'
   api-2:
     environment:
       APP_ALLOWED_ORIGINS: http://localhost:8000,http://localhost:18000
+      SPRING_APPLICATION_JSON: '{"logging.level.com.zaxxer.hikari.pool.HikariPool":"DEBUG"}'
   # 재현(perf/donation-repro.js)은 nginx를 거치지 않고 api-1·api-2에 직접 보낸다
   k6:
     networks:

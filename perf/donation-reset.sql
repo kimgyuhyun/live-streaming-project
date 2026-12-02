@@ -3,5 +3,6 @@
 DELETE FROM donation;
 DELETE FROM point_ledger;
 DELETE FROM point_request;
+DELETE FROM point_account_slot;
 DELETE FROM point_account;
 COMMIT;

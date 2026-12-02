@@ -260,9 +260,12 @@ class DonationPerfSqlTest {
         @DisplayName("should leave no earn slots")
         void emptiesEarnSlots() throws IOException {
             fillPointTables();
+            // 방금 만든 적립 계정에만(다른 테스트가 커밋한 계정은 이미 슬롯이 있다)
             jdbcTemplate.update("""
                     INSERT INTO point_account_slot (account_id, slot, balance)
-                    SELECT id, 0, 0 FROM point_account WHERE type = 'EARN'""");
+                    SELECT a.id, 0, 0 FROM point_account a
+                    WHERE a.type = 'EARN'
+                      AND NOT EXISTS (SELECT 1 FROM point_account_slot s WHERE s.account_id = a.id)""");
 
             reset();
 

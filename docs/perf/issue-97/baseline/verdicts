@@ -1,0 +1,5 @@
+target-100 fail
+target-500 fail-early
+# 2026-12-02T04:47:22Z 판정(뒤의 줄이 이번 판정)
+target-100 pass
+target-500 fail-early

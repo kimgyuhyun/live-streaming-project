@@ -8,6 +8,7 @@ import com.livestream.common.error.ErrorCode;
 import com.livestream.common.text.MessageText;
 import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +41,7 @@ public class DonationService {
         this.chatService = chatService;
     }
 
-    // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 후원자 HOLD 차감 → 스트리머 EARN 더하기
+    // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 후원자 HOLD 차감 → 스트리머 EARN 슬롯 하나에 더하기
     // → 원장 DONATE·RECEIVE와 donation(같은 transfer_id). 모두 한 트랜잭션이다
     @Transactional
     public DonationResponse donate(long memberId, long channelId, long amount, String message) {
@@ -82,8 +83,9 @@ public class DonationService {
         return new DonationResponse(donation.getId(), amount, hold.getBalance());
     }
 
+    // 인기 채널의 후원이 적립 행 하나의 잠금 앞에 줄을 서지 않게 슬롯을 고루 나눠 쓴다(PRD D4 대비책 B)
     private static int pickEarnSlot() {
-        throw new UnsupportedOperationException("not implemented");
+        return ThreadLocalRandom.current().nextInt(EARN_SLOTS);
     }
 
     // 판정은 UPDATE의 WHERE가 한다(PRD D1). 0행이면 모자라거나 계정이 없다 — 둘 다 보유 부족이다
@@ -96,12 +98,17 @@ public class DonationService {
         return hold;
     }
 
-    // 같은 스트리머의 첫 후원이 동시에 오면 늦은 MERGE가 유니크 키에 걸린다. 이미 있는 것과 같다
+    // 같은 스트리머의 첫 후원이 동시에 오면 늦은 MERGE가 유니크 키에 걸린다. 이미 있는 것과 같다.
+    // 슬롯은 계정을 만든 트랜잭션이 함께 만든다 — 계정이 보이면(커밋됐으면) 슬롯 16개도 있다
     private void createEarnAccountIfAbsent(long streamerId) {
+        boolean created;
         try {
-            pointMapper.createEarnAccountIfAbsent(streamerId);
+            created = pointMapper.createEarnAccountIfAbsent(streamerId) == 1;
         } catch (DuplicateKeyException alreadyCreated) {
-            // 이미 있다
+            created = false;
+        }
+        if (created) {
+            pointMapper.createEarnSlots(streamerId, EARN_SLOTS);
         }
     }
 }

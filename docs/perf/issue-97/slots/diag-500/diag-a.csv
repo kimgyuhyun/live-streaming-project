@@ -1,0 +1,496 @@
+### sql
+SQL_ID,EXECUTIONS,CPU_TIME,ELAPSED_TIME,BUFFER_GETS,ROWS_PROCESSED,SQL_TEXT
+gngtvs38t0060,52,28224,33054,237,0,SELECT /*+ CONNECT_BY_FILTERING */ s.privilege# FROM sys.sysauth$ s        CONNECT BY s.gr
+28qbxgp66n0rc,10,12261,15023,342,19,select   io.name index_owner  idx.name index_name  idx.obj# index_id    bo.name table_owne
+7zr2415dww106,0,2907,2234,48,0,select d.inst_id  d.kslednam  (s.ksleswts_un + s.ksleswts_fg + s.ksleswts_bg)  (s.kslestmo
+3pa4stdh3c159,0,1981,3848,73,0,select STAT_ID  STAT_NAME  VALUE  CON_ID from GV$SYS_TIME_MODEL  where inst_id = USERENV('
+1gfaj4z5hn1kf,23,3430,5354,158,8,delete from dependency$ where d_obj#=:1
+cg2dh0d05n1sq,3,4914,8207,81,3,select location_name  user#  user_context  context_size  presentation   version  status  a
+66j2uy27gh23g,3,72307,85044,202,888,select sql_id  executions  cpu_time  elapsed_time  buffer_gets  rows_processed         rep
+9g485acn2n30m,67,1878,3316,67,0,select col# intcol# reftyp stabid expctoid from refcon$ where obj#=:1 order by intcol# asc
+9nm7wbwsk03hs,5,35377,47133,413,5,DECLARE   out_lines dbmsoutput_linesarray;   num_lines integer := 1;   out_txt blob;   i n
+d76pwzsz5w3v8,1,78938,112126,1964,0,SELECT vi.idx_objn  nvl(vi.idx_objd  0)  nvl(vi.idx_spare1  0) nvl(JSON_VALUE(vi.idx_spare
+5ptybpcnmn3yv,2,9276,11825,184,2,WITH A AS (SELECT DISTINCT OWNER OOWNER FROM SYS.DBA_EXTERNAL_TAB_CACHES ) SELECT JSON_ARR
+d96mbu4f6h41v,5589,1129655,6401211,66714,5589,INSERT INTO point_request (member_id  request_key  kind  fingerprint  status  lease_until)
+a4kt90pdb44w2,4,8532,11886,238,0,select distinct S1.policy#  S1.when  S4.type    from audit_ng$ S1  aud_policy$ S4    where
+f7gq8p7cds4xy,4,3827,1300,0,4,select count (*) from sys.aq$_schedules where disabled = 'N'
+asvzxj61dc5vs,49,3888,9448,132,25,select timestamp  flags from fixed_obj$ where obj#=:1
+4xwymf8zkh5xs,116,8947,7747,285,113,select user# password datats# tempts# type# defrole resource$ ptime decode(defschclass NUL
+bkfzsyh5ah6ak,1,1670,2068,76,0,select 1 from sys.aq$_durable_subs where bitand(subscriber_type  2) = 2 
+3ajktry7fs6b9,4,5745,13181,107,0,SELECT username FROM all_users WHERE UPPER(username) = 'RDSADMIN'
+a6buu6judc6v0,1,10593,19385,428,1,SELECT COUNT(*) FROM point_request
+b9c6ffh8tc71f,10,25721,33158,882,10,BEGIN dbms_output.enable(NULL); END;
+98ngcgskjh78z,2,9060,9789,104,0,select param_value from vecsys.vector_admin_params$ where param# = :1
+a1pawjmqtc793,2,2882,2830,197,2,update tab$ set ts#=:2 file#=:3 block#=:4 bobj#=decode(:5 0 null :5) tab#=decode(:6 0 null
+f3djt4g0bs7bj,2,3606,4938,8,0,SELECT S.SCHEMA  S.QUEUE_NAME  S.NAME  S.ADDRESS  S.PROTOCOL  S.SUBSCRIBER_ID FROM SYS.AQ$
+2nsypyjxf87ph,1,6520,6935,183,1,insert into  WRM$_DATABASE_INSTANCE    (dbid  instance_number  startup_time  parallel  ver
+7bfax5yyun824,2,710,2210,16,2,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+8btyg0wy808ch,26,19952,15201,107,26,update sys.user$ set spare1=spare1-BITAND(spare1  1048576)  spare6=DECODE(to_char(:2  'YYY
+7ayfr535y48hx,22,882,1538,47,22,SELECT partition_id  status  quota          FROM SYS.commit_scn_log_partitions$         OR
+7kaq4kd6jc8nk,41,1969,5776,113,0,select pname  enable_flag  ptxt  pcol  pfschma  ppname  pfname  stmt_type  powner# from fg
+d34k4jn2pn8nw,1,12526,90295,130,1,select min(timeout) from sys."DBA_SUBSCR_DUR_REGISTRATIONS"
+fju03akt4n8rq,2,369,1759,4,2,SELECT T.FLAGS  T.SORT_COLS FROM SYS.AQ$_QUEUE_TABLES T WHERE T.SCHEMA = :B2 AND T.NAME = 
+7qcs62nt7s8sg,1,1911,1442,0,0,select distinct(owner_instance) from sys.aq$_queue_shards   where bitand(flags  :passive) 
+ayfkhnatj08v0,1,4528,6048,173,1,select min(time_manager_info) from "SYS"."CQN_EVENT_TABLE"
+7ttzdd2rww8wk,2,4075,5243,216,0,select max(idxobj#) from xdb.xdb$xtab where XMLTABOBJ#=:1
+45cngnmv709m4,2,5955,7441,133,0,select subscriber_id  name  address  protocol  subscriber_type       rule_name  trans_name
+9b4jn5uc289tw,2,75,976,0,0,select appid#  ver#  app_status  flag  srvn  modn  spare4    from fed$apps    where app_na
+acmvv4fhdc9zh,941,96386,141509,3808,928,select obj# type# ctime mtime stime  status  dataobj#  flags  oid$  spare1  spare2  spare3
+86708bvah4akq,22,4853,5166,56,22,select name from undo$ where file#=:1 and block#=:2 and ts#=:3 and       status$ != 1
+9afz3av0ahau0,1,3273,79599,74,1,select min(next_date) from "SYS"."AQ$_SCHEDULER$_REMDB_JOBQTAB_T"
+7ujfubk170b38,1,744882,5028594,515977,45791,DELETE FROM donation
+6tqa9d8wcnb6x,1,5045,11694,38,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+2qqqjzkhmsbgv,1,1905,73299,50,0,select location_name from loc$
+av52cx1jr8bks,1,8561,9267,62,1,DECLARE job BINARY_INTEGER := :job;  next_date TIMESTAMP WITH TIME ZONE := :mydate;  broke
+9r0j9g8gmncb2,2,7933,11655,186,18,select name  value from v$sysstat  where name in ('user commits'  'redo size'  'execute co
+8jh1b206swcp2,3429,208005,1379716,10763,1,MERGE INTO point_account a         USING (SELECT :1 AS member_id FROM dual) s         ON (
+6xvzxzck50czk,1,62628,72901,1434,0,select cons.consumer_name          from sys.dba_queue_subscribers cons         left join s
+2fys95gjn8dg1,5425,170629,255508,57,5397,SELECT point_transfer_seq.NEXTVAL FROM dual
+26fpw3q58cdxb,1,1688,1093,13,0,SELECT obj# FROM sys.enc$ WHERE owner# = :ownID and obj# = :objNbr
+7vfg7f0uj0fh0,2,1799,2129,4,2,SELECT T.FLAGS  T.OBJNO  T.SORT_COLS FROM SYS.AQ$_QUEUE_TABLES T WHERE T.SCHEMA = :B2 AND 
+cw5z8q8v50fhr,1,830,1823,2,0,select distinct how from audit_ng$ where policy# = :1
+fdqrbmmvu0fpm,1,24923,42824,564,0,call dbms_autotask_prvt.age (  )
+d0mh4vuwu0g45,1,269,2361,2,0,select a.schema  a.name  b.name  b.eventid  a.flags  a.sort_cols  from sys.aq$_queues b  s
+dmnqn73uncgm1,1,11633,11611,111,0,select host userid password flag authusr authpwd  spare1 spare2 credname credowner acredna
+8r9xda4h00gsy,1,14448,25058,230,1,DECLARE job BINARY_INTEGER := :job;  next_date TIMESTAMP WITH TIME ZONE := :mydate;  broke
+2spftpy0r0gya,6,4305,6213,117,6,SELECT GLOBAL_NAME FROM GLOBAL_NAME
+3dd06324cnhn0,1,1293,1645,7,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+35hatv0pj8hw7,2,3418,1620,12,0,select  decode(u.type#  2  u.ext_username  u.name)  o.name  trigger$.sys_evts  trigger$.ty
+7wmr8a3y7cj0p,1,5241,5508,23,16,INSERT INTO point_account_slot (account_id  slot)         SELECT a.id  s.n         FROM po
+duxkuw4cahj58,46,5269,5349,0,46,SELECT SYS_CONTEXT('USERENV' 'cdb_name') FROM DUAL
+47r1y8yn34jmj,46,4006,2939,92,46,select default$ from col$ where rowid=:1
+905yx037acjvp,1,1737,6167,12,3,select distinct subscription_name  namespace from reg$
+56h11bx91nk74,19,1671,2340,41,19,select limit# from profile$ where profile#=:1 and resource#=:2 and type#=:3
+2syvqzbxp4k9z,16,24456,104419,110,0,select u.name  o.name  a.interface_version#  o.obj#      from association$ a  user$ u  obj
+0kqdmsguu4kvc,2,3480,6252,32,2,SELECT u.name  o.name FROM   sys.aq$_queue_tables t  sys.col$ c  sys.coltype$ ct sys.obj$ 
+dtvva4fm04m4j,2,3634,4001,9,2,select aft.owner_instance  t.objno  t.flags  from sys.aq$_queue_tables t   aq$_queue_table
+akr7gjf83hm87,2,6304,7018,102,2,select /* QOSD */ /*+ index(fo) */  f_obj#  obj_type  col_list  cvec_size  flags  nrows fr
+961jr10a9hmzg,1,1725,2660,7,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+51ua46najcn4u,3430,221912,1586209,37634,3428,SELECT SUM(BALANCE) FROM POINT_ACCOUNT_SLOT WHERE ACCOUNT_ID = :B1 
+6f48339pzwnn1,14,5371,6282,94,14,SELECT COUNT(*) FROM SYS.ALL_USERS WHERE NLSSORT(USERNAME  'NLS_SORT=BINARY') = NLSSORT(:B
+5t3pw7cxxcpbd,1957,309043,473909,7878,1957,BEGIN             UPDATE point_account             SET balance = balance + :1 WHERE member
+1r1db20u2cpft,0,3107,6117,24,0,select inst_id  con_id  dbid  con_uid  guid  name          decode(state  0  'MOUNTED'  1  
+00zsa9p9wcprj,0,3454,2451,48,0,select  PRIV_NUMBER  SCOPE  CON_ID from GV$ENABLEDPRIVS where inst_id = USERENV('Instance'
+a92mgafvkspvs,2,44663,48413,1705,2,SELECT DISTINCT GRANTEE FROM SYS.DBA_ROLE_PRIVS WHERE EXISTS ( SELECT * FROM SYS.DBA_USERS
+fs3k3k8vxwqf2,2,6576,11187,120,2,select status from dvsys.config$
+a3jff8sdb4qwn,6,4040,3498,37,6,select i.obj# i.ts# i.file# i.block# i.intcols i.type# i.flags  i.property i.pctfree$ i.in
+8a1qrw8rj8r21,3430,199127,21744775,23131,3430,UPDATE POINT_ACCOUNT_SLOT SET BALANCE = BALANCE + :B1 WHERE ACCOUNT_ID = (SELECT ID FROM P
+45m20xjbh4rnx,9,18951,18669,253,0,select decode(u.type#  2  u.ext_username  u.name)  o.name         t.update$  t.insert$  t.
+4m7m0t6fjcs5x,39,6909,9676,185,39,update seq$ set increment$=:2 minvalue=:3 maxvalue=:4 cycle#=:5 order$=:6 cache=:7 highwat
+0576dn78v0sa8,1,2143,2666,51,0,select 1 from "SYS"."AQ$_AQ_PROP_TABLE_L"
+dnw4gjpv5ssfr,1,1593,1805,8,1,select min(time_manager_info) from "SYS"."AQ_EVENT_TABLE"
+5536j3jbuhshd,2,1426,1727,4,2,update sys.aq$_queues set max_retries =:1   retry_delay=:2  ret_time=:3  enable_flag=:4   
+3qdz4tzym0ssp,1,3211,7467,74,1,select min(next_date) from "SYS"."AQ$_ORA$PREPLUGIN_BACKUP_QTB_T"
+8nwsztmf3wt4w,6,1604,3987,18,3,select privilege# nvl(col# 0) max(mod(nvl(option$ 0) 2)) max(bitand(nvl(option$ 0)  8) /8)
+df4jnq7u6nt6h,1,8562,11566,187,0,DELETE FROM KET$_CLIENT_TASKS WHERE CURR_WIN_START < (SYSTIMESTAMP- INTERVAL '31' DAY)
+7y1pjn3z74t79,3427,633179,23851288,60731,3427,DECLARE             v_account_id NUMBER;         BEGIN             UPDATE point_account_sl
+8m2740gp00tbk,1,42474,199667,321,1,select count(*) from user_tables where table_name= :1
+cj1b1c8jmhtd1,2,6661,15438,249,56,select q.eventid  q.table_objno from sys.aq$_queues q 
+52kfqq6q4ntj5,6,3156,2079,45,6,select o.obj#  t.flags from tab$ t  obj$ o  user$ u where  u.user# = :1 and u.user# = o.ow
+f3g84j69n0tjh,67,1739,2903,222,1,select col# intcol# ntab# from ntab$ where obj#=:1 order by intcol# asc
+9k8s538n4hts7,4,6521,6822,12,49,select '"'||name||'" '||decode(type# 1 decode(charsetform 2 'NVARCHAR2('||decode(bitand(pr
+5tfa1cf24wu90,3430,109394,224092,10295,3430,SELECT id  email  password_hash  nickname  role         FROM member         WHERE id = :1 
+chtu940qhsubv,1,2979,10706,62,1,select min(next_date) from "SYS"."AQ$_SCHEDULER_FILEWATCHER_QT_T"
+9bar0hwha8udk,1,4035,1247,8,1,select count(*) from ts$ where bitand(flags  3) = 0 and online$ != 3
+1ca223c4j4v1x,1,4243,2233,7,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+3szu6uc4wcvjc,3,4674,4759,81,0,select option# NVL(success 0) NVL(failure 0) from sys.audit$ where user#=:client and proxy
+df5s170gv4vza,2,3042,3076,10,2,SELECT ENABLE_FLAG FROM SYS.AQ$_QUEUES Q  SYS.AQ$_QUEUE_TABLES T WHERE Q.NAME = :B2 AND T.
+5j98bb4cuswt0,2,4700,5903,90,2,select /* QOSD*/ /*+ index(f) */ f_own#  type  reason  ctime  tab_cnt from opt_finding$ f 
+7am4w4pp3nwtm,3,1441,2502,11,3,select count(*) from undo$
+3aapagbjphwy0,2,17885,108658,333,2,select count(*) from sys.aq_event_table as of scn (:1) where state = 0
+ftj9uawt4wwzb,51,2267,2817,104,51,select condition from cdef$ where rowid=:1
+18080ah6gcx0q,0,1310,2355,48,0,select map.inst_id  map.extid  map.sname  sysv.kewsval  sysv.con_id  from x$kewssmap map  
+cdh2uqy270x1h,1,4871,5475,59,0,select 1 from "GSMADMIN_INTERNAL"."AQ$_MV_REFRESH_QUEUE_TABLE_L"
+75fu5y5ga0x7g,1,6556,6892,157,1,select snap_interval  snapint_num  retention  retention_num  most_recent_snap_id  most_rec
+6har71vgr0xfj,1,15950,16704,109,1,select con_dbid  parallel  version  name  instance_name host_name  platform_name  cdb  edi
+c5w46kacgwxwt,2,9586,10424,37,2,SELECT OWNER  NAME FROM DBA_QUEUES WHERE OWNER = :B2 AND QUEUE_TABLE = :B1 AND QUEUE_TYPE 
+7jpt4cpfvcy1k,2,153,916,4,2,select ts# online$ from ts$ where name=:1
+4krkspajk0y2r,3,3191,2830,75,3,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+9btt6q7y18y7a,2,6159,6511,194,0,SELECT TCUP.PROP_VAL_NUM FROM SYS.EXTERNAL_TAB_CACHE_USER_PROP$ TCUP WHERE TCUP.USER#=:B2 
+0qv27wt724y7s,2,12230,14474,25,0,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE SHELFLIFE=30) */ "OBJ#" "CLASS_O
+1mj5mwu640z8r,9,7586,7158,190,0,select obj# from directive$ where base_objn = :1 order by obj#
+c5001zr88x09y,2,1352,1403,82,6,select plan  group_or_subplan  is_subplan  mgmt_p1  mgmt_p2  mgmt_p3  mgmt_p4  mgmt_p5  mg
+7qybza5mt90b0,2,7036,7003,136,2,select binaryDefVal  lengthb(binaryDefVal)  guard_id from ecol$ where tabobj# = :1 and col
+57npbtr9bd0ng,22,3360,4098,142,22,SELECT count(1)                                                             FROM commit_sc
+grvc6qzrs12dc,4,7456,10020,158,0,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE SHELFLIFE=30) */ "OBJ#" "PROGRAM
+d6r1mk4p3j2uf,2,1004,1279,0,2,SELECT USER FROM DUAL
+1kz16yhs993h2,5,8158,6548,179,5,insert into sys.scheduler$_event_log  (log_id  log_date  type#  name  owner  operation  st
+gx4mv66pvj3xz,115,6551,7190,888,509,select con# type# condlength intcols robj# rcon# match# refact nvl(enabled 0) rowid cols n
+cqqpmxa4rx4a0,4,3090,2935,168,0,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE) */ "OBJ#" "PROGRAM_OID" "FLAGS"
+7ppwsrkr4j4dw,1,9645,13115,194,20,select attr  value_str  value_num  value_lob    from sys.session_template$    where templa
+fy8dcdg0t94j0,3432,309155,803622,56824,3432,INSERT INTO donation (transfer_id  donor_member_id  channel_id  broadcast_id  amount  mess
+5msn3n5n1p4my,26,4711,4808,52,0,select decode(upper(failover_method)  NULL  0   'BASIC'  1  'PRECONNECT'  2   'PREPARSE'  
+5u7g54s63p4ts,127,8761,11921,270,127,select toid from type$ where package_obj#=:1 and typ_name=:2
+3un99a0zwp4vd,204,80855,349381,2727,1015,select owner# name namespace remoteowner linkname p_timestamp p_obj#  nvl(property 0) subn
+ggc24bv6fj55x,1,1965,2310,8,1,select template_sign  num_attrs  total_value_len    from sys.session_template_id$    where
+7ub921xztd5pt,1,2390,5500,3,1,select con# spare1 from con$ where owner#=:1 and name=:2
+2fh7x5wjbt5q5,2,561,1424,6,2,select count(*) from col$ where obj#=:1 and bitand(property  :2)=:3
+f6w8arfa755ua,0,2251,2507,181,0,select  tab.rowid  tab.msgid  tab.corrid  tab.priority  tab.delay    tab.expiration   tab.
+4yz0mwy8rx640,2,2371,3665,4,2,SELECT COUNT(*) FROM SYS.AQ$_QUEUES B WHERE B.TABLE_OBJNO = :B2 AND BITAND(B.PROPERTIES  :
+0sbbcuruzd66f,1466,86880,65444,4216,1284,select /*+ rule */ bucket_cnt  row_cnt  cache_cnt  null_cnt  timestamp#  sample_size  mini
+cjcjbzaqtx713,3,4468,2096,30,3,select action  number_of_args  comments  flags  schedule_limit          priority  job_weig
+4ah9gubh7p72t,4,53304,110191,1168,28,SELECT "installed_rank" "version" "description" "type" "script" "checksum" "installed_on" 
+39quyum9057mk,1,10034,11622,90,1,DECLARE job BINARY_INTEGER := :job;  next_date TIMESTAMP WITH TIME ZONE := :mydate;  broke
+byhb7wngu17ny,1,20564,24032,366,1,select count(*)          from sys.dba_tab_columns     where owner = 'SYS' and table_name= 
+09kgv2mx2x7qd,0,10069,9066,76,0,select  SADDR   SID   SERIAL#   AUDSID   PADDR   USER#   USERNAME   COMMAND   OWNERID  TAD
+b2sb7rm7vt887,9,8375,9182,92,0,select userid  name  subname  flags    from sys.scheduler$_lwjob_obj where obj# = :1
+0m0aurgsht8kc,2,2887,4737,18,0,LOCK TABLE "APP"."flyway_schema_history" IN EXCLUSIVE MODE
+c3utnxsnrx8tk,19,4953,7238,77,19,update obj$ set obj#=:4  type#=:5 ctime=:6 mtime=:7 stime=:8 status=:9 dataobj#=:10 flags=
+dsdungnrhx8zq,2,123300,596553,91,2, begin      sys.dbms_aqadm_sys.remove_all_nondurablesub(:1  :2);   end;
+fzbggjfa5p93c,1,148353,145810,146,0,SELECT job_action from sys.dba_scheduler_jobs    WHERE  job_name LIKE 'VIDXOPT%'      AND 
+0gx3b09qrx9f5,12,5986,7044,109,8,select obj# index# from oid$ where user#=:1 and oid$=:2
+6j8qu099719p1,133,55999,65236,237,133,SELECT TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP)  'HH24:MI:SS') || ' ' || COUNT(CASE WHEN even
+3j3wd7mk999sb,2,2000,2997,76,0,SELECT STATUS FROM DVSYS.STATUS$ WHERE TYPE = :1
+3s1z780ypx9uj,40,3303,3423,153,0,select sowner  vname   case when (bitand(flag  536900016) = 16) then 'R'       when (bitan
+d8avr91ng5a4d,1,2261,3567,51,0,select 1 from "SYS"."AQ$_ORA$PREPLUGIN_BACKUP_QTB_L"
+1ptv0pqq0xafa,1,3896,4541,104,0,select local_tran_id  global_tran_fmt  global_oracle_id  global_foreign_id         state  
+5dqykhjmhdag6,1,623,1357,5,0,select schema  name  objno  sort_cols  flags from sys.aq$_queue_tables    where bitand(fla
+gw0nbauk6db2t,4,2535,4143,74,40,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE) */ "OBJ#" "FLAGS" FROM "SYS"."S
+5tpf45n13db7c,110,5020,7866,255,0,select annotation_name  annotation_value  annotation_type  intcol_id from annotations_usag
+a4n4ayr88dbhy,137,11740,15999,347,97,select grantee# privilege# nvl(col# 0) max(mod(nvl(option$ 0) 2)) max(bitand(nvl(option$ 0
+61sz8hbcfjcpj,1,32491,38778,959,0,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE SHELFLIFE=30) */ 1 FROM "SYS"."D
+6bvg5d2g7jd60,8,10049,12078,55,0,SELECT o.name FROM (SELECT :1 as obj# FROM dual UNION ALL SELECT d.d_obj# as obj# FROM dep
+4cvqvs489pd6k,1,3790,78842,74,1,select min(next_date) from "SYS"."AQ$_ALERT_QT_T"
+9kg6pqttrtda0,23,5983,6425,69,0,select p_obj#  from dependency$ d  where d.d_obj#=:1  and not exists (select 1 from obj$ o
+7kvy2vdfs9ffv,1,2314,3409,153,0,DELETE FROM SYS.SCHEDULER$_EVENT_LOG WHERE DBID IS NULL AND LOG_ID IN (SELECT E.LOG_ID FRO
+8pvmvmz26pfm1,7,3424,3834,113,0,insert into WRI$_SCH_VOTES   (schedule_id  vector_index  vector) select   :id  :vidx  :vec
+5dqz0hqtp9fru,125,15951,21179,746,371,select /*+ connect_by_filtering index(sysauth$ i_sysauth1) */ privilege#  bitand(nvl(optio
+a6cap5gm1jfsg,0,4051,5278,50,0,select s.inst_id s.addr s.indx s.ksuseser s.ksuudses s.ksusepro s.ksuudlui s.ksuudlna s.ks
+ajyuz252n1fu6,300,27492,35763,1227,4425,select name intcol# segcol# type# length nvl(precision# 0) decode(type# 2 nvl(scale -127/*
+46zrm6q369g2m,1,103,1780,3,0,select id  participant from sys.saga$ where (saga_level = 1 and status in (1 2 3 4 5 6 12 
+3fvb5afth9g3n,12,1313,1629,80,12,select count(*) from resource_group_mapping$ where attribute = :1 and status = 'ACTIVE'
+akz3aaydtdg7n,2,1471,1825,9,2,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+1v1kf9s0x1hg0,4,1411,3711,13,4,SELECT CASE WHEN EXISTS(SELECT * FROM ALL_USERS WHERE USERNAME = :1 ) THEN 1 ELSE 0 END FR
+2k4uxnwrh9hh4,1,15036,23986,139,0,INSERT INTO broadcast (channel_id) VALUES (:1 )
+3hm44us66xhrq,1,967,1565,12,1,select local_awrdbid  view_location from  wrm$_wr_settings  
+9zzuyxx4pjhsx,1,5665,4654,132,1,select p_obj#  flags  code  audit$ from edition$ where obj#=:1
+amz0n5f68jhwt,22,896,3416,205,0,select bobjn#  iobjn# from vecsys.vector$index$build$ where flags in (:1  :2  :3)
+5gsy7rfn4tj3g,1,4120,4500,59,0,select 1 from "GSMADMIN_INTERNAL"."AQ$_CHANGE_LOG_QUEUE_TABLE_L"
+dbsnddfbspja9,44,12092,13935,653,0,SELECT idx.idx_objn  nvl(idx_objd  0)         idx.idx_base_table_objn         idx.idx_spar
+2r1c0m68tdjaz,0,29,1768,48,0,select  STATISTIC#   NAME   CLASS   VALUE  STAT_ID  CON_ID from GV$SYSSTAT where inst_id =
+fqtzxh9nv5jk1,3,513,533,15,3,select name mgmt_method category from resource_consumer_group$ where obj#=:1 and status = 
+b4xr1nw5vtk2v,8,3740,4304,28,8,SELECT SYS_CONTEXT('USERENV'  'CURRENT_SCHEMA') FROM DUAL
+fh5ufah919kun,22,23424,70782,253,40,select /*+ index(idl_sb4$ i_idl_sb41) */ piece# length piece from idl_sb4$ where obj#=:1 a
+gq5p6q2qh5mbb,1,2240,3343,3,1,select toid from coltype$ where obj#=:1 and intcol#=:2
+bdxsa11vmpmjx,1,912,1396,8,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS  RESULT_CACHE(SNAPSHOT=3600) opt_param('parallel_ex
+39sapw7j19n9v,1,5346,8203,74,1,select min(next_date) from "SYS"."AQ$_SYS$SERVICE_METRICS_TAB_T"
+1gyftfbd49na1,1,753,1013,26,1,select flags  name  nvl(creappid  0)  nvl(creverid  0)  nvl(crepatchid  0)  nvl(modappid  
+cc58t2hkfpnaq,1,1965,2960,24,1,select condition  condition_eval  type  sysactn  syspriv from aud_policy$ where policy#=:1
+1xcngwj6ypnkx,1,9644,10667,228,0,DELETE FROM SYS.SCHEDULER$_JOB_RUN_DETAILS WHERE LOG_ID IN (SELECT E.LOG_ID FROM SYS.SCHED
+b0r2v9yyj9nt6,1,1992,2557,72,1,select count(*) from  wrm$_wr_settings  
+dqabm32g3pp0v,8,4446,5045,288,6,SELECT o.obj# FROM sys.obj$ o  sys."_BASE_USER" u WHERE o.owner# = u.user# AND u.name = :1
+4a15rbc1ftp42,1,925,926,2,0,select name  address  protocol  rule_name  ruleset_name              negative_ruleset_name
+aujx9gkaztqhx,2,8993,8450,105,0,SELECT t.flags FROM   sys.aq$_queue_tables t         sys.aq$_queues q WHERE  t.schema = :1
+dycmpuj6apqjs,12,4568,5849,65,12,select pc.intcol#  pc.col#   pc.type#  pc.spare1  pc.segcol#  pc.charsetform    nvl(c.coll
+6c9wx6z8w9qpu,2,1,3378,5,0,select a.default_selectivity                             from association$ a              
+1k5c5twx2xr01,5,4910,6043,201,5,insert into sys.scheduler$_job_run_details  (log_id  log_date  req_start_date  start_date 
+0qjfk9sb7jraq,0,7982,8691,73,0,select  DBID  NAME  CREATED  RESETLOGS_CHANGE#  RESETLOGS_TIME  PRIOR_RESETLOGS_CHANGE#  P
+dnfdb6g69trmj,1,2380,2752,124,0,select name  address  protocol  trans_name  subscriber_type  subscriber_id    scn_at_add f
+gpydvs5fzjrun,4,2844,3698,197,4,select name mgmt_method num_plan_directives sub_plan (select count(*) from resource_plan_d
+38fffx897xs0v,1,8433,6686,62,0,select o.obj#  u.name  o.name  ti.parent_obj#  ti.parent_ptn_obj#    from sys.obj$ o  sys.
+aghks4try1s60,102,5044,3133,204,102,select name password datats# tempts# type# defrole resource$  ptime  decode(defschclass NU
+2xyb5d6xg9srh,2,5157,75461,8,0,select a.default_cpu_cost  a.default_io_cost             from association$ a              
+2ajc7pwz9jsx3,3,4394,89409,97,3,select max(scn) from smon_scn_time
+brpw5sfst9tb7,1,1752,2281,18,1,SELECT obj# FROM SYS.OBJ$ WHERE name = 'XDB$RESOURCE'
+f0h5rpzmhju11,26,4523,8916,9,26,select SYS_CONTEXT('USERENV'  'SERVER_HOST')  SYS_CONTEXT('USERENV'  'DB_UNIQUE_NAME')  SY
+9mw7a2q1yxu6j,2,3568,3336,14,2,SELECT T.NAME  Q.SHARDED  Q.BASE_QUEUE  T.FLAGS  T.FLAGS2 FROM SYS.AQ$_QUEUE_TABLES T  SYS
+121ffmrc95v7g,250,67786,175990,1623,422,select i.obj# i.ts# i.file# i.block# i.intcols i.type# i.flags i.property i.pctfree$ i.ini
+7xz8spn3m1vk6,2,2837,3213,106,2,select recurrence_expr  max_count  comments  flags  end_date  reference_date  queue_owner 
+badgx2w4hdvuq,1,1010,1664,6,1,select count(aft.table_objno) from sys.aq$_queue_tables t   sys.aq$_queue_table_affinities
+3yrs6jxh9tw1j,3436,277563,539619,17223,3438,SELECT           c.id  c.member_id  c.name  c.description  c.stream_key_hash  c.stream_key
+8gxn0vfrs9w8m,1,1765,3301,6,0,select param#  param_value from vecsys.vector_admin_params$
+0na34qy3c5wpy,1,283,1403,7,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+a3jpjzh7mtwwp,22,19444,164832,365,72,select /*+ index(idl_ub2$ i_idl_ub21) */ piece# length piece from idl_ub2$ where obj#=:1 a
+5svkakjgbdwwq,1,1982,1876,62,0,select id  initiator  coordinator  owner from sys.saga$ where SYSTIMESTAMP at time zone 'G
+a4b94qxysxxpu,1,50,784,5,1,select obj# from sys.obj$ where name = 'LINK$' and owner# = :ownID and type# = 2
+8dz41shpuxy0k,10,1733,2089,29,9,select con# from cdef$ where enabled = :1
+9gwhf5twaty38,1,3838,6463,51,0,select 1 from "SYS"."AQ$_SCHEDULER_FILEWATCHER_QT_L"
+5x8cjqnfpxy4t,5421,350278,645770,22267,5420,UPDATE point_request         SET status = 'DONE'  response_status = :1   response_body = :
+0scsgkrrjdy8g,2,691,2066,8,2,select flags from   sys.aq$_queues q  sys.aq$_queue_tables t where  q.table_objno = t.objn
+26zqr8wdc5yp3,1,4363,7591,92,1,select min(next_date) from "GSMADMIN_INTERNAL"."AQ$_CHANGE_LOG_QUEUE_TABLE_T"
+d7zvk9bn8dyr6,49,6318,6367,125,2,select /* QOSD */ /*+ index(do) */ dir_cnt from opt_directive_own$ do where dir_own# = :1
+6zg7093sv5z4w,8,3843,5900,57,8,select count(FA#) from SYS_FBA_TRACKEDTABLES where OBJ# = :1 and bitand(FLAGS  :2)=0
+6h3cwmunz5z8q,137,21780,21386,275,0,select col#  grantee#  privilege# max(mod(nvl(option$ 0) 2))  max(bitand(nvl(option$ 0)  8
+9hzny0hs9xzba,1,2354,4641,48,1,SELECT GA.VALUE FROM SYS.SCHEDULER$_GLOBAL_ATTRIBUTE GA  SYS.OBJ$ GO WHERE GA.OBJ# = GO.OB
+466gqw3k3dzpf,2,753,839,4,2,select a.dbid  a.setting_flag from wrm$_wr_control a order by a.dbid 
+f6qwu2urma0fn,22,926,1065,20,22,SELECT nvl( min( checkpoint_scn )  0 )FROM VECSYS.vector$index$checkpoints
+1b9s9bgmy20hc,4,2206,2923,75,0,select distinct namespace  attribute    from aud_context$ where user# = :1
+03guhbfpak0w7,22,12459,18806,196,21,select /*+ index(idl_ub1$ i_idl_ub11) */ piece# length piece from idl_ub1$ where obj#=:1 a
+9p6bq1v54k13j,28,5337,3051,56,18,select value$ from sys.props$ where name = :1
+3byr03c8521mh,1,5152,5916,12,1,SELECT NVL(SUM(total_waits)  0) || ' ' || NVL(ROUND(SUM(time_waited_micro) / 1000)  0) FRO
+axmdf8vq7k1rh,17,1661,2687,58,17,select increment$ minvalue maxvalue cycle# order$ cache highwater audit$ flags from seq$ w
+g36f28u1dq1rx,1,9646,11473,126,0,select name  address  protocol  trans_name  subscriber_type  subscriber_id    scn_at_add f
+2wrx8j13jq2da,5,3747,5290,133,35,select t.obj#  t.dataobj#  t.part#  t.hiboundlen  t.hiboundval  t.ts#  t.file#  t.block#  
+gsfnqdfcvy33q,2,1657,1817,82,0,delete from superobj$ where subobj# = :1
+6x88v3dp8q3gy,1,3124,3699,11,0,select table_objno  primary_instance  secondary_instance  owner_instance from sys.aq$_queu
+42aaa218yq3hn,1,3934,3708,122,0,delete from sys.saga_details$ where created_time is not null and SYSTIMESTAMP at time zone
+8wjar6s4z63kz,0,37110,41648,281,0,select  tab.rowid  tab.msgid  tab.corrid  tab.priority  tab.delay    tab.expiration   tab.
+4vm1xscwuy3z2,3444,366067,8380882,21458,3444,UPDATE POINT_ACCOUNT SET BALANCE = BALANCE - :B1 WHERE MEMBER_ID = :B3 AND TYPE = 'HOLD' A
+3183rbn7ma46q,1,1619,1852,7,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+04kug40zbu4dm,288,24572,23779,4065,1,select policy#  action# from aud_object_opt$ where object# = :1 and type = 2
+f521gqnqt64q3,1,4955,5337,6,1,select case when bitand(spare1 256) = 256 then 1 else 0 END from user$ where user# = :1 
+7sd6r9hyjy4tc,2,2534,2873,2,2,SELECT COUNT(*) FROM SYS.EXTERNAL_TAB_CACHE_USER_PROP$ WHERE (PROP_NAME IN ('max_cache_siz
+7anq43m1ma622,2,3475,4303,57,2, select u.name  o.name  t.attributes  from sys.type$ t  sys.user$ u  sys.obj$ o   where  o
+4h9qdz0ma2655,1,86181,483210,1684,13,select t.schema  t.name  t.objno  t.flags  t.timezone from  sys.aq$_queue_tables t  sys.aq
+70r1zt522268k,1,853,1913,28,1,update  wrm$_wr_settings   set local_awrdbid = :bind1       view_location = :bind2 
+b80uys4v5f6at,2,3261,2693,57,2,select count(*) from SYS.chnf$_reg_queries
+fsbqtrgk226ay,0,2997,3048,143,0,SELECT /*CROSSCON*/ /* */ /*"SCP"*/ /* NONE */ * FROM NO_OBJECT_LINK("SYS"."_DBA_SHARED_CA
+4ug2cnu90q6cb,22,594,1440,66,22,SELECT nvl(min(json_value(idx_spare2  '$.build_scn' returning number))  0) FROM VECSYS.vec
+b8s02q3k6a6cy,1,68,741,2,1,select count(*) from audit_ng$
+cvvt2r5kzq6mf,0,3085,47392,24,0,SELECT INST_ID  OBJID  PRGOID          DECODE(BITAND(NULLIND  4)  0  LAST_ENABLED_TIME  NU
+7vukkk6k166q2,1,1920,2018,8,0,select 1 from sys.aq$_subscriber_table   where rownum < 2 and subscriber_id <> 0 and table
+c3zymn7x3k6wy,7,3269,4645,282,82,select obj#  dataobj#  part#  hiboundlen  hiboundval  flags  ts#  file#  block#  pctfree$ 
+30d6v068jf74p,1,3647,78068,173,1,select min(time_manager_info) from "SYS"."AQ_EVENT_TABLE_REP"
+31fw4ar8au778,1,785,800,2,1,select name  address  protocol  subscriber_type  subscriber_id  from "SYS"."AQ$_SCHEDULER$
+3r3n4j4gsy7va,1,62958,134458,1253,0,SELECT account_id  balance  ledger_sum         FROM (SELECT a.id AS account_id            
+2w2w2x51dk89q,1,7115,9946,31,0,select o.name from obj$ o where o.type# = 9 and bitand(o.flags  2048) = 2048 and o.name li
+d76mkgyrk68r8,1,2976,65630,51,0,select 1 from "SYS"."AQ$_PDB_MON_EVENT_QTABLE$_L"
+0wkmkq5cny8va,1,2338,2912,64,1,select spare1 from ilm$ where policy# = :1
+7ysnsrupxk929,1,29374,186555,106,0,select table_objno  primary_instance  secondary_instance  owner_instance from sys.aq$_queu
+c8h20n1d0k95m,2,493,492,7,2,select /*+ no_parallel */ spare4 from sys.optstat_hist_control$ where sname=:1
+b3hjnmgapk9hz,1,11626,15879,501,1,select count(*) num_avs from ( select s.owner src_owner  s.name src_name  av.obj# av# from
+6xvp6nxs4a9n4,8,1492,1658,115,8,select nvl(sum(space) 0) from recyclebin$ where ts# = :1
+0zy56vnk62an3,1,3553,4818,74,1,select min(next_date) from "SYS"."AQ$_PDB_MON_EVENT_QTABLE$_T"
+cw1mnps0mfazc,127,2001,3544,188,31,select /*+ rule */ con# obj# rcon# enabled nvl(defer 0) spare2 spare3 refact from cdef$ wh
+gwg289tbxqazk,3,816,1183,18,3,select res_grp_name  affinity  flags  comments  default_priority   log_history  from sys.s
+gg4269s70kbra,261,24900,104572,1081,261,select /*+ rule */ t.ts# t.file# t.block# nvl(t.bobj# 0) nvl(t.tab# 0) t.intcols nvl(t.clu
+d9cqv2s2xabrx,9,4934,37877,41,9,select owner#  name  spare1 from con$ where con#=:1
+239wakcjzfc6k,43,26803,31961,602,43,SELECT id FROM channel WHERE demo = 1
+09jjdtbbdqc7f,1,714495,6075325,575173,93582,DELETE FROM point_ledger
+abs62dwfpkcud,1,1515,3548,2,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS  RESULT_CACHE(SNAPSHOT=3600) opt_param('parallel_ex
+7qb74y7hp6cwd,70,13029,10064,484,70, select st.dbid  st.atskid  nvl(ctl.instance_number  0)          st.interval  st.max_run_t
+3kywng531fcxu,2,1140,1437,20,0,delete from tab_stats$ where obj#=:1
+2hcq32fgdfd2x,1,4672,4711,135,0,insert into  wrm$_table_quotas   (dbid  tbid  type  status  limit  value    numrows  creat
+fp7wj5vwuqdbp,38,10079,7584,88,12,select parttype  partcnt  partkeycols  flags  defts#  defpctfree  defpctused  definitrans 
+4x2cynvsuuddu,1,4160,5031,33,1,select /*+ FIRST_ROWS(1) */ x.C1  x.C2  x.C3 from  (select a.obj# C1           decode(bita
+193bqu95aadm8,1,1388,1572,3,0,select distinct(owner_instance) from sys.aq$_queue_shards  where owner_instance!=preferred
+0m78skf1mudnb,40,4682,6926,176,40,select audit$ properties from type_misc$ where obj#=:1
+av3n8cwad6f2n,1,3408,2129,76,0,DELETE FROM SYS.SCHEDULER$_EVENT_LOG WHERE DBID IS NULL AND LOG_ID IN (SELECT E.LOG_ID FRO
+gt3y0sr7zafbx,9,6059,4278,141,9,select program_oid  schedule_expr  schedule_id  queue_owner  queue_name          queue_age
+6hukt4wr26g67,0,3562,4521,73,0, select event total_waits total_timeouts time_waited average_wait   time_waited_micro  cpu
+7m3cyxpy1qgjc,0,107,696,0,0,update sys.aq$_queues set queue_comment=:1  where name=:2 and table_objno=:3
+586577qpbkgnk,1,129156,229818,660,0,select 1 from DBA_SCHEDULER_JOBS  where JOB_NAME like 'KWQICPOSTMSGDEL_1_%' and  JOB_ACTIO
+3pgx22y922gwy,1,6017,12027,157,0,call sys.objnum_reuse_insert_job (  )
+4gzxnn79fagyk,12,3203,3665,89,12,SELECT channel_id FROM broadcast WHERE ended_at IS NULL
+87gaftwrm2h68,489,17953,22506,1445,455,select o.owner# o.name o.namespace o.remoteowner o.linkname o.subname from obj$ o where o.
+f17vxzx58fha8,1,1888,3030,51,1,select sys_context('userenv' 'IS_APPLY_SERVER') from sys.dual
+10xvmmd91khnh,6,1790,2225,12,6,select flags  schema  name from sys.aq$_queue_tables where objno = :1
+5pazx6dft6hru,6,14540,17712,75,22,select o.owner#  o.name  o.namespace  o.obj#  d.d_timestamp          nvl(d.property 0)  o.
+95qcvkk79uhvz,1,3879,4690,163,0,select id  initiator  coordinator  owner from sys.saga$ s where s.saga_level = 0 and mod(f
+bzpktv58n2j70,22,2172,1254,66,22,SELECT nvl(   min(json_value(idx_spare2  '$.jrnl_scan_scn' returning number))  0)FROM VECS
+dztbsr2kzajb2,4,993,3000,16,4,select t.objno  t.flags from sys.aq$_queue_tables t  sys.aq$_queues q where t.schema = :1 
+bzq2ck25rqjdd,2,6883,4754,16,2,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+0zpy0gkp7yjk8,0,2789,2540,82,0,select /*+ use_hash(x y) */ x.inst_id x.indx+1 ksppinm ksppity ksppstvl   ksppstdvl  kspps
+20vv6ttajyjzq,23,4121,3648,75,0,delete from access$ where d_obj#=:1
+ayzw8hu12fkad,2,6114,13726,165,2,SELECT CASE WHEN EXISTS (SELECT 1 FROM member WHERE email = :1 ) THEN 1 ELSE 0 END FROM du
+aq3tudufq2kn4,2,8764,9427,14,2,WITH A AS (SELECT DISTINCT OWNER OOWNER FROM SYS.DBA_EXTERNAL_TAB_CACHES WHERE AUTO='YES' 
+9mb61uqwwqkpj,26,5447,3683,55,26,select spare6 from sys.user$ where user#=:1
+gcnbbvdmhyktt,4,5219,3690,12,4,select oid$ from oid$ where obj#=:1
+730vdzhng6m6g,10,8518,5607,109,10,update sys.scheduler$_job set  next_run_date = :1  last_end_date = :2  retry_count = :3  r
+0vpfnb12pfm6g,1,8767,9491,697,1,SELECT COUNT(*) FROM point_account a                                 WHERE a.id IN (SELECT
+gfcqpw9gnynmm,1,2460,2539,25,3,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE) */ "TIMEOUT" FROM "SYS"."DBA_SU
+8zrj864992nv3,7,261,1686,69,0,SELECT idx_objn  nvl(idx_objd  0)  idx_base_table_objn  idx_spare1  JSON_VALUE(IDX_AUXILIA
+79wrqrhsvkp6f,1,5467,8999,96,16,DELETE FROM point_account_slot
+61sk9tawuypbb,2,14447,16222,236,57,select wait_class  replace(event  ' '  ' ') event  total_waits  time_waited_micro   from v
+2vbuum4mhkpxa,11,7155,6503,104,11,select count(*) from sys.col_group_usage$  where obj# = :1 and cols = :2 and trunc(sysdate
+afks3v0jp6qhg,1,864,864,3,1,select name  address  protocol  trans_name  subscriber_type  rule_name from "SYS"."AQ$_SCH
+5dru8qupf2qjb,41,8523,10321,342,41,SELECT id  channel_id  started_at FROM broadcast WHERE ended_at IS NULL
+9tt2m0mpc2qqp,22,18751,69132,199,20,select /*+ index(idl_char$ i_idl_char1) */ piece# length piece from idl_char$ where obj#=:
+17bfd133ryqvq,0,4038,4264,23,0,select inst_id kglnaobj kglfnobj kglobt03 kglobhs0+kglobhs1+kglobhs2+kglobhs3+kglobhs4+kgl
+fbywphfv9arsw,2,2446,3460,21,2,SELECT o.obj# from obj$ o  tab$ t  user$ u where  u.name = :1 and o.name = :2 and u.user# 
+gd28w82ct6rva,11,1376,3125,40,11,select audit$ from tab$ where obj# = :1
+a6xkkpcgsarvu,2,448925,1438597,2960,2,begin sys.dbms_aqadm.internal_purge_queue_table(:1  :2  :3  :4  :5  :6  :7   FALSE);end;
+b8g3bznv42rzv,1,575746,6501583,354913,47791,DELETE FROM point_request
+40n5qs4f3ys79,1,3324,5232,128,0,select eventid  destination  name  schema          disabled  flags  job_name          prop
+fgb7varfn6ss1,1,5333,4140,69,1,select template_id      from sys.session_template_id$     where template_sign = :1
+abd2zg3r06t0p,1,4740,5981,88,0,select obj#  stab#  sobj#  sobjd#  tobj# from rmtab$  where bitand(mflags  72) = 72 and bi
+90xn1h8drqt4a,2,8240,13774,225,30,select stat_name  value from v$sys_time_model
+c2tnpdmt26t6b,11,2336,1909,81,11,select priority from resource_mapping_priority$ where attribute = :1 and status = 'ACTIVE'
+b9hp31uqz6uq8,22,716,1807,72,22,SELECT nvl(   min(json_value(idx_spare2  '$.hnsw_rebuild_build_scn' returning             
+0pq07cf952uux,32,915,1223,128,32,select obj# type# ctime mtime stime  status  dataobj#  flags  oid$  spare1  spare2  spare3
+b0hnrnk4pqv0u,1,2314,1720,16,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+32bhha21dkv0v,67,5688,4357,222,1452,select col# intcol# charsetid charsetform from col$ where obj#=:1 order by intcol# asc
+c1jrhw45gfvkj,10,97774,132052,1170,10,SELECT NULL AS table_cat         o.owner AS table_schem         o.object_name AS table_nam
+3ax9x3huuyvzy,22,3213,2529,29,0,SELECT partition_id  MAX(commit_scn) as max_commit_scn                 FROM commit_scn_log
+53saa2zkr6wc3,509,19316,15030,2119,551,select intcol# nvl(pos# 0) col# nvl(spare1 0) from ccol$ where con#=:1
+bxywuzvtp6wjg,1,928252,2070399,13895,0,call dbms_scheduler.auto_purge (  )
+9rfqm06xmuwu0,67,4996,3228,222,0,select intcol#  toid  version#  intcols  intcol#s  flags  synobj# from subcoltype$ where o
+g1h0scxzaqwxm,8889,704874,2000164,83747,8889,INSERT INTO point_ledger (account_id  transfer_id  kind  amount  balance_after)         VA
+7nuw4xwrnuwxq,67,3837,6029,222,45,select col# intcol# toid version# packed intcols intcol#s flags  synobj#  nvl(typidcol#  0
+10gywwmwk6xfy,54,3789,4688,200,54,select /* QOSD */ /*+ index(eh)*/ objn  sub_id  fixed_cost  text  col_list  flags  ctime f
+ac8wzzswuaxq6,1,5786,8556,74,1,select min(next_date) from "SYS"."AQ$_AQ_PROP_TABLE_T"
+cqvkr949juycw,1,2607,2679,66,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+6ysf88th2kysh,12,1112,1479,94,18,select /*+ rule */ bo#  intcol# from icoldep$ where obj#=:1
+1aaj6sfbx2z01,22,2889,3898,115,22,SELECT nvl(min(partition_id)  0)  nvl(max(partition_id)  0)                 FROM commit_sc
+9zpztc7h1az2x,1,2975,3256,74,1,select min(next_date) from "SYS"."AQ$_SCHEDULER$_EVENT_QTAB_T"
+2jr8c42qx700h,2,2975,1609,10,2,select 1 from sys.aq$_queue_table_affinities
+8fkf44w2uz074,67,13522,36066,238,85,select l.col#  l.intcol#  l.lobj#  l.ind#  l.ts#  l.file#  l.block#  l.chunk  l.pctversion
+gmdy1pxacr0fc,1,15013,40207,83,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+0yn07bvqs30qj,413,12467,13859,1239,413,select pctfree_stg  pctused_stg  size_stg initial_stg  next_stg  minext_stg  maxext_stg  m
+d2t6y48a832ja,1,885,1215,2,0,select name  address  protocol  rule_name  ruleset_name              negative_ruleset_name
+8swypbbr0m372,204,36399,129610,2003,791,select order# columns types from access$ where d_obj#=:1
+d9fcfcwft73d5,2,6579,6120,61,2,select q.eventid  q.oid  t.schema  t.name  q.table_objno          q.usage  t.udata_type   
+4zxrh77d4v3vj,164,6543,7234,66,0,SELECT idx_objn  nvl(idx_objd  0)  idx_base_table_objn  idx_spare1  nvl(json_value(idx_spa
+b3bptby5rv3yb,0,3799,3441,48,0,select di.inst_id di.didbi di.didbn to_date(di.dicts 'MM/DD/RR HH24:MI:SS' 'NLS_CALENDAR=G
+4kpkxfb6a749u,1,6471,6904,450,0, DECLARE    dqOpt dbms_aq.dequeue_options_t;    dqMsgProp dbms_aq.message_properties_t;   
+c46qauns0r54g,1,9442,20273,77,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+6u5zqzz2nm55c,6,1467,2269,0,6,SELECT DECODE(USER  'XS$NULL'   XS_SYS_CONTEXT('XS$SESSION' 'USERNAME')  USER) FROM SYS.DU
+g04dyy3brv5an,2,2257,2607,8,2,update sys.aq$_queues set table_objno = :1 where oid = :2  and name = :3
+c2h8tpm85b5gb,1,14583,16091,138,1,SELECT VALUE FROM V$PARAMETER WHERE NAME='compatible'
+g0r5psznj761u,40,15201,22996,329,40,select hashcode from type$ where tvoid=:1
+6frynf9v1m655,1,110298,117764,580,0,call dbms_part.cleanup_gidx_job ( :0 :1 )
+93rts0zrvv6as,1,5760,5644,76,1,select last_exec_time from sys.ilm_concurrency$    where attribute = :1 for update of last
+30vz018xk36fu,1,3957,2510,7,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+7z7n648sgr6h4,9,2023,2596,80,0,select rowcnt from sys.cdbvw_stats$ where objname = :1
+3p3t60mr1b6vg,1,3312,3087,1,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS  RESULT_CACHE(SNAPSHOT=3600) opt_param('parallel_ex
+a6p35vxj7g70u,3450,639527,8884670,21492,3450,BEGIN             UPDATE point_account             SET balance = balance - :1 WHERE member
+77mkp5t2gb728,1,2100,2728,5,1,select count(*) from "SYS"."AQ$_SCHEDULER$_EVENT_QTAB_S" where subscriber_id = 0 
+11fhc265h37ws,12,570,566,35,6,select value  consumer_group from resource_group_mapping$ where attribute = :1 and status 
+au7khq58vb7wu,1977,149612,215052,7990,1979,UPDATE POINT_ACCOUNT SET BALANCE = BALANCE + :B1 WHERE MEMBER_ID = :B4 AND TYPE = 'HOLD' A
+3kcdydr8zg8bu,133,267196,705972,109386,6,SELECT 'W|' || TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP)  'HH24:MI:SS') || '|' || NVL(o.object
+csnp95dz2r8ss,8,599,597,6,0,select file#  block# from recyclebin$ where ts# = :1     and file# != 0 and block# != 0 an
+g4gp07gt2z920,10,9896,9196,82,10,update sys.scheduler$_job set  last_start_date = :1  running_instance = :2  running_slave 
+2jfqzrxhrm93b,1,805,805,2,0,select /*+ rule */ c.name  u.name from con$ c  cdef$ cd  user$ u  where c.con# = cd.con# a
+3rw49yhahg984,1,4034,4227,52,0,select 1 from "SYS"."AQ$_ALERT_QT_L"
+acagxx9w1m9r1,1,1402,1328,17,1,select count(*) from sys.audit_ng$ where policy# IN (select policy# from sys.aud_policy$ w
+2fm4z6juar9yp,9,1766,2761,78,9,update sys.tab$ set spare7=:1 where obj# in (select obj# from sys.obj$ where owner#=0 and 
+2mj59zpxsra94,1,6059,9436,119,0,insert into WRI$_SCH_CONTROL   (schedule_id  schedule_mode  start_calibrate  num_votes    
+0cgx0hfsggaab,0,1186,2435,69,0,SELECT /*CROSSCON*/ /* */ /*"INT$DBA_DIRECTORIES"*/ /* NONE */ * FROM NO_COMMON_DATA("SYS"
+6aqquc5ppraqs,2,3950,7498,132,2,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+0gwaa0289rasu,422,6698,10270,1977,567,select /*+ rule */ pos# intcol# col# spare1 bo# spare2 spare3 from icol$ where obj#=:1
+29t8n01zymbaw,1,22888,91919,18815,2001,DELETE FROM point_account
+bycc25ggkmbmw,1,3290,3920,80,0,DELETE FROM SYS.SCHEDULER$_WINDOW_DETAILS WHERE LOG_ID IN (SELECT E.LOG_ID FROM SYS.SCHEDU
+3nzv2smdzzbsf,1,4276,5831,67,0,select i.obj#  i.flags  u.name  o.name  o.type#     from sys.obj$ o  sys.user$ u  sys.ind_
+gw788nxk7vbwg,4,29986,109670,24,4,SELECT VALUE FROM SYS.V_$PARAMETER WHERE CON_ID=:B1 AND NAME = 'db_block_size'
+2tv1cqmppmc06,1,28963,58318,305,0,DELETE FROM point_request         WHERE created_at < CAST(SYSTIMESTAMP AS TIMESTAMP) - INT
+69u4kx0gkbc22,2,6830,9100,168,0,select idxobj# from xdb.xdb$dxptab where pathtabobj#=:1 or pendtabobj#=:2
+cb21bacyh3c7d,7,5338,5980,30,7,select metadata from kopm$  where name='DB_FDO'
+g1ksatucw3ccp,1,17238,90249,125,0,select  distinct q.inst_id  q.session_id  q.audit_sid  from aq$_queue_partition_assignment
+6t854k5msvdx9,1,5117,2856,5,1,select count(*) from "SYS"."AQ$_SCHEDULER_FILEWATCHER_QT_S" where subscriber_id = 0 
+c2m8bmh9u7f3s,1,3243,4475,117,3,select t_object_type  t_object_name  t_metrics_id  lower(t_instance_name)          t_flags
+23945tbbh3g44,9,15454,17678,149,9,select count(*) from sys.scheduler$_job_argument where oid = :1 
+0k8522rmdzg4k,28,13802,13771,246,125,select privilege# from sysauth$ where (grantee#=:1 or grantee#=1) and privilege#>0
+15w1t8qpdgg5k,1,1700,3697,8,0,select i.obj#  i.flags  u.name  o.name  o.type#     from sys.obj$ o  sys.user$ u  sys.ind$
+57kap0hbwvgg0,2,79,1186,16,2,select exptime  ltime  astatus  lcount  ptime  spare15 from           sys.user$ where user
+gzyt498gtbgt5,1,2621,2909,53,0,select 1 from "SYS"."AQ$_SCHEDULER$_REMDB_JOBQTAB_L"
+czybksw5t3gvy,2,1949,2197,78,0,select log  sysdate  sysdate+1/86400  flag from sys.mlog$   where  mowner = :1 and master 
+4b54a7n6frhwy,2000,398321,727162,23739,2000,MERGE INTO point_account a         USING (SELECT :1 AS member_id FROM dual) s         ON (
+gdwnhvcj2rjfg,2,36957,85987,598,0,INSERT INTO channel (member_id  name)         SELECT m.id  m.nickname         FROM member 
+723tq2jtt7jk9,2,2125,3638,25,2,SELECT OWNER  NAME FROM SYS.DBA_QUEUES WHERE OWNER = :B2 AND QUEUE_TABLE = :B1 AND QUEUE_T
+79w2cqu2gmjm8,2,362,1830,83,0,select 1 from aq$_schedules
+bgxtkrz2p3k08,42,258314,922654,79,42,SELECT VALUE FROM SYS.V_$PARAMETER WHERE CON_ID=:B1 AND NAME = 'compatible'
+5qu5f26fprk6c,2,5090,5725,118,2,select ct.toid  ct.version#  from sys.col$ c  sys.coltype$ ct  sys.obj$ o  where c.intcol#
+8wxtg1thjvm5r,1,104435,108128,338,0,SELECT DISTINCT IOE.INDEX_OBJECT_ID IDX_OBJ# FROM SYS.INDEX_ORPHANED_ENTRY_V$ IOE WHERE IO
+5pddgb4pg3mkq,2,2741,4785,32,2,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+acmx4vq16gn52,6,5959,11980,115,6,select count(*) from ilmobj$ where rownum = 1 and policy# <> 0
+6cnxz36u2vnhz,1,4638,7268,69,2,select name  type_number  user_type_num  value         flags  position  from sys.scheduler
+68x86zj3smnr9,1,5604,12498,82,1,SELECT /* OPT_DYN_SAMP */ /*+ ALL_ROWS IGNORE_WHERE_CLAUSE RESULT_CACHE(SNAPSHOT=3600) opt
+3zn2gp2nngphj,2,89604,107339,2754,0,call SYS.dbms_cache.refresh_work (  )
+2h0gb24h6zpnu,0,1007,1100,0,0,insert into access$(d_obj# order# columns types) values (:1 :2 :3 :4)
+akchukh503q28,0,10254,8483,47,0,select    SQL_TEXT            SQL_FULLTEXT            SQL_ID            SHARABLE_MEM      
+av3ac12p87rx0,1,1951,2456,6,1,select count(*)   from wrm$_wr_control  where bitand(status_flag  16) = 16
+4rm4183czbs7j,3,1955,2452,92,3,select value  flags  modified_inst  additional_info          attr_tstamp  attr_intv from  
+dgb9t80b07shn,22,435,1801,43,0,select bobjn#  nvl(iobjn#  0)  nvl(iobjd#  0)  flags from vecsys.vector$index$build$ where
+b4p816cw0mt42,1,3604,75861,51,0,select 1 from "SYS"."AQ$_SYS$SERVICE_METRICS_TAB_L"
+c49tbx3qqrtm4,8,2472,5065,66,8,insert into dependency$(d_obj# d_timestamp order# p_obj# p_timestamp  property  d_attrs)va
+84quwcax17tuw,1938,163757,236923,5918,1954,SELECT id  email  password_hash  nickname  role         FROM member         WHERE email = 
+0fr8zhn4ymu3v,67,1474,3611,157,11,select intcol# type flags lobcol objcol extracol schemaoid   elemnum from opqtype$ where o
+14s3z6v0m3ug9,1,1834,2142,54,0,select 1 from "SYS"."AQ$_SCHEDULER$_EVENT_QTAB_L"
+2dwqf87mpzutm,1,4107,7489,92,1,select min(next_date) from "GSMADMIN_INTERNAL"."AQ$_MV_REFRESH_QUEUE_TABLE_T"
+dry76m1g0rv0n,0,3530,5206,107,0,select  NUM   NAME   TYPE   VALUE   DISPLAY_VALUE  DEFAULT_VALUE  ISDEFAULT   ISSES_MODIFI
+4tvgntg4c3vyt,2,6777,33861,218,2,select /* QOSD */  /*+ index(d) */  dir_id  f_id  type  state  flags  created  last_modifi
+a43jrb01r7wmu,2,1014,1014,4,2,select count(OBJ#) from SYS_FBA_TRACKEDTABLES where bitand(FLAGS :1)!=0
+dkpbcdcp1bwpb,288,4330,8845,320,0,select policy#  action#  intcol# from sys.aud_objcol_opt$           where object# = :1
+9tgj4g8y4rwy8,322,9787,13924,1023,322,select type# blocks extents minexts maxexts extsize extpct user# iniexts NVL(lists 65535) 
+0dzjhvmbd3wyx,2,845,1100,7,2,select count(*) from col$ where obj#=:1 and name=:2
+f69nhnfjp7xrg,2,162832,507114,316,2,select type from sys.all_queue_tables where owner = :1 and queue_table = :2
+3vc634zd63yf0,1,7225,13156,31,1,DECLARE job BINARY_INTEGER := :job;  next_date TIMESTAMP WITH TIME ZONE := :mydate;  broke
+3mcjw3555myuv,2,7471,6027,97,18,SELECT /*+ NO_STATEMENT_QUEUING RESULT_CACHE (SYSOBJ=TRUE SHELFLIFE=30) */ "OBJ#" "CLASS_O
+114ujmcuu3z7b,1,2522,2214,2,0,select grantee#  privilege#  max(mod(nvl(option$ 0) 2)) max(bitand(nvl(option$ 0)  8) /8) 
+3r4980bfmmz7s,1,5350,7647,213,0,         select unique( nvl2(job_subname              '"'||owner||'"."'||job_name||'"."'||
+3zwp0hs8crz8h,1,108715,218436,1426,0, DECLARE    dqOpt dbms_aq.dequeue_options_t;    dqMsgProp dbms_aq.message_properties_t;   
+44zqpqdq2rzdm,46,2228,3229,0,46,SELECT SYS_CONTEXT('USERENV' 'con_id') FROM DUAL
+3s1yukp05bzg6,2,1385,1778,4,2,select   schedule_mode  start_calibrate  num_votes    synced_time  last_vote  status from 
+cv6zspbpkzzka,3,5927,7763,144,3,select count(*) from sys.scheduler$_program_argument where oid = :1 
+c0cvzu551bzpk,22,597,2906,25,0,SELECT CSL_OBJN  CSL_PART_OBJN FROM directive$ WHERE TYPE# = :1 
+### event
+WAIT_CLASS,EVENT,TOTAL_WAITS,TIME_WAITED_MICRO
+User I/O,Disk file operations I/O,69,10653
+System I/O,control file sequential read,10,1013
+System I/O,control file parallel write,11,100449
+Concurrency,latch: cache buffers chains,108,135139
+Concurrency,buffer busy waits,2692,3728384
+User I/O,read by other session,31,35830
+Configuration,latch: redo copy,21,20319
+Configuration,log file switch (checkpoint incomplete),33,16611209
+Configuration,log file switch completion,60,3800925
+Commit,log file sync,11125,57100783
+User I/O,db file sequential read,3579,2395843
+User I/O,db file scattered read,491,528237
+User I/O,db file single write,4,9765
+User I/O,db file parallel read,3,4144
+User I/O,direct path read,8,3696
+Application,enq: TM - contention,1,1342
+Application,enq: TX - row lock contention,774,21229841
+Concurrency,enq: TX - index contention,54,59462
+Concurrency,latch: In memory undo latch,4,4283
+Concurrency,sequence cache replenishment,74,12813
+Concurrency,row cache mutex,6,21145
+Concurrency,row cache lock,19,46227
+Concurrency,cursor: pin S,11,87570
+Concurrency,cursor: pin S wait on X,16,170175
+Concurrency,latch: shared pool,69,235583
+Concurrency,library cache lock,8,2774
+Concurrency,library cache load lock,14,1779
+Concurrency,library cache: mutex X,120,91038
+Concurrency,library cache: bucket mutex X,5,50
+Scheduler,resmgr:cpu quantum,331,1145466
+Network,SQL*Net message to client,67442,664183
+Application,SQL*Net break/reset to client,20,256143
+Other,latch free,25,12601
+Other,Allocate PGA memory from OS,119,1776
+Other,Allocate CGA memory from OS,465,8363
+Other,Allocate UGA memory from OS,804,9731
+Other,Allocate DGA memory from OS,33,765
+Other,Free private memory to OS,29,2812
+Other,latch: messages,1,54
+Other,latch: enqueue hash chains,71,28613
+Other,asynch descriptor resize,30,541
+Other,resmgr:plan change,1,1023
+Other,reliable message,205,117597
+Other,KSV master wait,1,47
+Other,DLM cross inst call completion,1,38160
+Other,latch: cache buffers lru chain,11,7875
+Other,latch: checkpoint queue latch,1,41
+Other,buffer deadlock,11,460
+Other,enq: CR - block range reuse ckpt,192,5729858
+Other,latch: redo allocation,175,40931
+Other,kksfbc child completion,3,150256
+### time
+STAT_NAME,VALUE
+DB time,136619942
+DB CPU,23943943
+background elapsed time,0
+background cpu time,0
+parse time elapsed,4019612
+hard parse elapsed time,2244867
+sql execute elapsed time,67590682
+connection management call elapsed time,292755
+failed parse elapsed time,0
+hard parse (sharing criteria) elapsed time,292629
+PL/SQL execution elapsed time,448405
+PL/SQL compilation elapsed time,243907
+repeated bind elapsed time,2271
+Tablespace encryption elapsed time,0
+Tablespace encryption cpu time,0
+### stat
+NAME,VALUE
+user commits,11105
+session logical reads,2007340
+physical reads,6332
+redo size,237986920
+redo synch time (usec),57760561
+redo synch writes,11154
+parse count (total),67795
+parse count (hard),706
+execute count,70803

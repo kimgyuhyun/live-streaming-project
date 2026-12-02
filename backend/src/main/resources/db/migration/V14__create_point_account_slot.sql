@@ -10,3 +10,13 @@ CREATE TABLE point_account_slot (
     CONSTRAINT ck_point_account_slot_balance CHECK (balance >= 0),
     CONSTRAINT ck_point_account_slot_range CHECK (slot BETWEEN 0 AND 15)
 );
+
+-- 행이 있는 DB: 기존 적립 계정마다 슬롯 16개를 만들고 기존 잔액을 슬롯 0으로 옮긴다. 계정 행은 0으로 둔다
+-- (적립 포인트 = 계정 행 + 슬롯 합이라 옮기기 전후 값이 같다)
+INSERT INTO point_account_slot (account_id, slot, balance)
+SELECT a.id, s.n, CASE WHEN s.n = 0 THEN a.balance ELSE 0 END
+FROM point_account a
+CROSS JOIN (SELECT LEVEL - 1 AS n FROM dual CONNECT BY LEVEL <= 16) s
+WHERE a.type = 'EARN';
+
+UPDATE point_account SET balance = 0 WHERE type = 'EARN';

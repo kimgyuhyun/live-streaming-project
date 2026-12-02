@@ -1,0 +1,20 @@
+commit ce750c10e351e2e990c11c77ad7f52d6557a9b3a
+worktree_changes 14
+app ce750c10e351e2e990c11c77ad7f52d6557a9b3a
+sql working tree
+scripts_sha256 2464f88db1323854
+sql_sha256 32b07e69cdd37b92
+started 2026-12-02T05:15:33Z
+script donation-load.js -e MODE=target -e RATE=500
+channel 2
+project live-streaming-perf97
+user_demo_stream Up 27 hours
+other_containers 22
+ended 2026-12-02T05:20:46Z
+setup_done 2026-12-02T05:17:05.698Z
+measure_start setup_done + 30s warmup
+lock_samples 260
+lock_target_samples 134
+pool_samples 19
+k6 exit 99
+mismatched 0

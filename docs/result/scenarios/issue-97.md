@@ -79,27 +79,31 @@ perf 스크립트: `perf/donation-verify.sql`은 대조와 같은 식, `perf/don
 
 새로 만들지 않는다. API 응답·오류 코드·원장 줄 수는 그대로다.
 
-### 측정 계획 (AC 6·7)
+### 측정 계획 (AC 6·7) — 2차안(전후 짝 측정, 승인)
 
-조건은 #81과 같다: `perf/compose.donation.yml`(`-p live-streaming-perf`), api 2대(각 1코어·512MB, Hikari 10, Tomcat 200), Oracle `cpus: 1.0`·2GB, k6 2.1.0, nginx 경유, 회원 2,000명 차례로, 횟수 제한 켬, 1건 100포인트, 워밍업 50/s 30초, 회차마다 `donation-reset.sql` + `point:rate:*` 삭제 → 측정 → `donation-verify.sql`. 바꾸는 것은 슬롯 하나다. 원시 결과는 `docs/perf/issue-97/{이름}/`.
+> 1차안(#81 표와 비교)은 #81 기준선(66604dc) 뒤에 #75 후원 알림(커밋 뒤 Redis 발행)이 들어와 슬롯 효과와 알림 비용이 섞여서 바꿨다.
 
-| 회차 | 목적 | 횟수 | 1회 시간(고정비·setup 약 1.8분 + 워밍업 0.5분 + 부하) | 합 |
-| --- | --- | --- | --- | --- |
-| 스택 기동·빌드 | V14 적용, 데모 채널·송출 | 1 | 약 10분 | 10분 |
-| 마이그레이션 확인 | 볼륨에 남은 #81 데이터에서 V14 뒤 `donation-verify.sql` 어긋난 계정 0, 슬롯 수 = EARN 계정 × 16 | 1 | 약 1분 | 1분 |
-| 회원 준비 | `donation-prepare.js`(이미 있으면 409로 넘어감) | 1 | 약 3분 | 3분 |
-| 스모크 | target 100, 도구·슬롯 확인(판정 안 함, 스택 직후 첫 회차) | 1 | 5.5분 | 5.5분 |
-| 판정 target 100 | 합격 기준 | 3 | 5.5분 | 16.5분 |
-| 판정 target 500 | 합격 기준 | 3(조기 멈춤 규칙) | 5.7분 | 17분 |
-| 계단 120·140·160·180 | 한계 이동(#81 `steps-fine`과 같은 값) | 1 | 6.3분 | 6.3분 |
-| 계단 200·300·400 | 〃(#81 `steps-down`) | 1 | 5.6분 | 5.6분 |
-| 계단 500·600·700·800·900 | 〃(#81 `steps`) | 1 | 7.5분 | 7.5분 |
+**짝.** "슬롯 없는 기준선" = 이 이슈의 부모 `0de1f83`의 백엔드(main 병합 `ce750c1`은 문서·설정만 들어와 백엔드가 같다). "슬롯 적용본" = 이 브랜치. 두 커밋의 `backend/src/main` 차이는 슬롯뿐이다 — `DonationService.java`(슬롯 선택·슬롯 생성), `EarnChange.java`(새 타입), `PointMapper.java`(`createEarnSlots`, `addToEarn` 인자), `PointMapper.xml`(`createEarnSlots`·`addToEarn`·`findEarnBalance`·`findLedgerMismatches`), `V14__create_point_account_slot.sql`(5파일 +127 −20). 기준선을 먼저, 슬롯 적용본을 다음에 잰다. #81 표는 참고로만 옆에 적는다.
 
-- **반복·조기 멈춤:** 판정 조합마다 3회, 3회 모두 통과해야 합격. 1회차가 `dropped_iterations` > 목표 요청 수의 10% 또는 p95 ≥ 1,500ms(기준의 5배)면 그 조합의 남은 회차를 건너뛰고 "불합격(조기 멈춤)". 합격 쪽에는 쓰지 않는다.
-- **계단:** #81과 같은 값·같은 방식(단계 60초, 단계 사이 쉬지 않음 — 기준선과 비교하려고 같게 둔다). 계단은 판정하지 않고 기록한다. 900까지 안 넘으면 "이 조건에서 900 초과"로 적는다(회원 2,000명·1분 30회 제한 때문에 1,000부터는 조건이 깨진다). 계단 회차는 더하지 않는다.
-- **예상 총 소요:** 약 72분(최대). 500이 조기 멈춤이면 약 61분. 실제 소요가 1.5배(약 108분)를 넘으면 남은 회차를 돌지 않고 멈춘다.
-- **도구 실패로 멈추는 경우:** k6 종료 코드가 0·99가 아니다, `verify.txt`의 어긋난 계정이 0이 아니다, 응답에 의도하지 않은 429·5xx가 있다.
-- 사용자 스택(`live-streaming`)은 건드리지 않는다. 끝나면 측정 스택만 `down`(볼륨 옵션 없이).
+**같게 두는 것.** 측정 스크립트(`perf/donation-load.js`·`donation-common.js` 그대로), 조건(api 2대 각 1코어·512MB, Hikari 10, Tomcat 200, Oracle 1코어·2GB, 회원 2,000명 차례로, 횟수 제한 켬, 1건 100포인트, 워밍업 50/s 30초), 회차마다 초기화(포인트 표 + `point:rate:*`), 회차 순서(스모크 → 100 ×3 → 500 ×3), 같은 스택 데이터(기준선이 만든 회원·채널 위에 슬롯 적용본을 올린다 — 이때 V14가 행이 있는 DB에 적용되어 AC 8을 같은 흐름에서 확인한다), 다른 작업 없는 호스트(측정 중 테스트·빌드·다른 측정 금지, 시작 때 `docker ps`를 남긴다). 기준선 DB에는 슬롯 표가 없어 초기화·대조 SQL은 `0de1f83`의 것을 쓴다(`SQL_REV`).
+
+| 단계 | 회차 | 횟수 | 시간 |
+| --- | --- | --- | --- |
+| 기준선 | 스택 기동(0de1f83 백엔드로 api 이미지, Oracle 초기화) + 데모 채널·송출 + 회원 준비 | 1 | 약 11분 |
+| 기준선 | 스모크 target 100(판정 안 함) | 1 | 5.5분 |
+| 기준선 | target 100 | 3 | 16.5분 |
+| 기준선 | target 500 | 3(조기 멈춤이면 1) | 17분(5.7분) |
+| 슬롯 | api 다시 빌드(V14 적용) + 마이그레이션 확인 | 1 | 약 4분 |
+| 슬롯 | 스모크 · target 100 ×3 · target 500 ×3 | 위와 같음 | 39분(27.7분) |
+| 슬롯 | (조건부) 계단 500~900 → 200~400 → 120~180, 단계 60초·쉬지 않음(#81과 같은 값·순서) | 판정이 기준선과 다를 때만 1씩 | 19.4분 |
+
+- **예상 총 소요:** 계단 없이 최대 약 93분(500이 두 단계 모두 조기 멈춤이면 약 70분), 계단까지 최대 약 113분.
+- **예산:** 계획 전체 누적 170분(113 × 1.5). 스택 기동·재빌드·재시작·재개를 모두 포함하고, 실행기를 다시 불러도 `plan-start`의 처음 시각에서 잰다. 넘으면 남은 회차를 돌지 않는다.
+- **반복·조기 멈춤:** 판정 조합마다 3회, 3회 모두 통과해야 합격. 1회차가 dropped > 목표 요청의 10% 또는 p95 ≥ 1,500ms면 남은 반복을 건너뛰고 "불합격(조기 멈춤)" — 그 조합에는 중앙값을 내지 않는다. 측정 중 유효 조건을 바꾸면 끝난 회차에 소급하지 않는다.
+- **계단 조건:** 슬롯 적용본의 target 100·500 판정 중 하나라도 기준선과 다르면 슬롯 적용본에서 계단을 잰다. 기준선 계단은 다시 재지 않고 #81 계단을 참고로 둔다(스택을 기준선으로 되돌리면 V14가 적용된 DB를 기준선 앱이 다룰 수 없다).
+- **실행기:** `perf/donation-measure.sh`(start / baseline / slots). 회차는 `perf/donation-run.sh`. 종료 코드 0 통과·99 기준 미달(유효) / 10 대조 불일치 / 11 잠금 표본 실패(0,0으로 채우지 않는다) / 12 k6 0·99 외 / 13 결과 폴더 있음 / 20 예산 초과 / 21 요약 값 못 읽음. meta.txt: 앱 커밋·작업 트리 변경 수·스크립트 해시·SQL 해시·시작·끝·setup_done(측정 구간 = setup_done + 30초)·표본 수·k6 종료 코드·어긋난 계정.
+- **병목 근거:** 1초마다 `enq: TX` 대기 세션 수(`locks.csv`) + 대기 대상 객체·SQL(`locks-targets.csv`, `row_wait_obj#` → 객체 이름, sql_id·앞 80자) + Hikari 30초 통계(`pool.csv`, waiting — 측정 compose에서만 `HikariPool` DEBUG 로그를 켠다). 결론은 관측 / 유력 원인 / 확정으로 나누고, "EARN 행"은 대기 대상이 `POINT_ACCOUNT`의 `addToEarn` UPDATE일 때만 확정한다.
+- **판정 칸:** 측정 유효(도구 종료 코드, 실제 전송 대 목표, 정합성 대조) / 제품 기준(합격·불합격·판정 보류) / AC 충족.
 
 ### 이 이슈에서 만들지 않는 것
 
@@ -114,31 +118,31 @@ perf 스크립트: `perf/donation-verify.sql`은 대조와 같은 식, `perf/don
 
 ### 정상
 
-- [ ] [정상] `donate` — should add the received amount to exactly one earn slot between 0 and 15 when a member donates 300
-- [ ] [정상] `donate` — should create sixteen earn slots when this donation creates the streamer's earn account
-- [ ] [정상] `POST /api/channels/{channelId}/donations` — should leave the streamer's earn slots summing to 300 when a member donates 300 to a live channel
-- [ ] [정상] `POST /api/channels/{channelId}/donations` — should write the RECEIVE ledger line with balance after 500 when the streamer already earned 200 and a member donates 300
-- [ ] [정상] `earnings` — should return 600 when earn slots 0, 7 and 15 hold 100, 200 and 300
-- [ ] [정상] `donation-reset.sql` — should leave no earn slots
+- [x] [정상] `donate` — should add the received amount to exactly one earn slot between 0 and 15 when a member donates 300
+- [x] [정상] `donate` — should create sixteen earn slots when this donation creates the streamer's earn account
+- [x] [정상] `POST /api/channels/{channelId}/donations` — should leave the streamer's earn slots summing to 300 when a member donates 300 to a live channel
+- [x] [정상] `POST /api/channels/{channelId}/donations` — should write the RECEIVE ledger line with balance after 500 when the streamer already earned 200 and a member donates 300
+- [x] [정상] `earnings` — should return 600 when earn slots 0, 7 and 15 hold 100, 200 and 300
+- [x] [정상] `donation-reset.sql` — should leave no earn slots
 
 ### 경계
 
-- [ ] [경계] `donate` — should not create earn slots when the streamer's earn account already exists
-- [ ] [경계] `donate` — should not create earn slots when another donation created the streamer's earn account first
-- [ ] [경계] `POST /api/channels/{channelId}/donations` — should spread donations over more than one earn slot when 50 different members each donate 100 to the same channel at the same time
-- [ ] [경계] `POST /api/channels/{channelId}/donations` — should keep the earn slot sum equal to the RECEIVE ledger sum when 50 different members each donate 100 to the same channel at the same time
-- [ ] [경계] `POST /api/channels/{channelId}/donations` — should create exactly sixteen earn slots when two members make the streamer's first donations at the same time
-- [ ] [경계] `earnings` — should return zero when the streamer's earn account has sixteen empty slots
-- [ ] [경계] `reconcileAll` — should log no POINT_LEDGER_MISMATCH for an EARN account whose three ledger lines landed in three different slots
-- [ ] [경계] `reconcileAll` — should count an EARN account with sixteen slots as one checked account
-- [ ] [경계] `donation-verify.sql` — should not count an earned account whose ledger lines are spread over several slots that sum to the ledger
+- [x] [경계] `donate` — should not create earn slots when the streamer's earn account already exists
+- [x] [경계] `donate` — should not create earn slots when another donation created the streamer's earn account first
+- [x] [경계] `POST /api/channels/{channelId}/donations` — should spread donations over more than one earn slot when 50 different members each donate 100 to the same channel at the same time
+- [x] [경계] `POST /api/channels/{channelId}/donations` — should keep the earn slot sum equal to the RECEIVE ledger sum when 50 different members each donate 100 to the same channel at the same time
+- [x] [경계] `POST /api/channels/{channelId}/donations` — should create exactly sixteen earn slots when two members make the streamer's first donations at the same time
+- [x] [경계] `earnings` — should return zero when the streamer's earn account has sixteen empty slots
+- [x] [경계] `reconcileAll` — should log no POINT_LEDGER_MISMATCH for an EARN account whose three ledger lines landed in three different slots
+- [x] [경계] `reconcileAll` — should count an EARN account with sixteen slots as one checked account
+- [x] [경계] `donation-verify.sql` — should not count an earned account whose ledger lines are spread over several slots that sum to the ledger
 
 ### 예외
 
-- [ ] [예외] `POST /api/channels/{channelId}/donations` — should leave every earn slot unchanged when a member with 200 donates 300
-- [ ] [예외] `reconcileRecent` — should log POINT_LEDGER_MISMATCH for an EARN account when one of its earn slots is raised by 100 with SQL
-- [ ] [예외] `reconcileAll` — should log POINT_LEDGER_MISMATCH for an EARN account whose account row balance is raised by 100 with SQL while its slots match the ledger
-- [ ] [예외] `donation-verify.sql` — should count an earned account whose slot sum differs from its ledger sum
+- [x] [예외] `POST /api/channels/{channelId}/donations` — should leave every earn slot unchanged when a member with 200 donates 300
+- [x] [예외] `reconcileRecent` — should log POINT_LEDGER_MISMATCH for an EARN account when one of its earn slots is raised by 100 with SQL
+- [x] [예외] `reconcileAll` — should log POINT_LEDGER_MISMATCH for an EARN account whose account row balance is raised by 100 with SQL while its slots match the ledger
+- [x] [예외] `donation-verify.sql` — should count an earned account whose slot sum differs from its ledger sum
 
 ---
 
@@ -203,3 +207,110 @@ Red를 돌리기 전에 선언했다(2026-12-02 사용자 승인). 슬롯 조인
 
 ### Red에서 고친 테스트
 - `should spread donations over more than one earn slot when 50 different members each donate 100 to the same channel at the same time` — 원인: 회원 50명을 만드는 `DonationIntegrationTest.signUp()`이 6자리 난수 이메일을 써 공유 DB의 다른 회원과 겹쳤다(`BusinessException: 이미 가입된 이메일입니다` — 나쁜 실패) / 고친 것: `signUp()`의 이메일·닉네임을 UUID로 / 고친 뒤 실패: `AssertionError`(값이 있는 슬롯 0개, 기대 2개 이상)
+
+## Green 기록
+
+- 운영 코드: `V14__create_point_account_slot.sql`, `EarnChange.java`, `PointMapper.java`·`PointMapper.xml`, `DonationService.java`. 시그니처는 승인본 그대로다.
+- Green에서 고친 테스트: `DonationPerfSqlTest`의 초기화 테스트가 다른 테스트가 만든 `EARN` 계정에 슬롯을 다시 넣다 PK 충돌 → 슬롯이 없는 `EARN` 계정에만 넣도록(`NOT EXISTS`) 바꿨다(사용자 승인 A). 단언은 그대로다.
+- 전체 테스트 중 `NginxChannelCacheTest`가 타이밍으로 한 번 실패했고 그 클래스만 다시 돌려 통과했다(이번 변경과 무관한 시간 의존 테스트).
+- 측정 도구 수정(측정 전, 끝난 회차에 소급 없음):
+  - `perf/donation-run.sh` — 결과 폴더가 있으면 멈춘다(13), 잠금 표본 실패를 0,0으로 채우지 않는다(11), 대기 대상 객체·SQL(`locks-targets.csv`)·Hikari 대기(`pool.csv`) 수집, meta에 앱 커밋·작업 트리 변경 수·스크립트/SQL 해시·`setup_done`·표본 수·k6 종료 코드.
+  - 새 DB의 `v$system_event`에 `enq: TX` 행이 없어 앞 표본이 비는 문제 → `NVL(SUM(...),0)`. 이 때문에 끝난 첫 기준선 스모크는 `docs/perf/issue-97/aborted/baseline-1/`로 옮기고 판정에 쓰지 않았다.
+  - `perf/compose.donation.yml` — `LOGGING_LEVEL_…` 환경 변수는 바인딩에서 소문자가 되어 Hikari DEBUG가 켜지지 않아 `SPRING_APPLICATION_JSON`으로 켠다.
+  - `perf/donation-measure.sh`(새 파일) — 기준선·슬롯 단계 실행기. 누적 170분 예산, 재개, 조기 멈춤, 조건부 계단.
+
+## 측정 환경
+
+| 항목 | 값 |
+| --- | --- |
+| 날짜 | 2026-12-02 04:14Z ~ 05:20Z (누적 66분, 예산 170분) |
+| 기준선 앱 | `0de1f83`(이 이슈의 부모) 백엔드 |
+| 슬롯 적용본 앱 | `ce750c1` + 작업 트리 변경 14개(이 이슈의 Green 코드, 커밋 전) |
+| 측정 스택 | compose 프로젝트 `live-streaming-perf97`, nginx `127.0.0.1:18000`, 데모 채널 2. 끝난 뒤 이 프로젝트만 `down`(볼륨 유지, `-v` 없음) |
+| 조건 | #81과 같음: api 2대 각 1코어·512MB, Hikari 10, Tomcat 200, Oracle Free 1코어·2GB, 회원 2,000명 차례로, 횟수 제한 켬, 1건 100포인트, 워밍업 50/s 30초, 회차마다 포인트 표·`point:rate:*` 초기화 |
+| 같은 PC에서 돌던 것 | 사용자 스택 `live-streaming`(데모 송출 포함, 측정 내내 Up)과 `ott-*` 컨테이너 — 건드리지 않았다. 목록은 `docs/perf/issue-97/host-before.txt`, 회차별 `meta.txt`의 `user_demo_stream`·`other_containers`. 측정 중 이 PC에서 테스트·빌드·다른 측정은 돌리지 않았다. 슬롯 단계 중 측정 DB에 `v$sql` 조회를 몇 번 했다(가벼운 조회) |
+| 원시 결과 | `docs/perf/issue-97/{baseline,slots}/{smoke,target-100-r*,target-500-r1}/` — `summary.json`·`meta.txt`·`stats.csv`·`locks.csv`·`locks-targets.csv`·`lock-event.csv`·`pool.csv`·`verify.txt`, 진행 기록 `progress.log`, 판정 `verdicts` |
+
+## 마이그레이션 확인
+
+AC 8. 기준선 측정이 남긴 데이터(V13 상태) 위에서 슬롯 적용본 api가 뜨며 V14가 적용됐다.
+
+| | 적용 전 (`migration-before.txt`) | 적용 뒤 (`migration-after.txt`) |
+| --- | --- | --- |
+| `EARN` | 1계정, 행 잔액 1,950,200 | 1계정, 행 잔액 0, 슬롯 16개, 슬롯 합 1,950,200(전부 슬롯 0) |
+| `HOLD` | 2,000계정, 18,049,800 | 그대로 |
+| `donation-verify.sql` | — | 2,001계정 중 어긋남 0 |
+
+## 후원 부하 측정
+
+측정 구간 = `setup_done` + 30초부터 180초. CPU는 그 구간 `docker stats` 평균(코어 1개 = 100%). "TX 대기"는 `v$system_event`의 `enq: TX - row lock contention` 회차 앞뒤 차이(건 / 누적 대기 시간). 풀 대기는 Hikari 30초 통계의 waiting(api 하나 기준).
+
+| 앱 | 조합 | 회차 | 처리량/s | p50 | p95 | p99 | 응답 | 부족 외 실패 | dropped | 어긋난 계정 | CPU api1/api2/Oracle | TX 대기 | 풀 대기 평균/최대 | 측정 유효 | 제품 기준 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 기준선 | 스모크 100 | 1 | 63.6 | 14.9 | 105.8 | 669.5 | 201 17,987 | 0 | 14 | 0 | 31/32/39% | 15,865 / 131.8s | 0/0 | 판정 안 함 | — |
+| 기준선 | 100/s | r1 | 67.5 | 14.3 | 72.8 | 468.8 | 201 17,997 | 0 | 3 | 0 | 24/24/36% | 8,987 / 33.7s | 0/0 | 미달(dropped 3/18,000) | 판정 보류 |
+| 기준선 | 100/s | r1b | 67.4 | 14.5 | 48.6 | 148.5 | 201 18,001 | 0 | 0 | 0 | 25/24/37% | 4,703 / 18.6s | 0/0 | 유효 | 통과 |
+| 기준선 | 100/s | r2 | 68.3 | 14.0 | 46.2 | 139.9 | 201 18,001 | 0 | 0 | 0 | 24/24/36% | 3,605 / 12.3s | 0/0 | 유효 | 통과 |
+| 기준선 | 100/s | r3 | 67.8 | 14.5 | 46.3 | 183.8 | 201 18,001 | 0 | 0 | 0 | 25/25/39% | 5,571 / 21.2s | 0/0 | 유효 | 통과 |
+| 기준선 | **100/s 판정** | | | | 중앙값 46.3 | | | | | | | | | | **합격** |
+| 기준선 | 500/s | r1 | 117.0 | 5,507 | 7,440 | 8,544 | 201 31,758 | 0 | 58,243 | 0 | 48/47/97% | 475,236 / 2,747.8s | 189.5/190 | 유효(전송 31,757/90,000, 기준 미달) | 불합격(조기 멈춤) |
+| 슬롯 | 스모크 100 | 1 | 62.9 | 16.3 | 61.9 | 247.6 | 201 18,000 | 0 | 0 | 0 | 35/35/44% | 270 / 2.3s | 0/0 | 판정 안 함 | — |
+| 슬롯 | 100/s | r1 | 65.7 | 16.9 | 81.8 | 314.7 | 201 18,001 | 0 | 0 | 0 | 28/28/45% | 284 / 5.5s | 0/0 | 유효 | 통과 |
+| 슬롯 | 100/s | r2 | 67.1 | 15.6 | 58.0 | 209.5 | 201 18,001 | 0 | 0 | 0 | 28/28/45% | 237 / 1.6s | 0/0 | 유효 | 통과 |
+| 슬롯 | 100/s | r3 | 65.8 | 13.9 | 41.0 | 241.9 | 201 18,001 | 0 | 0 | 0 | 23/23/36% | 247 / 1.0s | 0/0 | 유효 | 통과 |
+| 슬롯 | **100/s 판정** | | | | 중앙값 58.0 | | | | | | | | | | **합격** |
+| 슬롯 | 500/s | r1 | 165.2 | 3,975 | 5,285 | 6,008 | 201 44,290 | 0 | 45,710 | 0 | 53/54/94% | 14,434 / 304.4s | 174.3/190 | 유효(전송 44,290/90,000, 기준 미달) | 불합격(조기 멈춤) |
+
+- 처리량/s는 k6 전체 실행 시간으로 나눈 값이라 목표 초당 건수보다 낮게 나온다(#81과 같은 계산).
+- 500/s는 두 앱 모두 1회차에서 조기 멈춤 조건(dropped > 10%, p95 ≥ 1,500ms)에 걸려 2·3회차를 돌지 않았고 중앙값을 내지 않는다.
+- 판정이 기준선과 같아(100 합격, 500 조기 멈춤) 계획대로 계단(500~900·200~400·120~180)은 재지 않았다(`VERDICT-CHANGED no`).
+
+**AC 판정.** AC 6: 100/s 합격, 500/s 불합격(조기 멈춤) → **AC 6 미충족**(500/s, 후속 #104). AC 5: 측정한 모든 회차에서 어긋난 계정 0 → 충족. AC 7: 같은 조건으로 짝 측정·비교 완료. 판정이 기준선과 같아 계획대로 계단은 재지 않았다. 한계가 행 잠금에서 커밋 대기로 옮겨 간 것은 `## 원인과 다음 조치`에 적었다.
+
+### #81과 비교 (참고)
+
+#81(기준선 `66604dc`, #75 후원 알림 전)의 500/s는 3회 모두 불합격, 중앙값 처리량 151.8/s·p95 8,518ms·Oracle CPU 91~100%·TX 대기 36.5~42.7만 건. 이번 기준선 500/s(117.0/s, p95 7,440ms, Oracle 97%, 47.5만 건)와 같은 모양이다. 판정은 이번 짝(기준선 대 슬롯)으로만 내린다.
+
+## 원인과 다음 조치
+
+**관측.**
+- 슬롯으로 `enq: TX` 대기는 500/s에서 47.5만 건·2,748초 → 1.4만 건·304초(약 −97%·−89%), 100/s에서 3.6~5.6천 건 → 230~280건으로 줄었다.
+- 500/s 대기 대상: 기준선은 `POINT_ACCOUNT`의 `addToEarn` UPDATE(sql_id `dwkn5t239qjn4`, 2,488 대기 표본), 슬롯은 `POINT_ACCOUNT_SLOT`의 슬롯 UPDATE(`8a1qrw8rj8r21`, 252 표본)와 슬롯 합 SELECT(`51ua46najcn4u`, 5). 1초 표본의 대기 세션 평균이 14.7 → 1.5로 줄었다.
+- 그래도 500/s는 불합격이다. 처리량 117 → 165/s(+41%), p95 7,440 → 5,285ms. Oracle CPU는 97% → 94%로 두 쪽 다 1코어를 거의 다 쓰고, Hikari 대기는 api마다 190 → 174(풀 10개에 요청 약 180개가 줄 섬). api CPU는 약 50%.
+- 100/s는 두 쪽 다 합격(p95 중앙값 46.3 → 58.0ms, 둘 다 300ms의 1/5 이하). 어긋난 계정은 모든 회차 0.
+
+- 진단 회차(아래 `### 진단 회차`): 슬롯 적용본 500/s 측정 구간 190초 동안 Oracle DB time 2,267초 중 `log file sync`(커밋 대기)가 1,463초(65%), DB CPU 148초(7%), `enq: TX` 233초(10%), `log file switch (checkpoint incomplete)` 227초(10%)였다. 커밋은 초당 426건으로, 후원 1건에 2번이다. 커밋 1건의 평균 대기는 18ms.
+
+**유력 원인.** 슬롯을 넣은 뒤 500/s의 남은 한계는 커밋(redo 쓰기) 대기다. 세션이 기다린 시간의 2/3가 `log file sync`이고, 잠금(10%)이나 SQL 실행 CPU보다 훨씬 크다. 커밋이 느린 이유로 두 가지를 볼 수 있다. 하나는 Oracle 1코어가 94%까지 차서 LGWR(redo를 쓰는 백그라운드 프로세스)가 CPU를 늦게 받는 것이다. 다른 하나는 Docker 볼륨에 redo를 쓰는 속도다. `log file switch (checkpoint incomplete)`가 227초인 것은 redo 로그 파일이 이 쓰기 양(초당 1.5MB)에 비해 작다는 뜻이다.
+
+**확정.**
+- 확정: 기준선 500/s의 주된 대기는 EARN 한 행의 잠금이다(대기 대상이 `POINT_ACCOUNT`의 `addToEarn` UPDATE).
+- 확정: 슬롯 적용본 500/s에서 세션 대기의 주된 몫은 행 잠금이 아니라 커밋 대기(`log file sync` 65%)다. 같은 구간에서 `v$system_event`와 `v$sys_time_model`의 차이로 쟀다.
+- 확인 안 함: 커밋이 느린 이유가 LGWR의 CPU 부족인지 디스크 쓰기인지. PDB에서 조회해 `log file parallel write`(LGWR의 쓰기 시간)와 background CPU가 보이지 않았다(0으로 나옴). CDB 루트에서 조회해야 가를 수 있다.
+
+**다음 조치(사용자 결정 2026-12-02: 가).** 슬롯만으로는 이슈 합격 기준(500/s p95 ≤ 300ms)에 닿지 않았다. AC 6의 500/s는 미충족으로 기록하고 이 이슈를 닫는다. 이 이슈가 없애려던 행 잠금 줄은 사라졌고, 다음 한계인 커밋 대기는 후속 이슈 #104(후원 1건의 커밋 대기를 줄여 인기 채널 초당 500건을 맞춘다)에서 다룬다. #104는 CDB 루트 진단으로 LGWR 쓰기 시간과 CPU를 먼저 가른다.
+
+### 진단 회차 (slots/diag-500)
+
+판정 회차가 아니다. 슬롯 적용본, 같은 조건, 500/s 1회. `perf/donation-diag.sh`가 `perf/donation-run.sh`를 돌리면서, 측정 구간(setup_done + 30초부터 190초) 앞뒤로 `perf/donation-diag.sql`(v$sqlarea·v$system_event·v$sys_time_model·v$sysstat)을 찍었다. 차이는 `perf/donation-diag-diff.mjs`로 냈다. 표본 조회 1번에 Oracle CPU 약 0.06초가 든다. 측정 스택은 볼륨을 그대로 둔 채 다시 띄웠고, 회차가 끝난 뒤 `-v` 없이 내렸다. 그동안 사용자 스택은 Up 상태 그대로였다.
+
+| 처리량/s | p50 | p95 | p99 | 응답 | 부족 외 실패 | dropped | 어긋난 계정 | CPU api1/api2/Oracle | TX 대기 | 풀 대기 평균/최대 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 137.4 | 4,239 | 5,786 | 6,697 | 201 42,540 | 0 | 47,461 | 0 | 64/64/94% | 12,435 / 253.8s | 188.8/190 |
+
+| 시간 모델(190초) | 초 |
+| --- | --- |
+| DB time | 2,267.3 |
+| DB CPU | 148.2 |
+| sql execute elapsed | 696.7 |
+| parse time elapsed | 15.8 (파싱 3,000/s, 하드 파싱 2/s) |
+
+| 대기 이벤트 | 건 | 초 |
+| --- | --- | --- |
+| log file sync (Commit) | 80,960 | 1,463.4 |
+| enq: TX - row lock contention | 11,661 | 232.6 |
+| log file switch (checkpoint incomplete) | 507 | 227.4 |
+| buffer busy waits | 19,131 | 60.0 |
+| log file switch completion | 358 | 29.0 |
+
+SQL별 CPU 상위는 슬롯 적립 블록(7.7초, 실행당 191µs·경과 7.3ms), 원장 INSERT(7.0초), HOLD 차감 블록(6.9초), 요청 기록 INSERT(5.9초) 순이다. 어느 SQL도 DB CPU의 5%를 넘지 않는다. 전체 목록은 `docs/perf/issue-97/slots/diag-500/diag-summary.txt`에 있다. 3위인 `3kcdydr8zg8bu`(3.7초)는 측정 도구 `sample-locks.sh`의 1초 표본 조회다.
