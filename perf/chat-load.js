@@ -69,7 +69,7 @@ export function phases() {
 function thresholds() {
   const t = {
     clock_steps: ['count>=0'],
-    clock_step_ms: ['min<=0'],
+    clock_step_ms: ['count>=0'],
     ws_connect_failed: ['count==0'],
     ws_unexpected_close: ['count>=0'],
   }

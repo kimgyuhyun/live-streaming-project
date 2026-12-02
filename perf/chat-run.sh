@@ -31,7 +31,8 @@ stop() {
 # summary.json의 값 하나. 못 읽으면 실행 전체를 멈춘다(빈 값으로 분기하지 않는다)
 value() {
   local OUT
-  OUT=$(node perf/chat-check.mjs value "$@" 2>&1) || stop 1 "$OUT"
+  # 오류 메시지는 stderr로 그대로 흘리고 값에는 섞지 않는다
+  OUT=$(node perf/chat-check.mjs value "$@") || stop 1 "결과를 못 읽었다: $*"
   echo "$OUT"
 }
 
@@ -103,7 +104,7 @@ fine_steps() {
   local SUMMARY="$1" PREV=0 RATE P95
   for RATE in ${STEPS_COARSE//,/ }; do
     P95=$(value "$SUMMARY" "chat_delivery_ms{phase:s$RATE}" 'p(95)') || exit 1
-    if node -e "process.exit($P95 > 300 ? 0 : 1)"; then
+    if compare "$P95 > 300"; then
       node -e "const lo=$PREV, hi=$RATE; console.log([1,2,3,4].map(j => +(lo + (hi - lo) * j / 5).toFixed(1)).join(','))"
       return
     fi
@@ -116,7 +117,26 @@ fine_steps() {
 early_stop() {
   local P95
   P95=$(value "$1" 'chat_delivery_ms{phase:measure}' 'p(95)') || exit 1
-  node -e "process.exit($P95 >= 1500 ? 0 : 1)"
+  compare "$P95 >= 1500"
+}
+
+# 판정 회차 하나가 불합격이면 0. k6 종료 코드(99)가 아니라 합격 기준 p95 ≤ 300ms를 summary에서 직접 본다 —
+# 기록용으로 건 다른 기준이 깨져도 판정에 섞이지 않게
+combo_failed() {
+  local P95
+  P95=$(value "$1/summary.json" 'chat_delivery_ms{phase:measure}' 'p(95)') || exit 1
+  compare "$P95 > 300"
+}
+
+# 숫자 비교 하나. 참이면 0, 거짓이면 1. 비교를 못 하면(문법 오류·숫자가 아님) "기준 안"으로 읽지 않고 실행 전체를 멈춘다
+compare() {
+  local RC=0
+  node -e "const r = ($1); if (typeof r !== 'boolean') process.exit(3); process.exit(r ? 10 : 11)" 2>/dev/null || RC=$?
+  case "$RC" in
+    10) return 0 ;;
+    11) return 1 ;;
+    *) stop 1 "비교 실패: $1" ;;
+  esac
 }
 
 # 계단 → 촘촘한 계단 → 판정(조기 멈춤) → 직결 진단. 인자: 단계 초, 촘촘한 단계 초, 판정 조합, 반복 수, 측정 초, 워밍업 초, 예산 쓸지
@@ -133,7 +153,7 @@ plan() {
     RUN_TOTAL=$((RUN_TOTAL - 1))
     echo "fine steps: 건너뜀(거친 계단 56/s까지 p95 300ms를 넘지 않음)" | tee -a "$PROGRESS"
   fi
-  local FAILED="" COMBO CONNS RATE R NAME COMBO_FAILED K6E
+  local FAILED="" COMBO CONNS RATE R NAME COMBO_FAILED
   for COMBO in $COMBOS; do
     CONNS=${COMBO%x*}; RATE=${COMBO#*x}
     COMBO_FAILED=0
@@ -143,8 +163,7 @@ plan() {
       run_one "$NAME" "${COMBO} run$R" -e MODE=target -e CONNS="$CONNS" -e RATE="$RATE" \
         -e MEASURE_SECONDS="$MEASURE" -e WARMUP_SECONDS="$WARMUP"
       # 도구 확인을 통과했으므로 k6 99는 합격 기준(p95) 불합격이다
-      K6E=$(sed -n 's/^k6 exit //p' "$ROOT/$NAME/meta.txt")
-      if [ "$K6E" = 99 ]; then COMBO_FAILED=1; fi
+      if combo_failed "$ROOT/$NAME"; then COMBO_FAILED=1; fi
       if [ "$R" = 1 ] && early_stop "$ROOT/$NAME/summary.json"; then
         echo "early stop: $COMBO" | tee -a "$PROGRESS"
         RUN_TOTAL=$((RUN_TOTAL - REPS + 1))
@@ -187,6 +206,17 @@ selftest() {
   RC=0; ( if early_stop "$TMP/empty.json"; then exit 10; else exit 11; fi ) > /dev/null 2>&1 || RC=$?
   [ "$RC" = 1 ] || { echo "selftest FAIL: 값 없는 요약에서 종료 코드 $RC(10=멈춤 판정, 11=계속 판정)"; exit 1; }
   echo "ok 값 없는 요약 → 실행 종료(1)"
+  # 리뷰 후 추가: 기록용 기준(clock_step_ms)만 깨져 k6가 99로 끝나도 p95 ≤ 300이면 불합격으로 세지 않는다
+  mkdir -p "$TMP/clock-only"
+  echo 'k6 exit 99' > "$TMP/clock-only/meta.txt"
+  echo '{"metrics":{"chat_delivery_ms{phase:measure}":{"values":{"p(95)":250}}}}' > "$TMP/clock-only/summary.json"
+  RC=0; ( combo_failed "$TMP/clock-only" ) || RC=$?
+  [ "$RC" = 1 ] || { echo "selftest FAIL: should not count a combo as failed when the only crossed threshold is clock_step_ms (종료 코드 $RC, 0=불합격으로 셈)"; exit 1; }
+  echo "ok 기록용 기준만 깨진 회차 → 불합격으로 세지 않음"
+  # 비교를 못 하면 "기준 안"(거짓)으로 읽지 않고 실행 전체를 멈춘다
+  RC=0; ( if compare "not-a-number > 300"; then exit 10; else exit 11; fi ) > /dev/null 2>&1 || RC=$?
+  [ "$RC" = 1 ] || { echo "selftest FAIL: 비교 실패에서 종료 코드 $RC(10=참, 11=거짓으로 읽음)"; exit 1; }
+  echo "ok 비교 실패 → 실행 종료(1)"
   rm -rf "$TMP"
   echo "selftest ok"
 }
