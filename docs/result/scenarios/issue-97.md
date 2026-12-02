@@ -262,14 +262,46 @@ AC 8. 기준선 측정이 남긴 데이터(V13 상태) 위에서 슬롯 적용�
 | 슬롯 | 500/s | r1 | 165.2 | 3,975 | 5,285 | 6,008 | 201 44,290 | 0 | 45,710 | 0 | 53/54/94% | 14,434 / 304.4s | 174.3/190 | 유효(전송 44,290/90,000, 기준 미달) | 불합격(조기 멈춤) |
 
 - 처리량/s는 k6 전체 실행 시간으로 나눈 값이라 목표 초당 건수보다 낮게 나온다(#81과 같은 계산).
+- **규칙 우선순위(사용자 결정 2026-12-02).** dropped > 목표 요청의 10%는 조기 멈춤 불합격(측정 유효)이고, RULE(A)의 무효 처리(판정 보류 후 다시 재기)는 dropped가 10% 이하일 때만 한다. 그래서 500/s r1 두 회차는 "유효(기준 미달)"이고, 기준선 100/s r1(dropped 3)은 무효로 보고 r1b로 다시 쟀다.
 - 500/s는 두 앱 모두 1회차에서 조기 멈춤 조건(dropped > 10%, p95 ≥ 1,500ms)에 걸려 2·3회차를 돌지 않았고 중앙값을 내지 않는다.
-- 판정이 기준선과 같아(100 합격, 500 조기 멈춤) 계획대로 계단(500~900·200~400·120~180)은 재지 않았다(`VERDICT-CHANGED no`).
+- 판정이 기준선과 같아(100 합격, 500 조기 멈춤) 계획대로 계단(500~900·200~400·120~180)은 재지 않았다(`VERDICT-CHANGED no`). AC 검증이 계단이 없는 것을 ❌로 짚었고, 사용자 결정(A)에 따라 슬롯 적용본 계단을 따로 쟀다(`## 인기 채널 한계`).
 
-**AC 판정.** AC 6: 100/s 합격, 500/s 불합격(조기 멈춤) → **AC 6 미충족**(500/s, 후속 #104). AC 5: 측정한 모든 회차에서 어긋난 계정 0 → 충족. AC 7: 같은 조건으로 짝 측정·비교 완료. 판정이 기준선과 같아 계획대로 계단은 재지 않았다. 한계가 행 잠금에서 커밋 대기로 옮겨 간 것은 `## 원인과 다음 조치`에 적었다.
+**AC 판정.** AC 6: 100/s 합격, 500/s 불합격(조기 멈춤) → **AC 6 미충족**(500/s, 후속 #104). AC 5: 측정한 모든 회차에서 어긋난 계정 0 → 충족. AC 7: 같은 조건으로 짝 측정·비교를 했다. 계단은 실행기에서 건너뛰었고, AC 검증 뒤 사용자 결정(A)으로 따로 쟀다. 한계는 #81의 140~160에서 160~180으로 옮겨 갔다(`## 인기 채널 한계`). 한계가 행 잠금에서 커밋 대기로 옮겨 간 것은 `## 원인과 다음 조치`에 적었다.
 
 ### #81과 비교 (참고)
 
 #81(기준선 `66604dc`, #75 후원 알림 전)의 500/s는 3회 모두 불합격, 중앙값 처리량 151.8/s·p95 8,518ms·Oracle CPU 91~100%·TX 대기 36.5~42.7만 건. 이번 기준선 500/s(117.0/s, p95 7,440ms, Oracle 97%, 47.5만 건)와 같은 모양이다. 판정은 이번 짝(기준선 대 슬롯)으로만 내린다.
+
+## 인기 채널 한계
+
+AC 7. 슬롯 적용본(`166ee7f`, 측정 때와 같은 `backend/src/main`)으로 계단을 1회 쟀다(2026-12-02 13:34~13:54Z, 사용자 결정 A). 조건은 위 측정과 같고(회원 2,000명, 횟수 제한 켬, 회원 차례로), 단계당 60초다. 판정하지 않고 기록만 한다. 순서와 값은 #81과 같다. `steps`(500~900) → `steps-down`(200~400) → `steps-fine`(120~180). 측정 스택은 볼륨을 그대로 두고 빌드 없이 다시 띄웠고, 끝난 뒤 `-v` 없이 내렸다. 사용자 스택은 Up 상태 그대로였다. 원시 결과는 `docs/perf/issue-97/slots/{steps,steps-down,steps-fine}/`에 있다.
+
+CPU·잠금 대기·풀 대기는 각 단계 60초 구간의 평균이다(구간 = setup_done + 30초 워밍업 뒤 60초씩). 풀 대기 표본은 Hikari 30초 통계라 단계마다 4개(api 2대 × 2)뿐이다. #81 칸은 `issue-81.md` `## 인기 채널 한계`의 p95다(슬롯 없음, #75 알림 전 코드).
+
+| 초당 목표 | 처리량(/s) | p50 | p95 | p99 | dropped | 부족 외 실패 | api-1 / api-2 | Oracle | 잠금 대기 세션 평균 | 풀 대기 평균 | #81 p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 120 | 120.0 | 14 | 30 | 115 | 0 | 0 | 28 / 29% | 44% | 0.0 | 0 | 27.4 |
+| 140 | 139.3 | 16 | **285** | 1,295 | 46 | 0 | 30 / 32% | 51% | 0.1 | 0 | 138.2 |
+| 160 | 160.0 | 16 | 135 | 492 | 0 | 0 | 36 / 36% | 56% | 0.0 | 0 | **3,993** |
+| 180 | 180.0 | 18 | **434** | 752 | 0 | 0 | 42 / 40% | 63% | 0.2 | 0 | 2,072 |
+| 200 | 199.9 | 18 | **718** | 1,017 | 8 | 0 | 46 / 46% | 70% | 0.4 | 12 | 4,163 |
+| 300 | 238.4 | 2,285 | 4,201 | 5,043 | 3,699 | 0 | 57 / 56% | 100% | 1.0 | 190 | 6,107 |
+| 400 | 220.1 | 3,593 | 5,088 | 5,951 | 10,797 | 0 | 49 / 50% | 84% | 1.3 | 190 | 6,702 |
+| 500 | 237.8 | 4,291 | 6,085 | 6,991 | 15,731 | 0 | 75 / 77% | 91% | 1.7 | 189 | 7,216 |
+| 600 | 243.4 | 5,111 | 6,856 | 7,597 | 21,399 | 0 | 54 / 56% | 92% | 1.3 | 190 | 8,693 |
+| 700 | 234.1 | 6,185 | 8,131 | 8,997 | 27,957 | 0 | 55 / 57% | 96% | 1.1 | 190 | 9,971 |
+| 800 | 232.5 | 7,215 | 9,912 | 11,195 | 34,051 | 0 | 53 / 53% | 93% | 0.9 | 187 | 14,085 |
+| 900 | 222.1 | 8,350 | 12,640 | 14,390 | 40,675 | 0 | 51 / 50% | 82% | 0.9 | 190 | 15,914 |
+
+- 모든 단계의 응답은 201뿐이다. 세 회차 모두 k6 exit 0이고, 대조 어긋남은 0이다(`meta.txt` `mismatched 0`).
+- `enq: TX` 누적(회차 앞뒤 차이): `steps` 19,129건 / 364초, `steps-down` 8,371건 / 142초, `steps-fine` 1,560건 / 27초. #81 `steps-fine`(120~180)은 272,902건 / 1,826초였다.
+
+**관측.**
+- 처리량은 초당 약 220~245건에서 더 늘지 않는다. #81은 약 150~185건이었다.
+- p95가 300ms를 처음 넘는 단계는 180이다(434ms). 140의 285ms는 기준 아래지만 그 단계에서만 p99 1,295ms에 dropped 46이 나와 짧은 멈춤이 섞였다. 160은 135ms다. 한 번만 잰 값이라 140~180 사이의 순서는 흔들릴 수 있다.
+- 200은 처리량 199.9로 목표를 거의 따라가지만 p95 718ms다. 300부터 Oracle CPU가 84~100%이고 풀 대기가 190으로 찬다. 잠금 대기 세션은 어느 단계에서도 평균 2를 넘지 않는다(#81은 160부터 14~17).
+
+**인기 채널 한계(p95 300ms를 넘는 지점).** 초당 160(135ms)과 180(434ms) 사이다. #81은 140과 160 사이였다. 포화 처리량은 약 180 → 약 240/s(+30%)다. 한계를 넘은 뒤에도 행 잠금 줄은 다시 생기지 않는다. 남은 한계는 `## 원인과 다음 조치`의 진단대로 커밋 대기와 Oracle 1코어다.
 
 ## 원인과 다음 조치
 
@@ -314,3 +346,185 @@ AC 8. 기준선 측정이 남긴 데이터(V13 상태) 위에서 슬롯 적용�
 | log file switch completion | 358 | 29.0 |
 
 SQL별 CPU 상위는 슬롯 적립 블록(7.7초, 실행당 191µs·경과 7.3ms), 원장 INSERT(7.0초), HOLD 차감 블록(6.9초), 요청 기록 INSERT(5.9초) 순이다. 어느 SQL도 DB CPU의 5%를 넘지 않는다. 전체 목록은 `docs/perf/issue-97/slots/diag-500/diag-summary.txt`에 있다. 3위인 `3kcdydr8zg8bu`(3.7초)는 측정 도구 `sample-locks.sh`의 1초 표본 조회다.
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-02). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+대상: 브랜치 `feat/donation/issue-97`, HEAD `166ee7f`(Green). 기준 `main`. 변이 검사는 지정받은 AC 1·2·4·5에만 했다.
+
+### AC 1 — 후원마다 `EARN` 슬롯 16개 중 무작위 하나에 더한다
+
+✅ 충족
+- 테스트:
+  - `should add the received amount to exactly one earn slot between 0 and 15 when a member donates 300` (DonationServiceTest.java:222)
+  - `should create sixteen earn slots when this donation creates the streamer's earn account` (DonationServiceTest.java:235)
+  - `should not create earn slots when the streamer's earn account already exists` (DonationServiceTest.java:246)
+  - `should not create earn slots when another donation created the streamer's earn account first` (DonationServiceTest.java:257)
+  - `should spread donations over more than one earn slot when 50 different members each donate 100 …` (DonationIntegrationTest.java:488)
+  - `should create exactly sixteen earn slots when two members make the streamer's first donations at the same time` (DonationIntegrationTest.java:511)
+  - `should leave the streamer's earn slots summing to 300 …` (DonationIntegrationTest.java:460)
+- 구현:
+  - 슬롯 선택 `DonationService.pickEarnSlot()`(DonationService.java:87-88)은 `ThreadLocalRandom.nextInt(16)`이다.
+  - 슬롯 생성은 `createEarnAccountIfAbsent`(DonationService.java:103-113)가 한다. MERGE가 1일 때만 `createEarnSlots`를 부르고, `DuplicateKeyException`이면 만들지 않는다.
+  - 적립은 `addToEarn`(PointMapper.xml:105-118)이다. `AND slot = #{slot}`(112행)으로 슬롯 한 행만 UPDATE한다.
+- 근거:
+  - 단위 테스트가 호출 1회와 슬롯 범위 0~15, 계정을 새로 만들 때만 슬롯 16개를 만드는 것을 단언한다.
+  - 통합 테스트가 슬롯 번호 0..15가 정확히 16개인 것, 후원 50건이 2개 이상 슬롯에 퍼지는 것, 합이 300인 것을 단언한다.
+  - 뺀 경계(슬롯 −1·16)의 이유는 성립한다. Java는 `nextInt(16)`으로만 고르고, V14에 `CHECK (slot BETWEEN 0 AND 15)`가 있다.
+- 변이 검사(모두 잡힘):
+  - M1 `pickEarnSlot`이 항상 0을 돌려준다 → `should spread donations over more than one earn slot …` 실패
+  - M2 `createEarnSlots` 호출을 지운다 → `should create sixteen earn slots when this donation creates …`, `should create exactly sixteen earn slots when two members …`가 실패하고, 후원을 거치는 통합 테스트 17개도 함께 실패
+  - M2b `DuplicateKeyException`일 때도 `created = true` → `should not create earn slots when another donation created … first` 실패
+  - M3 `addToEarn`이 슬롯 16개를 모두 UPDATE → `should leave the streamer's earn slots summing to 300 …`, `should keep the earn slot sum equal to the RECEIVE ledger sum …` 등 7개 실패
+
+### AC 2 — 적립 포인트 = 슬롯 합
+
+✅ 충족
+- 테스트:
+  - `should return 600 when earn slots 0, 7 and 15 hold 100, 200 and 300` (StudioRevenueIntegrationTest.java:75)
+  - `should return zero when the streamer's earn account has sixteen empty slots` (StudioRevenueIntegrationTest.java:85)
+  - `should return zero before the first donation even when the streamer has hold points` (StudioRevenueIntegrationTest.java:95)
+  - `should leave the streamer's earn slots summing to 300 …` (DonationIntegrationTest.java:460)
+- 구현: `findEarnBalance`(PointMapper.xml:14-20)는 `a.balance + NVL(SUM(s.balance),0)`이고 계정마다 GROUP BY한다. `StudioRevenueService.java:22`
+- 근거: 끝 슬롯 0·15와 가운데 7에 값을 두고 API 응답 600을 STRICT JSON으로 단언한다. 빈 슬롯 16개는 0, 계정이 없으면 0이다.
+- 변이 검사: M4 `findEarnBalance`가 계정 행만 읽는다 → `should return 600 when earn slots 0, 7 and 15 …`와 기존 `should return 600 earned points after receiving 100, 200 and 300 points`가 실패해 잡혔다. 빈 슬롯 테스트는 이 변이에서도 통과한다. 이미 동작한다고 선언한 회귀 방어라 예상대로다.
+
+### AC 3 — 원장·요청 기록·API는 그대로
+
+✅ 충족 (변이 검사 없음)
+- 테스트:
+  - `should write the RECEIVE ledger line with balance after 500 when the streamer already earned 200 and a member donates 300` (DonationIntegrationTest.java:472)
+  - `should leave every earn slot unchanged when a member with 200 donates 300` (DonationIntegrationTest.java:522)
+  - 기존 `DonationIntegrationTest` 27개, `PointRequestIntegrationTest` 40개, `DonationServiceTest` 21개가 통과
+- 구현: `DonationService.donate`(DonationService.java:65-83)의 원장·donation 기록은 바뀌지 않았다. `addToEarn`의 `balance`는 같은 블록의 슬롯 합이다(PointMapper.xml:115-116).
+- 근거:
+  - `git diff main...HEAD`에 `DonationControllerTest`는 없다.
+  - `PointRequestIntegrationTest`·`DonationIntegrationTest`에서 바뀐 것은 `balanceOf`(계정 행 + 슬롯 합)와 `signUp`(UUID) 도우미뿐이고, 기존 단언은 그대로다.
+  - 부족 시 슬롯 16개가 전과 같은지(`isEqualTo(before)`)와 409를 단언한다.
+
+### AC 4 — "적립 = 원장 합" 대조(#80)는 슬롯 합으로 본다
+
+✅ 충족
+- 테스트:
+  - `should log POINT_LEDGER_MISMATCH for an EARN account when one of its earn slots is raised by 100 with SQL` (PointLedgerReconcilerIntegrationTest.java:366)
+  - `should log no POINT_LEDGER_MISMATCH for an EARN account whose three ledger lines landed in three different slots` (:423)
+  - `should log POINT_LEDGER_MISMATCH for an EARN account whose account row balance is raised by 100 with SQL while its slots match the ledger` (:433)
+  - `should count an EARN account with sixteen slots as one checked account` (:447)
+  - `should keep the earn slot sum equal to the RECEIVE ledger sum when 50 different members …` (DonationIntegrationTest.java:499)
+  - 기존 `should log no POINT_LEDGER_MISMATCH … while 100 donations to one channel are in flight` (:265)
+- 구현: `findLedgerMismatches`(PointMapper.xml:147-159)는 슬롯 합과 원장 합을 계정마다 상관 부분 조회로 따로 더한다. 조인 부풀림이 없다.
+- 근거: 어긋남 로그 줄의 `balance=600 ledgerSum=500`을 정확히 단언한다. 슬롯 3곳과 원장 3줄은 어긋남이 아니다. 계정 수 차이는 1이다.
+- 변이 검사(모두 잡힘):
+  - M5 대조가 계정 행만 본다 → 슬롯 +100 테스트, 계정 행 +100 테스트, 슬롯 3곳 테스트, 기존 정상 흐름 2개 실패
+  - M6 슬롯과 원장을 한 번에 LEFT JOIN하고 GROUP BY → `three ledger lines landed in three different slots`, `account row balance is raised …`, `one of its earn slots is raised …`, `100 donations … in flight` 실패
+
+### AC 5 — 측정 뒤 보유·적립 포인트 = 원장의 합
+
+✅ 충족 (테스트 + 측정 기록, 증거마다 따로 판정)
+- 테스트(SQL이 맞는지):
+  - `should count an earned account whose slot sum differs from its ledger sum` (DonationPerfSqlTest.java:204)
+  - `should not count an earned account whose ledger lines are spread over several slots that sum to the ledger` (:191)
+  - `should leave no earn slots` (:260)
+  - 구현: `perf/donation-verify.sql`(슬롯 합·원장 합을 상관 부분 조회로 따로), `perf/donation-reset.sql`(`point_account` 앞에서 `DELETE FROM point_account_slot`)
+- 변이 검사(모두 잡힘):
+  - M7 verify SQL이 계정 행만 본다 → 위 verify 테스트 2개 실패
+  - M8 reset에서 슬롯 DELETE를 뺀다 → `should leave no earn slots`와 reset 테스트 2개 실패
+- 측정 기록:
+  - 측정 유효: 판정 회차마다 `verify.txt`를 남겼다. 기준선 6개, 슬롯 5개, 진단 1개 폴더 모두 `ACCOUNTS 2001 MISMATCHED 0`이고 `meta.txt`도 `mismatched 0`이다.
+  - 제품 기준: 합격(어긋남 0)
+  - AC 충족: ✅
+- 참고: 근거 칸의 `## 인기 채널 한계` 절은 문서에 없다. 계단을 재지 않아서다. 판정 회차가 모두 `## 후원 부하 측정` 표에 있어 판정에는 영향이 없다.
+
+### AC 6 — 초당 100·500건 3분(회원 2,000명, Spring 2개, 횟수 제한 켬): p95 ≤ 300ms, 부족 외 실패 0
+
+❌ 미충족 (500/s). 측정 기록, 변이 검사 없음. 사용자 결정(2026-12-02, 가)으로 후속 #104에 넘김.
+
+| 조합(슬롯 적용본) | 측정 유효 | 제품 기준 | AC 충족 |
+| --- | --- | --- | --- |
+| 100/s r1~r3 | 유효. k6 exit 0 ×3, 전송 18,000/18,000 ×3, dropped 0, 대조 어긋남 0 | 합격. p95 81.8 / 58.0 / 41.0ms, 중앙값 58.0ms, 부족 외 실패 0 | 100/s 부분 ✅ |
+| 500/s r1 | 포화 근거가 있다. k6 exit 99, 전송 44,290/90,000, dropped 45,710. 생성기가 아니라 대상이 포화된 근거: Hikari 대기 평균 174/최대 190, Oracle CPU 94%, p95 5,285ms. 대조 어긋남 0 | 불합격(조기 멈춤). 1회만 돌았고 중앙값은 내지 않았다(규칙대로) | ❌ |
+
+- 근거: `docs/perf/issue-97/slots/target-{100-r1,100-r2,100-r3,500-r1}/summary.json`에서 p95·dropped·unexpected를 직접 뽑았다. 문서 표와 같다. `slots/verdicts`는 `target-100 pass`, `target-500 fail-early`다.
+- 문서의 모순 하나: `progress.log` 04:47:21Z의 RULE(A)는 "dropped가 0이 아닌 회차는 측정 무효(판정 보류)"라고 정했다. 그런데 표는 500/s r1 두 회차(dropped 58,243·45,710)를 "유효"로 적었다. 조기 멈춤 규칙(dropped > 10%면 불합격)이 RULE(A)보다 앞선다는 설명이 문서에 없다. AC 6 판정은 어느 쪽으로 읽어도 ❌이라 바뀌지 않는다.
+
+### AC 7 — #81과 같은 조건으로 다시 재서 비교하고, 계단 120~900으로 한계가 어디로 옮겨 가는지 남긴다
+
+❌ 미충족 (측정 기록, 변이 검사 없음)
+- 충족한 부분(비교):
+  - 짝 측정(기준선 `0de1f83`과 슬롯 적용본)을 같은 스크립트로 돌렸다. `scripts_sha256 2464f88db1323854`가 두 단계 `meta.txt`에서 같다.
+  - 같은 스택·초기화·Oracle 1코어로 재고, `## 후원 부하 측정` 표와 `### #81과 비교 (참고)`에 남겼다.
+  - 병목이 이동한 것은 `## 원인과 다음 조치`·`### 진단 회차`에 관측/유력 원인/확정으로 나눠 적었다. 행 잠금 대기는 −97%로 줄었고, 대신 `log file sync`가 65%다.
+- 빠진 부분(계단·한계):
+  1. 계단(500~900·200~400·120~180)을 재지 않았다(`progress.log` 05:20:46Z `VERDICT-CHANGED no`). AC 대조표가 근거로 가리킨 `## 인기 채널 한계` 절이 문서에 없다(`grep -n "^#" issue-97.md`에 없음). 두 앱 모두 "100 합격, 500 불합격"만 알려져 있어, 슬롯 적용본의 한계(p95가 300ms를 넘는 초당 건수)가 어디로 옮겨 갔는지 기록이 없다. 측정 계획(2차안)이 계단을 조건부로 바꾼 것은 승인됐지만, AC 7 문장은 고치지 않았다.
+  2. 계단을 건너뛴 조건은 기준선 100/s 판정에 달려 있다. 그 판정은 측정 도중 바꾼 규칙으로 뒤집혔다.
+     - `progress.log`: 04:41:24Z `VERDICT baseline/target-100 fail`(r1 dropped 3)
+     - 04:47:21Z RULE(A)로 r1을 무효 처리하고 r1b를 다시 쟀다
+     - 04:52:39Z `VERDICT baseline/target-100 pass`
+     - 측정 계획 102행은 "측정 중 유효 조건을 바꾸면 끝난 회차에 소급하지 않는다"이다. 소급하지 않았다면 기준선 100은 fail, 슬롯 100은 pass로 판정이 달라 계단이 돌았어야 한다.
+     - 이 규칙 변경은 사용자 결정(A)이다. r1은 r1b로 다시 쟀다. r2·r3은 새 규칙으로도 유효다(dropped 0). 500/s r1은 다시 재지 않고 "유효"로 셌다. AC 6에 적은 것과 같은 모순이다.
+- 참고:
+  - 측정한 슬롯 적용본은 `ce750c1` + 작업 트리 변경 14개(커밋 전)다. 그것이 지금 Green 커밋 `166ee7f`의 `backend/src/main`과 같은지는 확인 안 함(이미지 해시와 대조하지 않았다).
+  - 측정 compose에 Hikari DEBUG 로그(`SPRING_APPLICATION_JSON`)를 더해서 #81과 조건이 조금 다르다. 짝 두 단계에는 똑같이 적용됐다.
+  - 시계 오차 기록은 없다. 지연은 k6 자체 시간으로 냈다.
+
+### AC 8 — 행이 있는 DB에 V14를 적용해도 적립 포인트가 그대로다
+
+✅ 충족 (수동 확인, 변이 검사 없음)
+- 근거:
+  - `docs/perf/issue-97/migration-before.txt`: EARN 1계정 1,950,200, HOLD 2,000계정 18,049,800
+  - `migration-after.txt`(04:53:37Z): EARN 계정 행 0, 슬롯 16개, 슬롯 합 1,950,200(슬롯 0), HOLD는 그대로, `donation-verify.sql` 2,001계정 어긋남 0
+  - 구현: `V14__create_point_account_slot.sql`의 INSERT … CROSS JOIN 16과 `UPDATE … SET balance = 0 WHERE type = 'EARN'`
+- 참고: 적용 대상 데이터는 #81 데이터가 아니라 이번 기준선 측정이 남긴 V13 데이터다. AC 대조표의 문구가 실제와 다르다. EARN 계정은 1개뿐이다.
+
+### 요약
+
+```
+AC 8개 중 — ✅ 5 / ⚠️ 0 / ❌ 2 (+ AC 6은 100/s 합격·500/s 미충족)
+```
+
+AC 1·2·3·4·5·8 ✅, AC 6 ❌(500/s, #104로 넘김), AC 7 ❌(계단·한계 기록 없음)
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- AC 6: 이 이슈 안에서 붙일 테스트 시나리오는 없다(측정 기록). #104 측정 계획에 아래를 둔다.
+  - [ ] [측정] 슬롯 적용본 + #104 변경으로 target 500 ×3: p95 ≤ 300ms, 부족 외 실패 0, dropped 0, 어긋난 계정 0
+  - 문서 정리: 500/s r1의 "측정 유효" 칸에 "dropped > 10%는 조기 멈춤 규칙상 불합격, RULE(A)의 무효 처리는 dropped ≤ 10%일 때만"처럼 두 규칙의 우선순위를 적는다.
+- AC 7: 둘 중 하나를 고른다.
+  - [ ] [측정] 슬롯 적용본 계단 500~900 → 200~400 → 120~180(단계 60초, #81과 같은 값·순서)을 1회 재고, `## 인기 채널 한계` 절에 p95가 300ms를 넘는 초당 건수를 #81 계단(140~160 사이)과 나란히 적는다
+  - 또는 사용자가 "계단 생략"을 받아들이면 AC 7 문장을 "판정이 기준선과 같으면 계단을 재지 않는다"로 고친다. 기준선 100/s 판정을 RULE(A)로 소급 변경한 사실과 그 때문에 `VERDICT-CHANGED`가 no가 된 것을 `## 후원 부하 측정`에 적는다.
+
+### 가짜 테스트 목록
+
+AC를 맡은 가짜 테스트는 없다. `rejects.toThrow()`형 무인자 단언, await 누락, 단언 없는 테스트, 목 반환값 단언, 구현과 같은 식으로 계산한 기대값은 보이지 않았다. 약한 단언(기록용):
+
+- (선택) `should spread donations over more than one earn slot …` (DonationIntegrationTest.java:488): `hasSizeGreaterThan(1)`이라 `nextInt(2)`처럼 슬롯 2개만 쓰는 구현도 통과한다. 조이려면 단위 테스트에서 `addToEarn` 캡처로 후원 1,000건의 슬롯을 모아 0..15가 모두 나왔는지 본다(16개 중 하나라도 안 나올 확률은 약 1e-27).
+- (선택) `should create exactly sixteen earn slots when two members make the streamer's first donations at the same time` (DonationIntegrationTest.java:511): MERGE 경합(`DuplicateKeyException` 경로)이 실제로 났는지 강제하지도, 확인하지도 않는다. 두 후원이 모두 성공했는지도 단언하지 않는다. 경합 경로는 단위 테스트(:257)가 지킨다.
+
+### 실행한 명령 목록
+
+1. `cat .claude/harness.json; git status --short; git log --oneline -6; gh issue view 97` → 설정 확인, 트리 깨끗, 이슈 본문의 "할 것"·"합격 기준" 확인
+2. Read `docs/result/scenarios/issue-97.md` → AC 대조표 8개, 측정·마이그레이션 절 확인
+3. `git diff --stat main...HEAD`, `git diff main...HEAD -- backend/src/main perf/donation-verify.sql perf/donation-reset.sql` → 운영 코드 5파일과 perf SQL 변경 확인
+4. `git diff main...HEAD -- <테스트 6파일>` → 새 테스트 19개 본문과 도우미 변경 확인(DonationControllerTest는 변경 없음)
+5. `./gradlew test --tests DonationServiceTest --tests DonationIntegrationTest --tests StudioRevenueIntegrationTest --tests PointLedgerReconcilerIntegrationTest --tests DonationPerfSqlTest --tests PointRequestIntegrationTest` → BUILD SUCCESSFUL. 결과 XML에서 실패 0을 확인(예: DonationIntegration 27, donate 21, earnings 4, reconcileAll 6, reconcileRecent 13, verify 9, reset 3)
+6. `node .../harness/scripts/check-scenarios.mjs 97 main` → 시나리오 19, 테스트 19, 불일치 0
+7. Grep `findEarnBalance|findLedgerMismatches|donation-verify|donation-reset` → 사용처 확인(StudioRevenueService:22, Reconciler:48, DonationPerfSqlTest:41-42)
+8. 변이 A(M1·M4·M5·M7)를 적용하고 통합 4클래스 실행 → 80개 중 10개 실패, 대상 테스트 모두 실패
+9. `git checkout -- backend/src/main perf/donation-verify.sql` → 복구
+10. 변이 B(M3·M6·M8)를 적용하고 DonationIntegrationTest·PointLedgerReconcilerIntegrationTest·DonationPerfSqlTest 실행 → 58개 중 14개 실패, 대상 테스트 모두 실패. 첫 M3 시도는 RETURNING 다중 행 오류가 되는 형태라 실행 전에 고쳐 다시 적용했다
+11. `git checkout -- backend/src/main perf/donation-reset.sql`, M2 적용, DonationServiceTest·DonationIntegrationTest 실행 → 48개 중 19개 실패(슬롯 생성 단위 테스트와 16개 슬롯 통합 테스트 포함)
+12. 복구 후 M2b 적용, DonationServiceTest 실행 → 21개 중 1개 실패(`… another donation created … first`)
+13. `git checkout -- backend/src/main; git status --short; git diff HEAD --stat` → 출력 없음(깨끗). DonationServiceTest 다시 실행해 BUILD SUCCESSFUL
+14. `cat verdicts`, 회차별 `verify.txt`·`meta.txt` → 모든 회차 mismatched 0, 기준선 `target-100 fail`이 나중에 `pass`로 바뀐 것을 확인
+15. `cat docs/perf/issue-97/progress.log` → 04:47:21Z RULE(A)로 기준선 r1을 소급 무효 처리, 05:20:46Z `VERDICT-CHANGED no`
+16. `cat migration-before.txt migration-after.txt` → EARN 1,950,200이 V14 뒤 슬롯 0으로 옮겨져 합이 같고, 대조 어긋남 0
+17. node로 summary.json 추출 → 슬롯 100 r1~r3 p95 81.8/58.0/41.0, dropped 0, unexpected 0. 슬롯 500 p95 5,284.7, dropped 45,710. 기준선 500 p95 7,440.2, dropped 58,243
+18. `git log -3`, `git show --stat 166ee7f`, `git diff main...HEAD -- perf/compose.donation.yml` → Green 커밋 13:18Z(측정은 04:14~05:20Z, 작업 트리로), Hikari DEBUG 추가 확인
+19. `grep -n "^#" issue-97.md`, `grep -n "인기 채널 한계"` → `## 인기 채널 한계` 절이 없다(대조표 170·172행에서 참조만 한다)
+
+### 구현자 이견
+
+- AC 7 "측정한 슬롯 적용본이 Green 커밋과 같은지 확인 안 함": 측정 뒤 `backend/src/main`을 고치지 않았다. 측정 때 작업 트리 변경 14개를 그대로 `166ee7f`로 커밋했다. 측정 뒤 커밋에 새로 들어간 것은 문서와 `perf/donation-diag*` 진단 도구뿐이다. 이미지 해시와 대조하지는 않았다.
+- AC 6·7 "RULE(A)와 500/s '유효'의 모순": 500/s r1은 RULE(A)가 생기기 전에 승인된 계획의 조기 멈춤 규칙(dropped > 목표 요청의 10%면 불합격)에 걸렸다. 실행기도 그 순서로 판정했다. 두 규칙의 우선순위는 사용자가 정하지 않았고 문서에도 적혀 있지 않다. 이 점은 검증기 지적이 맞다. 검증 뒤 사용자가 우선순위를 정했고, `## 후원 부하 측정`에 한 줄로 적었다.
+- AC 7 "계단·한계 기록 없음": 검증 뒤 사용자 결정(A)으로 슬롯 적용본 계단(120~900)을 1회 쟀고 `## 인기 채널 한계`에 남겼다. 한계는 #81의 140~160에서 160~180으로 옮겨 갔다. 사용자 결정으로 AC 검증은 다시 돌리지 않았다.

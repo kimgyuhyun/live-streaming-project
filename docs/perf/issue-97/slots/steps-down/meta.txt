@@ -1,0 +1,20 @@
+commit 166ee7fe066a068390bd7ff0f4464fc53fa0a7ce
+worktree_changes 3
+app 166ee7fe066a068390bd7ff0f4464fc53fa0a7ce
+sql working tree
+scripts_sha256 2464f88db1323854
+sql_sha256 32b07e69cdd37b92
+started 2026-12-02T13:42:15Z
+script donation-load.js -e MODE=steps -e STEPS=200,300,400
+channel 2
+project live-streaming-perf97
+user_demo_stream Up 36 hours
+other_containers 22
+ended 2026-12-02T13:48:07Z
+setup_done 2026-12-02T13:44:12.573Z
+measure_start setup_done + 30s warmup
+lock_samples 283
+lock_target_samples 81
+pool_samples 20
+k6 exit 0
+mismatched 0
