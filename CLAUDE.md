@@ -57,6 +57,7 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
 | 이런 작업이면 | 이 파일을 읽고 따른다 |
 | --- | --- |
 | 부하 측정(AC 확인 방법이 `측정 기록`인 k6 측정) | C:\dev-standards\skills\load-test\SKILL.md |
+| 동시성·중복 요청 결함 재현(리뷰가 낸 🔴 포함) | C:\dev-standards\skills\defect-repro\SKILL.md |
 
 ## 명령
 

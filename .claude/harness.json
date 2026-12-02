@@ -11,7 +11,7 @@
   "designTokens": "",
   "baseBranch": "main",
   "branch": "feat/{domain}/issue-{N}",
-  "test": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test) && (cd frontend && npm test)",
+  "test": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test); b=$?; (cd frontend && npm test); f=$?; [ $b -eq 0 ] && [ $f -eq 0 ]",
   "testFile": "case \"{file}\" in *.java) (cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test --tests \"$(basename {file} .java)*\") ;; *) (cd frontend && npx vitest run \"$(basename {file})\") ;; esac",
   "testGlobs": ["backend/src/test/*Test.java", "frontend/src/*.test.ts", "frontend/src/*.test.tsx"],
   "coverage": "",
@@ -24,7 +24,7 @@
   "e2eReport": "(cd frontend && npx playwright show-report)",
   "e2eConfig": "frontend/playwright.config.ts",
   "e2eDir": "frontend/e2e",
-  "srcGlobs": ["backend/src/main", "frontend/src"],
+  "srcGlobs": ["backend/src/main", "frontend/src", "perf"],
   "generatedGlobs": ["**/build/**", "**/dist/**", "**/node_modules/**"],
   "blockedCommands": [
     {
