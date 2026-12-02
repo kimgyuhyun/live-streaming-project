@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.sql.PreparedStatement;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
@@ -79,7 +80,16 @@ class DonationPerfSqlTest {
         jdbcTemplate.update("DELETE FROM donation");
         jdbcTemplate.update("DELETE FROM point_ledger");
         jdbcTemplate.update("DELETE FROM point_request");
+        jdbcTemplate.update("DELETE FROM point_account_slot");
         jdbcTemplate.update("DELETE FROM point_account");
+    }
+
+    // 적립 계정의 슬롯 16개. 주어진 슬롯에만 잔액을 둔다
+    private void slots(long accountId, Map<Integer, Long> balances) {
+        for (int slot = 0; slot < 16; slot++) {
+            jdbcTemplate.update("INSERT INTO point_account_slot (account_id, slot, balance) VALUES (?, ?, ?)",
+                    accountId, slot, balances.getOrDefault(slot, 0L));
+        }
     }
 
     private long member() {
@@ -178,6 +188,29 @@ class DonationPerfSqlTest {
         }
 
         @Test
+        @DisplayName("should not count an earned account whose ledger lines are spread over several slots that sum to the ledger")
+        void slotsMatchingLedger() throws IOException {
+            clearPointTables();
+            long earn = account(member(), "EARN", 0);
+            slots(earn, Map.of(0, 100L, 9, 200L));
+            ledger(earn, 100);
+            ledger(earn, 100);
+            ledger(earn, 100);
+
+            assertThat(verify().mismatched()).isZero();
+        }
+
+        @Test
+        @DisplayName("should count an earned account whose slot sum differs from its ledger sum")
+        void slotMismatch() throws IOException {
+            clearPointTables();
+            slots(account(member(), "EARN", 0), Map.of(6, 100L));
+            ledger(account(member(), "HOLD", 2_000), 2_000);
+
+            assertThat(verify().mismatched()).isEqualTo(1);
+        }
+
+        @Test
         @DisplayName("should count an earned account whose balance differs from its ledger sum")
         void earnMismatch() throws IOException {
             clearPointTables();
@@ -221,6 +254,19 @@ class DonationPerfSqlTest {
 
             assertThat(List.of(count("donation"), count("point_ledger"), count("point_request"),
                     count("point_account"))).containsOnly(0L);
+        }
+
+        @Test
+        @DisplayName("should leave no earn slots")
+        void emptiesEarnSlots() throws IOException {
+            fillPointTables();
+            jdbcTemplate.update("""
+                    INSERT INTO point_account_slot (account_id, slot, balance)
+                    SELECT id, 0, 0 FROM point_account WHERE type = 'EARN'""");
+
+            reset();
+
+            assertThat(count("point_account_slot")).isZero();
         }
 
         @Test

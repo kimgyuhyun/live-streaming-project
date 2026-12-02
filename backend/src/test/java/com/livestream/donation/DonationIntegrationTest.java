@@ -91,9 +91,12 @@ class DonationIntegrationTest {
     private record LiveChannel(long id, Member streamer) {
     }
 
-    // 가입만 한 회원(서비스를 직접 부르는 동시성 테스트용)
+    // 가입만 한 회원(서비스를 직접 부르는 동시성 테스트용). 한 테스트가 수십 명을 만들므로
+    // 6자리 난수 대신 UUID로 이메일·닉네임(최대 12자)이 겹치지 않게 한다
     private long signUp() {
-        return memberService.signUp(new SignUpRequest("d" + unique() + "@example.com", PASSWORD, "후원" + unique())).id();
+        String key = UUID.randomUUID().toString().replace("-", "");
+        return memberService.signUp(new SignUpRequest("d" + key + "@example.com", PASSWORD, "후원" + key.substring(0, 10)))
+                .id();
     }
 
     // 새로 가입하고 로그인한 회원
@@ -163,7 +166,10 @@ class DonationIntegrationTest {
 
     private long balanceOf(long memberId, String type) {
         return jdbcTemplate.queryForObject(
-                "SELECT NVL(MAX(balance), 0) FROM point_account WHERE member_id = ? AND type = ?",
+                """
+                SELECT NVL(SUM(a.balance + NVL((SELECT SUM(s.balance) FROM point_account_slot s
+                                                WHERE s.account_id = a.id), 0)), 0)
+                FROM point_account a WHERE a.member_id = ? AND a.type = ?""",
                 Long.class, memberId, type);
     }
 
@@ -172,6 +178,30 @@ class DonationIntegrationTest {
                 SELECT NVL(SUM(l.amount), 0) FROM point_ledger l
                 JOIN point_account a ON a.id = l.account_id
                 WHERE a.member_id = ? AND a.type = ?""", Long.class, memberId, type);
+    }
+
+    // 그 회원 적립 슬롯의 (번호, 잔액), 번호 순
+    private List<List<Long>> earnSlotsOf(long memberId) {
+        return jdbcTemplate.query("""
+                SELECT s.slot, s.balance FROM point_account_slot s
+                JOIN point_account a ON a.id = s.account_id
+                WHERE a.member_id = ? AND a.type = 'EARN'
+                ORDER BY s.slot""", (rs, i) -> List.of(rs.getLong(1), rs.getLong(2)), memberId);
+    }
+
+    private long earnSlotSumOf(long memberId) {
+        return earnSlotsOf(memberId).stream().mapToLong(slot -> slot.get(1)).sum();
+    }
+
+    // 서로 다른 회원 n명(각 보유 100)이 같은 채널에 100씩 동시에 후원한다
+    private Map<String, Integer> manyDonorsAtOnce(LiveChannel channel, int count) throws InterruptedException {
+        List<Long> donors = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            long donorId = signUp();
+            seedHold(donorId, 100);
+            donors.add(donorId);
+        }
+        return runAtOnce(count, i -> donationService.donate(donors.get(i), channel.id(), 100, ""));
     }
 
     private long ledgerLinesOf(long memberId) {
@@ -424,6 +454,84 @@ class DonationIntegrationTest {
 
             assertThat(List.of(outcomes, balanceOf(channel.streamer().id(), "EARN")))
                     .containsExactly(Map.of("success", 50), 5_000L);
+        }
+
+        @Test
+        @DisplayName("should leave the streamer's earn slots summing to 300 when a member donates 300 to a live channel")
+        void addsToEarnSlots() throws Exception {
+            LiveChannel channel = newChannel(true);
+            Member donor = newMember();
+            seedHold(donor.id(), 1_000);
+
+            donate(donor.session(), channel.id(), 300, "").andExpect(status().isCreated());
+
+            assertThat(earnSlotSumOf(channel.streamer().id())).isEqualTo(300L);
+        }
+
+        @Test
+        @DisplayName("should write the RECEIVE ledger line with balance after 500 when the streamer already earned 200 and a member donates 300")
+        void receiveBalanceAfterIsSlotSum() throws Exception {
+            LiveChannel channel = newChannel(true);
+            Member donor = newMember();
+            seedHold(donor.id(), 1_000);
+            donate(donor.session(), channel.id(), 200, "").andExpect(status().isCreated());
+
+            donate(donor.session(), channel.id(), 300, "").andExpect(status().isCreated());
+
+            assertThat(jdbcTemplate.queryForObject("""
+                    SELECT l.balance_after FROM point_ledger l JOIN point_account a ON a.id = l.account_id
+                    WHERE a.member_id = ? AND l.kind = 'RECEIVE' AND l.amount = 300""",
+                    Long.class, channel.streamer().id())).isEqualTo(500L);
+        }
+
+        @Test
+        @DisplayName("should spread donations over more than one earn slot when 50 different members each donate 100 to the same channel at the same time")
+        void spreadsOverSlots() throws Exception {
+            LiveChannel channel = newChannel(true);
+
+            manyDonorsAtOnce(channel, 50);
+
+            assertThat(earnSlotsOf(channel.streamer().id()))
+                    .filteredOn(slot -> slot.get(1) > 0).hasSizeGreaterThan(1);
+        }
+
+        @Test
+        @DisplayName("should keep the earn slot sum equal to the RECEIVE ledger sum when 50 different members each donate 100 to the same channel at the same time")
+        void slotSumMatchesLedger() throws Exception {
+            LiveChannel channel = newChannel(true);
+            long streamerId = channel.streamer().id();
+
+            manyDonorsAtOnce(channel, 50);
+
+            assertThat(List.of(earnSlotSumOf(streamerId), ledgerSumOf(streamerId, "EARN")))
+                    .containsExactly(5_000L, 5_000L);
+        }
+
+        @Test
+        @DisplayName("should create exactly sixteen earn slots when two members make the streamer's first donations at the same time")
+        void createsSixteenSlotsOnce() throws Exception {
+            LiveChannel channel = newChannel(true);
+
+            manyDonorsAtOnce(channel, 2);
+
+            assertThat(earnSlotsOf(channel.streamer().id())).extracting(slot -> slot.get(0))
+                    .containsExactly(0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L);
+        }
+
+        @Test
+        @DisplayName("should leave every earn slot unchanged when a member with 200 donates 300")
+        void keepsSlotsOnInsufficient() throws Exception {
+            LiveChannel channel = newChannel(true);
+            Member first = newMember();
+            seedHold(first.id(), 1_000);
+            donate(first.session(), channel.id(), 300, "").andExpect(status().isCreated());
+            List<List<Long>> before = earnSlotsOf(channel.streamer().id());
+            Member donor = newMember();
+            seedHold(donor.id(), 200);
+
+            donate(donor.session(), channel.id(), 300, "").andExpect(status().isConflict());
+
+            assertThat(earnSlotsOf(channel.streamer().id())).hasSize(16).isEqualTo(before);
         }
 
         @Test

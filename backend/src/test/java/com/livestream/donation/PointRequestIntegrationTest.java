@@ -207,7 +207,10 @@ class PointRequestIntegrationTest {
 
     private long balanceOf(long memberId, String type) {
         return jdbcTemplate.queryForObject(
-                "SELECT NVL(MAX(balance), 0) FROM point_account WHERE member_id = ? AND type = ?",
+                """
+                SELECT NVL(SUM(a.balance + NVL((SELECT SUM(s.balance) FROM point_account_slot s
+                                                WHERE s.account_id = a.id), 0)), 0)
+                FROM point_account a WHERE a.member_id = ? AND a.type = ?""",
                 Long.class, memberId, type);
     }
 

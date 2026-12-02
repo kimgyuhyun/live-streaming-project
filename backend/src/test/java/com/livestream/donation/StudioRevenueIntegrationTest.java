@@ -16,6 +16,7 @@ import com.livestream.member.LoginMember;
 import com.livestream.member.Role;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
@@ -68,6 +69,26 @@ class StudioRevenueIntegrationTest {
 
             request(get(EARNINGS), streamer).andExpect(status().isOk())
                     .andExpect(content().json("{\"earnedPoints\":600}", JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should return 600 when earn slots 0, 7 and 15 hold 100, 200 and 300")
+        void sumsEarnSlots() throws Exception {
+            LoginMember streamer = studioStreamer();
+            seedEarnSlots(streamer, Map.of(0, 100L, 7, 200L, 15, 300L));
+
+            request(get(EARNINGS), streamer).andExpect(status().isOk())
+                    .andExpect(content().json("{\"earnedPoints\":600}", JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should return zero when the streamer's earn account has sixteen empty slots")
+        void returnsZeroForEmptySlots() throws Exception {
+            LoginMember streamer = studioStreamer();
+            seedEarnSlots(streamer, Map.of());
+
+            request(get(EARNINGS), streamer).andExpect(status().isOk())
+                    .andExpect(content().json("{\"earnedPoints\":0}", JsonCompareMode.STRICT));
         }
 
         @Test
@@ -367,6 +388,17 @@ class StudioRevenueIntegrationTest {
                 SELECT id, point_transfer_seq.NEXTVAL, 'CHARGE', 10000, 10000
                 FROM point_account WHERE member_id = ? AND type = 'HOLD'
                 """, member.id());
+    }
+
+    // 적립 계정(계정 행 0)과 슬롯 16개. 주어진 슬롯에만 잔액을 둔다
+    private void seedEarnSlots(LoginMember streamer, Map<Integer, Long> balances) {
+        jdbc.update("INSERT INTO point_account (member_id, type, balance) VALUES (?, 'EARN', 0)", streamer.id());
+        long account = jdbc.queryForObject("SELECT id FROM point_account WHERE member_id = ? AND type = 'EARN'",
+                Long.class, streamer.id());
+        for (int slot = 0; slot < 16; slot++) {
+            jdbc.update("INSERT INTO point_account_slot (account_id, slot, balance) VALUES (?, ?, ?)",
+                    account, slot, balances.getOrDefault(slot, 0L));
+        }
     }
 
     private long channel(LoginMember streamer) {

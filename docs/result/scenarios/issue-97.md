@@ -144,7 +144,12 @@ perf 스크립트: `perf/donation-verify.sql`은 대조와 같은 식, `perf/don
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
-없음
+Red를 돌리기 전에 선언했다(2026-12-02 사용자 승인). 슬롯 조인을 넣다가 틀리면 깨지는 회귀 방어라, 슬롯을 읽지 않는 지금 코드에서도 통과한다.
+
+| 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
+| ------------------------------- | --------- | ----------- |
+| [경계] `reconcileAll` — should count an EARN account with sixteen slots as one checked account | `backend/src/main/resources/mapper/donation/PointMapper.xml:117` | #80 |
+| [경계] `earnings` — should return zero when the streamer's earn account has sixteen empty slots | `backend/src/main/resources/mapper/donation/PointMapper.xml:13`, `backend/src/main/java/com/livestream/donation/StudioRevenueService.java:22` | #78 |
 
 ---
 
@@ -176,3 +181,25 @@ perf 스크립트: `perf/donation-verify.sql`은 대조와 같은 식, `perf/don
 | 기존 적립 잔액이 있는 DB에서 V14 뒤 적립 포인트가 사라지거나 두 배가 된다 | 수동 확인 | AC 8, `## 마이그레이션 확인` |
 | 슬롯을 SQL에서 무작위로 고르면 한 후원이 0개나 여러 슬롯에 더해진다 | 시나리오 | [정상] `donate` — should add the received amount to exactly one earn slot between 0 and 15 when a member donates 300 |
 | 슬롯 합을 읽는 SELECT가 다른 슬롯을 잠가 줄이 다시 생기거나 데드락이 난다 | 이미 막힘 | Oracle 일반 SELECT는 행을 잠그지 않는다. 잠금 순서 `HOLD` → 슬롯 하나는 D1(`DonationService.java:63-67`) 그대로. 동시 50건 시나리오가 데드락 없이 끝나는지 함께 본다 |
+
+---
+
+## Red 기록
+
+새 테스트 19개. `DonationServiceTest`(단위)는 파일 단위로 바로 돌렸고, 통합 테스트(`DonationIntegrationTest`·`StudioRevenueIntegrationTest`·`PointLedgerReconcilerIntegrationTest`·`DonationPerfSqlTest`)는 컨테이너를 띄우므로 다 쓰고 한 번에 돌렸다. `check-scenarios.mjs 97 main`: 시나리오 19 · 더한 테스트 19 · 불일치 0.
+
+- 좋은 실패 17개: 단위 4개는 stub `DonationService.pickEarnSlot()`의 `UnsupportedOperationException: not implemented`. 통합은 단언 실패(슬롯이 비어 있음, 대조가 계정 행만 봄, verify SQL이 슬롯을 안 봄) 또는 stub 경유 not implemented. `donation-reset.sql`은 슬롯이 남아 `point_account` 삭제가 외래 키(`fk_point_account_slot_account`)에 걸린다 — 슬롯을 지우지 않는 결함 그대로다.
+- stub: `EarnChange`(타입), `PointMapper.createEarnSlots`(XML `RAISE_APPLICATION_ERROR … not implemented`), `PointMapper.addToEarn`의 인자 타입(`HoldChange` → `EarnChange`, SQL은 그대로), `DonationService.EARN_SLOTS`·`pickEarnSlot()`(not implemented), `V14__create_point_account_slot.sql`(테이블 정의만 — 테스트가 슬롯을 심으려면 표가 있어야 한다. 기존 행 옮기기는 Green).
+- **기존 테스트가 Red 동안 실패한다.** `donate`가 stub `pickEarnSlot()`을 지나가므로 후원을 거치는 기존 테스트(단위·통합)가 not implemented로 실패한다. stub이 후원 경로 한가운데 있어서 생기는 것이고 Green에서 돌아와야 한다.
+- 전체 실행(`{test}`): 백엔드 824개 중 69개 실패 = 새 테스트 17개 + 후원을 거치는 기존 테스트 52개(`DonationServiceTest` 9, `DonationIntegrationTest` 12, `StudioRevenueIntegrationTest` 13, `PointRequestIntegrationTest` 11, `ChatWebSocketIntegrationTest` 5, `PointLedgerReconcilerIntegrationTest` 2 — 모두 stub의 not implemented 또는 그 때문에 후원이 안 된 결과). 새 테스트 중 통과 2개는 위에서 선언한 것. 프론트 268개 통과.
+- 테스트 도우미를 바꾼 것(단언은 그대로): `DonationIntegrationTest`·`PointRequestIntegrationTest`의 `balanceOf`는 "계정 행 + 슬롯 합"을 읽는다(적립 포인트가 슬롯으로 옮겨 간다). `DonationServiceTest`의 `addToEarn` 가짜는 `EarnChange`로. `DonationPerfSqlTest.clearPointTables`는 `point_account_slot`부터 지운다.
+
+### 기존 구현으로 통과
+- `should count an EARN account with sixteen slots as one checked account` — `backend/src/main/resources/mapper/donation/PointMapper.xml:117`
+- `should return zero when the streamer's earn account has sixteen empty slots` — `backend/src/main/resources/mapper/donation/PointMapper.xml:13`, `StudioRevenueService.java:22`
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- `should spread donations over more than one earn slot when 50 different members each donate 100 to the same channel at the same time` — 원인: 회원 50명을 만드는 `DonationIntegrationTest.signUp()`이 6자리 난수 이메일을 써 공유 DB의 다른 회원과 겹쳤다(`BusinessException: 이미 가입된 이메일입니다` — 나쁜 실패) / 고친 것: `signUp()`의 이메일·닉네임을 UUID로 / 고친 뒤 실패: `AssertionError`(값이 있는 슬롯 0개, 기대 2개 이상)

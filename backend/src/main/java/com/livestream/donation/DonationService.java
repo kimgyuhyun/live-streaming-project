@@ -23,6 +23,7 @@ public class DonationService {
     public static final int MESSAGE_MAX = 100;
     // donation.message VARCHAR2(1000 CHAR). 결합 문자를 남용하면 보이는 100자 안에서도 넘을 수 있다
     public static final int MESSAGE_MAX_CODE_POINTS = 1_000;
+    public static final int EARN_SLOTS = 16;
 
     private final PointMapper pointMapper;
     private final DonationMapper donationMapper;
@@ -63,7 +64,7 @@ public class DonationService {
         HoldChange hold = subtractHold(memberId, amount);
         long streamerId = channel.getMemberId();
         createEarnAccountIfAbsent(streamerId);
-        HoldChange earn = new HoldChange(streamerId, amount);
+        EarnChange earn = new EarnChange(streamerId, amount, pickEarnSlot());
         pointMapper.addToEarn(earn);
 
         long transferId = pointMapper.nextTransferId();
@@ -79,6 +80,10 @@ public class DonationService {
             }
         });
         return new DonationResponse(donation.getId(), amount, hold.getBalance());
+    }
+
+    private static int pickEarnSlot() {
+        throw new UnsupportedOperationException("not implemented");
     }
 
     // 판정은 UPDATE의 WHERE가 한다(PRD D1). 0행이면 모자라거나 계정이 없다 — 둘 다 보유 부족이다
