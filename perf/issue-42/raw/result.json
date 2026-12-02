@@ -1,0 +1,17 @@
+{
+  "aggregation": {
+    "status": "pass",
+    "maxElapsedMs": 984,
+    "rounds": 36
+  },
+  "memory": {
+    "status": "pass",
+    "totalBytes": 3482424,
+    "time": [
+      "1796227791",
+      "114547"
+    ],
+    "snapshots": 24,
+    "usedMemory": 4583856
+  }
+}

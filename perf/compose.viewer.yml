@@ -1,0 +1,36 @@
+# #42 구조 확인. 호스트 포트나 기존 개발 스택의 Oracle 볼륨을 쓰지 않는다.
+x-viewer-api: &viewer-api
+  environment:
+    OPERATOR_EMAIL: ""
+    OPERATOR_PASSWORD: ""
+  healthcheck:
+    test:
+      - CMD
+      - bash
+      - -ec
+      - >-
+        exec 3<>/dev/tcp/127.0.0.1/8080;
+        printf 'GET /api/actuator/health HTTP/1.0\r\n\r\n' >&3;
+        IFS= read -r response <&3;
+        [[ "$$response" == HTTP/*" 200 "* ]]
+    interval: 5s
+    timeout: 3s
+    retries: 60
+
+services:
+  oracle:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  api-1: *viewer-api
+  api-2: *viewer-api
+  mediamtx:
+    image: docker.io/library/node:22.17.0-alpine
+    entrypoint: ["node", "/viewer-mediamtx.mjs"]
+    ports: !reset []
+    volumes: !override
+      - ./perf/viewer-mediamtx.mjs:/viewer-mediamtx.mjs:ro
+
+networks:
+  default:
+    ipam: !reset {}

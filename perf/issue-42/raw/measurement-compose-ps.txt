@@ -1,0 +1,6 @@
+NAME                                    IMAGE                                       COMMAND                  SERVICE    CREATED              STATUS                    PORTS
+live-streaming-perf-viewer-api-1-1      live-streaming-perf-viewer-api-1            "java -jar app.jar"      api-1      49 seconds ago       Up 27 seconds (healthy)   8080/tcp
+live-streaming-perf-viewer-api-2-1      live-streaming-perf-viewer-api-2            "java -jar app.jar"      api-2      49 seconds ago       Up 27 seconds (healthy)   8080/tcp
+live-streaming-perf-viewer-mediamtx-1   docker.io/library/node:22.17.0-alpine       "node /viewer-mediam…"   mediamtx   About a minute ago   Up 48 seconds
+live-streaming-perf-viewer-oracle-1     gvenzl/oracle-free:23.26.4-slim-faststart   "container-entrypoin…"   oracle     About a minute ago   Up 48 seconds (healthy)
+live-streaming-perf-viewer-redis-1      redis:8.8.4-alpine                          "docker-entrypoint.s…"   redis      About a minute ago   Up 48 seconds (healthy)   6379/tcp

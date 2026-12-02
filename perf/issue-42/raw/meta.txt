@@ -1,0 +1,22 @@
+commit de94c4eb0fbe6788554d18fae316036794ad841d
+app_source_changes
+node v22.17.0
+docker_server 28.4.0
+compose 2.39.4-desktop.1
+CONTAINER                               REPOSITORY                         TAG                      PLATFORM            IMAGE ID            SIZE                CREATED
+live-streaming-perf-viewer-api-1-1      live-streaming-perf-viewer-api-1   latest                   linux/amd64         7e5e39184c0c        154MB               About a minute ago
+live-streaming-perf-viewer-api-2-1      live-streaming-perf-viewer-api-2   latest                   linux/amd64         f7cc19f9fd89        154MB               About a minute ago
+live-streaming-perf-viewer-mediamtx-1   node                               22.17.0-alpine           linux/amd64         fc3e945f920b        56.1MB              About a minute ago
+live-streaming-perf-viewer-oracle-1     gvenzl/oracle-free                 23.26.4-slim-faststart   linux/amd64         cebd97783341        1.33GB              12 days ago
+live-streaming-perf-viewer-redis-1      redis                              8.8.4-alpine             linux/amd64         1273af45b299        37.9MB              12 days ago
+script_sha256
+4e4a112a69002266c334f0389f398f59e3c447291ee4e8f7f2b21a21b3f65094 *perf/compose.viewer.yml
+e95afe7116e74a3890820dee618c9ee886e97cea2ece0577b3cfadbbe63897d6 *perf/viewer-check.mjs
+c74cf8dcb634376b11c055de5e0d95d5df01eced01f695a361d7f0967547e671 *perf/viewer-check.test.mjs
+946e2ecbc31f77d0874308d5e218dca0b20c9b4a8b3b1d74720ce5ff586cc168 *perf/viewer-mediamtx.mjs
+8b106342194104c5799aebdc01eb37ffe5d95a9b1e3580238471eaed9a4a6a74 *perf/viewer-report.mjs
+c62de10af2d7cdd98849121fe1fcc2c839635375d8ec549486c4fd0000ff1899 *perf/viewer-memory.lua
+6677104fe7555c5bfb13c8bfd1c41bfc770660821424478adec79a7789b56c32 *perf/viewer-run.sh
+4e692c079cdf839c53425c4183d4fa477bb03605d5511dc70a1b1f0b2090d280 *perf/viewer-seed.sql
+observation_start 2026-12-02T16:06:48.936Z
+observation_end 2026-12-02T16:09:50.639Z

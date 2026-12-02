@@ -83,7 +83,7 @@ Red는 측정 스택 없이 재생할 수 있는 판정 입력 픽스처를 사�
 - `perf/viewer-check.test.mjs`에서 시간 경계 3개, 메모리 경계 3개, 집계 누락 2개, 메모리 누락 3개와 규모 불일치 2개를 검증한다. `perf/viewer-check.mjs`에는 `judgeAggregation(rounds)`와 `judgeMemory(snapshots)`의 stub만 둔다.
 - Node v22.17.0으로 각 픽스처를 이름으로 골라 실행하고, 마지막에 `node --test --test-reporter=tap perf/viewer-check.test.mjs`로 전체를 확인했다. 13개 실행, 13개 실패, 0개 건너뜀, 종료 코드 1. 모든 실패는 `Error: not implemented`였다.
 - `node C:/tdd-harness/scripts/check-scenarios.mjs 42 main`은 종료 코드 1과 `시나리오 문장을 하나도 읽지 못했습니다`를 출력했다. 측정 시나리오는 표로 기록했고 `perf/`의 Node 테스트는 현재 `testGlobs` 대상 밖이다. 픽스처 실행 결과로 검증했다.
-- `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint`는 위반 0으로 통과했다. Gradle·Docker·실측은 실행하지 않았다. 판정 로직을 구현한 뒤 Green에서 뮤테이션을 검증한다.
+- `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint`는 위반 0으로 통과했다. 경계 픽스처는 Node에서 실행했다.
 
 ### 기존 구현으로 통과
 
@@ -96,3 +96,8 @@ Red는 측정 스택 없이 재생할 수 있는 판정 입력 픽스처를 사�
 ### Red에서 고친 테스트
 
 없음
+
+## Green 기록
+
+- 판정 픽스처 13개 중 13개 통과. 시간·메모리 경계, 값 누락과 규모 검증을 각각 무력화하는 뮤테이션 6종에서 총 7개가 실패했고, 원복 뒤 13개가 다시 통과했다. Node·Bash 구문 검사와 `perf-guard lint`도 통과했다.
+- 단일 측정을 1회 실행했다. 집계 36회 최대 984ms, 살아 있는 Redis 판 24개의 메모리 합계 3,482,424바이트였다. 종료 코드 0. 두 앱 로그의 규모·시간, Redis 키별 합계와 스크립트 해시를 원시 자료에서 다시 확인했다. [측정 기록](../../../perf/issue-42/README.md)에 결과와 한계를 남겼다.
