@@ -1,0 +1,13 @@
+# perf-guard lint 허용 목록(C:/dev-standards/skills/load-test/scripts/perf-guard.mjs). 형식: 규칙 경로  # 이유
+# 이미 있던 위반만 둔다. 고쳐지면 lint가 "지울 허용 줄"로 실패하므로 그때 이 줄을 지운다
+# 후원 측정 스크립트는 #97이 이 스크립트로 기준선·개선본을 짝지어 재는 중이라 손대지 않는다(바꾸면 짝이 깨진다). #97 머지 뒤 고친다
+setup-login perf/donation-load.js  # #97 짝 측정 중. 머지 뒤 donation-prepare.js가 세션 파일을 남기고 부하 스크립트는 읽기만
+setup-login perf/donation-repro.js  # #97 짝 측정 중. 재현 회원 3명의 로그인·충전을 준비 스크립트로 옮긴다
+setup-marker perf/donation-repro.js  # 위와 같이 준비를 옮기면 사라진다
+long-wait perf/donation-repro.js  # #97 짝 측정 중. 65초 대기 대신 준비 충전 뒤 그 회원의 point:rate 키를 지운다
+zero-fill perf/donation-run.sh  # #97 작업 트리에서 이미 고쳤다 — 머지되면 지울 줄로 뜬다
+db-exec-per-run perf/donation-run.sh  # #97 짝 측정 중. 회차 앞(초기화·잠금 앞)·뒤(잠금 뒤·대조) 접속 두 번으로 묶는다
+errexit-subshell perf/donation-run.sh  # #97이 이 파일을 고치는 중이라 머지 뒤 shopt -s inherit_errexit를 넣는다
+global-msys-noconv perf/donation-run.sh  # #97이 이 파일을 고치는 중이라 머지 뒤 docker 호출 앞으로 옮긴다
+global-msys-noconv perf/donation-sql.sh  # docker만 부르는 스크립트라 지금은 영향 없음. #97이 고치는 중이라 머지 뒤 옮긴다
+fixed-image-name perf/compose.donation.yml  # #97이 고치는 중인 파일. 머지 뒤 ${COMPOSE_PROJECT_NAME}-nginx:local로
