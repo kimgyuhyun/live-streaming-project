@@ -13,8 +13,9 @@ services:
   mediamtx:
     ports: !reset []
   nginx:
-    # compose.yml의 이름(live-streaming-nginx:local)을 쓰면 사용자 스택의 이미지를 덮어쓴다
-    image: live-streaming-perf-nginx:local
+    # compose.yml의 이름(live-streaming-nginx:local)이나 고정 이름을 쓰면 사용자 스택·다른 측정 스택의 이미지를 덮어쓴다.
+    # COMPOSE_PROJECT_NAME은 -p 값으로 바뀐다(Docker Compose v2.39.4에서 확인)
+    image: ${COMPOSE_PROJECT_NAME}-nginx:local
     # k6가 edge 대역 주소로 붙어야 nginx가 X-Forwarded-For를 믿는다. perf-edge 망에만 별칭을 단다
     networks:
       default:

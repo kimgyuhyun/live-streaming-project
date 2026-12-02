@@ -15,7 +15,7 @@
   "testFile": "case \"{file}\" in *.java) (cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test --tests \"$(basename {file} .java)*\") ;; *) (cd frontend && npx vitest run \"$(basename {file})\") ;; esac",
   "testGlobs": ["backend/src/test/*Test.java", "frontend/src/*.test.ts", "frontend/src/*.test.tsx"],
   "coverage": "",
-  "verify": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew build) && (cd frontend && npm run lint && npm run build && npm test)",
+  "verify": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew build) && (cd frontend && npm run lint && npm run build && npm test) && node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint",
   "typecheck": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew compileJava compileTestJava) && (cd frontend && npx tsc -b)",
   "audit": "(cd frontend && npm audit)",
   "migrate": "",
