@@ -144,6 +144,10 @@ perf 스크립트: `perf/donation-verify.sql`은 대조와 같은 식, `perf/don
 - [x] [예외] `reconcileAll` — should log POINT_LEDGER_MISMATCH for an EARN account whose account row balance is raised by 100 with SQL while its slots match the ledger
 - [x] [예외] `donation-verify.sql` — should count an earned account whose slot sum differs from its ledger sum
 
+### 리뷰 후 추가
+
+- [x] [예외] `V14__create_point_account_slot.sql` — should keep the earn account row plus slot sum equal to its ledger sum when another session commits an earn update while the migration runs (hold that session's uncommitted EARN row UPDATE before the slot INSERT, commit it while the zeroing UPDATE waits)
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
@@ -528,3 +532,128 @@ AC를 맡은 가짜 테스트는 없다. `rejects.toThrow()`형 무인자 단언
 - AC 7 "측정한 슬롯 적용본이 Green 커밋과 같은지 확인 안 함": 측정 뒤 `backend/src/main`을 고치지 않았다. 측정 때 작업 트리 변경 14개를 그대로 `166ee7f`로 커밋했다. 측정 뒤 커밋에 새로 들어간 것은 문서와 `perf/donation-diag*` 진단 도구뿐이다. 이미지 해시와 대조하지는 않았다.
 - AC 6·7 "RULE(A)와 500/s '유효'의 모순": 500/s r1은 RULE(A)가 생기기 전에 승인된 계획의 조기 멈춤 규칙(dropped > 목표 요청의 10%면 불합격)에 걸렸다. 실행기도 그 순서로 판정했다. 두 규칙의 우선순위는 사용자가 정하지 않았고 문서에도 적혀 있지 않다. 이 점은 검증기 지적이 맞다. 검증 뒤 사용자가 우선순위를 정했고, `## 후원 부하 측정`에 한 줄로 적었다.
 - AC 7 "계단·한계 기록 없음": 검증 뒤 사용자 결정(A)으로 슬롯 적용본 계단(120~900)을 1회 쟀고 `## 인기 채널 한계`에 남겼다. 한계는 #81의 140~160에서 160~180으로 옮겨 갔다. 사용자 결정으로 AC 검증은 다시 돌리지 않았다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-02). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 🔴 1 — V14가 슬롯을 만든 뒤 계정 행을 0으로 덮는 사이, 커밋된 적립이 사라진다
+- 위치: `backend/src/main/resources/db/migration/V14__create_point_account_slot.sql:16-22`
+- 상황: api-1·api-2를 한 대씩 다시 띄우는 배포 중의 일이다. 구조는 compose.yml:24의 "한 대가 죽어도 다른 대가 받는다"이다. 새 버전 api-1이 V14를 돌리는 동안, 아직 옛 버전인 api-2가 적립 계정이 이미 있는 스트리머에게 들어온 후원을 처리한다. 옛 코드의 `UPDATE point_account SET balance = balance + 100 … type='EARN'`이 V14의 `INSERT … SELECT a.balance`(슬롯 0으로 복사) 뒤에 커밋되거나, 그 시점에 아직 커밋 전일 수 있다. 그러면 이어지는 `UPDATE point_account SET balance = 0 WHERE type = 'EARN'`이 그 100을 지운다. 결과: 적립 포인트(계정 행 0 + 슬롯 합) = 원장 합 − 100. RECEIVE 원장 줄은 남으므로 "적립 = 원장 합"이 깨지고, 대조가 `POINT_LEDGER_MISMATCH`를 낸다. 대조는 고치지 않는다.
+- 근거: `INSERT … SELECT`는 원본 행을 잠그지 않고 그 순간 커밋된 값만 읽는다. 뒤의 `UPDATE … = 0`은 행 잠금을 기다렸다가, 그 사이 커밋된 값을 반영하지 않고 0을 쓴다. 값을 옮기는 것이 아니라 덮는다. 두 문장 사이에 잠금이 없다. 배포 중 두 버전이 겹치는 짧은 구간에서만 생기지만 원장 불변식이 깨지는 경로라 🔴로 둔다. 이번 AC 8 확인(`## 마이그레이션 확인`)은 부하 없는 DB에서 했으므로 이 경로를 보지 않았다.
+- 바꿀 방향(참고):
+  - 읽기 식이 이미 "계정 행 + 슬롯 합"이다. 잔액을 옮기지 않으면(슬롯 16개를 0으로만 만들고 `UPDATE … = 0`을 빼면) 덮을 일이 없다. 이때는 `addToEarn`의 `balance_after`에도 계정 행을 더해야 한다(`PointMapper.xml:115-116`).
+  - 또는 INSERT 앞에서 `LOCK TABLE point_account IN EXCLUSIVE MODE`로 두 문장 사이의 쓰기를 막는다.
+- 제안 시나리오: - [ ] [예외] `V14__create_point_account_slot.sql` — should keep the earn account row plus slot sum equal to its ledger sum when another session commits an earn update while the migration runs (hold that session's uncommitted EARN row UPDATE before the slot INSERT, commit it while the zeroing UPDATE waits)
+
+### 🔴 2 — 측정 실행기가 원장 대조에 실패한 회차를 이어서 돌 때 유효 회차로 다시 쓴다
+- 위치: `perf/donation-measure.sh:74-79`(재사용 조건). `perf/donation-run.sh`는 meta에 `echo "k6 exit $K6_EXIT"`를 먼저 쓰고 나서 `exit 10`/`exit 11`로 끝난다.
+- 상황: `target-100-r2`가 k6 0으로 끝났다. 그런데 원장 대조에서 어긋난 계정이 1개 나왔거나 잠금 표본이 60개 미만이라 `donation-run.sh`가 10(또는 11)로 끝나고, 실행기는 `STOP`한다. 같은 단계를 다시 부르면 `target-100-r2/meta.txt`에 `k6 exit 0`이 있으므로 `REUSE … k6=0`, `valid`로 세고, 그 조합이 `pass`가 된다. 결과: 원장 불일치(AC 5)나 잠금 표본 실패가 있던 회차가 합격 판정에 들어간다. 머리 주석 8행 "남은 회차와 무효 회차만 돈다"와도 어긋난다.
+- 근거: `k6_exit_of`는 meta의 `k6 exit` 줄만 읽고 `mismatched`·`lock_sample_failed` 줄은 보지 않는다. `donation-run.sh`는 이 두 실패를 meta에 적고 `k6 exit` 줄도 남긴 뒤, 실패는 종료 코드로만 알린다. 이번 기록에는 영향이 없다. `docs/perf/issue-97/{baseline,slots}/*/meta.txt`는 모두 `mismatched 0`이다. `lock_sample_failed`가 있는 것은 `aborted/baseline-1/smoke`뿐이고, 여기에는 `k6 exit` 줄이 없어 재사용되지 않았다.
+- 제안 시나리오: - [ ] [예외] `donation-measure.sh` — should run the round again instead of reusing it when its meta.txt records k6 exit 0 but mismatched 1 (resume the phase after donation-run.sh exited 10)
+
+### 🟡 1 — 슬롯 없는 적립 계정이 생기면 그 스트리머 후원이 영영 500으로 실패한다
+- 위치: `backend/src/main/java/com/livestream/donation/DonationService.java:103-113`, `backend/src/main/resources/mapper/donation/PointMapper.xml:109-116`
+- 상황: 🔴 1과 같은 배포 구간에 옛 버전 api가 어떤 스트리머의 첫 후원을 처리하면, V14 뒤인데도 슬롯 없이 `EARN` 계정만 생긴다. 그 뒤 새 버전에서는 이렇게 된다.
+  - `createEarnAccountIfAbsent`가 0(이미 있음)을 돌려주므로 슬롯을 만들지 않는다.
+  - `addToEarn`의 UPDATE가 0행이라 `accountId`·`balance`가 NULL이 된다.
+  - `insertLedger`가 `point_ledger.account_id NOT NULL`(V10:15)에 걸려 롤백된다.
+
+  돈은 움직이지 않는다. 그래서 🔴가 아니다. 하지만 손으로 슬롯을 넣기 전까지 그 채널 후원은 전부 실패하고, 요청 기록은 `PROCESSING`으로 남는다. 현재 코드만 도는 동안에는 이 상태가 생기지 않는다.
+- 어긋난 규칙: 시그니처의 "계정이 보이면(커밋됐으면) 슬롯 16개도 있다"는 가정에 기대는데, 코드가 그 가정을 지키지 않는 경로가 있다.
+- 바꿀 방향: `addToEarn`이 0행이면 원인이 드러나는 업무 예외로 끊는다. 또는 0행일 때 슬롯을 만들고 다시 더한다(`MERGE`로 슬롯 16개를 보장).
+
+### ⚪ 1 — 슬롯 수 16이 세 곳에 따로 있다
+`DonationService.EARN_SLOTS`(27행), V14의 `CHECK (slot BETWEEN 0 AND 15)`, `CONNECT BY LEVEL <= 16` 세 곳이다. 슬롯 수 설정화는 이번 범위 밖으로 정했으므로 기록만 한다. 바꿀 때 셋을 함께 바꿔야 한다는 주석이 V14나 상수 옆에 있으면 충분하다.
+
+### ⚪ 2 — `EarnChange`가 `HoldChange`와 필드 넷이 같다
+`slot` 하나만 다르다. 시그니처에서 승인한 모양이고 두 클래스 모두 작아서 기록만 한다.
+
+### ⚪ 3 — EARN 원장의 `balance_after`는 더 이상 앞줄과 이어지지 않는다
+`PointMapper.xml:115-116`. 다른 슬롯의 동시 커밋이 섞이므로, PRD D3 Consequences의 "`balance_after` 이어짐으로 증명"이 EARN에서는 성립하지 않는다. 시그니처의 "판단이 갈렸던 지점"에서 사용자가 승인했으므로 결함으로 보지 않는다. D3 문장과 어긋난다는 점만 기록한다.
+
+### ⚪ 4 — 회차 시작 전 잠금 표본이 실패하면 같은 단계를 다시 부를 때 13으로 멈춘다
+`perf/donation-run.sh`는 폴더와 meta를 만든 뒤 `exit 11`로 끝나므로 `k6 exit` 줄이 남지 않는다. 그래서 실행기는 이 회차를 재사용하지 않고 같은 이름으로 다시 돌리려다가 "결과 폴더 있음"(13)으로 멈춘다. 이번에도 `aborted/baseline-1/smoke`를 손으로 옮겼다. 수동 개입이 필요할 뿐 잘못된 판정을 내지는 않는다.
+
+### 요약
+
+🔴 2 / 🟡 1 / ⚪ 4
+
+### 판단하지 않은 것
+
+- AC 충족 여부(측정 판정 규칙 RULE(A)의 우선순위 등) — `harness:ac-verifier`의 몫이고, 이미 `## AC 검증`에 있다
+- `findLedgerMismatches`·`donation-verify.sql`을 계정마다 스칼라 서브쿼리로 바꾼 것이 하루 한 번 전체 대조에 주는 비용 — 결함이 아니라 성능 판단이다. 계정 수가 적어 지금 잴 근거가 없다
+- 측정 결과 자체(p95, 한계 160~180)의 해석 — 리뷰 범위는 코드다
+- 비밀값·로그 — `/harness:security-review`의 몫이다. `perf/compose.donation.yml`의 Hikari DEBUG 로그는 측정 스택에만 붙는다
+- `perf/donation-load.js`·`donation-common.js` — 이번 diff에서 바뀌지 않았다
+- `docs/perf/issue-97/**` 측정 산출물 — 코드가 아니라 기록이다. 🔴 2의 근거로 meta만 읽었다
+
+### 실행한 명령
+
+1. `cat .claude/harness.json && git diff main...HEAD --stat` — 설정과 변경 범위 확인. 운영 코드 5파일 + perf 스크립트 10파일
+2. `git diff main...HEAD -- backend/src/main` — 운영 코드 변경 전체 읽기
+3. `grep -n "^## " …issue-97.md; grep -n … prd/donation.md` — 읽을 절 찾기. PRD D1·D2·D3·D4와 시나리오 문서의 `## 시그니처`·`## 놓치기 쉬운 위험`을 읽음
+4. `cat -n DonationService.java | sed -n 40,115p; cat -n PointMapper.xml` — 변경 뒤 전체 흐름 확인
+5. Grep `EARN|point_account|addToEarn|findEarnBalance` (backend/src/main) — 적립 계정을 만들거나 계정 행 잔액을 직접 읽는 다른 경로가 없음을 확인. 🟡 1이 옛 버전 코드에서만 생기는 근거
+6. `grep … db/migration` — `point_ledger.account_id NOT NULL`(V10:15) 확인. 🟡 1의 실패 지점
+7. `sed -n 1,38p compose.yml; grep api-1|api-2` — api 두 대 구조 확인. 🔴 1·🟡 1에서 배포 중 두 버전이 겹친다는 근거
+8. `git diff main...HEAD -- perf/compose.donation.yml perf/donation-reset.sql perf/donation-verify.sql perf/donation-sql.sh perf/sample-locks.sh` — 측정 SQL·표본 스크립트 변경 읽기
+9. `git diff main...HEAD -- perf/donation-run.sh; cat -n perf/donation-measure.sh` — 회차 스크립트와 실행기 읽기(🔴 2)
+10. `grep -H "mismatched|lock_sample|k6 exit" docs/perf/issue-97/*/*/meta.txt …; cat progress.log` — 🔴 2가 이번 기록에 영향을 줬는지 확인. 전부 `mismatched 0`이라 영향 없음
+11. `cat -n perf/donation-diag.sh perf/donation-diag.sql perf/donation-diag-diff.mjs` — 진단 도구 읽기. 결함 없음
+12. `grep -n "^## 코드 리뷰" …; tail -5 …` — 기존 리뷰 절이 없음을 확인
+
+테스트·self-test·드라이런은 돌리지 않았다.
+
+### 구현자 이견
+
+(없음)
+
+### 결함 처리
+
+- 🔴 1 — 고침: 테스트 실패 확인 후 수정. `PointAccountSlotMigrationTest`가 실제 순서를 만든다. 별도 스키마를 Flyway로 V13까지 올리고, 적립 500과 원장 500을 둔다. V14의 CREATE TABLE을 돌린 뒤 다른 세션이 EARN 행에 +100과 원장 줄을 쓰고 커밋하지 않는다. 이어서 V14의 나머지 문장을 한 트랜잭션으로 돌린다. V14 세션이 그 세션의 잠금을 기다리는 것(`v$session.blocking_session`)을 단언한 뒤 커밋한다. 방어 전: 적립 500 / 원장 600(100 유실, `expected: 600L but was: 500L`). 방어 후(V14에 `LOCK TABLE point_account IN EXCLUSIVE MODE`): 600 / 600. 재현 중 하나 더 확인했다. 커밋 전 쓰기가 V14 시작 전부터 있으면 CREATE TABLE(외래 키)이 `ORA-00054`로 바로 실패한다. 이 경우 유실이 아니라 배포 실패가 된다. 이번에 바꾸지 않았다. 측정 스택 볼륨(`live-streaming-perf97`)에는 바뀌기 전 V14가 적용돼 있어, 다음에 그 볼륨으로 앱을 띄우면 Flyway 체크섬 검증이 실패한다. 그 볼륨을 새로 만들거나 `flyway repair`가 필요하다. main과 사용자 스택에는 V14가 없어 영향이 없다.
+- 🔴 2 — 고침: `perf/donation-measure.sh`에 `reusable`을 더했다. 재사용 조건은 k6 종료 코드 있음 + `mismatched 0` + `lock_sample_failed` 없음이다. 셸이라 자동 테스트가 없어 fixture로 확인했다. 고치기 전: meta가 `k6 exit 0`이고 `mismatched 1`인 회차와 `lock_sample_failed`인 회차를 REUSE했다. 고친 뒤: 둘 다 RUN이다. 정상 회차(`k6 exit 99`, `mismatched 0`)는 그대로 REUSE한다. `docs/perf/issue-97/{baseline,slots}`의 실제 회차 15개도 전부 그대로 REUSE한다.
+- 🟡 1 — 기록만(사용자 결정): 슬롯 없는 적립 계정이 생기는 경로는 배포 중 옛 버전과 새 버전이 겹칠 때뿐이다. 이번에는 고치지 않는다.
+
+## Refactor
+
+**리팩토링 대상 없음.** 커밋 없음.
+
+- 점검한 파일(`git diff main...HEAD`의 `srcGlobs`, 테스트 제외):
+  - `DonationService.java`, `EarnChange.java`, `PointMapper.java`, `PointMapper.xml`, `V14__create_point_account_slot.sql`
+  - `perf/` 스크립트·SQL: `donation-run.sh`, `donation-measure.sh`, `donation-diag.sh`·`.sql`·`-diff.mjs`, `donation-sql.sh`, `donation-verify.sql`, `donation-reset.sql`, `sample-locks.sh`, `compose.donation.yml`
+- 기준: 중복, 이름, 단일 책임, 불필요한 복잡도, 컨벤션.
+  - 같은 로직이 세 번 나오는 곳은 없다.
+  - 슬롯 선택(`pickEarnSlot`)과 슬롯 생성(`createEarnAccountIfAbsent`)은 이미 한 가지 일씩 한다.
+- 손대지 않은 것:
+  - ⚪ 1(슬롯 수 16이 Java 상수·V14 CHECK·`CONNECT BY`에 따로 있음): 슬롯 수를 바꾸는 일은 이번 범위 밖이다. V14 안의 두 값은 이미 적용된 마이그레이션이라 주석을 달면 체크섬만 바뀐다. 바꿀 때는 새 마이그레이션에서 세 곳을 함께 고친다.
+  - ⚪ 2(`EarnChange`·`HoldChange` 필드 중복): 시그니처에서 승인한 모양이고, 두 번째 등장이라 공통화하지 않는다.
+  - 🟡 1: 사용자 결정으로 기록만 한다(`### 결함 처리`).
+  - AC 검증의 "(선택)" 약한 단언 두 개(`hasSizeGreaterThan(1)`, 첫 후원 경합이 실제로 났는지 확인 안 함): 테스트 강화라 리팩토링 대상이 아니다. 원문에 남아 있다.
+
+## 보안 점검
+
+- 타입 검사(`compileJava compileTestJava`, `frontend npx tsc -b`): 통과, 오류 0.
+- 의존성(`frontend npm audit`): 0건. 이번 브랜치는 `frontend`를 바꾸지 않았다. 백엔드에는 의존성을 더하지 않았다(Flyway·Testcontainers는 이미 있음). `securityExceptions`는 비어 있다.
+- 비밀값:
+  - `srcGlobs`에서 하드코딩 패턴과 알려진 접두사가 0건이다.
+  - `.env`는 스테이징에도 브랜치 diff에도 없다.
+  - 브랜치 diff 전체에 측정 비밀번호(`PERF_PASSWORD` 값)와 세션 쿠키가 0건이다.
+  - 커밋된 측정 산출물 148개에 이메일·bcrypt 해시·세션 쿠키·`setup_data`가 0건이다. `*.log`는 gitignore라 올라가지 않는다.
+
+### 🔴 즉시 수정 필요
+
+없음.
+
+### 🟡 권장 수정
+
+없음. 코드 리뷰 🟡 1(슬롯 없는 적립 계정이면 후원 실패)은 보안이 아닌 동작 문제이고, 사용자 결정으로 기록만 한다.
+
+### ⚪ 무시 가능
+
+- `PointAccountSlotMigrationTest.java`: 테스트 스키마 비밀번호 `v14race`를 하드코딩했다. Testcontainers 안에서만 만들고 테스트가 끝나면 `DROP USER … CASCADE`로 지우는 일회용 값이다. 같은 테스트가 쓰는 `system` 비밀번호는 컨테이너 객체에서 읽는다.
+- `perf/donation-diag.sh`·`sample-locks.sh`: `system` 계정으로 V$ 뷰를 읽는다. 측정 스택 전용이다. 비밀번호는 기존 `donation-sql.sh`처럼 `.env`에서 읽어 sqlplus 표준 입력으로만 넘기므로 명령 인자에 남지 않는다.
+- `perf/compose.donation.yml`: Hikari DEBUG 로그는 측정 compose에서만 켠다. 로그에 찍히는 것은 풀 통계(total·active·idle·waiting)뿐이다.
+- `docs/perf/issue-97/**/diag-*.csv`·`locks-targets.csv`: `v$sqlarea` SQL 원문 앞부분을 남긴다. 앱 SQL은 바인드 변수라 값이 들어가지 않는다. 위 패턴 검사로 개인정보가 없음을 확인했다.
