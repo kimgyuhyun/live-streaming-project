@@ -50,6 +50,13 @@ metric() {
 # 끝난 회차의 k6 종료 코드(meta). 없으면 빈 값
 k6_exit_of() { sed -nE 's/^k6 exit ([0-9]+)$/\1/p' "$ROOT/$1/meta.txt" 2>/dev/null | tail -1; }
 
+# 이어서 돌 때 다시 써도 되는 회차: k6 종료 코드가 있고, 원장 대조 어긋남 0, 잠금 표본 실패가 없다.
+# donation-run.sh는 대조 불일치(10)·잠금 표본 실패(11)로 끝나도 k6 종료 코드를 meta에 남기므로 그것만 보면 안 된다
+reusable() {
+  local meta="$ROOT/$1/meta.txt"
+  [ -n "$(k6_exit_of "$1")" ] && grep -qx 'mismatched 0' "$meta" && ! grep -q '^lock_sample_failed' "$meta"
+}
+
 # 회차 하나. RUN_EXIT에 k6 종료 코드(0 또는 99). 도구 실패면 그 코드로 실행기를 끝낸다
 run() {
   local name="$1"; shift
@@ -71,7 +78,7 @@ target() {
     local valid=no suffix name
     for suffix in "" b c; do
       name="target-$rate-r$r$suffix"
-      if [ -d "$ROOT/$name" ] && [ -n "$(k6_exit_of "$name")" ]; then
+      if reusable "$name"; then
         RUN_EXIT=$(k6_exit_of "$name")
         log "REUSE $PHASE/$name k6=$RUN_EXIT"
       else
@@ -109,7 +116,7 @@ target() {
 
 steps() {
   local name="$1" values="$2"
-  if [ -d "$ROOT/$name" ] && [ -n "$(k6_exit_of "$name")" ]; then
+  if reusable "$name"; then
     RUN_EXIT=$(k6_exit_of "$name"); log "REUSE $PHASE/$name k6=$RUN_EXIT"
   else
     run "$name" -e MODE=steps -e "STEPS=$values"
@@ -129,7 +136,7 @@ case "$PHASE" in
 esac
 mkdir -p "$ROOT"
 log "PHASE $PHASE channel=$CHANNEL app=${APP_REV:-$(git rev-parse --short HEAD)} worktree_changes=$(git status --porcelain | wc -l)"
-if [ -d "$ROOT/smoke" ] && [ -n "$(k6_exit_of smoke)" ]; then
+if reusable smoke; then
   log "REUSE $PHASE/smoke k6=$(k6_exit_of smoke) (판정 안 함)"
 else
   run smoke -e MODE=target -e RATE=100
