@@ -31,10 +31,10 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
   4. 빌드 순서에 있는 이슈가 아니다
   - 예: 이미 받는 값을 화면에 하나 더 보이기, 문구·배치 바꾸기, 있는 컴포넌트를 다른 화면에 붙이기. 코드 줄 수로 정하지 않는다 — #40은 35줄이지만 "IP당 5개" 제한 규칙이라 하네스 대상이다.
 - **부하 측정은 몰림이 핵심인 도메인에만, 도메인당 측정 이슈 하나만 둔다.** 기능 이슈마다 측정하지 않는다. 측정 이슈에는 "측정 설계" 칸(단계·검증할 ADR·결과별 행동·시간 상한)을 둔다(기획 스킬 "측정 이슈").
-  - **배포 전(지금)은 구조 확인만 한다.** 스모크 1번 + 목표 부하 1번으로 락 대기·커넥션 풀 대기·요청당 DB 왕복을 본다. 구조를 고친 이슈만 같은 조건으로 전후 비교 1번씩. 계단·반복 판정·튜닝은 하지 않고, 예산은 30분 이하. 값이 요청에서 나오지 않으면(주기 작업 시간, 메모리) k6 없이 읽는다. 실행기는 `perf-guard preflight --stage pre-deploy`로 선언하고, preflight가 이 범위를 넘는 모드를 막는다.
+  - **배포 전(지금)은 구조 확인만 한다.** 스모크 1번 + 목표 부하 1번으로 락 대기·커넥션 풀 대기·요청당 DB 왕복을 본다. 구조를 고친 이슈만 같은 조건으로 전후 비교 1번씩. 계단·반복 판정·튜닝은 하지 않고, 예산은 30분 이하. 값이 요청에서 나오지 않으면(주기 작업 시간, 메모리) k6 없이 읽는다. 실행기는 load-test 스킬의 `templates/pre-deploy-run.sh`를 복사해 만들고 `perf-guard preflight --stage pre-deploy`로 선언한다. preflight는 이 범위를 넘는 모드·회차와 첫 회차부터 45분 넘게 흐른 측정을 막는다.
   - **배포 후에는 기준선 + spike만 한다.** 계단과 반복 판정은 여기서 한다. soak는 하지 않는다.
   - 기준을 넘으면 원인과 다음 조치를 `perf/` 결과에 적고 그 이슈를 끝낸다. 후속 이슈는 이슈의 "결과별 행동"에 적힌 것만 만든다.
-  - 빌드 순서에 넣는 후속 이슈는 본문 첫 줄에 `ADR 변경: ADR-{번호} → {대안}`이 있는 것뿐이다(예: #97 슬롯 분할). 나머지는 첫 줄에 `ADR 변경: 없음`을 적고 `backlog` 라벨로 열어 `build-order.md`의 "배포 후 재측정" 목록에 둔다. 로컬 측정은 앱·DB·k6가 한 PC를 나눠 써서 서버 수치와 다르다.
+  - 빌드 순서에 넣는 후속 이슈는 본문 첫 줄에 `ADR 변경: ADR-{번호} → {대안}`이 있는 것뿐이다(예: #97 슬롯 분할). 나머지는 첫 줄에 `ADR 변경: 없음`을 적고 `backlog` 라벨로 열어 `build-order.md`의 "배포 후 재측정" 목록에 둔다. `gh issue create`는 금지 명령 훅이 이 줄과 라벨을 검사하고(`perf-guard issue-check`), 빌드 순서 주 표는 perf lint가 검사한다. 로컬 측정은 앱·DB·k6가 한 PC를 나눠 써서 서버 수치와 다르다.
 - **설정 키·API·CLI 플래그는 이 저장소가 고정한 버전으로 확인한다.** 버전은 `compose.yml` 이미지 태그와 `build.gradle.kts`·`package.json`에 있다. 그 버전의 문서나 실제 실행으로 확인하지 못한 것은 "확인 안 함"이라고 적는다. 테스트는 `@ServiceConnection`이 연결 설정을 덮어써서 `application.yml`의 키 이름이 틀려도 통과한다.
 - **테스트를 약하게 고쳐서 통과시키지 않는다.** 하네스 밖의 작은 변경·수정에도 해당한다. 단언을 지우거나 느슨하게 하거나 `@Disabled`·`it.skip`을 붙이지 않는다. 동작이 바뀌어 기대값을 고친 것이면 무엇이 바뀌었는지 보고에 적는다.
 
@@ -74,7 +74,7 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
 | 백엔드 테스트 | `cd backend && ./gradlew test` (Testcontainers가 Oracle·Redis를 띄운다. Docker 필요) |
 | 테스트 클래스 하나 | `cd backend && ./gradlew test --tests "AuthServiceTest"` (`@Nested` 안쪽 테스트까지 돈다) |
 | 프론트 | `cd frontend && npm run dev` / `npm run lint` / `npm run build` / `npm test`(Vitest) |
-| 부하 측정 검사 | `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint` (`harness.json` `verify`에 들어 있다. 측정 실행기는 시작할 때 `preflight`, 스모크 뒤 `prep-ratio`를 부른다. 기존 위반은 `perf/.perf-guard-allow`에 이유와 함께) |
+| 부하 측정 검사 | `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint` (`harness.json` `verify`에 들어 있다. `perf/` 스크립트와 함께 빌드 순서에 남은 측정 이슈의 "측정 설계"·"ADR 변경:" 줄도 본다. 측정 실행기는 시작할 때 `preflight`, 스모크 뒤 `prep-ratio`를 부른다. 기존 위반은 `perf/.perf-guard-allow`에 이유와 함께) |
 
 - **k6는 `perf/`의 실행기로만 띄운다.** 손으로 `k6 run`(컨테이너 안 포함)을 치면 하네스 금지 명령 훅이 막는다 — 실행기가 하는 측정 전 점검과 준비 시간 검사를 건너뛰기 때문이다. 스택당 한 번 하는 준비 스크립트(`*prepare.js`)만 손으로 띄운다.
 - **새 PC·새 클론에서 커밋 훅을 켠다:** `git config core.hooksPath .githooks`. `perf/`가 바뀐 커밋이면 `.githooks/pre-commit`이 perf lint를 돌린다. 안 켜면 경고 없이 꺼져 있다(하네스 `verify`의 lint만 남는다).
