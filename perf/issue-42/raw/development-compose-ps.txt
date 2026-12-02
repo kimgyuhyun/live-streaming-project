@@ -1,0 +1,8 @@
+NAME                        IMAGE                                       COMMAND                  SERVICE    CREATED             STATUS                  PORTS
+live-streaming-api-1-1      live-streaming-api-1                        "java -jar app.jar"      api-1      About an hour ago   Up About an hour        8080/tcp
+live-streaming-api-2-1      live-streaming-api-2                        "java -jar app.jar"      api-2      About an hour ago   Up About an hour        8080/tcp
+live-streaming-demo-1       bluenviron/mediamtx:1.21.4-ffmpeg           "/bin/sh /demo/simul…"   demo       4 days ago          Up 38 hours
+live-streaming-mediamtx-1   bluenviron/mediamtx:1.21.4-ffmpeg           "/mediamtx"              mediamtx   4 days ago          Up 38 hours             127.0.0.1:1935->1935/tcp, 127.0.0.1:8888->8888/tcp
+live-streaming-nginx-1      live-streaming-nginx:local                  "/docker-entrypoint.…"   nginx      About an hour ago   Up About an hour        127.0.0.1:8000->80/tcp
+live-streaming-oracle-1     gvenzl/oracle-free:23.26.4-slim-faststart   "container-entrypoin…"   oracle     4 days ago          Up 38 hours (healthy)   127.0.0.1:1521->1521/tcp
+live-streaming-redis-1      redis:8.8.4-alpine                          "docker-entrypoint.s…"   redis      4 days ago          Up 38 hours (healthy)   127.0.0.1:6379->6379/tcp

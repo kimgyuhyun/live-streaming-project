@@ -1,0 +1,4 @@
+NAME	STATUS
+fixer	running(1)
+live-streaming	running(7)
+ott-project	running(14)
