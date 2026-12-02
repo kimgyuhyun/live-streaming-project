@@ -1,0 +1,8 @@
+mode=target target=nginx conns=500 rate=10 senders=100
+phase  sent  sent/s  received  p50  p95  p99  max  rejected
+warmup  100  10.0  50000  5.0  11.0  15.0  79.0  0
+measure  1300  10.0  650000  5.0  10.0  15.0  391.0  0
+warmup: send_lag_p99=2.0 skipped=0 negative=62  measure: send_lag_p99=2.0 skipped=0 negative=0
+clock_steps=10 clock_step_min=-1414.0 clock_step_max=-601.0
+ws_connect_failed=0 ws_unexpected_close=0
+thresholds ok

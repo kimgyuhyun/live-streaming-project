@@ -1,0 +1,14 @@
+mode=steps target=nginx conns=2000 rate=10 senders=100
+phase  sent  sent/s  received  p50  p95  p99  max  rejected
+warmup  100  10.0  198000  113.0  341.0  503.0  802.0  0
+s5  75  5.0  148000  73.0  114.0  203.0  403.0  0
+s8  120  8.0  238000  104.0  203.0  295.0  413.0  0
+s11  165  11.0  330000  106.0  216.0  393.0  599.0  0
+s17  255  17.0  508000  115.0  299.0  405.0  1025.0  0
+s25  375  25.0  748000  136.0  387.0  630.0  1998.0  0
+s38  570  38.0  1136000  170.0  418.0  946.0  2902.0  0
+s56  840  56.0  1672000  242.0  582.0  854.0  1263.0  0
+warmup: send_lag_p99=8.0 skipped=0 negative=0  s5: send_lag_p99=5.3 skipped=0 negative=161  s8: send_lag_p99=7.8 skipped=0 negative=786  s11: send_lag_p99=11.3 skipped=0 negative=3552  s17: send_lag_p99=29.8 skipped=0 negative=6517  s25: send_lag_p99=39.3 skipped=0 negative=0  s38: send_lag_p99=59.0 skipped=0 negative=0  s56: send_lag_p99=235.6 skipped=0 negative=0
+clock_steps=8 clock_step_min=-1408.0 clock_step_max=60.0
+ws_connect_failed=0 ws_unexpected_close=0
+thresholds ok

@@ -387,3 +387,36 @@ AC 3개 중 — ✅ 3 / ⚠️ 0 / ❌ 0
 
 - 🔴 1 — 고침: 리뷰어 제안 시나리오를 `### 리뷰 후 추가`에 붙이고 `perf/chat-run.sh selftest` 픽스처(k6 exit 99 + p95 250)로 먼저 실패를 확인했다(`selftest FAIL: should not count a combo as failed … (종료 코드 0, 0=불합격으로 셈)`). 불합격 판정을 k6 종료 코드가 아니라 summary의 `chat_delivery_ms{phase:measure}` p95 > 300으로 직접 읽게 바꾸고(`combo_failed`), 기록용 기준 `clock_step_ms`를 항상 참인 `count>=0`으로 바꿨다. 고친 뒤 selftest 통과. selftest는 하네스 testGlobs 밖이라 실행 기록으로 남긴다. 이번 측정 결과에는 영향이 없었다(summary 29개 모두 최솟값 −614~−1,609ms).
 - 🟡 1 — 같은 수정에서 고침: 판정 비교를 `compare`로 모아, 비교를 못 하면(문법 오류·숫자가 아님) "기준 안"으로 읽지 않고 실행 전체를 멈춘다. `value()`는 stderr를 값에 섞지 않는다. 고치기 전 `compare "not-a-number > 300"`이 거짓(11)으로 읽히는 것을 확인했고, 고친 뒤 selftest에서 종료 1.
+
+## Refactor
+
+리팩토링 대상 없음. `git diff origin/main...HEAD --name-only` 중 srcGlobs(`backend/src/main`, `frontend/src`)에 든 파일이 0개다. 바뀐 코드는 `perf/` 측정 도구뿐이고, 리팩터 단계는 srcGlobs 밖을 고치지 않는다.
+
+손대지 않고 남긴 것:
+- 코드 리뷰 🟡 1(판정 비교 fail-open): 리팩터가 아니라 결함이라 `### 결함 처리`에서 🔴 1과 같은 수정으로 이미 고쳤다.
+- 코드 리뷰 ⚪ 1~3: 판단 대기. ⚪ 3(`resume-2000x50`·`direct-2000x50` 전용 분기)은 다음 재측정 이슈에서 지우거나 일반화한다.
+
+## 보안 점검
+
+### 실행한 것
+1. 타입 검사(`gradlew compileJava compileTestJava` + `npx tsc -b`): 둘 다 종료 0.
+2. 의존성 감사(`cd frontend && npm audit`): `found 0 vulnerabilities`. 예외 대장(`securityExceptions`)은 비어 있다. 이번 브랜치는 의존성을 바꾸지 않았다.
+3. 하드코딩 비밀값·알려진 접두사 grep: srcGlobs와 `perf/`에서 0건.
+4. `.env` 커밋 여부: 작업 트리 미추적·스테이징 0건, `git diff origin/main...HEAD --name-only`에 `.env` 계열 0건. 작업 트리의 `.env`는 gitignore 대상이다.
+5. 측정 결과·로그 비밀값 점검. 대상은 `docs/perf/issue-70/` 전체이고, `*.log` gitignore 때문에 `git add -f`로 넣는 로그 34개(`progress.log`·`progress-run2-aborted.log`·`dryrun*/progress.log`·회차별 `k6.log`, 합계 310KB)도 포함한다.
+   - `SESSION=`·`set-cookie`·`cookie`·`PERF_PASSWORD`·`password`·`secret`·`token`·`Bearer` 대소문자 무시 grep: 0건.
+   - 루트 `.env`에 있는 8자 이상의 값 7개(`ORACLE_PASSWORD`·`DB_PASSWORD`·`OPERATOR_EMAIL`·`OPERATOR_PASSWORD`·`DEMO_PASSWORD`·`MEDIAMTX_API_PASSWORD`·`PERF_PASSWORD`)를 결과 폴더, `perf/`, 이 문서에서 고정 문자열로 찾았다. 모두 0건이다.
+   - 32자 이상 불투명 문자열: 커밋 해시(meta.txt), 컨테이너 이름(stats.csv), summary.json의 그룹 `id` `d41d8cd9…`만 나왔다. 그룹 `id`는 빈 문자열의 MD5로, k6가 기본 그룹에 붙이는 값이다. 비밀값이 아니다.
+   - 테스트 회원 이메일(`chat{i}@perf.local`)도 결과 폴더에 0건이다.
+   - 세션 파일 `perf/.secrets/chat-sessions.json`은 측정 뒤 지웠다. 폴더는 gitignore에 있다.
+6. 이 프로젝트에서 특히 볼 것(클라이언트 노출 접두사, 평문 비밀번호, 개인정보 로깅, 에러 응답, 쿠키 옵션, 입력 검증): srcGlobs 변경이 없어 대상이 없다.
+
+### 🔴 즉시 수정 필요
+없음.
+
+### 🟡 권장 수정
+없음.
+
+### ⚪ 무시 가능
+- `perf/chat-load.js`의 회원 비밀번호는 환경변수(`PERF_PASSWORD`, `perf/donation-common.js`)에서만 온다. 코드에 값이 없다.
+- `docs/perf/issue-70/*/summary.json`의 `"id": "d41d8cd9…"`는 k6 기본 그룹 id(빈 문자열 MD5)다. 비밀값이 아니다.
