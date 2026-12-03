@@ -18,7 +18,8 @@ import org.springframework.stereotype.Component;
 //   viewers:lock         이번 회차 소유자 토큰(SET NX, 2초 만료). 토큰이 일치할 때만 판을 공개한다
 //   viewers:seq          판 번호(INCR). 서버 시계가 어긋나도 번호가 겹치지 않는다
 //   viewers:{판}:count   방송ID → 시청자 수. 2분 뒤 만료
-//   viewers:{판}:rank    순위 집합(#41) — 값 {역순 시작 시각}:{방송ID}, 점수 시청자 수. 2분 뒤 만료
+//   viewers:{판}:rank    공개 순위 집합(#41) — 값 {역순 시작 시각}:{방송ID}, 점수 시청자 수. 2분 뒤 만료
+//   viewers:{판}:rank:pending   소유권 확인 전에 쓰는 임시 순위 집합. 2분 뒤 만료
 //   viewers:bytes        직전 성공 회차의 세션ID → 누적 전송 바이트. 2분 뒤 만료
 //   viewers:bytes:{판}   새로 모은 바이트를 RENAME하기 위한 임시 해시. 2분 뒤 만료
 //   viewers:current      지금 판 번호. 만료를 걸지 않는다 — 판이 만료되면 가리키는 판이 없어 0이 된다
@@ -38,10 +39,13 @@ class ViewerSnapshot implements ViewerCountReader {
             if redis.call('GET', KEYS[1]) ~= ARGV[1] then
                 return 0
             end
-            if #KEYS == 4 then
-                redis.call('RENAME', KEYS[4], KEYS[3])
+            if #KEYS == 6 then
+                redis.call('RENAME', KEYS[6], KEYS[3])
             else
                 redis.call('DEL', KEYS[3])
+            end
+            if redis.call('EXISTS', KEYS[4]) == 1 then
+                redis.call('RENAME', KEYS[4], KEYS[5])
             end
             redis.call('SET', KEYS[2], ARGV[2])
             return 1
@@ -71,6 +75,8 @@ class ViewerSnapshot implements ViewerCountReader {
     boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
                   Map<String, Long> sessionBytes) {
         long snapshot = redis.opsForValue().increment(SEQ_KEY);
+        String rankKey = rankKey(snapshot);
+        String tempRankKey = rankKey + ":pending";
         if (!live.isEmpty()) {
             Map<String, String> fields = new HashMap<>();
             Set<TypedTuple<String>> ranks = new HashSet<>();
@@ -82,18 +88,17 @@ class ViewerSnapshot implements ViewerCountReader {
             String countKey = countKey(String.valueOf(snapshot));
             redis.opsForHash().putAll(countKey, fields);
             redis.expire(countKey, SNAPSHOT_TTL);
-            String rankKey = rankKey(snapshot);
-            redis.opsForZSet().add(rankKey, ranks);
-            redis.expire(rankKey, SNAPSHOT_TTL);
+            redis.opsForZSet().add(tempRankKey, ranks);
+            redis.expire(tempRankKey, SNAPSHOT_TTL);
         }
-        List<String> keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY);
+        List<String> keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey, rankKey);
         if (!sessionBytes.isEmpty()) {
             String tempBytesKey = SESSION_BYTES_KEY + ":" + snapshot;
             Map<String, String> fields = new HashMap<>();
             sessionBytes.forEach((id, bytes) -> fields.put(id, bytes.toString()));
             redis.opsForHash().putAll(tempBytesKey, fields);
             redis.expire(tempBytesKey, SNAPSHOT_TTL);
-            keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempBytesKey);
+            keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey, rankKey, tempBytesKey);
         }
         return Long.valueOf(1L).equals(redis.execute(PUBLISH, keys, ownerToken, String.valueOf(snapshot)));
     }
