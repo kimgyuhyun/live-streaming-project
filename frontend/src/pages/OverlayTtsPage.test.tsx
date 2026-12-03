@@ -37,7 +37,7 @@ async function receive(rerender: (ui: ReturnType<typeof page>) => void, ...incom
 }
 
 function start() {
-  fireEvent.click(screen.getByRole('button', { name: '시작', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: /^시작$/ }))
 }
 
 function signal(index: number, event: 'onend' | 'onerror') {
@@ -67,7 +67,7 @@ afterEach(() => {
 describe('OverlayTtsPage', () => {
   it('should ignore donations that arrived before the start button was pressed', async () => {
     const { rerender } = render(page())
-    expect(screen.getByRole('button', { name: '시작', exact: true })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^시작$/ })).toBeTruthy()
     await receive(rerender, donation('먼저'))
     expect(speak).not.toHaveBeenCalled()
 
@@ -169,7 +169,7 @@ describe('OverlayTtsPage', () => {
     render(page())
 
     expect(screen.getByText('이 브라우저는 음성 읽기를 지원하지 않습니다')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '시작', exact: true })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^시작$/ })).toBeNull()
   })
 
   it('should apply the settings fetched for each donation without reopening the page', async () => {

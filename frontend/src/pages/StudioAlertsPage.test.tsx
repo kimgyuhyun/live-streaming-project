@@ -175,7 +175,7 @@ describe('StudioAlertsPage', () => {
     fireEvent.click(settings.getByRole('radio', { name: '빠름' }))
     fireEvent.click(settings.getByRole('switch', { name: 'TTS' }))
 
-    fireEvent.click(settings.getByRole('button', { name: '저장', exact: true }))
+    fireEvent.click(settings.getByRole('button', { name: /^저장$/ }))
 
     expect(await settings.findByText('저장했습니다')).toBeTruthy()
     expect(saveSettings).toHaveBeenCalledExactlyOnceWith({
@@ -189,7 +189,7 @@ describe('StudioAlertsPage', () => {
     const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
     fireEvent.click(settings.getByRole('switch', { name: '알림 소리' }))
 
-    fireEvent.click(settings.getByRole('button', { name: '저장', exact: true }))
+    fireEvent.click(settings.getByRole('button', { name: /^저장$/ }))
 
     expect((await settings.findByRole('alert')).textContent).toBe('저장에 실패했습니다')
     expect(settings.queryByText('저장했습니다')).toBeNull()
@@ -251,7 +251,7 @@ describe('DonationAlertSettings', () => {
     expect(fetchSettings.mock.calls).toEqual([[7], [7]])
     expect(client.isFetching({ queryKey })).toBe(1)
     fireEvent.change(savedVolume, { target: { value: '32' } })
-    fireEvent.click(settings.getByRole('button', { name: '저장', exact: true }))
+    fireEvent.click(settings.getByRole('button', { name: /^저장$/ }))
     expect(await settings.findByText('저장했습니다')).toBeTruthy()
     expect(savedVolume.value).toBe('32')
 
