@@ -13,8 +13,7 @@ export function useTransparentPage() {
 }
 
 // TTS 속도 이름 → speechSynthesis rate
-export const TTS_RATES = { normal: 1, fast: 1.3, faster: 1.6 } as const
-export type TtsRate = keyof typeof TTS_RATES
+const TTS_RATES = { NORMAL: 1, FAST: 1.3, FASTER: 1.6 } satisfies Record<DonationAlertSettings['ttsRate'], number>
 
 export const DEFAULT_ALERT_SETTINGS: DonationAlertSettings = {
   soundEnabled: true, soundVolume: 70, ttsEnabled: true, ttsVolume: 70, ttsRate: 'NORMAL',
@@ -42,7 +41,7 @@ export function donationUtterance(text: string, settings: DonationAlertSettings)
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.lang = 'ko-KR'
   utterance.volume = settings.ttsVolume / 100
-  utterance.rate = TTS_RATES[settings.ttsRate.toLowerCase() as TtsRate]
+  utterance.rate = TTS_RATES[settings.ttsRate]
   const voice = pickKoreanVoice(speechSynthesis.getVoices())
   if (voice) utterance.voice = voice
   return utterance
