@@ -27,6 +27,8 @@
   --color-focus: #7d72ec;
 
   --color-danger: #ff6b6b;
+  /* 반가움·완료를 알리는 글자(채팅방 입장 인사) */
+  --color-success: #2ee59d;
 
   /* 방송 화면: 영상 바탕, LIVE 표시, 영상 위에 덮이는 버튼 */
   --color-player-bg: #000000;

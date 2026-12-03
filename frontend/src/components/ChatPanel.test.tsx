@@ -112,6 +112,19 @@ async function openMemberChat() {
 }
 
 describe('ChatPanel', () => {
+  it('should show the welcome notice above the chat list without mixing it into the messages', async () => {
+    const socket = await openMemberChat()
+
+    act(() => socket.receive({ type: 'CHAT', nickname: '별이', text: '안녕', badge: null, sentAt: 1 }))
+
+    const welcome = screen.getByText('채팅방에 오신 것을 환영합니다!')
+    const log = screen.getByLabelText('채팅').querySelector('[aria-live]') as HTMLElement
+    expect([
+      welcome.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING,
+      Array.from(log.children).map((line) => line.textContent),
+    ]).toEqual([Node.DOCUMENT_POSITION_FOLLOWING, ['별이안녕']])
+  })
+
   it('should show a login prompt instead of a message input when an anonymous visitor opens the channel page', async () => {
     fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
 
