@@ -9,3 +9,7 @@ export function useTransparentPage() {
     }
   }, [])
 }
+
+// TTS 속도 이름 → speechSynthesis rate
+export const TTS_RATES = { normal: 1, fast: 1.3, faster: 1.6 } as const
+export type TtsRate = keyof typeof TTS_RATES
