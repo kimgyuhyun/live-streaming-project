@@ -6,6 +6,8 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.awaitility.Awaitility.await;
@@ -36,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
@@ -51,6 +54,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.connection.DataType;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -121,6 +125,8 @@ class ViewerCountIntegrationTest {
 
     private volatile String pathsResponse = "{\"items\":[]}";
     private volatile boolean pathRequestFails;
+    private final CountDownLatch stalledPathRequested = new CountDownLatch(1);
+    private volatile CountDownLatch releaseStalledPath;
     private volatile boolean failing;
     private volatile Integer failingPage;
     private final AtomicInteger listRequests = new AtomicInteger();
@@ -164,7 +170,12 @@ class ViewerCountIntegrationTest {
             exchange.close();
         });
         fakeMediaMtx.createContext("/v3/paths/list", exchange -> {
-            if (pathRequestFails) {
+            CountDownLatch stalled = releaseStalledPath;
+            if (stalled != null) {
+                stalledPathRequested.countDown();
+                waitForSignal(stalled);
+            }
+            if (pathRequestFails || stalled != null) {
                 exchange.sendResponseHeaders(500, -1);
             } else {
                 byte[] body = pathsResponse.getBytes(StandardCharsets.UTF_8);
@@ -295,6 +306,15 @@ class ViewerCountIntegrationTest {
                 principal, null, List.of(new SimpleGrantedAuthority("ROLE_STREAMER")));
         return mockMvc.perform(get("/api/studio/broadcast/stats").param("channelId", String.valueOf(requestedChannel))
                 .with(authentication(token)));
+    }
+
+    private static void waitForSignal(CountDownLatch signal) {
+        try {
+            assertThat(signal.await(8, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while waiting for test signal", e);
+        }
     }
 
     private long ownerId(long channelId) {
@@ -477,11 +497,163 @@ class ViewerCountIntegrationTest {
                     .andExpect(jsonPath("$.averageViewers").value(3));
         }
 
+        @Test
+        @DisplayName("should return current and peak viewers from the same published round when a latch publishes a higher count after the first Redis read")
+        void readsOnePublishedRound() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            LiveBroadcast broadcast = broadcastMapper.findLiveBroadcasts().stream()
+                    .filter(row -> row.id() == broadcastId).findFirst().orElseThrow();
+            writeStudioRound(broadcast, 3L, null);
+            CountDownLatch firstRead = new CountDownLatch(1);
+            CountDownLatch finishRead = new CountDownLatch(1);
+            AtomicBoolean firstCommand = new AtomicBoolean(true);
+            StringRedisTemplate delayedRead = new StringRedisTemplate(redis.getRequiredConnectionFactory()) {
+                @Override
+                public <T> T execute(RedisCallback<T> action, boolean exposeConnection, boolean pipeline) {
+                    T result = super.execute(action, exposeConnection, pipeline);
+                    if (firstCommand.compareAndSet(true, false)) {
+                        firstRead.countDown();
+                        waitForSignal(finishRead);
+                    }
+                    return result;
+                }
+            };
+
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                Future<ViewerSnapshot.Stats> pending = executor.submit(() -> new ViewerSnapshot(delayedRead).readStats(broadcast));
+                try {
+                    waitForSignal(firstRead);
+                    writeStudioRound(broadcast, 7L, null);
+                    assertThat(viewerSnapshot.viewerCount(broadcastId)).isEqualTo(7);
+                } finally {
+                    finishRead.countDown();
+                }
+
+                ViewerSnapshot.Stats stats = pending.get(5, TimeUnit.SECONDS);
+                System.out.printf("Reader overlap: current=%d peak=%d%n", stats.viewers(), stats.peakViewers());
+                assertThat(stats.viewers()).isEqualTo(3L);
+                assertThat(stats.peakViewers()).isEqualTo(3L);
+            }
+        }
+
+        @Test
+        @DisplayName("should publish fresh viewer counts before the lease expires when the path endpoint stalls beyond the lease and HLS sessions return immediately")
+        void publishesWhenPathEndpointStalls() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            LiveBroadcast broadcast = broadcastMapper.findLiveBroadcasts().stream()
+                    .filter(row -> row.id() == broadcastId).findFirst().orElseThrow();
+            writeStudioRound(broadcast, 2L, new ViewerSnapshot.PathSample(1280, 720, 1000, 100_000L));
+            nextRound();
+            sessionPages = List.of(sessions(channelId, 3));
+            CountDownLatch stalled = new CountDownLatch(1);
+            releaseStalledPath = stalled;
+
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                Future<?> pending = executor.submit(viewerCounter::aggregate);
+                try {
+                    waitForSignal(stalledPathRequested);
+                    assertThat(redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS)).isPositive();
+                    pending.get(5, TimeUnit.SECONDS);
+                    assertThat(stalled.getCount()).isEqualTo(1);
+                    long current = viewerSnapshot.viewerCount(broadcastId);
+                    System.out.printf("Unanswered path request: previous=2 current=%d%n", current);
+                    assertThat(current).isEqualTo(3L);
+                    assertThat(studioMetrics(broadcastId)).containsEntry("width", "1280").containsEntry("height", "720");
+                } finally {
+                    stalled.countDown();
+                }
+            }
+        }
+
         private void writeStudioRound(LiveBroadcast broadcast, long count, ViewerSnapshot.PathSample media) {
             nextRound();
             assertThat(viewerSnapshot.tryLock("studio-round")).isTrue();
             assertThat(viewerSnapshot.write("studio-round", List.of(broadcast), Map.of(broadcast.id(), count),
                     Map.of(), media == null ? Map.of() : Map.of(broadcast.channelId(), media))).isTrue();
+        }
+    }
+
+    @Nested
+    @DisplayName("overlapping broadcast lifecycle hooks")
+    class StudioChatLifecycle {
+
+        @Test
+        @DisplayName("should retain any accepted chat participant when a latch pauses the first start before Redis initialization and a duplicate start arrives")
+        void duplicateStartPreservesParticipant() throws Exception {
+            long channelId = newChannel();
+            String path = "live/" + channelId;
+            CountDownLatch committed = new CountDownLatch(1);
+            CountDownLatch finishStart = new CountDownLatch(1);
+            BroadcastMapper delayedMapper = mock(BroadcastMapper.class, delegatesTo(broadcastMapper));
+            doAnswer(call -> {
+                broadcastMapper.insertLive(channelId);
+                committed.countDown();
+                waitForSignal(finishStart);
+                return null;
+            }).when(delayedMapper).insertLive(channelId);
+            BroadcastService delayedStart = new BroadcastService(delayedMapper, mediaMtxClient, redis);
+
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                Future<?> pending = executor.submit(() -> delayedStart.onAvailable(path));
+                try {
+                    waitForSignal(committed);
+                    assertThat(broadcastMapper.findLiveChannelIds()).contains(channelId);
+                    broadcastService.onAvailable(path);
+                    sendAcceptedChat(channelId);
+                    assertThat(chatService.participantCount(channelId)).isEqualTo(1);
+                } finally {
+                    finishStart.countDown();
+                }
+                pending.get(5, TimeUnit.SECONDS);
+                long retained = chatService.participantCount(channelId);
+                System.out.printf("Duplicate start: accepted participants=1 retained=%d%n", retained);
+                assertThat(retained).isEqualTo(1);
+            }
+        }
+
+        @Test
+        @DisplayName("should preserve the next broadcast chat state and participants when a latch delays the previous broadcast cleanup until after a new message is accepted")
+        void delayedEndPreservesNewBroadcast() throws Exception {
+            long channelId = newChannel();
+            String path = "live/" + channelId;
+            long firstBroadcast = goLive(channelId);
+            CountDownLatch committed = new CountDownLatch(1);
+            CountDownLatch finishEnd = new CountDownLatch(1);
+            BroadcastMapper delayedMapper = mock(BroadcastMapper.class, delegatesTo(broadcastMapper));
+            doAnswer(call -> {
+                broadcastMapper.endLive(channelId);
+                committed.countDown();
+                waitForSignal(finishEnd);
+                return null;
+            }).when(delayedMapper).endLive(channelId);
+            BroadcastService delayedEnd = new BroadcastService(delayedMapper, mediaMtxClient, redis);
+
+            try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                Future<?> pending = executor.submit(() -> delayedEnd.onUnavailable(path));
+                try {
+                    waitForSignal(committed);
+                    assertThat(broadcastMapper.findLiveChannelIds()).doesNotContain(channelId);
+                    assertThat(goLive(channelId)).isNotEqualTo(firstBroadcast);
+                    sendAcceptedChat(channelId);
+                    assertThat(chatService.participantCount(channelId)).isEqualTo(1);
+                } finally {
+                    finishEnd.countDown();
+                }
+                pending.get(5, TimeUnit.SECONDS);
+                long retained = chatService.participantCount(channelId);
+                boolean live = Boolean.TRUE.equals(redis.hasKey("chat:live:" + channelId));
+                System.out.printf("Delayed stop: accepted participants=1 retained=%d chatLive=%b%n", retained, live);
+                assertThat(retained).isEqualTo(1);
+                assertThat(live).isTrue();
+            }
+        }
+
+        private void sendAcceptedChat(long channelId) {
+            String session = createSession(sessionRepository);
+            assertThat(String.valueOf(chatService.send(channelId, ownerId(channelId), session, "방송 채팅", true)))
+                    .isEqualTo("SENT");
         }
     }
 
