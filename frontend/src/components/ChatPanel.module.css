@@ -102,8 +102,7 @@
   font-weight: 600;
 }
 
-.streamerBadge,
-.botBadge {
+.streamerBadge {
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
@@ -113,11 +112,6 @@
 .streamerBadge {
   background: var(--color-primary);
   color: var(--color-primary-text);
-}
-
-.botBadge {
-  background: var(--color-surface-raised);
-  color: var(--color-text-muted);
 }
 
 .loginPrompt {
