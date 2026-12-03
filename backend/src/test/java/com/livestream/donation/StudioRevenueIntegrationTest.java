@@ -281,14 +281,13 @@ class StudioRevenueIntegrationTest {
         }
 
         @Test
-        @DisplayName("should forbid an operator who has agreed to studio terms from reading the summary")
-        void forbidsOperators() throws Exception {
+        @DisplayName("should let an operator who has agreed to studio terms read the summary")
+        void allowsOperators() throws Exception {
             LoginMember operator = member(Role.OPERATOR);
             studioTerms.agree(operator.id(), Set.of(StudioTerms.values()));
             channel(operator);
 
-            request(get(SUMMARY), operator).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            request(get(SUMMARY), operator).andExpect(status().isOk());
         }
 
         private void assertSummary(LoginMember streamer, int count, int points) throws Exception {
@@ -312,13 +311,14 @@ class StudioRevenueIntegrationTest {
         }
 
         @Test
-        @DisplayName("should forbid an operator from reading either studio revenue endpoint even after agreeing to studio terms")
-        void forbidsOperators() throws Exception {
+        @DisplayName("should let an operator who has agreed to studio terms read both studio revenue endpoints")
+        void allowsOperators() throws Exception {
             LoginMember operator = member(Role.OPERATOR);
             studioTerms.agree(operator.id(), Set.of(StudioTerms.values()));
             channel(operator);
 
-            assertForbidden(operator, "FORBIDDEN");
+            request(get(EARNINGS), operator).andExpect(status().isOk());
+            donations(operator, 11, null).andExpect(status().isOk());
         }
 
         @Test
