@@ -53,10 +53,13 @@
 | 23 | #41 메인 화면에서 방송 중 목록을 시청자 수 순으로 본다 | #39 | viewer | 완료 |
 | 24 | #42 시청자 수 집계와 방송 목록을 규모별로 잰다 | #40, #41 | viewer | 완료 |
 | 44 | #107 시청자 수는 영상을 받아 가는 세션만 센다 | #40, #41 | viewer | 승인 |
+| 46 | #111 스튜디오 방송하기에서 송출 상태와 동시·최고·평균 시청자·채팅 참여자를 본다 | #107, #67 | viewer | 자율 |
 
 #37·#38(팔로우)과 #39~#42(시청자 수)는 서로 기대지 않는다. 다만 둘 다 `ChannelResponse`·`ChannelMapper.xml`·`ChannelPage.tsx`를 고치므로 동시에 하지 않고 순서대로 머지한다.
 
 #107은 2026-12-03에 더했다(PRD viewer V1 세는 규칙 변경). 서버 2대가 번갈아 집계하며 세션별 지난 값을 이어받는 규칙을 처음 만들어 `승인`이다. `ViewerCounter`·`ViewerSnapshot`·`MediaMtxClient`와 플레이어(`LivePlayer.tsx`)를 고친다.
+
+#111은 2026-12-03에 #53·#54를 합쳐 더했다. 이미 있는 3초 집계 회차에 경로 목록 읽기와 최고·평균 쌓기를 붙이고, 채팅 보내기에 참여자 집합을 더한다. 돈 규칙이나 서버 2대 사이 규칙을 새로 만들지 않아 `자율`이다. `ViewerCounter`·`ViewerSnapshot`·`MediaMtxClient`·`ChatService`·`BroadcastService`·`StudioBroadcastPage.tsx`를 고친다. FPS는 MediaMTX 1.21.4 API에 값이 없어 다루지 않는다.
 
 ## 채팅
 
