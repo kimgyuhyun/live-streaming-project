@@ -146,6 +146,42 @@ describe('HomePage', () => {
     expect(cardTitles()).toEqual(['마', '바'])
   })
 
+  it('should redraw the first batch with new viewer counts every 5 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fetchBroadcastsMock
+        .mockResolvedValueOnce(page(7, [item(1, '가', 3)]))
+        .mockResolvedValueOnce(page(8, [item(1, '가', 12)]))
+      renderPage()
+      await screen.findByText('3명')
+
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(await screen.findByText('12명')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('should stop refreshing after 더 보기 appended another batch', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fetchBroadcastsMock
+        .mockResolvedValueOnce(page(7, [item(1, '가')], true))
+        .mockResolvedValueOnce(page(7, [item(2, '나')]))
+      renderPage()
+      await screen.findByText('가')
+      fireEvent.click(screen.getByRole('button', { name: '더 보기' }))
+      await screen.findByText('나')
+
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(fetchBroadcastsMock).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('should link 인기 LIVE 전체보기 to the 전체 방송 page', () => {
     renderPage()
 
