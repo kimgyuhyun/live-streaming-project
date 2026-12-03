@@ -18,12 +18,25 @@ public class BroadcastService {
     private static final String CHAT_LIVE_KEY_PREFIX = "chat:live:";
     private static final String CHAT_LIVE_KEY_PATTERN = CHAT_LIVE_KEY_PREFIX + "*";
 
+    // 라이브 값은 방송 ID다. 중복 시작은 두 번째 초기화를 하지 않는다.
     private static final RedisScript<Long> START_CHAT = RedisScript.of("""
-            if ARGV[1] == 'true' then
+            local current = redis.call('GET', KEYS[1])
+            if current == ARGV[1] or (tonumber(current) or 0) > tonumber(ARGV[1]) then
+                return 0
+            end
+            -- 이전 버전의 라이브 값은 'true'다. 이미 진행 중인 방송은 참여자를 유지한다.
+            if current ~= 'true' or ARGV[2] == 'true' then
                 redis.call('DEL', KEYS[2])
             end
-            redis.call('SET', KEYS[1], 'true')
+            redis.call('SET', KEYS[1], ARGV[1])
             return 1
+            """, Long.class);
+
+    private static final RedisScript<Long> END_CHAT = RedisScript.of("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then
+                return redis.call('DEL', KEYS[1], KEYS[2])
+            end
+            return 0
             """, Long.class);
 
     private final BroadcastMapper broadcastMapper;
@@ -82,16 +95,29 @@ public class BroadcastService {
             // 같은 알림이 두 번 왔거나, 훅과 대조가 겹쳤다
         }
         if (redis != null) {
-            redis.execute(START_CHAT, List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
-                    String.valueOf(started));
+            var broadcastId = broadcastMapper.findLiveIdByChannelId(channelId);
+            if (broadcastId.isPresent()) {
+                openChat(channelId, broadcastId.get(), started);
+            }
         }
     }
 
     private void end(long channelId) {
+        String generation = redis == null ? null : redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId);
         broadcastMapper.endLive(channelId);
-        if (redis != null) {
-            redis.delete(List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)));
+        if (generation != null) {
+            closeChat(channelId, generation);
         }
+    }
+
+    private void openChat(long channelId, long broadcastId, boolean started) {
+        redis.execute(START_CHAT, List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
+                String.valueOf(broadcastId), String.valueOf(started));
+    }
+
+    private void closeChat(long channelId, String generation) {
+        redis.execute(END_CHAT, List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
+                generation);
     }
 
     private void reconcileChatLiveKeys() {
@@ -99,16 +125,19 @@ public class BroadcastService {
             return;
         }
         Set<String> liveKeys = new HashSet<>();
-        for (long channelId : broadcastMapper.findLiveChannelIds()) {
-            liveKeys.add(CHAT_LIVE_KEY_PREFIX + channelId);
-            redis.opsForValue().set(CHAT_LIVE_KEY_PREFIX + channelId, "true");
+        for (LiveBroadcast broadcast : broadcastMapper.findLiveBroadcasts()) {
+            liveKeys.add(CHAT_LIVE_KEY_PREFIX + broadcast.channelId());
+            openChat(broadcast.channelId(), broadcast.id(), false);
         }
         Set<String> existingKeys = redis.keys(CHAT_LIVE_KEY_PATTERN);
         if (existingKeys != null) {
             for (String key : existingKeys) {
                 if (!liveKeys.contains(key)) {
                     long channelId = Long.parseLong(key.substring(CHAT_LIVE_KEY_PREFIX.length()));
-                    redis.delete(List.of(key, ChatService.participantsKey(channelId)));
+                    String generation = redis.opsForValue().get(key);
+                    if (generation != null && broadcastMapper.findLiveIdByChannelId(channelId).isEmpty()) {
+                        closeChat(channelId, generation);
+                    }
                 }
             }
         }

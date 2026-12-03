@@ -50,10 +50,10 @@
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `readStats` — should return current and peak viewers from the same published round when a latch publishes a higher count after the first Redis read
-- [ ] [예외] `onAvailable` — should retain any accepted chat participant when a latch pauses the first start before Redis initialization and a duplicate start arrives
-- [ ] [예외] `onUnavailable` — should preserve the next broadcast chat state and participants when a latch delays the previous broadcast cleanup until after a new message is accepted
-- [ ] [예외] `aggregate` — should publish fresh viewer counts before the lease expires when the path endpoint stalls beyond the lease and HLS sessions return immediately
+- [x] [예외] `readStats` — should return current and peak viewers from the same published round when a latch publishes a higher count after the first Redis read
+- [x] [예외] `onAvailable` — should retain any accepted chat participant when a latch pauses the first start before Redis initialization and a duplicate start arrives
+- [x] [예외] `onUnavailable` — should preserve the next broadcast chat state and participants when a latch delays the previous broadcast cleanup until after a new message is accepted
+- [x] [예외] `aggregate` — should publish fresh viewer counts before the lease expires when the path endpoint stalls beyond the lease and HLS sessions return immediately
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -229,3 +229,16 @@ AC 12개 중 ✅ 12 / ⚠️ 0 / ❌ 0. 보완하지 않은 AC의 구현 근거�
 2. `git diff 62ca659...7ab1cd8 -- backend/src/main ...` 및 프론트 diff를 읽고 `.claude/harness.json`의 운영 파일 범위를 확인했다.
 3. `Get-Content`와 `rg`로 시나리오 시그니처와 위험, 이슈 결정, Viewer V1·V2와 Channel C2, 저장소 계층 규칙을 대조했다.
 4. `rg`와 `Get-Content`로 Redis 호출 순서, 미디어 HTTP 타임아웃, 방송 SQL 갱신 경계를 확인했다. 테스트는 재실행하지 않았다.
+
+### 결함 처리
+
+| 결함 | 수정 전 | 수정 후 |
+| --- | --- | --- |
+| 🔴 1. 통계 읽기가 회차를 섞음 | 현재 7명, 최고 3명 | 현재 3명, 최고 3명. 응답이 처음 읽은 판의 값으로 일치한다. |
+| 🔴 2. 중복 시작 시 참여자 유실 | 1명이 메시지 전송에 성공한 뒤 0명으로 줄었다. | 같은 방송 ID인 시작 처리는 참여자 1명을 보존한다. |
+| 🔴 3. 늦은 종료가 새 채팅을 삭제 | 후속 방송 참여자가 1명에서 0명으로 줄고 채팅이 닫혔다. | 후속 방송 참여자 1명과 채팅 상태가 유지된다. |
+| 🔴 4. 선택 경로 API가 시청자 판을 막음 | 새 시청자 3명이 있어도 기존 판 2명이 그대로였다. | 응답이 없는 동안에도 새 판 3명을 공개하고 해상도를 유지한다. |
+
+방송 ID를 기존 라이브 키 값으로 사용한다. 메시지 발송 Lua 스크립트는 기존과 같이 키가 존재할 때만 채팅을 허용한다. 별도 키를 만들지 않는다.
+
+선택 경로 API는 JDK HTTP 클라이언트의 연결·응답 상한을 500ms로 적용한다. 시청자 판 공개에 250ms를 남길 수 없으면 선택 조회 없이 공개를 시도한다. 3초 집계 주기와 2초 소유권 검사는 유지한다.

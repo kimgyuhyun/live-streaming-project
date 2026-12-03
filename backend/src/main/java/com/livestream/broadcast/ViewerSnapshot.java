@@ -84,6 +84,16 @@ class ViewerSnapshot implements ViewerCountReader {
             return 1
             """, Long.class);
 
+    private static final RedisScript<List> READ_STATS = RedisScript.of("""
+            local stats = redis.call('HMGET', KEYS[2], 'width', 'height', 'bitrateKbps', 'peak', 'sum', 'samples')
+            local snapshot = redis.call('GET', KEYS[1])
+            stats[7] = false
+            if snapshot then
+                stats[7] = redis.call('HGET', 'viewers:' .. snapshot .. ':count', ARGV[1])
+            end
+            return stats
+            """, List.class);
+
     private final StringRedisTemplate redis;
 
     ViewerSnapshot(StringRedisTemplate redis) {
@@ -158,13 +168,14 @@ class ViewerSnapshot implements ViewerCountReader {
     }
 
     Stats readStats(LiveBroadcast broadcast) {
-        Map<String, String> fields = redis.<String, String>opsForHash().entries(statsKey(broadcast.id()));
-        String samples = fields.get("samples");
-        Long viewers = currentViewerCount(broadcast.id());
-        return new Stats(integer(fields.get("width")), integer(fields.get("height")),
-                longValue(fields.get("bitrateKbps")), viewers == null && samples != null ? Long.valueOf(0) : viewers,
-                longValue(fields.get("peak")), samples == null ? null
-                : Math.round(Long.parseLong(fields.get("sum")) / (double) Long.parseLong(samples)));
+        List<?> values = redis.execute(READ_STATS, List.of(CURRENT_KEY, statsKey(broadcast.id())),
+                String.valueOf(broadcast.id()));
+        String samples = (String) values.get(5);
+        Long viewers = longValue((String) values.get(6));
+        return new Stats(integer((String) values.get(0)), integer((String) values.get(1)),
+                longValue((String) values.get(2)), viewers == null && samples != null ? Long.valueOf(0) : viewers,
+                longValue((String) values.get(3)), samples == null ? null
+                : Math.round(Long.parseLong((String) values.get(4)) / (double) Long.parseLong(samples)));
     }
 
     private static Integer integer(String value) {
