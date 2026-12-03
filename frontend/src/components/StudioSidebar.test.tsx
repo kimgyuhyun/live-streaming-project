@@ -32,6 +32,18 @@ describe('StudioSidebar', () => {
     expect(links.indexOf('방송하기')).toBe(links.indexOf('설정') - 1)
   })
 
+  it('should show the 알림 link below 설정 when 방송 관리 is opened', () => {
+    renderSidebar('/studio')
+
+    fireEvent.click(screen.getByRole('button', { name: '방송 관리' }))
+
+    const links = screen.getAllByRole('link').map((link) => link.textContent)
+    expect([screen.getByRole('link', { name: '알림' }).getAttribute('href'), links.indexOf('알림') - links.indexOf('설정')]).toEqual([
+      '/studio/broadcast/alerts',
+      1,
+    ])
+  })
+
   it('should show the 라이브 분석 and 동영상 분석 links when 분석 is opened', () => {
     renderSidebar('/studio')
 

@@ -1,0 +1,11 @@
+import { useEffect } from 'react'
+
+// 오버레이 페이지가 떠 있는 동안 <html data-overlay>를 붙여 바탕을 투명하게 한다(styles/global.css)
+export function useTransparentPage() {
+  useEffect(() => {
+    document.documentElement.dataset.overlay = ''
+    return () => {
+      delete document.documentElement.dataset.overlay
+    }
+  }, [])
+}
