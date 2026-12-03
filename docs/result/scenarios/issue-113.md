@@ -104,3 +104,20 @@ id는 목록의 원소인지로 판정한다. 숫자 크기에 따른 임곗값�
 ## Compose 업그레이드 수동 확인
 
 검증 예정.
+
+## Red 기록
+
+백엔드 11개 중 새 동작 9개 실패. 공개 목록은 200 대신 401, 저장은 200 대신 404, 방송 목록은 명시적 JSON null 대신 필드가 누락됐다. 프론트 새 동작 5개는 선택지, 저장된 이름 또는 표시할 이름을 찾지 못해 실패했다.
+
+### 기존 구현으로 통과
+
+- `should answer 401 when the caller is not logged in` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:45`, `:63`
+- `should answer 403 when the caller is a regular member` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:47`, `:63`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음

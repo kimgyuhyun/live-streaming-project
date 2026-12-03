@@ -1,11 +1,14 @@
 package com.livestream.channel;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.broadcast.BroadcastService;
@@ -14,6 +17,7 @@ import com.livestream.member.MemberService;
 import com.livestream.member.Role;
 import com.livestream.member.SignUpRequest;
 import java.util.EnumSet;
+import java.util.List;
 import jakarta.servlet.http.Cookie;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
@@ -132,6 +136,157 @@ class ChannelIntegrationTest {
 
     private ResultActions channelPage(long channelId) throws Exception {
         return mockMvc.perform(get("/api/channels/{channelId}", channelId));
+    }
+
+    @Nested
+    @DisplayName("GET /api/categories")
+    class Categories {
+
+        @Test
+        @DisplayName("should return all 52 seeded categories in display order without login")
+        void returnsSeededCategories() throws Exception {
+            String content = mockMvc.perform(get("/api/categories"))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            JsonNode categories = objectMapper.readTree(content);
+            assertThat(categories.isArray()).isTrue();
+            assertThat(categories).allSatisfy(category -> {
+                assertThat(category.size()).isEqualTo(2);
+                assertThat(category.path("id").isIntegralNumber()).isTrue();
+            });
+            assertThat(categories).extracting(category -> category.path("id").longValue()).doesNotHaveDuplicates();
+            assertThat(categories).extracting(category -> category.path("name").asText()).containsExactlyElementsOf(
+                    List.of("리그 오브 레전드", "배틀그라운드", "발로란트", "FC 온라인", "리니지 클래식", "오버워치",
+                            "서든어택", "전략적 팀 전투", "메이플스토리", "로블록스", "카운터 스트라이크 2", "도타 2",
+                            "러스트", "팀 포트리스 2", "레인보우 식스 시즈", "콜 오브 듀티", "사이버펑크 2077",
+                            "레드 데드 리뎀션 2", "GTA 5", "슬레이 더 스파이어 2", "에이펙스 레전드", "마블 라이벌즈",
+                            "데드 바이 데이라이트", "워 썬더", "지오메트리 대시", "워프레임", "VRChat", "아크 레이더스",
+                            "마인크래프트", "로스트아크", "던전앤파이터", "스타크래프트", "이터널 리턴", "철권 8",
+                            "스트리트 파이터 6", "원신", "엘든 링", "몬스터 헌터 와일즈", "패스 오브 엑자일 2",
+                            "하스스톤", "포트나이트", "레전드 오브 룬테라", "저스트 채팅", "음악", "먹방", "그림",
+                            "ASMR", "운동", "여행", "공부", "스포츠 시청", "기타"));
+        }
+    }
+
+    @Nested
+    @DisplayName("PUT /api/studio/category")
+    class UpdateCategory {
+
+        private Cookie streamer() throws Exception {
+            String email = newEmail();
+            streamerChannel(email);
+            return loggedIn(email);
+        }
+
+        private ResultActions setCategory(Cookie session, String json) throws Exception {
+            var request = put("/api/studio/category")
+                    .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json);
+            return mockMvc.perform(session == null ? request : request.cookie(session));
+        }
+
+        private ResultActions myChannel(Cookie session) throws Exception {
+            return mockMvc.perform(get("/api/studio/channel").cookie(session))
+                    .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("should save the selected category and return it on the next studio channel read")
+        void savesOnOwnChannel() throws Exception {
+            Cookie session = streamer();
+
+            setCategory(session, "{\"categoryId\":1}")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.category.id").value(1))
+                    .andExpect(jsonPath("$.category.name").value("리그 오브 레전드"));
+            myChannel(session)
+                    .andExpect(jsonPath("$.category.id").value(1))
+                    .andExpect(jsonPath("$.category.name").value("리그 오브 레전드"));
+        }
+
+        @Test
+        @DisplayName("should clear the saved category when categoryId is explicitly null")
+        void clearsOnNull() throws Exception {
+            Cookie session = streamer();
+            setCategory(session, "{\"categoryId\":1}").andExpect(status().isOk());
+
+            setCategory(session, "{\"categoryId\":null}").andExpect(status().isOk());
+            myChannel(session).andExpect(jsonPath("$.category").value(nullValue()));
+        }
+
+        @Test
+        @DisplayName("should reject an unknown category ID and preserve the previous category")
+        void rejectsUnknownId() throws Exception {
+            Cookie session = streamer();
+            setCategory(session, "{\"categoryId\":1}").andExpect(status().isOk());
+
+            setCategory(session, "{\"categoryId\":9999}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("CATEGORY_NOT_FOUND"));
+            myChannel(session).andExpect(jsonPath("$.category.id").value(1));
+        }
+
+        @Test
+        @DisplayName("should reject a missing categoryId without clearing the previous category")
+        void rejectsMissingId() throws Exception {
+            Cookie session = streamer();
+            setCategory(session, "{\"categoryId\":1}").andExpect(status().isOk());
+
+            setCategory(session, "{}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            myChannel(session).andExpect(jsonPath("$.category.id").value(1));
+        }
+
+        @Test
+        @DisplayName("should answer 401 when the caller is not logged in")
+        void rejectsGuest() throws Exception {
+            setCategory(null, "{\"categoryId\":1}")
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        }
+
+        @Test
+        @DisplayName("should answer 403 when the caller is a regular member")
+        void rejectsMember() throws Exception {
+            String email = newEmail();
+            signUp(email);
+
+            setCategory(loggedIn(email), "{\"categoryId\":1}")
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+
+        @Test
+        @DisplayName("should update only the signed-in streamer's channel")
+        void leavesOtherChannelUnchanged() throws Exception {
+            Cookie a = streamer();
+            Cookie b = streamer();
+            setCategory(b, "{\"categoryId\":2}").andExpect(status().isOk());
+
+            setCategory(a, "{\"categoryId\":1}").andExpect(status().isOk());
+
+            myChannel(a).andExpect(jsonPath("$.category.id").value(1));
+            myChannel(b).andExpect(jsonPath("$.category.id").value(2));
+        }
+
+        @Test
+        @DisplayName("should return the category object for a categorized channel and null for an uncategorized channel")
+        void readsPublicChannelCategory() throws Exception {
+            String email = newEmail();
+            long categorized = streamerChannel(email);
+            long uncategorized = streamerChannel(newEmail());
+            setCategory(loggedIn(email), "{\"categoryId\":1}").andExpect(status().isOk());
+
+            channelPage(categorized)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.category.id").value(1))
+                    .andExpect(jsonPath("$.category.name").value("리그 오브 레전드"));
+            channelPage(uncategorized)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.category").value(nullValue()));
+        }
     }
 
     // 운영자 계정은 앱 시작 때 환경변수로 만든다(#5). 여기서는 회원을 만들어 역할만 바꾼다

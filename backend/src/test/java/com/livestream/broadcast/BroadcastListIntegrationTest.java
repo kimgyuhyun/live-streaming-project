@@ -201,6 +201,51 @@ class BroadcastListIntegrationTest {
     @DisplayName("GET /api/broadcasts")
     class GetBroadcasts {
 
+        private void assertCategory(JsonNode items, int index, LiveBroadcast broadcast, String expected)
+                throws Exception {
+            JsonNode item = items.get(index);
+            assertThat(item.path("broadcastId").longValue()).isEqualTo(broadcast.id());
+            assertThat(item.get("category")).isEqualTo(objectMapper.readTree(expected));
+        }
+
+        private void categorize(LiveBroadcast broadcast) {
+            jdbcTemplate.update("UPDATE channel SET category_id = 1 WHERE id = ?", broadcast.channelId());
+        }
+
+        @Test
+        @DisplayName("should return both broadcasts and their categories when a viewer snapshot is live")
+        void listsCategoriesFromSnapshot() throws Exception {
+            LiveBroadcast uncategorized = goLive(BASE);
+            LiveBroadcast categorized = goLive(BASE.plusMinutes(1));
+            long snapshot = writeSnapshot(List.of(uncategorized, categorized), 1, 2);
+            String query = "?snapshot=" + snapshot;
+            assertCategory(list(query).get("items"), 1, uncategorized, "null");
+            categorize(categorized);
+
+            JsonNode body = list(query);
+
+            assertThat(body.path("snapshot").longValue()).isEqualTo(snapshot);
+            assertThat(idsOf(body)).containsExactly(categorized.id(), uncategorized.id());
+            assertCategory(body.get("items"), 0, categorized, "{\"id\":1,\"name\":\"리그 오브 레전드\"}");
+            assertCategory(body.get("items"), 1, uncategorized, "null");
+        }
+
+        @Test
+        @DisplayName("should return both broadcasts and their categories in start order when no snapshot is live")
+        void listsCategoriesByStart() throws Exception {
+            LiveBroadcast uncategorized = goLive(BASE);
+            LiveBroadcast categorized = goLive(BASE.plusMinutes(1));
+            assertCategory(list("").get("items"), 0, uncategorized, "null");
+            categorize(categorized);
+
+            JsonNode body = list("");
+
+            assertThat(body.path("snapshot").isNull()).isTrue();
+            assertThat(idsOf(body)).containsExactly(uncategorized.id(), categorized.id());
+            assertCategory(body.get("items"), 0, uncategorized, "null");
+            assertCategory(body.get("items"), 1, categorized, "{\"id\":1,\"name\":\"리그 오브 레전드\"}");
+        }
+
         @Test
         @DisplayName("should list 9, X, Y when the viewers are 9, 5, 5 and X started before Y")
         void listsByViewersThenStart() throws Exception {
