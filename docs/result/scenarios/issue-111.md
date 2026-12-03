@@ -41,8 +41,12 @@
 
 ### 검증 후 추가 (자동 메우기)
 
-- [ ] [경계] `StudioBroadcastPage` — should clear the previous metrics when stats returns null while the channel still reports live
-- [ ] [정상] `GET /api/studio/broadcast/stats` — should return two distinct chat participants after four accepted messages and zero on the next broadcast
+- [x] [경계] `StudioBroadcastPage` — should clear the previous metrics when stats returns null while the channel still reports live
+- [x] [정상] `GET /api/studio/broadcast/stats` — should return two distinct chat participants after four accepted messages and zero on the next broadcast
+
+바로 통과
+- `should clear the previous metrics when stats returns null while the channel still reports live`
+- `should return two distinct chat participants after four accepted messages and zero on the next broadcast`
 
 ## 기존 구현으로 이미 동작하는 시나리오
 

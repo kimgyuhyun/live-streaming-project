@@ -17,6 +17,7 @@ import com.livestream.channel.StreamerApplicationReviewService;
 import com.livestream.channel.StreamerApplicationService;
 import com.livestream.channel.StudioTerms;
 import com.livestream.channel.StudioTermsService;
+import com.livestream.chat.ChatService;
 import com.livestream.member.LoginMember;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
@@ -54,6 +55,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -109,6 +112,12 @@ class ViewerCountIntegrationTest {
     private volatile List<List<SessionFixture>> sessionPages = List.of(List.of());
     @Autowired
     private StudioTermsService studioTerms;
+
+    @Autowired
+    private ChatService chatService;
+
+    @Autowired
+    private SessionRepository<? extends Session> sessionRepository;
 
     private volatile String pathsResponse = "{\"items\":[]}";
     private volatile boolean pathRequestFails;
@@ -279,13 +288,23 @@ class ViewerCountIntegrationTest {
     }
 
     private ResultActions stats(long channelId, long requestedChannel) throws Exception {
-        long memberId = jdbcTemplate.queryForObject("SELECT member_id FROM channel WHERE id = ?", Long.class, channelId);
+        long memberId = ownerId(channelId);
         studioTerms.agree(memberId, List.of(StudioTerms.values()));
         LoginMember principal = new LoginMember(memberId, Role.STREAMER);
         var token = UsernamePasswordAuthenticationToken.authenticated(
                 principal, null, List.of(new SimpleGrantedAuthority("ROLE_STREAMER")));
         return mockMvc.perform(get("/api/studio/broadcast/stats").param("channelId", String.valueOf(requestedChannel))
                 .with(authentication(token)));
+    }
+
+    private long ownerId(long channelId) {
+        return jdbcTemplate.queryForObject("SELECT member_id FROM channel WHERE id = ?", Long.class, channelId);
+    }
+
+    private static <S extends Session> String createSession(SessionRepository<S> repository) {
+        S session = repository.createSession();
+        repository.save(session);
+        return session.getId();
     }
 
     private void startedAt(long broadcastId, String startedAt) {
@@ -296,6 +315,30 @@ class ViewerCountIntegrationTest {
     @Nested
     @DisplayName("GET /api/studio/broadcast/stats")
     class StudioStats {
+
+        @Test
+        @DisplayName("should return two distinct chat participants after four accepted messages and zero on the next broadcast")
+        void reportsParticipantsForEachBroadcast() throws Exception {
+            long channelId = newChannel();
+            long streamerId = ownerId(channelId);
+            long viewerId = ownerId(newChannel());
+            String streamerSession = createSession(sessionRepository);
+            goLive(channelId);
+            for (int i = 0; i < 3; i++) {
+                assertThat(String.valueOf(chatService.send(channelId, streamerId, streamerSession, "방송 채팅 " + i, true)))
+                        .isEqualTo("SENT");
+            }
+            String viewerSession = createSession(sessionRepository);
+            assertThat(String.valueOf(chatService.send(channelId, viewerId, viewerSession, "시청자 채팅", false)))
+                    .isEqualTo("SENT");
+
+            stats(channelId, channelId).andExpect(status().isOk()).andExpect(jsonPath("$.chatParticipants").value(2));
+
+            broadcastService.onUnavailable("live/" + channelId);
+            goLive(channelId);
+
+            stats(channelId, channelId).andExpect(status().isOk()).andExpect(jsonPath("$.chatParticipants").value(0));
+        }
 
         @Test
         @DisplayName("should return the start time of my active broadcast")

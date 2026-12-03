@@ -249,6 +249,29 @@ describe('StudioBroadcastPage', () => {
     }
   })
 
+  it('should clear the previous metrics when stats returns null while the channel still reports live', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    statsMock.mockResolvedValueOnce({
+      startedAt: '2026-12-04T05:00:00Z', width: 1280, height: 720, bitrateKbps: 2000,
+      viewers: 3, peakViewers: 4, averageViewers: 2, chatParticipants: 1,
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('switch', { name: '정보 보기' }))
+    const labels = ['방송 시간', '해상도', '비트레이트', '동시 시청자', '최고 동시 시청자', '평균 동시 시청자', '채팅 참여자']
+    const cell = (label: string) => screen.getByText(label, { exact: true }).nextElementSibling?.textContent
+    await screen.findByText('1280×720')
+    for (const label of labels) expect(cell(label)).not.toBe('-')
+
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    await waitFor(() => {
+      for (const label of labels) expect(cell(label)).toBe('-')
+    })
+    expect(statsMock).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('재생 /hls/live/7/index.m3u8')).toBeTruthy()
+  })
+
   it('should replace the previous total with a dash when the summary becomes null', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
