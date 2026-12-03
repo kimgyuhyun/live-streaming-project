@@ -48,6 +48,13 @@
 - `should clear the previous metrics when stats returns null while the channel still reports live`
 - `should return two distinct chat participants after four accepted messages and zero on the next broadcast`
 
+### 리뷰 후 추가
+
+- [ ] [예외] `readStats` — should return current and peak viewers from the same published round when a latch publishes a higher count after the first Redis read
+- [ ] [예외] `onAvailable` — should retain any accepted chat participant when a latch pauses the first start before Redis initialization and a duplicate start arrives
+- [ ] [예외] `onUnavailable` — should preserve the next broadcast chat state and participants when a latch delays the previous broadcast cleanup until after a new message is accepted
+- [ ] [예외] `aggregate` — should publish fresh viewer counts before the lease expires when the path endpoint stalls beyond the lease and HLS sessions return immediately
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 없음
@@ -125,3 +132,100 @@ AC 12개 중 ✅ 9 / ⚠️ 3 / ❌ 0.
 3. `rg -n`으로 새 테스트 이름을 찾고 `git diff 62ca659...20b51f4`로 백엔드 및 프론트 운영 코드 변경을 읽었다.
 4. `Get-Content`로 `ViewerCountIntegrationTest.java`, `BroadcastIntegrationTest.java`, `ChatWebSocketIntegrationTest.java`, `StudioBroadcastPage.test.tsx`의 시나리오 본문을 읽었다. `rg`로 실행 경로와 단언을 대조했다.
 5. `Get-Content`와 `rg`로 경로 API 실패 응답, Redis 초기화, DTO 조립과 화면의 폴링·표시 코드 위치를 다시 확인했다. 이 검증에서 테스트를 재실행하지 않았으며 변이 검사를 수행하지 않았다.
+
+---
+
+## AC 검증 (재검증 2026-12-04)
+
+> `harness:ac-verifier` 출력 원문. `7ab1cd8`의 보완 테스트를 확인했다.
+
+| AC | 판정 | 확인한 근거 |
+| --- | --- | --- |
+| 1. 진행 중인 내 방송의 시작 시각 | ✅ | `ViewerCountIntegrationTest.java:344`가 DB에 기록한 시각을 응답에서 확인한다. |
+| 2. 오프라인 JSON null과 지표 칸의 대시 | ✅ | `ViewerCountIntegrationTest.java:354`가 JSON `null`을 확인한다. `StudioBroadcastPage.test.tsx:252`의 채널은 계속 `live: true`이고 재생 표시도 유지된다. 첫 응답으로 채운 일곱 지표가 두 번째 stats 응답 `null`만으로 `-`가 된다. `StudioBroadcastPage.tsx:56`에서 stats가 비고 `:154`부터 각 칸이 대시를 표시한다. |
+| 3. 트랙의 해상도 1280×720 | ✅ | `ViewerCountIntegrationTest.java:381`이 경로 응답을 집계한 두 해상도 필드를 확인한다. |
+| 4. 3초에 750,000바이트 증가 시 2,000 kbps | ✅ | `ViewerCountIntegrationTest.java:393`이 두 표본을 지정하고 API의 계산값을 확인한다. |
+| 5. 첫 바이트 표본의 비트레이트 null | ✅ | `ViewerCountIntegrationTest.java:406`이 첫 표본의 크기와 비트레이트 `null`을 확인한다. |
+| 6. 경로 호출 실패 시 시청자 수 갱신과 미디어 값 유지 | ✅ | `ViewerCountIntegrationTest.java:442`가 경로 목록만 HTTP 500으로 실패하는 회차의 시청자 수와 직전 미디어 값을 확인한다. |
+| 7. 3·7·5 회차의 동시·최고·평균과 0명 회차 | ✅ | `ViewerCountIntegrationTest.java:418`과 `:431`이 5·7·5와 0명 회차를 포함한 평균 반올림을 확인한다. |
+| 8. 잠금 손실 회차 제외 | ✅ | `ViewerCountIntegrationTest.java:459`가 새 소유자 뒤 기존 회차의 공개를 거절하고 누적값과 API 응답을 확인한다. |
+| 9. A 3건과 B 1건이면 채팅 참여자 2 | ✅ | `ViewerCountIntegrationTest.java:321`의 서로 다른 회원이 네 번 보낸 메시지마다 `SENT`를 확인하고 `:335`에서 본인 stats API 응답의 `chatParticipants=2`를 단언한다. 실제 집합은 `ChatService.java:42`에서 갱신되고 `StudioBroadcastStatsService.java:28`에서 집계값을 반환한다. |
+| 10. 새 방송의 채팅 참여자는 0부터 시작 | ✅ | 같은 테스트의 `:337`부터 방송 종료와 다음 방송 시작을 실제 서비스로 처리한 뒤 `:340`에서 `chatParticipants=0`을 단언한다. `BroadcastIntegrationTest.java:132`와 `:147`은 새 시작·중복 시작·종료의 Redis 상태를 각각 확인한다. |
+| 11. 로그인한 스트리머 자신의 방송만 조회 | ✅ | `ViewerCountIntegrationTest.java:364`가 다른 채널을 지정한 요청에서도 인증된 본인 방송의 시각만 확인한다. |
+| 12. 정보 보기의 5초 갱신, 1초 방송 시간, FPS 대시 | ✅ | `StudioBroadcastPage.test.tsx:189`가 정보 보기, 1초 시각 갱신, 4,999ms와 5,000ms의 폴링 경계, 변경된 지표와 FPS 대시를 확인한다. |
+
+### 요약
+
+AC 12개 중 ✅ 12 / ⚠️ 0 / ❌ 0. 보완하지 않은 AC의 구현 근거는 앞 검증과 동일하다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음. 보완 테스트는 화면의 셀과 MockMvc API 응답을 단언한다.
+
+### 실행한 명령 목록
+
+1. `git show 7ab1cd8`과 `Get-Content`로 보완 테스트 2개, 시나리오 기록과 이전 판정을 확인했다.
+2. `gh issue view 111 --json body`와 `Get-Content .claude/harness.json`으로 공식 AC 12개와 검증 대상 문서를 확인했다.
+3. `rg -n`과 `Get-Content`로 두 보완 테스트의 설정·호출·단언과 화면 렌더링, 실제 채팅 저장·초기화·API 조립 경로를 읽었다. 이번 재검증에서는 테스트를 다시 실행하지 않았다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-04). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 🔴 1 — 통계 조회가 서로 다른 집계 회차의 값을 반환한다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:160`
+- 상황: 최고 3명의 통계 해시를 읽은 뒤, 동시 시청자가 7명인 판이 공개되고 나서 현재 시청자 수를 읽으면 한 응답에 현재 7명과 최고 3명이 함께 표시된다.
+- 근거: 공개 Lua는 통계와 판을 함께 갱신하지만 `readStats`는 해시를 읽은 뒤 별도 Redis 호출로 현재 판과 시청자 수를 읽는다.
+- 제안 시나리오
+
+- [ ] [예외] `readStats` — should return current and peak viewers from the same published round when a latch publishes a higher count after the first Redis read
+
+### 🔴 2 — 중복 시작 알림이 먼저 채팅을 열면 참여자가 유실된다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:76`, `backend/src/main/java/com/livestream/chat/ChatService.java:42`
+- 상황: 요청 A가 방송 행을 삽입하고 Redis 초기화 전에 멈춘다. 중복 시작 B가 방송 행을 발견하고 채팅을 연다. 회원의 메시지가 성공해 참여자 집합에 들어간 뒤 A가 재개되면 해당 집합을 지워 이번 방송에서 이미 발송한 회원이 빠진다.
+- 근거: 중복 경로와 삽입 성공 경로 모두 Redis 스크립트로 채팅을 연다. 삽입 성공 경로만 집합을 지우므로 위 순서에서 삭제는 정상 메시지 처리 뒤에 일어난다.
+- 제안 시나리오
+
+- [ ] [예외] `onAvailable` — should retain any accepted chat participant when a latch pauses the first start before Redis initialization and a duplicate start arrives
+
+### 🔴 3 — 늦은 종료 정리가 후속 방송의 참여자를 삭제한다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:90`
+- 상황: 앞 방송 종료가 Oracle 갱신을 끝내고 Redis 삭제 전에 멈춘다. 이어 시작한 다음 방송에서 채팅을 한 뒤 종료 요청이 재개되면 새 방송의 참여자 수가 0으로 뒤집히고 채팅도 닫힌다.
+- 근거: 종료 경로는 Oracle 갱신 후 방송 세대를 확인하지 않고 채널 ID로 두 Redis 키를 삭제한다. 채팅 플래그 삭제의 기존 경로에 참여자 집합 삭제가 추가돼 새 지표도 영향을 받는다.
+- 제안 시나리오
+
+- [ ] [예외] `onUnavailable` — should preserve the next broadcast chat state and participants when a latch delays the previous broadcast cleanup until after a new message is accepted
+
+### 🔴 4 — 경로 목록만 타임아웃되면 동시 시청자 판도 계속 정체된다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/ViewerCounter.java:67`, `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:33`, `backend/src/main/resources/application.yml:30`
+- 상황: HLS 세션 목록과 DB 조회는 제때 끝나고 경로 목록만 응답하지 않는 회차에는 시청자 수 판도 갱신되지 않는다. 경로 목록만 계속 지연되면 매 회차가 같은 방식으로 실패한다.
+- 근거: 경로 목록은 임대 시간을 이미 진행 중인 상태에서 같은 2초 read timeout을 쓰는 동기 요청이다. 예외를 받아 빈 미디어 샘플로 바뀐 후에는 소유권 토큰이 만료돼 `write`가 공개를 거부한다. 만료된 소유자의 공개를 허용하면 V1과 충돌하므로 선택적 경로 요청이 공개 전에 소비하는 시간을 제한해야 한다.
+- 제안 시나리오
+
+- [ ] [예외] `aggregate` — should publish fresh viewer counts before the lease expires when the path endpoint stalls beyond the lease and HLS sessions return immediately
+
+### 🟡 1 — 빈 미디어 샘플 처리가 두 서명에 걸쳐 있다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/ViewerCounter.java:67`, `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:108`
+- 근거: 빈 샘플 분기에서 호출하는 오버로드가 동일한 빈 맵을 다시 기본 서명에 넘긴다. 새 집계 호출부는 맵을 한 번 전달하고 기존 서명이 필요한 호출자는 그대로 둘 수 있다.
+
+**요약** — 🔴 4 / 🟡 1 / ⚪ 0
+
+**판단하지 않은 것** — 기존 MediaMTX 경로 페이지 제한과 인프라 정책은 변경 범위 밖이다. 비밀값과 의존성 점검은 보안 단계의 범위다.
+
+**실행한 명령 목록**
+
+1. `Get-Content`와 `git diff --stat 62ca659...7ab1cd8`로 리뷰 지시와 변경 파일을 확인했다.
+2. `git diff 62ca659...7ab1cd8 -- backend/src/main ...` 및 프론트 diff를 읽고 `.claude/harness.json`의 운영 파일 범위를 확인했다.
+3. `Get-Content`와 `rg`로 시나리오 시그니처와 위험, 이슈 결정, Viewer V1·V2와 Channel C2, 저장소 계층 규칙을 대조했다.
+4. `rg`와 `Get-Content`로 Redis 호출 순서, 미디어 HTTP 타임아웃, 방송 SQL 갱신 경계를 확인했다. 테스트는 재실행하지 않았다.
