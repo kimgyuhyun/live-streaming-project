@@ -1,12 +1,20 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchAlertSettings, type DonationAlertSettings } from '../api/donationAlertSettings.ts'
 import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
 import OverlayDonationsPage, { DONATION_ALERT_MS } from './OverlayDonationsPage.tsx'
 
 vi.mock('../components/useChat.ts', () => ({ useChat: vi.fn() }))
+vi.mock('../api/donationAlertSettings.ts', () => ({ fetchAlertSettings: vi.fn() }))
 
 const useChatMock = vi.mocked(useChat)
+const fetchSettings = vi.mocked(fetchAlertSettings)
+const soundOn: DonationAlertSettings = {
+  soundEnabled: true, soundVolume: 40, ttsEnabled: true, ttsVolume: 70, ttsRate: 'NORMAL',
+}
+const startTone = vi.fn()
+const gain = { value: 0 }
 let messages: (ChatMessage | ChatDonationMessage)[] = []
 
 function donation(nickname: string, amount: number, text?: string): ChatDonationMessage {
@@ -31,6 +39,17 @@ function receive(rerender: (ui: ReturnType<typeof page>) => void, ...next: (Chat
 
 beforeEach(() => {
   messages = []
+  fetchSettings.mockReset().mockResolvedValue(soundOn)
+  startTone.mockReset()
+  gain.value = 0
+  vi.stubGlobal('AudioContext', class {
+    currentTime = 0
+    destination = {}
+    state = 'running'
+    createGain = () => ({ gain, connect: vi.fn() })
+    createOscillator = () => ({ frequency: { value: 0 }, start: startTone, stop: vi.fn(), connect: vi.fn() })
+    close = async () => {}
+  })
   useChatMock.mockReset()
   useChatMock.mockImplementation(() => ({ messages, send: vi.fn(), loginRequired: false, reconnecting: false }))
   vi.useFakeTimers()
@@ -38,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -84,6 +104,65 @@ describe('OverlayDonationsPage', () => {
       vi.advanceTimersByTime(DONATION_ALERT_MS)
     })
 
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('should play one alert tone at gain 0.4 when sound is enabled at 40 percent', async () => {
+    const { rerender } = render(page())
+    receive(rerender, donation('별이', 1000))
+    await act(async () => {})
+
+    expect(startTone).toHaveBeenCalledTimes(1)
+    expect(gain.value).toBe(0.4)
+  })
+
+  it('should stay silent when sound is disabled for an alert', async () => {
+    fetchSettings.mockResolvedValueOnce({ ...soundOn, soundEnabled: false })
+    const { rerender } = render(page())
+    receive(rerender, donation('별이', 1000))
+    await act(async () => {})
+
+    expect(fetchSettings).toHaveBeenCalledExactlyOnceWith(7)
+    expect(screen.getByRole('status').textContent).toBe('별이님이 1,000P 후원')
+    expect(startTone).not.toHaveBeenCalled()
+  })
+
+  it('should look up settings for each alert and stay silent after sound is turned off', async () => {
+    fetchSettings.mockResolvedValueOnce(soundOn).mockResolvedValueOnce({ ...soundOn, soundEnabled: false })
+    const { rerender } = render(page())
+    receive(rerender, donation('별이', 1000), donation('달이', 500))
+    await act(async () => {})
+
+    expect(fetchSettings).toHaveBeenCalledExactlyOnceWith(7)
+    expect(startTone).toHaveBeenCalledTimes(1)
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+
+    expect(fetchSettings.mock.calls).toEqual([[7], [7]])
+    expect(screen.getByRole('status').textContent).toBe('달이님이 500P 후원')
+    expect(startTone).toHaveBeenCalledTimes(1)
+  })
+
+  it('should play the default alert tone at gain 0.7 when settings lookup fails', async () => {
+    fetchSettings.mockRejectedValueOnce(new Error('no network'))
+    const { rerender } = render(page())
+    receive(rerender, donation('별이', 1000))
+    await act(async () => {})
+
+    expect(startTone).toHaveBeenCalledTimes(1)
+    expect(gain.value).toBe(0.7)
+  })
+
+  it('should display each alert for exactly five seconds in arrival order', () => {
+    const { rerender } = render(page())
+    receive(rerender, donation('별이', 1000), donation('달이', 500))
+    act(() => { vi.advanceTimersByTime(4999) })
+    expect(screen.getByRole('status').textContent).toBe('별이님이 1,000P 후원')
+
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(screen.getByRole('status').textContent).toBe('달이님이 500P 후원')
+
+    act(() => { vi.advanceTimersByTime(5000) })
     expect(screen.queryByRole('status')).toBeNull()
   })
 })

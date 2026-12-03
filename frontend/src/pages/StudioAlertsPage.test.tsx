@@ -2,12 +2,23 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel } from '../api/channels.ts'
+import { ApiError } from '../api/client.ts'
+import { fetchAlertSettings, saveAlertSettings, type DonationAlertSettings } from '../api/donationAlertSettings.ts'
 import { TTS_RATES } from './overlay.ts'
 import StudioAlertsPage from './StudioAlertsPage.tsx'
 
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn() }))
+vi.mock('../api/donationAlertSettings.ts', () => ({
+  fetchAlertSettings: vi.fn(),
+  saveAlertSettings: vi.fn(),
+}))
 
 const fetchMyChannelMock = vi.mocked(fetchMyChannel)
+const fetchSettings = vi.mocked(fetchAlertSettings)
+const saveSettings = vi.mocked(saveAlertSettings)
+const defaults: DonationAlertSettings = {
+  soundEnabled: true, soundVolume: 70, ttsEnabled: true, ttsVolume: 70, ttsRate: 'NORMAL',
+}
 
 function renderPage() {
   render(
@@ -22,6 +33,8 @@ function section(name: string): HTMLElement {
 }
 
 beforeEach(() => {
+  fetchSettings.mockReset().mockResolvedValue(defaults)
+  saveSettings.mockReset().mockImplementation(async (settings) => settings)
   fetchMyChannelMock.mockReset()
   fetchMyChannelMock.mockResolvedValue({
     id: 7,
@@ -43,10 +56,10 @@ afterEach(() => {
 describe('StudioAlertsPage', () => {
   it('should show the 채팅창, 후원 알림, 후원 알림 설정 sections from top to bottom', async () => {
     renderPage()
-    await screen.findByRole('region', { name: '채팅창' })
+    await screen.findByRole('region', { name: '후원 알림 설정' })
 
     const titles = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-    expect(titles).toEqual(['채팅창', '후원 알림', '후원 알림 설정'])
+    expect(titles).toEqual(['채팅창', '후원 알림', '후원 알림 설정', 'TTS 재생 페이지'])
   })
 
   it('should hide the 채팅창 URL until the show button is clicked', async () => {
@@ -108,7 +121,7 @@ describe('StudioAlertsPage', () => {
 
   it('should read a sample donation with the chosen TTS volume and speed on 미리듣기', async () => {
     const speak = vi.fn()
-    vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn() })
+    vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn(), getVoices: () => [] })
     vi.stubGlobal('SpeechSynthesisUtterance', function (this: { text: string }, text: string) {
       this.text = text
     })
@@ -124,9 +137,12 @@ describe('StudioAlertsPage', () => {
   })
 
   it('should disable the TTS volume, speed and 미리듣기 when TTS is off', async () => {
+    vi.stubGlobal('speechSynthesis', {})
+    vi.stubGlobal('SpeechSynthesisUtterance', function () {})
     renderPage()
     const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
 
+    expect((settings.getByRole('button', { name: '미리듣기' }) as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(settings.getByRole('switch', { name: 'TTS' }))
 
     expect([
@@ -134,5 +150,88 @@ describe('StudioAlertsPage', () => {
       (settings.getByRole('radio', { name: '보통' }) as HTMLInputElement).disabled,
       (settings.getByRole('button', { name: '미리듣기' }) as HTMLButtonElement).disabled,
     ]).toEqual([true, true, true])
+  })
+
+  it('should show all five saved settings when the alerts page opens', async () => {
+    fetchSettings.mockResolvedValue({ ...defaults, soundEnabled: false, soundVolume: 23, ttsEnabled: false, ttsVolume: 48, ttsRate: 'FASTER' })
+    renderPage()
+    const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
+
+    expect(fetchSettings).toHaveBeenCalledWith(7)
+    expect([
+      (settings.getByRole('switch', { name: '알림 소리' }) as HTMLInputElement).checked,
+      (settings.getByRole('slider', { name: '알림 소리 볼륨' }) as HTMLInputElement).value,
+      (settings.getByRole('switch', { name: 'TTS' }) as HTMLInputElement).checked,
+      (settings.getByRole('slider', { name: 'TTS 볼륨' }) as HTMLInputElement).value,
+      (settings.getByRole('radio', { name: '매우빠름' }) as HTMLInputElement).checked,
+    ]).toEqual([false, '23', false, '48', true])
+  })
+
+  it('should save the edited settings and show the success message', async () => {
+    renderPage()
+    const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
+    fireEvent.change(settings.getByRole('slider', { name: '알림 소리 볼륨' }), { target: { value: '20' } })
+    fireEvent.click(settings.getByRole('switch', { name: '알림 소리' }))
+    fireEvent.change(settings.getByRole('slider', { name: 'TTS 볼륨' }), { target: { value: '95' } })
+    fireEvent.click(settings.getByRole('radio', { name: '빠름' }))
+    fireEvent.click(settings.getByRole('switch', { name: 'TTS' }))
+
+    fireEvent.click(settings.getByRole('button', { name: '저장', exact: true }))
+
+    expect(await settings.findByText('저장했습니다')).toBeTruthy()
+    expect(saveSettings).toHaveBeenCalledExactlyOnceWith({
+      soundEnabled: false, soundVolume: 20, ttsEnabled: false, ttsVolume: 95, ttsRate: 'FAST',
+    })
+  })
+
+  it('should show the server error when saving settings fails', async () => {
+    saveSettings.mockRejectedValue(new ApiError(500, { message: '저장에 실패했습니다' }))
+    renderPage()
+    const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
+    fireEvent.click(settings.getByRole('switch', { name: '알림 소리' }))
+
+    fireEvent.click(settings.getByRole('button', { name: '저장', exact: true }))
+
+    expect((await settings.findByRole('alert')).textContent).toBe('저장에 실패했습니다')
+    expect(settings.queryByText('저장했습니다')).toBeNull()
+  })
+
+  it('should preview the sample with the Google Korean voice and selected volume and rate', async () => {
+    const speak = vi.fn()
+    const google = { name: 'Google 한국의', lang: 'ko-KR' }
+    const heami = { name: 'Microsoft Heami', lang: 'ko-KR' }
+    vi.stubGlobal('speechSynthesis', { speak, cancel: vi.fn(), getVoices: () => [heami, google] })
+    vi.stubGlobal('SpeechSynthesisUtterance', function (this: { text: string }, text: string) {
+      this.text = text
+    })
+    renderPage()
+    const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
+    fireEvent.change(settings.getByRole('slider', { name: 'TTS 볼륨' }), { target: { value: '60' } })
+    fireEvent.click(settings.getByRole('radio', { name: '매우빠름' }))
+
+    fireEvent.click(settings.getByRole('button', { name: '미리듣기' }))
+
+    expect(speak).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ voice: google, volume: 0.6, rate: 1.6 }))
+  })
+
+  it('should disable preview when browser speech is unavailable', async () => {
+    vi.stubGlobal('speechSynthesis', undefined)
+    renderPage()
+    const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
+
+    expect((settings.getByRole('switch', { name: 'TTS' }) as HTMLInputElement).checked).toBe(true)
+    expect((settings.getByRole('button', { name: '미리듣기' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('should show the TTS page link and Chrome and OBS instructions', async () => {
+    renderPage()
+    const playback = within(await screen.findByRole('region', { name: 'TTS 재생 페이지' }))
+    const link = playback.getByRole('link', { name: 'TTS 재생 페이지 열기' })
+
+    expect(link.getAttribute('href')).toBe(`${window.location.origin}/overlay/7/tts`)
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(playback.getByText(/Chrome.*시작/)).toBeTruthy()
+    expect(playback.getByText(/탭을 닫지/)).toBeTruthy()
+    expect(playback.getByText(/OBS.*데스크톱 오디오/)).toBeTruthy()
   })
 })

@@ -39,6 +39,7 @@
 ### 정상
 
 - [ ] [정상] `get` — should return default settings for an existing channel without a settings row
+- [ ] [정상] `get` — should use the default values when the settings mapper has no saved row
 - [ ] [정상] `put` — should return the submitted settings and expose them through a public lookup
 - [ ] [정상] `save` — should replace existing settings while keeping one row for the channel
 - [ ] [정상] `save` — should leave the other channel settings intact when the owner saves
@@ -88,12 +89,14 @@
 | 시나리오 | 구현 위치 | 들어온 이슈 |
 | --- | --- | --- |
 | [경계] `OverlayDonationsPage` — should display each alert for exactly five seconds in arrival order | `frontend/src/pages/OverlayDonationsPage.tsx:7`, `:34` | 후원 알림 오버레이 |
+| [예외] `put` — should return 401 when an anonymous viewer saves settings | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:40`, `:65` | 스튜디오 인가 |
+| [예외] `put` — should return 403 when a member without studio access saves settings | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:42`, `:65` | 스튜디오 인가 |
 
 ## AC 대조
 
 | AC | 확인 방법 | 커버하는 시나리오 · 근거 |
 | --- | --- | --- |
-| 1. 설정 행 없는 채널 비로그인 GET 기본값 200 | 테스트 | should return default settings for an existing channel without a settings row |
+| 1. 설정 행 없는 채널 비로그인 GET 기본값 200 | 테스트 | should return default settings for an existing channel without a settings row<br>should use the default values when the settings mapper has no saved row |
 | 2. 없는 채널 GET 404 CHANNEL_NOT_FOUND | 테스트 | should return CHANNEL_NOT_FOUND when the channel does not exist |
 | 3. 스트리머 저장 200 및 비로그인 GET에서 같은 값 조회 | 테스트 | should return the submitted settings and expose them through a public lookup<br>should leave the other channel settings intact when the owner saves |
 | 4. 재저장 뒤 한 행 및 최신 값 | 테스트 | should replace existing settings while keeping one row for the channel |
@@ -118,7 +121,7 @@
 | 23. OBS 알림 소리·Chrome Google 한국의·OBS 믹서 | 수동 확인 | 수동 확인 절에 절차와 보류 상태를 기록한다. |
 | 24. 재저장 후 다음 후원에 설정 반영, 기존 OBS 주소 사용 | 수동 확인 | 수동 확인 절에 절차와 보류 상태를 기록한다. |
 
-**커버리지** — AC 24개 / 자동 시나리오 38개 / 미커버 0개 / 수동 확인 2개.
+**커버리지** — AC 24개 / 자동 시나리오 39개 / 미커버 0개 / 수동 확인 2개.
 
 ## 놓치기 쉬운 위험
 
@@ -133,3 +136,26 @@
 - OBS Web Audio 사전 확인 — 클릭 없는 브라우저 소스의 재생 결과는 보류했다. [이슈 기록](https://github.com/kimgyuhyun/live-streaming-project/issues/108#issuecomment-7372629575)
 - AC 23 — 로컬 스택의 OBS 브라우저 소스에 후원 오버레이를 넣는다. Chrome에서 TTS 재생 페이지를 열고 시작을 누른 뒤 탭을 뒤로 보낸다. 후원 시 OBS 알림 소리, Chrome의 Google 한국의 음성, OBS 오디오 믹서 신호를 확인한다. **미검증.**
 - AC 24 — 알림 볼륨·켜기 및 TTS 볼륨·속도·켜기를 바꿔 저장하고, 같은 OBS 주소에서 다음 후원의 설정이 바뀌는지 확인한다. **미검증.**
+
+## Red 기록
+
+| 러너 | 종료 코드 | 실행 | 실패 | 통과 |
+| --- | --- | --- | --- | --- |
+| Gradle `DonationAlertSettingsControllerTest`, `DonationAlertSettingsMapperTest`, `DonationAlertSettingsServiceTest` | 1 | 15 | 13 | 2 |
+| Vitest `StudioAlertsPage.test.tsx`, `OverlayDonationsPage.test.tsx`, `OverlayTtsPage.test.tsx`, `overlay.test.ts` | 1 | 37 | 24 | 13 |
+
+백엔드는 미구현 스텁과 공개 GET의 401 응답에서 실패했다. 프론트의 새 시나리오 24개 중 23개는 미구현 스텁, 누락된 설정 및 재생 동작, 누락된 UI에서 실패했다. 기존 스튜디오 제목 순서 테스트는 TTS 재생 페이지가 추가되는 명세에 맞춰 기대값을 갱신했으며 Red에서는 새 섹션이 아직 없어 실패했다.
+
+### 기존 구현으로 통과
+
+- should return 401 when an anonymous viewer saves settings
+- should return 403 when a member without studio access saves settings
+- should display each alert for exactly five seconds in arrival order
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음.
+
+### Red에서 고친 테스트
+
+없음.
