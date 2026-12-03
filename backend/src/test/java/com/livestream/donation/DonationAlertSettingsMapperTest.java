@@ -2,6 +2,7 @@ package com.livestream.donation;
 
 import static com.livestream.donation.DonationAlertSettings.TtsRate.FAST;
 import static com.livestream.donation.DonationAlertSettings.TtsRate.FASTER;
+import static com.livestream.donation.DonationAlertSettings.TtsRate.NORMAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -40,6 +41,19 @@ class DonationAlertSettingsMapperTest {
         jdbc.update("INSERT INTO channel (member_id, name) VALUES (?, ?)", memberId, nickname);
         long channelId = jdbc.queryForObject("SELECT id FROM channel WHERE member_id = ?", Long.class, memberId);
         return new Owner(memberId, channelId);
+    }
+
+    @Nested
+    class Get {
+        @Test
+        @DisplayName("should return default settings when an Oracle channel has no alert settings row")
+        void defaultsWithoutSavedSettings() {
+            Owner owner = createChannel();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM donation_alert_setting WHERE channel_id = ?",
+                    Integer.class, owner.channelId())).isZero();
+
+            assertThat(service.get(owner.channelId())).isEqualTo(new DonationAlertSettings(true, 70, true, 70, NORMAL));
+        }
     }
 
     @Nested

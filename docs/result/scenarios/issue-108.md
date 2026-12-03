@@ -86,7 +86,9 @@
 
 ### 검증 후 추가 (자동 메우기)
 
-- [ ] [정상] `get` — should return default settings when an Oracle channel has no alert settings row
+- [x] [정상] `get` — should return default settings when an Oracle channel has no alert settings row
+
+바로 통과 — `should return default settings when an Oracle channel has no alert settings row`. Oracle 매퍼 테스트 파일 4개가 통과했다. 추가 후 자동 시나리오는 40개다.
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
