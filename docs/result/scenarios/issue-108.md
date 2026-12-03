@@ -95,6 +95,8 @@
 - [ ] [예외] `DonationAlertSettings` — should keep the saved values when a background settings fetch starts before save and resolves with the old values after save succeeds
 - [ ] [예외] `OverlayDonationsPage` — should play the default alert tone once when a deferred settings fetch stays pending through the five second alert and then rejects
 
+수정 전 — 대상 테스트 26개 중 24개가 통과했고 검토에서 추가한 두 테스트가 실패했다. 늦은 GET은 32로 저장한 볼륨을 70으로 덮었다. 지연 조회의 알림음은 `[0.7, 0.4]`가 기대됐으나 두 번째 후원의 `[0.4]`만 재생됐다.
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |

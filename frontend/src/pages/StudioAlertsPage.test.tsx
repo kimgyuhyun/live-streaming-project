@@ -1,10 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchAlertSettings, saveAlertSettings, type DonationAlertSettings } from '../api/donationAlertSettings.ts'
-import { TTS_RATES } from './overlay.ts'
 import StudioAlertsPage from './StudioAlertsPage.tsx'
 
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn() }))
@@ -20,9 +19,9 @@ const defaults: DonationAlertSettings = {
   soundEnabled: true, soundVolume: 70, ttsEnabled: true, ttsVolume: 70, ttsRate: 'NORMAL',
 }
 
-function renderPage() {
+function renderPage(client = new QueryClient()) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <StudioAlertsPage />
     </QueryClientProvider>,
   )
@@ -133,7 +132,7 @@ describe('StudioAlertsPage', () => {
     fireEvent.click(settings.getByRole('button', { name: '미리듣기' }))
 
     const utterance = speak.mock.calls[0][0]
-    expect([utterance.volume, utterance.rate, utterance.text.length > 0]).toEqual([0.5, TTS_RATES.fast, true])
+    expect([utterance.volume, utterance.rate, utterance.text.length > 0]).toEqual([0.5, 1.3, true])
   })
 
   it('should disable the TTS volume, speed and 미리듣기 when TTS is off', async () => {
@@ -233,5 +232,35 @@ describe('StudioAlertsPage', () => {
     expect(playback.getByText(/Chrome.*시작/)).toBeTruthy()
     expect(playback.getByText(/탭을 닫지/)).toBeTruthy()
     expect(playback.getByText(/OBS.*데스크톱 오디오/)).toBeTruthy()
+  })
+})
+
+describe('DonationAlertSettings', () => {
+  it('should keep the saved values when a background settings fetch starts before save and resolves with the old values after save succeeds', async () => {
+    const client = new QueryClient()
+    const queryKey = ['donationAlertSettings', 7]
+    let resolveOld!: (settings: DonationAlertSettings) => void
+    const oldResponse = new Promise<DonationAlertSettings>((resolve) => { resolveOld = resolve })
+    fetchSettings.mockResolvedValueOnce(defaults).mockReturnValueOnce(oldResponse)
+    renderPage(client)
+    const settings = within(await screen.findByRole('region', { name: '후원 알림 설정' }))
+    const savedVolume = settings.getByRole<HTMLInputElement>('slider', { name: '알림 소리 볼륨' })
+    expect(savedVolume.value).toBe('70')
+
+    const refresh = client.refetchQueries({ queryKey })
+    expect(fetchSettings.mock.calls).toEqual([[7], [7]])
+    expect(client.isFetching({ queryKey })).toBe(1)
+    fireEvent.change(savedVolume, { target: { value: '32' } })
+    fireEvent.click(settings.getByRole('button', { name: '저장', exact: true }))
+    expect(await settings.findByText('저장했습니다')).toBeTruthy()
+    expect(savedVolume.value).toBe('32')
+
+    await act(async () => {
+      resolveOld(defaults)
+      await refresh
+    })
+
+    expect(client.getQueryData(queryKey)).toEqual({ ...defaults, soundVolume: 32 })
+    expect(savedVolume.value).toBe('32')
   })
 })

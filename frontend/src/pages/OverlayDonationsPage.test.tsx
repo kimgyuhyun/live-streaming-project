@@ -153,6 +153,28 @@ describe('OverlayDonationsPage', () => {
     expect(gain.value).toBe(0.7)
   })
 
+  it('should play the default alert tone once when a deferred settings fetch stays pending through the five second alert and then rejects', async () => {
+    let rejectOld!: (error: Error) => void
+    const oldResponse = new Promise<DonationAlertSettings>((_resolve, reject) => { rejectOld = reject })
+    fetchSettings.mockReturnValueOnce(oldResponse)
+    const playedVolumes: number[] = []
+    startTone.mockImplementation(() => { playedVolumes.push(gain.value) })
+    const { rerender } = render(page())
+    receive(rerender, donation('별이', 1000), donation('달이', 500))
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(4999) })
+    expect(fetchSettings).toHaveBeenCalledExactlyOnceWith(7)
+    expect(screen.getByRole('status').textContent).toBe('별이님이 1,000P 후원')
+    expect(playedVolumes).toEqual([])
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(screen.getByRole('status').textContent).toBe('달이님이 500P 후원')
+    expect(fetchSettings.mock.calls).toEqual([[7], [7]])
+    await act(async () => { rejectOld(new Error('lookup failed after the alert')) })
+
+    expect(playedVolumes).toEqual([0.7, 0.4])
+  })
+
   it('should display each alert for exactly five seconds in arrival order', () => {
     const { rerender } = render(page())
     receive(rerender, donation('별이', 1000), donation('달이', 500))
