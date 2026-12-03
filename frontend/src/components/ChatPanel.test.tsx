@@ -176,6 +176,28 @@ describe('ChatPanel', () => {
     expect(screen.getByRole('dialog', { name: '후원 팝업' })).not.toBeNull()
   })
 
+  it('should open the donation popup outside the chat form so the popup form is not nested', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchFollowStatusMock.mockResolvedValue({ following: false })
+    renderPanel()
+
+    fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
+
+    expect(screen.getByRole('dialog', { name: '후원 팝업' }).closest('form')).toBeNull()
+  })
+
+  it('should send the typed message when a member clicks 채팅', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    renderPanel()
+    const input = await screen.findByRole('textbox', { name: '채팅 입력' })
+    const socket = FakeWebSocket.instances[0]!
+    fireEvent.change(input, { target: { value: '안녕' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '채팅' }))
+
+    expect(socket.sent).toEqual(['{"text":"안녕"}'])
+  })
+
   it('should show a donate button under the login prompt when the visitor is not logged in', async () => {
     fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
     fetchFollowStatusMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
