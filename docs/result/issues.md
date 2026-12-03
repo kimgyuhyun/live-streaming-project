@@ -998,6 +998,7 @@ PRD: docs/result/prd/chat.md (C2)
 | 79 | 방송하기 화면에서 이번 방송의 후원수를 본다 | donation | #73, #13 | 반나절 | 자율 |
 | 80 | 보유·적립 포인트가 원장과 어긋나면 경보가 남는다 | donation | #74 | 반나절 | 승인 |
 | 81 | 후원 동시성·같은 요청·인기 채널 부하를 서버 2개에서 잰다 | donation | #76, #80 | 1일 | 승인 |
+| 108 | 후원 알림 설정(알림 소리·TTS)을 저장하고, 오버레이는 소리를, TTS 재생 페이지는 후원 메시지를 읽는다 | donation | #75 | 1일 | 자율 |
 
 **루프 추천.** 승인 루프(`/harness:tdd-loop`): 잔액·상한(#72·#73), 같은 요청(#74), 원장 정합성(#80), 그리고 측정 조건을 측정 전에 확인받아야 하는 측정(#81). 단계마다 사람이 시나리오·방어 전 수치·리팩토링 대상을 보고 승인한다. 자율 루프(`/harness:tdd-auto-loop`): 돈 규칙을 새로 만들지 않고 이미 정한 경로(채팅 전달, Redis 횟수 세기, 조회)를 잇는 #75~#79.
 
@@ -1008,6 +1009,8 @@ PRD: docs/result/prd/chat.md (C2)
 **측정 도구 정리 이슈 #103.** #81·#97 측정 스크립트가 회차마다 회원 2,000명 로그인·충전, sqlplus 4~5번, 재현 65초 대기를 되풀이한다(#81: 회당 5~6분 중 부하 3.5분). perf-guard가 찾은 위반을 `perf/.perf-guard-allow`에 남겨 두었고, #97 측정이 끝난 뒤 고친다. 승인 루프, 선행 #97.
 
 **후속 이슈 #104.** #97로 적립 행 잠금 대기는 사라졌지만(500/s `enq: TX` 2,748초 → 304초) 500/s p95는 5.3초로 기준을 넘지 못했다. 진단 회차에서 세션 대기의 65%가 커밋 대기(`log file sync`, 후원 1건에 커밋 2번)였다. 커밋 대기를 줄이는 이슈 #104를 열었다. 승인 루프, 선행 #97.
+
+**후원 알림 설정 이슈 #108.** (2026-12-03) 작은 변경으로 붙인 OBS 후원 알림 오버레이와 알림 화면의 설정 칸(화면에만 있음)을 채널별 저장·알림 소리·TTS로 잇는다. 돈 규칙이나 서버 2개에 걸친 규칙이 없고 설정 저장·화면 연결이라 자율 루프, 선행 #75.
 
 ---
 
@@ -1344,3 +1347,96 @@ perf-guard(load-test 스킬의 재발 방지 검사)가 이 위반들을 찾았�
 - [ ] Given 스모크 회차 meta, Then `started`·`load_start`·`load_end`·`ended`와 바뀐 준비 방식이 남는다
 
 절차: C:\dev-standards\skills\load-test\SKILL.md ("회차 비용", "재발 방지") · 파일: perf/donation-*.js, perf/donation-run.sh, perf/donation-sql.sh, perf/compose.donation.yml, perf/.perf-guard-allow
+
+---
+
+## #108 후원 알림 설정(알림 소리·TTS)을 저장하고, 오버레이는 소리를, TTS 재생 페이지는 후원 메시지를 읽는다
+
+스튜디오 > 방송 관리 > 알림의 "후원 알림 설정"(알림 소리·TTS, 지금은 화면에만 있고 저장되지 않는다)을 채널별로 저장하고, 후원이 오면 OBS 오버레이가 알림 소리를, 스트리머가 크롬에 띄워 둔 TTS 재생 페이지가 후원 메시지를 읽게 한다. 1일 — 저장 API, 설정 화면, 오버레이 소리, TTS 재생 페이지가 함께 있어야 "설정을 바꾸면 다음 후원부터 달라진다"를 보여 줄 수 있어 나누지 않는다. **자율 루프.**
+
+**선행**: #75
+
+## 배경
+
+- 알림 화면(`StudioAlertsPage.tsx`)에는 채팅창 URL·후원 알림 URL과 설정 칸(`DonationAlertSettings.tsx`, 상태가 화면에만 있음)이 있다.
+- 후원 알림 오버레이(`OverlayDonationsPage.tsx`, `/overlay/{채널ID}/donations`)는 채팅방의 후원 메시지(#75)를 받아 그림과 문구를 5초씩 차례로 보여 준다. 로그인하지 않은 OBS 브라우저 소스에서 열린다.
+- 로컬 확인(2026-12-03, Windows + OBS): OBS 브라우저 소스는 크롬의 `Google 한국의` 음성을 목록에 갖고 있지만 클릭 없이 읽으면 `not-allowed`로 막힌다. 클릭 없이 나오는 음성은 Windows 기본 음성(Microsoft Heami)뿐이다. 크롬 탭에서는 한 번 클릭한 뒤로 탭을 뒤로 내려도 `Google 한국의`로 계속 읽고, 그 소리는 OBS 데스크톱 오디오에 잡힌다.
+
+## 범위
+
+- 알림 소리 켜기/끄기, 알림 소리 볼륨(0~100%), TTS 켜기/끄기, TTS 볼륨(0~100%), TTS 속도(보통/빠름/매우빠름), 미리듣기
+- 설정 저장·조회 API, 설정 화면 저장
+- 오버레이의 알림 소리
+- TTS 재생 페이지(`/overlay/{채널ID}/tts`)와 알림 화면의 안내 칸
+
+## 범위 밖
+
+- 금액별 애니메이션
+- 영상 후원 알림 설정 탭
+- 외부 TTS API(Google Cloud TTS 등)와 서버에서 만드는 음성 파일
+
+## 결정 (이미 정함, 다시 비교하지 않는다)
+
+1. 설정은 서버(DB)에 채널별로 저장한다. URL 쿼리에 담는 방식은 설정을 바꿀 때마다 OBS에 URL을 다시 붙여 넣어야 해서 버렸다.
+2. 오버레이와 TTS 재생 페이지는 후원 알림을 처리할 때마다 설정을 조회한다(계속 묻는 폴링이나 pub/sub 푸시 없음). 저장하면 다음 후원부터 반영된다.
+3. 설정 조회는 로그인 없이 채널 ID로 할 수 있다(오버레이가 비로그인). 저장은 그 채널 주인만 한다.
+4. TTS는 스트리머가 크롬에 띄워 두는 **TTS 재생 페이지**에서 브라우저 내장 Web Speech API(`speechSynthesis`)로 읽는다. 한국어 음성 중 이름이 `Google`로 시작하는 것을 먼저 고르고, 없으면 첫 한국어 음성, 그것도 없으면 브라우저 기본 음성이다. OBS는 데스크톱 오디오(또는 애플리케이션 오디오 캡처)로 그 소리를 방송에 넣는다. 외부 TTS API는 쓰지 않는다. 알림 소리는 파일 없이 Web Audio로 만들어 OBS 오버레이에서 낸다.
+5. TTS 재생 페이지는 후원 메시지만 받아 "{닉네임}님이 {금액}P 후원" 다음에 메시지를 읽고, 읽기가 끝나야 다음 후원을 읽는다. 오버레이 화면은 지금처럼 5초씩 보여 준다(두 페이지는 서로 맞추지 않는다). 페이지를 열면 "시작"을 한 번 눌러야 읽기 시작한다(크롬이 클릭 전 음성을 막는다). 브라우저가 음성을 지원하지 않으면 안내만 보이고, TTS가 꺼져 있으면 읽지 않는다.
+6. 저장 전에도 기본값이 있다: 알림 소리 켬 70%, TTS 켬 70%, 보통 속도. 설정 행이 없는 채널은 기본값을 돌려준다.
+7. 성능을 재는 이슈가 아니다. AC에 "측정 기록"을 넣지 않는다.
+
+## 먼저 확인할 것 (구현 전, 결과를 이슈에 남긴다)
+
+- OBS 브라우저 소스에서 Web Audio(`AudioContext`)가 클릭 없이 소리를 내는지 본다. 안 나면 이슈를 멈추고 이유를 남긴다.
+
+## 이 이슈에서 정한 것
+
+- 새 마이그레이션 `V15__create_donation_alert_setting.sql`: `donation_alert_setting`(`channel_id` PK·`channel` 외래 키, `sound_enabled NUMBER(1)`, `sound_volume NUMBER(3)`, `tts_enabled NUMBER(1)`, `tts_volume NUMBER(3)`, `tts_rate VARCHAR2(10)`, `updated_at`). `CHECK`: 볼륨 0~100, 켜기 0·1, 속도 `NORMAL`·`FAST`·`FASTER`. 진행 중인 다른 이슈가 같은 번호를 쓰면 나중에 머지하는 쪽이 번호를 올린다
+- `GET /api/channels/{channelId}/alert-settings` → 200 `{soundEnabled, soundVolume, ttsEnabled, ttsVolume, ttsRate}`. 비로그인 허용(`SecurityConfig`에 이 경로만 `permitAll`). 행이 없으면 기본값. 없는 채널은 404 `CHANNEL_NOT_FOUND`
+- `PUT /api/studio/alert-settings` 같은 본문 → 200 저장한 값. 로그인한 스트리머의 자기 채널에만 쓴다(경로에 채널 ID가 없다). `MERGE`로 채널당 한 행. 기존 `/api/studio/**` 규칙 그대로
+- 값 규칙(새 규칙): 볼륨은 0~100 정수, 속도는 `NORMAL`·`FAST`·`FASTER`, 다섯 값 모두 필수. 어기면 400 `INVALID_INPUT`이고 저장하지 않는다
+- 속도 → `rate`: `NORMAL` 1, `FAST` 1.3, `FASTER` 1.6(`overlay.ts`의 `TTS_RATES`)
+- 음성 고르기, 읽을 문장 만들기는 순수 함수로 뽑는다(`pickKoreanVoice(voices)`, `donationSpeech(donation)`)
+- 설정 화면: 열면 서버 값을 읽어 채우고, "저장"을 누르면 PUT. 성공하면 "저장했습니다", 실패하면 오류 문구. 미리듣기는 TTS 재생 페이지와 같은 음성 고르기·볼륨·속도로 읽는다
+- 오버레이: 후원 알림을 띄울 때 설정을 조회해 알림 소리가 켜져 있으면 짧은 소리를 한 번 낸다(볼륨 = 값/100). 조회가 실패하면 기본값을 쓴다
+- TTS 재생 페이지: 채팅방에서 `DONATION`만 받는다. "시작"을 누른 뒤 들어온 후원만 차례로 읽는다. 후원마다 설정을 조회하고(실패하면 기본값), 읽기가 끝나거나 오류가 나면 다음으로 넘어간다. 끝 신호가 30초 안에 오지 않으면 읽기를 멈추고 다음으로 넘어간다(크롬 온라인 음성이 끝 신호를 빠뜨리는 경우에 대기열이 멈추지 않게)
+- 알림 화면에 "TTS 재생 페이지" 칸: 열기 버튼과 안내(크롬에서 열고 시작을 누른다, 방송 중 탭을 닫지 않는다, OBS 데스크톱 오디오로 방송에 들어간다)
+
+## Acceptance Criteria
+
+백엔드
+- [ ] Given 설정 행이 없는 채널 A, When 비로그인으로 A의 설정을 조회하면, Then 200 `{soundEnabled: true, soundVolume: 70, ttsEnabled: true, ttsVolume: 70, ttsRate: "NORMAL"}`이다
+- [ ] Given 없는 채널 ID, When 설정을 조회하면, Then 404 `CHANNEL_NOT_FOUND`다
+- [ ] Given 채널 A의 스트리머 S, When `{false, 30, true, 100, "FASTER"}`를 저장하면, Then 200 같은 값이고 비로그인 조회도 그 값을 돌려준다
+- [ ] Given 설정을 저장한 채널, When 다른 값으로 다시 저장하면, Then 그 채널의 설정 행은 하나이고 새 값이다
+- [ ] Given 비로그인, When 저장하면, Then 401이다. Given 스트리머가 아닌 회원, When 저장하면, Then 403이다
+- [ ] Given 스트리머, When 볼륨 -1·101, 속도 `"SLOW"`, 값 하나가 빠진 본문으로 각각 저장하면, Then 400 `INVALID_INPUT`이고 저장된 값이 그대로다. 볼륨 0·100은 성공한다
+- [ ] Given `CHECK` 제약, When SQL로 볼륨을 101로 고치면, Then DB가 거부한다
+
+프론트
+- [ ] Given 저장된 설정이 있는 스트리머, When 알림 화면을 열면, Then 설정 칸에 서버 값이 보인다
+- [ ] Given 설정 칸에서 값을 바꿈, When 저장을 누르면, Then 바꾼 값으로 PUT이 가고 "저장했습니다"가 보인다. 실패하면 오류 문구가 보인다
+- [ ] Given `Microsoft Heami`와 `Google 한국의`가 있는 음성 목록, When 미리듣기를 누르면, Then `Google 한국의`로, 칸의 볼륨·속도로 읽는다
+- [ ] Given 한국어 Google 음성이 없는 목록, Then 첫 한국어 음성을 고른다. 한국어 음성이 없으면 음성을 지정하지 않는다
+- [ ] Given 알림 소리 켬 40%, When 오버레이에 후원이 오면, Then 소리를 한 번 내고 크기는 0.4다. 알림 소리 꺼짐이면 소리를 내지 않는다
+- [ ] Given 첫 후원 뒤 설정이 꺼짐으로 바뀜, When 두 번째 후원이 오면, Then 두 번째에는 소리를 내지 않는다(후원마다 조회한다)
+- [ ] Given 설정 조회가 실패함, When 오버레이에 후원이 오면, Then 기본값(켬 70%)으로 소리를 낸다
+- [ ] Given 오버레이, Then 후원 알림은 지금처럼 하나씩 5초 보인다
+- [ ] Given TTS 재생 페이지에서 시작을 누르기 전, When 후원이 오면, Then 읽지 않는다
+- [ ] Given 시작을 누른 TTS 재생 페이지, When 닉네임 "철수", 1,000P, 메시지 "응원해요" 후원이 오면, Then "철수님이 1,000P 후원. 응원해요"를 설정의 볼륨·속도로 읽는다. 메시지가 없으면 "철수님이 1,000P 후원"만 읽는다
+- [ ] Given 시작을 누른 TTS 재생 페이지, When 후원 두 건이 연달아 오면, Then 첫 읽기가 끝나기 전에는 두 번째를 읽지 않고, 끝나면 읽는다
+- [ ] Given 첫 읽기가 오류로 끝나거나 30초 안에 끝 신호가 없음, Then 두 번째를 읽는다
+- [ ] Given TTS 꺼짐, When 후원이 오면, Then 읽지 않는다. Given 일반 채팅 메시지, Then 읽지 않는다
+- [ ] Given `speechSynthesis`가 없는 브라우저, When TTS 재생 페이지를 열면, Then "이 브라우저는 음성 읽기를 지원하지 않습니다" 안내가 보이고 시작 버튼이 없다. 미리듣기 버튼은 눌리지 않는다
+- [ ] Given 알림 화면, Then "TTS 재생 페이지" 칸에 열기 버튼과 안내가 보인다
+
+수동 확인(결과를 기록한다)
+- [ ] Given 로컬 도커, OBS에 후원 알림 오버레이, 크롬에 시작을 누른 TTS 재생 페이지(탭을 뒤로 둠), When 후원하면, Then OBS에서 알림 소리가 나고, 크롬이 `Google 한국의`로 읽고, OBS 오디오 믹서에서 그 소리가 잡힌다
+- [ ] Given 설정을 바꿔 저장함, When 다음 후원을 하면, Then 바뀐 볼륨·속도·켜기가 적용된다(OBS URL을 다시 넣지 않는다)
+
+## 테스트 방식
+
+- 백엔드: 값 규칙·기본값은 서비스 단위 테스트(JUnit + AssertJ). `MERGE`·행 없음 기본값·`CHECK`는 `@MybatisTest` + Testcontainers Oracle. 401·403·400은 `@WebMvcTest`
+- 프론트: jsdom에는 `speechSynthesis`·`SpeechSynthesisUtterance`·`AudioContext`가 없으니 `vi.stubGlobal`로 가짜를 넣는다. 가짜 `speak`는 받은 문장·음성·볼륨·속도를 기록하고, 테스트가 `onend`·`onerror`를 직접 부른다. 30초 넘김은 `vi.useFakeTimers`로 넘긴다. 채팅은 `useChat`을, 설정 API는 `vi.mock('../api/{파일}.ts')`로 바꾼다. 음성 고르기·문장 만들기는 순수 함수 테스트
+
+PRD: docs/result/prd/donation.md (작은 결정 "후원 알림 설정", 2026-12-03)
