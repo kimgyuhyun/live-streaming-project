@@ -44,15 +44,20 @@ class ViewerCounter {
             log.warn("시청자 수 집계 실패 cause={} elapsedMs={}", e.getClass().getSimpleName(), elapsedMs(startedAt));
             return;
         }
-        Map<Long, Long> sessionsByChannel = countByChannel(sessions);
+        Map<Long, Long> sessionsByChannel = countByChannel(sessions, Map.of());
         List<LiveBroadcast> live = broadcastMapper.findLiveBroadcasts();
         Map<Long, Long> countsByBroadcast = new HashMap<>();
         for (LiveBroadcast broadcast : live) {
             countsByBroadcast.put(broadcast.id(), sessionsByChannel.getOrDefault(broadcast.channelId(), 0L));
         }
-        viewerSnapshot.write(live, countsByBroadcast);
+        viewerSnapshot.write(live, countsByBroadcast, Map.of());
         log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
                 elapsedMs(startedAt));
+    }
+
+    private Map<Long, Long> countByChannel(List<MediaMtxClient.HlsSession> sessions,
+                                           Map<String, Long> previousBytes) {
+        throw new UnsupportedOperationException("not implemented");
     }
 
     // 채널ID → 센 세션 수. 같은 채널에서 같은 IP의 세션은 maxSessionsPerIp개까지만 센다(#40)

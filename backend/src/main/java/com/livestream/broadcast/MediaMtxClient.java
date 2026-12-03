@@ -74,6 +74,13 @@ class MediaMtxClient implements PublisherDisconnector {
     record HlsSessions(int pageCount, List<HlsSession> items) {
     }
 
-    record HlsSession(String path, String remoteAddr) {
+    record HlsSession(String id, String path, String remoteAddr, long outboundBytes) {
+        public String id() {
+            throw new UnsupportedOperationException("not implemented");
+        }
+
+        public long outboundBytes() {
+            throw new UnsupportedOperationException("not implemented");
+        }
     }
 }

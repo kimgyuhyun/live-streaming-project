@@ -153,3 +153,24 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 | 두 서버가 동시에 집계를 시작함 | 이미 막힘 | [경계] `ViewerCountIntegration` — should not read the session list again when a second counter runs before the lock expires. `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:40`의 기존 잠금과 `backend/src/main/java/com/livestream/broadcast/ViewerCounter.java:36`의 조기 반환을 검증한다. 4초가 지난 뒤에도 완료되지 않은 회차의 잠금 방식 변경은 이번 이슈 범위 밖이다. |
 | 이번 세션이 없거나 이전 해시가 만료된 뒤에도 지난 값을 사용함 | 시나리오 | [경계] `ViewerCountIntegration` — should remove session history when the MediaMTX session list is empty<br>[경계] `ViewerCountIntegration` — should renew the two-minute session history expiry when replacing the previous history<br>[경계] `ViewerCountIntegration` — should count all first-seen sessions even at zero bytes when session history is missing |
 | 브라우저가 재생을 멈췄지만 요청이 계속 발생함 | 시나리오 | [정상] `HlsPlayer` — should stop loading when the video is paused 및 실제 방송 수동 확인 |
+
+## Red 기록
+
+- 시나리오 16개를 테스트로 옮겼다. MediaMTX 1개, ViewerCounter 6개, 플레이어 2개는 하나씩 실행했다. Redis·Oracle 통합 신규 7개는 컨테이너 기동 시간을 고려해 파일 단위로 실행했다.
+- Java 신규 14개가 `UnsupportedOperationException: not implemented`에 닿아 실패했다. 플레이어 신규 2개는 호출이 각각 1회 필요했으나 0회여서 실패했다.
+- 전체 백엔드에서 834개를 실행해 42개 실패(신규 14개, 집계 stub을 경유한 기존 28개)했다. 전체 프런트엔드는 275개를 실행해 신규 2개가 실패하고 273개가 통과했다. 두 러너 종료 코드는 각각 1이었다.
+- 변경 전 전체 및 단독 실행에서 실패했던 `NginxChannelCacheTest.java:220`은 이 실행에서 통과했다.
+- `check-scenarios.mjs 107 main` 결과는 시나리오 16개, 신규 테스트 16개, 불일치 0개다.
+- stub은 `MediaMtxClient.HlsSession`의 새 필드 접근자, `ViewerCounter`의 새 집계 경로와 `ViewerSnapshot.readSessionBytes`에 둔다. `ViewerSnapshot.write`에 승인된 새 인자를 추가했고 기존 판 쓰기 로직을 사용한다. 기존 테스트의 호출부와 세션 fixture를 새 시그니처에 맞췄다.
+
+### 기존 구현으로 통과
+
+선언한 6개 중 이 단계에서 통과한 항목은 없다.
+
+### 선언했지만 실패
+
+선언한 6개 모두 설정한 판을 만들거나 집계 결과를 읽기 전에 `ViewerCounter`의 새 집계 stub에 닿았다. 이 단계에서는 일반 Red 실패로 계산했다.
+
+### Red에서 고친 테스트
+
+없음.

@@ -2,6 +2,7 @@ package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -10,6 +11,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import com.livestream.broadcast.MediaMtxClient.HlsSession;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,9 +70,13 @@ class MediaMtxClientTest {
     }
 
     private static String session(String path, String remoteAddr) {
-        return "{\"id\":\"s\",\"created\":\"2026-11-27T22:05:39Z\",\"remoteAddr\":\"" + remoteAddr + "\","
+        return session("s", path, remoteAddr, 413L);
+    }
+
+    private static String session(String id, String path, String remoteAddr, long outboundBytes) {
+        return "{\"id\":\"" + id + "\",\"created\":\"2026-11-27T22:05:39Z\",\"remoteAddr\":\"" + remoteAddr + "\","
                 + "\"path\":\"" + path + "\",\"query\":\"\",\"user\":\"\",\"expiresAt\":null,"
-                + "\"userAgent\":\"curl/8.14.1\",\"isCDN\":false,\"outboundBytes\":413}";
+                + "\"userAgent\":\"curl/8.14.1\",\"isCDN\":false,\"outboundBytes\":" + outboundBytes + "}";
     }
 
     @Nested
@@ -87,8 +93,8 @@ class MediaMtxClientTest {
                             session("live/8", "172.18.0.9:41002")), MediaType.APPLICATION_JSON));
 
             assertThat(client.findHlsSessions()).containsExactly(
-                    new MediaMtxClient.HlsSession("live/7", "172.18.0.9:41000"),
-                    new MediaMtxClient.HlsSession("live/8", "172.18.0.9:41002"));
+                    new HlsSession("s", "live/7", "172.18.0.9:41000", 413L),
+                    new HlsSession("s", "live/8", "172.18.0.9:41002", 413L));
         }
 
         @Test
@@ -103,6 +109,20 @@ class MediaMtxClientTest {
 
             assertThat(client.findHlsSessions()).extracting(MediaMtxClient.HlsSession::remoteAddr)
                     .containsExactly("a:1", "a:2", "a:3");
+        }
+
+        @Test
+        @DisplayName("should read session id and long outbound bytes from every session page")
+        void readsSessionIdsAndLongByteTotals() {
+            server.expect(requestTo(startsWith(SESSIONS))).andExpect(queryParam("page", "0"))
+                    .andRespond(withSuccess(sessionPage(2, session("s1", "live/7", "a:1", 4_294_967_296L)),
+                            MediaType.APPLICATION_JSON));
+            server.expect(requestTo(startsWith(SESSIONS))).andExpect(queryParam("page", "1"))
+                    .andRespond(withSuccess(sessionPage(2, session("s2", "live/8", "a:2", 0L)),
+                            MediaType.APPLICATION_JSON));
+
+            assertThat(client.findHlsSessions()).extracting(HlsSession::id, HlsSession::outboundBytes)
+                    .containsExactly(tuple("s1", 4_294_967_296L), tuple("s2", 0L));
         }
 
         @Test

@@ -40,10 +40,14 @@ class ViewerSnapshot implements ViewerCountReader {
         return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, "1", LOCK_TTL));
     }
 
+    Map<String, Long> readSessionBytes() {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     // 새 판에 방송ID → 수(count)와 순위(rank)를 쓰고, 둘 다 쓴 다음 viewers:current를 새 판 번호로 바꾼다.
     // 진행 중 방송은 0명이어도 순위에 넣는다(counts에 없으면 0).
     // 진행 중 방송이 없으면 Redis는 빈 해시·집합을 만들지 않는다. 그래도 current는 새 판으로 바꿔 이전 판이 남아 보이지 않게 한다
-    void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId) {
+    void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId, Map<String, Long> sessionBytes) {
         long snapshot = redis.opsForValue().increment(SEQ_KEY);
         if (!live.isEmpty()) {
             Map<String, String> fields = new HashMap<>();

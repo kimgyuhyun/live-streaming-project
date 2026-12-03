@@ -12,7 +12,13 @@ vi.mock('../components/DonationModal.tsx', () => ({ default: () => <div role="di
 // jsdom에는 MediaSource가 없어 진짜 hls.js는 돌지 않는다. 받은 호출만 기록하는 가짜로 바꾼다
 const hls = vi.hoisted(() => ({
   supported: true,
-  instances: [] as Array<{ loadSource: (src: string) => void; attachMedia: (video: HTMLVideoElement) => void; destroy: () => void }>,
+  instances: [] as Array<{
+    loadSource: (src: string) => void
+    attachMedia: (video: HTMLVideoElement) => void
+    destroy: () => void
+    startLoad: () => void
+    stopLoad: () => void
+  }>,
 }))
 
 vi.mock('hls.js', () => ({
@@ -21,6 +27,8 @@ vi.mock('hls.js', () => ({
     loadSource = vi.fn()
     attachMedia = vi.fn()
     destroy = vi.fn()
+    startLoad = vi.fn()
+    stopLoad = vi.fn()
     constructor() {
       hls.instances.push(this)
     }
@@ -50,6 +58,25 @@ describe('HlsPlayer', () => {
     const { container } = render(<HlsPlayer src={SRC} />)
 
     expect(container.querySelector('video')?.getAttribute('src')).toBe(SRC)
+  })
+
+  it('should stop loading when the video is paused', () => {
+    const { container } = render(<HlsPlayer src={SRC} />)
+    const video = container.querySelector('video')!
+
+    fireEvent.pause(video)
+
+    expect(hls.instances[0].stopLoad).toHaveBeenCalledOnce()
+  })
+
+  it('should restart loading when the video resumes after a pause', () => {
+    const { container } = render(<HlsPlayer src={SRC} />)
+    const video = container.querySelector('video')!
+    fireEvent.pause(video)
+
+    fireEvent.play(video)
+
+    expect(hls.instances[0].startLoad).toHaveBeenCalledOnce()
   })
 
   it('should destroy the hls.js instance when the player is removed', () => {
