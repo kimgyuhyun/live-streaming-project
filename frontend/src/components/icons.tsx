@@ -3,12 +3,12 @@ import type { ReactNode } from 'react'
 // 선 아이콘. 색은 글자색(currentColor)을 따른다. 크기는 쓰는 쪽에서 className으로 정한다
 type IconProps = { className?: string }
 
-function Svg({ className, children }: IconProps & { children: ReactNode }) {
+function Svg({ className, fill = 'none', children }: IconProps & { fill?: string; children: ReactNode }) {
   return (
     <svg
       className={className}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={fill}
       stroke="currentColor"
       strokeWidth={2}
       strokeLinecap="round"
@@ -102,9 +102,10 @@ export function GridIcon(props: IconProps) {
   )
 }
 
-export function HeartIcon(props: IconProps) {
+// filled면 속을 글자색으로 채운다(팔로잉)
+export function HeartIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
   return (
-    <Svg {...props}>
+    <Svg {...props} fill={filled ? 'currentColor' : 'none'}>
       <path d="M12 20s-7-4.35-7-10a4 4 0 0 1 7-2.65A4 4 0 0 1 19 10c0 5.65-7 10-7 10z" />
     </Svg>
   )

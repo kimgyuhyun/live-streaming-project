@@ -1,19 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ChannelResponse } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchFollowStatus, follow, unfollow } from '../api/follows.ts'
-import { HeartIcon } from '../components/icons.tsx'
+import ConfirmModal from '../components/ConfirmModal.tsx'
+import { BellIcon, HeartIcon } from '../components/icons.tsx'
 import styles from './ChannelPage.module.css'
 
 interface FollowButtonProps {
   channelId: number
+  // 팔로우 취소 안내에 보이는 채널 이름
+  channelName: string
 }
 
 // 채널 페이지의 팔로우 버튼. 팔로우 여부는 채널 조회와 따로 묻는다(채널 조회는 nginx가 1초 캐시한다)
 // 401이면 비로그인으로 보고 누르면 로그인 화면으로, 내 채널(400 CANNOT_FOLLOW_OWN_CHANNEL)이면 그리지 않는다
-function FollowButton({ channelId }: FollowButtonProps) {
+// 팔로잉을 누르면 바로 끊지 않고 팔로우 취소 안내로 한 번 더 묻는다. 팔로잉이면 옆에 알림 종을 둔다
+function FollowButton({ channelId, channelName }: FollowButtonProps) {
   const queryClient = useQueryClient()
+  const [confirmingUnfollow, setConfirmingUnfollow] = useState(false)
   const navigate = useNavigate()
   const status = useQuery({
     queryKey: ['follow', channelId],
@@ -40,19 +46,46 @@ function FollowButton({ channelId }: FollowButtonProps) {
   const following = status.data?.following ?? false
   const onClick = () => {
     if (loggedOut) navigate('/login')
-    else toggle.mutate(!following)
+    else if (following) setConfirmingUnfollow(true)
+    else toggle.mutate(true)
   }
 
   return (
-    <button
-      className={`${styles.button} ${following ? '' : styles.primary}`}
-      type="button"
-      onClick={onClick}
-      disabled={toggle.isPending}
-    >
-      <HeartIcon className={styles.buttonIcon} />
-      {following ? '팔로잉' : '팔로우'}
-    </button>
+    <>
+      <button
+        className={`${styles.button} ${following ? styles.following : styles.primary}`}
+        type="button"
+        onClick={onClick}
+        disabled={toggle.isPending}
+      >
+        <HeartIcon className={styles.buttonIcon} filled={following} />
+        {following ? '팔로잉' : '팔로우'}
+      </button>
+      {/* 모양만 있다: 방송 시작 알림은 알림 검토 이슈(#60)에서 정한다 */}
+      {following && (
+        <button className={`${styles.button} ${styles.round}`} type="button" aria-label="알림 설정">
+          <BellIcon className={styles.buttonIcon} />
+        </button>
+      )}
+      {confirmingUnfollow && (
+        <ConfirmModal
+          title="팔로우 취소 안내"
+          confirmLabel="팔로우 취소"
+          cancelLabel="닫기"
+          onClose={() => setConfirmingUnfollow(false)}
+          onConfirm={() => {
+            setConfirmingUnfollow(false)
+            toggle.mutate(false)
+          }}
+        >
+          <p>
+            {channelName}
+            <br />
+            팔로우를 취소하시겠습니까?
+          </p>
+        </ConfirmModal>
+      )}
+    </>
   )
 }
 
