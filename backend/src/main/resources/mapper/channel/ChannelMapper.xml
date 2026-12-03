@@ -58,10 +58,6 @@
         UPDATE channel SET demo = 1 WHERE id = #{id}
     </update>
 
-    <select id="findDemoChannelIds" resultType="long">
-        SELECT id FROM channel WHERE demo = 1
-    </select>
-
     <!-- 팔로워 수(#37). 읽고 더해 쓰지 않고 DB가 지금 값에 더한다. 같은 채널을 동시에 고치면 행 잠금으로 줄을 선다 -->
     <update id="increaseFollowerCount">
         UPDATE channel SET follower_count = follower_count + 1 WHERE id = #{id}

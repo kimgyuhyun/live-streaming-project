@@ -8,7 +8,7 @@ export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
   nickname?: string
   text?: string
-  badge: 'STREAMER' | 'BOT' | null
+  badge: 'STREAMER' | null
   sentAt?: number
   code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE' | 'RATE_LIMITED'
   message?: string
@@ -68,7 +68,7 @@ export function useChat(channelId: number): {
               type: 'CHAT',
               nickname: received.nickname,
               text: received.text,
-              badge: received.badge === 'STREAMER' || received.badge === 'BOT' ? received.badge : null,
+              badge: received.badge === 'STREAMER' ? received.badge : null,
               sentAt: received.sentAt,
             }
           } else if (received.type === 'DONATION') {
