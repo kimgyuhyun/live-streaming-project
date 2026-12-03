@@ -84,6 +84,10 @@
 - [x] [예외] `OverlayTtsPage` — should show the unsupported notice and hide start when speech is unavailable
 - [x] [예외] `StudioAlertsPage` — should disable preview when browser speech is unavailable
 
+### 검증 후 추가 (자동 메우기)
+
+- [ ] [정상] `get` — should return default settings when an Oracle channel has no alert settings row
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
