@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.donation.DonationAlertSettingsMapper">
+
+    <select id="findByChannelId" resultType="com.livestream.donation.DonationAlertSettings">
+        SELECT sound_enabled, sound_volume, tts_enabled, tts_volume, tts_rate
+        FROM donation_alert_setting
+        WHERE channel_id = #{channelId}
+    </select>
+
+    <!-- 같은 채널의 첫 저장 두 건이 모두 INSERT로 들어가는 것을 막는다 -->
+    <select id="findOwnedChannelForUpdate" resultType="long">
+        SELECT id FROM channel WHERE member_id = #{memberId} FOR UPDATE
+    </select>
+
+    <insert id="merge">
+        <bind name="soundEnabled" value="settings.soundEnabled ? 1 : 0"/>
+        <bind name="ttsEnabled" value="settings.ttsEnabled ? 1 : 0"/>
+        MERGE INTO donation_alert_setting target
+        USING (
+            SELECT #{channelId} AS channel_id,
+                   #{soundEnabled} AS sound_enabled,
+                   #{settings.soundVolume} AS sound_volume,
+                   #{ttsEnabled} AS tts_enabled,
+                   #{settings.ttsVolume} AS tts_volume,
+                   #{settings.ttsRate} AS tts_rate
+            FROM dual
+        ) source
+        ON (target.channel_id = source.channel_id)
+        WHEN MATCHED THEN UPDATE SET
+            target.sound_enabled = source.sound_enabled,
+            target.sound_volume = source.sound_volume,
+            target.tts_enabled = source.tts_enabled,
+            target.tts_volume = source.tts_volume,
+            target.tts_rate = source.tts_rate,
+            target.updated_at = SYSTIMESTAMP
+        WHEN NOT MATCHED THEN INSERT (channel_id, sound_enabled, sound_volume, tts_enabled, tts_volume, tts_rate)
+            VALUES (source.channel_id, source.sound_enabled, source.sound_volume, source.tts_enabled, source.tts_volume, source.tts_rate)
+    </insert>
+</mapper>

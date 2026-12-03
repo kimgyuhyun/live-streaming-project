@@ -56,7 +56,7 @@ class SecurityConfig {
                         // 로그인할 때 ROLE_{역할} 권한을 싣는다(AuthController)
                         .requestMatchers("/api/operator/**").hasRole("OPERATOR")
                         // 채널 페이지는 비로그인 시청자도 본다. 고치기(PUT)는 로그인 + 주인 확인(ChannelService)
-                        .requestMatchers(HttpMethod.GET, "/api/channels/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/channels/*", "/api/channels/*/alert-settings").permitAll()
                         // 메인 화면 방송 목록(#41)도 비로그인으로 본다
                         .requestMatchers(HttpMethod.GET, "/api/broadcasts").permitAll()
                         .requestMatchers("/api/studio/earnings", "/api/studio/donations",
