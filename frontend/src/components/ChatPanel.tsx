@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
@@ -18,6 +18,7 @@ export interface ChatPanelProps {
 }
 
 function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
+  const chatFormId = useId()
   const [message, setMessage] = useState('')
   const chat = useChat(channelId)
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
@@ -90,8 +91,10 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
           )}
         </>
       ) : (
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <div className={styles.inputBox}>
+        // 입력칸만 form으로 감싼다. 후원하기(팝업 안에 자기 form이 있다)가 form 안에 들어가면
+        // form 안의 form이 되어 팝업 제출이 페이지를 새로 연다. 채팅 버튼은 form 속성으로 이 form을 보낸다
+        <div className={styles.form}>
+          <form id={chatFormId} className={styles.inputBox} onSubmit={handleSubmit}>
             <input
               className={styles.input}
               value={message}
@@ -102,17 +105,17 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
             <button className={styles.iconButton} type="button" aria-label="이모티콘">
               <SmileIcon className={styles.icon} />
             </button>
-          </div>
+          </form>
           <div className={styles.bar}>
             <DonateButton className={styles.donate} channelId={channelId} live={live}>
               <CoinIcon className={styles.icon} />
               후원하기
             </DonateButton>
-            <button className={styles.send} type="submit">
+            <button className={styles.send} type="submit" form={chatFormId}>
               채팅
             </button>
           </div>
-        </form>
+        </div>
       )}
     </aside>
   )
