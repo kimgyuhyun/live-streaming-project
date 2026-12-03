@@ -3,6 +3,7 @@ import { useId, useState } from 'react'
 import { fetchMyChannel } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
 import { EyeClosedIcon, EyeIcon } from '../components/icons.tsx'
+import DonationAlertSettings from './DonationAlertSettings.tsx'
 import tip from '../styles/tooltip.module.css'
 import styles from './StudioSettingsPage.module.css'
 
@@ -41,6 +42,7 @@ function StudioAlertsPage() {
           '후원이 여러 건 들어오면 하나씩 차례로 보여 줍니다.',
         ]}
       />
+      <DonationAlertSettings />
     </div>
   )
 }

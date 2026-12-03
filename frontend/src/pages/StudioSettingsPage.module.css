@@ -314,3 +314,16 @@ textarea.textarea {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+/* 볼륨 막대. 0~100 */
+.range {
+  max-width: 28rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+  cursor: pointer;
+}
+
+.range:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
