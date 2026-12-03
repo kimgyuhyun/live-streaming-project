@@ -77,7 +77,7 @@ function ChannelPage() {
               <p className={styles.followers}>팔로워 {channel.data.followerCount}명</p>
             </div>
             <div className={styles.actions}>
-              <FollowButton channelId={channelId} />
+              <FollowButton channelId={channelId} channelName={channel.data.name} />
               <button className={`${styles.button} ${styles.round}`} type="button" aria-label="더 보기">
                 <MoreHorizontalIcon className={styles.buttonIcon} />
               </button>

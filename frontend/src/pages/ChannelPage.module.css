@@ -113,6 +113,11 @@
   background: var(--color-primary-hover);
 }
 
+/* 팔로잉: 채운 하트와 굵은 글자로 팔로우 중임을 보인다 */
+.following {
+  font-weight: 700;
+}
+
 .round {
   width: 2.25rem;
   padding: 0;

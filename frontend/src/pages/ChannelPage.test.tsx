@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchChannel, type ChannelResponse } from '../api/channels.ts'
@@ -30,6 +30,11 @@ const fetchChannelMock = vi.mocked(fetchChannel)
 const fetchFollowStatusMock = vi.mocked(fetchFollowStatus)
 const followMock = vi.mocked(follow)
 const unfollowMock = vi.mocked(unfollow)
+
+// 팔로잉을 누른 뒤 뜨는 팔로우 취소 안내에서 팔로우 취소를 누른다
+function confirmUnfollow() {
+  fireEvent.click(within(screen.getByRole('dialog', { name: '팔로우 취소 안내' })).getByRole('button', { name: '팔로우 취소' }))
+}
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
   return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount }
@@ -222,6 +227,7 @@ describe('ChannelPage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
+    confirmUnfollow()
 
     expect(await screen.findByRole('button', { name: '팔로우' })).not.toBeNull()
   })
@@ -232,6 +238,7 @@ describe('ChannelPage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
+    confirmUnfollow()
 
     expect(await screen.findByText('팔로워 3명')).not.toBeNull()
   })
@@ -252,6 +259,7 @@ describe('ChannelPage', () => {
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
+    confirmUnfollow()
     await screen.findByRole('button', { name: '팔로우' })
 
     expect([unfollowMock.mock.calls, followMock.mock.calls]).toEqual([[[7]], []])
@@ -263,9 +271,56 @@ describe('ChannelPage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로우' }))
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
+    confirmUnfollow()
     await screen.findByRole('button', { name: '팔로우' })
 
     expect(screen.queryByText('팔로워 3명')).not.toBeNull()
+  })
+
+  it('should ask 팔로우 취소 안내 with the channel name when the member clicks 팔로잉', async () => {
+    fetchChannelMock.mockResolvedValue(channel(false, false, 4))
+    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
+
+    const dialog = screen.getByRole('dialog', { name: '팔로우 취소 안내' })
+    expect(dialog.textContent).toContain('하늘팔로우를 취소하시겠습니까?')
+  })
+
+  it('should keep following without sending unfollow when the member clicks 닫기 in 팔로우 취소 안내', async () => {
+    fetchChannelMock.mockResolvedValue(channel(false, false, 4))
+    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
+    const close = within(screen.getByRole('dialog')).getAllByRole('button', { name: '닫기' }).find((button) => button.textContent === '닫기')
+    fireEvent.click(close as HTMLElement)
+
+    expect([screen.queryByRole('dialog'), unfollowMock.mock.calls.length, screen.queryByRole('button', { name: '팔로잉' }) !== null]).toEqual([
+      null,
+      0,
+      true,
+    ])
+  })
+
+  it('should show the notification bell next to 팔로잉 while the member follows the channel', async () => {
+    fetchChannelMock.mockResolvedValue(channel(false, false, 4))
+    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    renderPage()
+
+    await screen.findByRole('button', { name: '팔로잉' })
+
+    expect(screen.queryByRole('button', { name: '알림 설정' })).not.toBeNull()
+  })
+
+  it('should not show the notification bell before the member follows the channel', async () => {
+    fetchChannelMock.mockResolvedValue(channel(false, false, 3))
+    renderPage()
+
+    await screen.findByRole('button', { name: '팔로우' })
+
+    expect(screen.queryByRole('button', { name: '알림 설정' })).toBeNull()
   })
 
   it('should not show the follow button when the streamer opens their own channel', async () => {
