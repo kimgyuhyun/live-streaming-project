@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 export interface BroadcastStats {
   startedAt: string
   width: number | null
@@ -9,6 +11,6 @@ export interface BroadcastStats {
   chatParticipants: number
 }
 
-export function fetchBroadcastStats(_signal?: AbortSignal): Promise<BroadcastStats | null> {
-  throw new Error('not implemented')
+export function fetchBroadcastStats(signal?: AbortSignal): Promise<BroadcastStats | null> {
+  return api<BroadcastStats | null>('/studio/broadcast/stats', { signal })
 }

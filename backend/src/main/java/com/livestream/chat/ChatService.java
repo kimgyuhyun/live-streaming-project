@@ -21,6 +21,7 @@ public class ChatService {
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
     private static final String NICKNAME_KEY_PREFIX = "member:nickname:";
     private static final String LIVE_CHANNEL_KEY_PREFIX = "chat:live:";
+    private static final String PARTICIPANTS_KEY_PREFIX = "chat:participants:";
     private static final String RATE_KEY_PREFIX = "chat:rate:";
     private static final DefaultRedisScript<Long> SEND_SCRIPT = new DefaultRedisScript<>("""
             if redis.call('exists', KEYS[1]) == 0 then return 0 end
@@ -38,6 +39,7 @@ public class ChatService {
                 sentAt=tonumber(ARGV[3])})
             redis.call('ZADD', rateKey, now, ARGV[5])
             redis.call('EXPIRE', rateKey, 10)
+            redis.call('SADD', KEYS[5], ARGV[6])
             redis.call('publish', ARGV[1], message)
             return 3
             """, Long.class);
@@ -89,12 +91,21 @@ public class ChatService {
         return ChatSendResult.SENT;
     }
 
+    public long participantCount(long channelId) {
+        return redis.opsForSet().size(participantsKey(channelId));
+    }
+
+    public static String participantsKey(long channelId) {
+        return PARTICIPANTS_KEY_PREFIX + channelId;
+    }
+
     private Long sendScript(long channelId, long memberId, String sessionId, String text, boolean streamer) {
         return redis.execute(SEND_SCRIPT,
                 List.of("spring:session:sessions:" + sessionId,
-                        LIVE_CHANNEL_KEY_PREFIX + channelId, NICKNAME_KEY_PREFIX + memberId, RATE_KEY_PREFIX + memberId),
+                        LIVE_CHANNEL_KEY_PREFIX + channelId, NICKNAME_KEY_PREFIX + memberId, RATE_KEY_PREFIX + memberId,
+                        participantsKey(channelId)),
                 "chat:" + channelId, text, String.valueOf(System.currentTimeMillis()), String.valueOf(streamer),
-                UUID.randomUUID().toString());
+                UUID.randomUUID().toString(), String.valueOf(memberId));
     }
 
     private void publish(long channelId, String nickname, String text) {

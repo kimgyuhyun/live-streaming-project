@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
 import { fetchMyChannel, updateTitle } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
@@ -32,11 +33,16 @@ const OBS_GUIDE_PATH = '/studio/guide/obs'
 const BROADCAST_REFETCH_INTERVAL = 5000
 
 // 스튜디오 > 방송 관리 > 방송하기. 왼쪽: 미리보기·스트림 상태·방송 정보 / 가운데: 채팅 / 오른쪽: 빠른 설정.
-// 실제로 동작하는 것: 미리보기(송출 중이면 내 방송 재생), 상태(송출 여부), 팔로워·후원 수, 방송 제목 저장, 채팅.
-// 나머지는 아직 데이터(API)가 없어 모양만 있다. 중간 광고는 광고 기능이 없어 넣지 않았다
+// 미리보기, 송출 상태·통계, 방송 제목, 채팅을 제공한다.
 function StudioBroadcastPage() {
   // 송출을 켜고 끈 뒤 몇 초 안에 미리보기·상태가 바뀌도록 5초마다 다시 읽는다
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
+  const { data: broadcastStats } = useQuery({
+    queryKey: ['studioBroadcastStats', channel.data?.id],
+    queryFn: ({ signal }) => fetchBroadcastStats(signal),
+    enabled: channel.isSuccess,
+    refetchInterval: BROADCAST_REFETCH_INTERVAL,
+  })
   const [chatSettings, setChatSettings] = useState<ChatSettings>({
     audience: 'all',
     emoticonMode: false,
@@ -47,6 +53,7 @@ function StudioBroadcastPage() {
   if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
 
   const { id, live, title, followerCount } = channel.data
+  const stats = live ? broadcastStats : null
 
   return (
     <div className={styles.page}>
@@ -73,8 +80,8 @@ function StudioBroadcastPage() {
 
           <div className={styles.below}>
             <div className={styles.stats}>
-              <StreamStatus channelId={id} live={live} />
-              <LiveStats channelId={id} followerCount={followerCount} />
+              <StreamStatus channelId={id} live={live} stats={stats} />
+              <LiveStats channelId={id} followerCount={followerCount} stats={stats} />
             </div>
             <BroadcastInfo title={title} />
           </div>
@@ -111,8 +118,26 @@ function Cell({ label, value, wide = false }: { label: string; value: ReactNode;
   )
 }
 
-// 상태만 실제 값이다. 방송 시간·해상도·비트레이트·FPS는 아직 받아 오는 API가 없다
-function StreamStatus({ channelId, live }: { channelId: number; live: boolean }) {
+function ElapsedTime({ startedAt }: { startedAt: string }) {
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const seconds = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000))
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((part) => String(part).padStart(2, '0')).join(':')
+}
+
+function StreamStatus({ channelId, live, stats }: {
+  channelId: number
+  live: boolean
+  stats?: BroadcastStats | null
+}) {
+  const resolution = stats?.width != null && stats.height != null ? `${stats.width}×${stats.height}` : '-'
+  const bitrate = stats?.bitrateKbps != null ? `${stats.bitrateKbps.toLocaleString('ko-KR')} kbps` : '-'
   return (
     <Panel
       title="스트림 상태"
@@ -126,9 +151,9 @@ function StreamStatus({ channelId, live }: { channelId: number; live: boolean })
     >
       <dl className={styles.cells}>
         <Cell label="상태" value={live ? '라이브' : '오프라인'} />
-        <Cell label="방송 시간" value="-" />
-        <Cell label="해상도" value="-" />
-        <Cell label="비트레이트" value="-" />
+        <Cell label="방송 시간" value={stats ? <ElapsedTime key={stats.startedAt} startedAt={stats.startedAt} /> : '-'} />
+        <Cell label="해상도" value={resolution} />
+        <Cell label="비트레이트" value={bitrate} />
         <Cell label="FPS" value="-" wide />
       </dl>
     </Panel>
@@ -136,7 +161,11 @@ function StreamStatus({ channelId, live }: { channelId: number; live: boolean })
 }
 
 // 방송 화면에 통계가 그대로 비치지 않게 "정보 보기"를 켰을 때만 값을 보인다.
-function LiveStats({ channelId, followerCount }: { channelId: number; followerCount: number }) {
+function LiveStats({ channelId, followerCount, stats }: {
+  channelId: number
+  followerCount: number
+  stats?: BroadcastStats | null
+}) {
   const [shown, setShown] = useState(false)
   const { data: donationSummary } = useQuery({
     queryKey: ['broadcastDonationSummary', channelId],
@@ -147,6 +176,7 @@ function LiveStats({ channelId, followerCount }: { channelId: number; followerCo
     ? `${donationSummary.count.toLocaleString('ko-KR')}건 · ${donationSummary.points.toLocaleString('ko-KR')}P`
     : '-'
   const value = (v: string) => (shown ? v : '•')
+  const count = (v?: number | null) => value(v?.toLocaleString('ko-KR') ?? '-')
 
   return (
     <Panel
@@ -160,10 +190,10 @@ function LiveStats({ channelId, followerCount }: { channelId: number; followerCo
       }
     >
       <dl className={`${styles.cells} ${shown ? '' : styles.cellsHidden}`}>
-        <Cell label="동시 시청자" value={value('-')} />
-        <Cell label="최고 동시 시청자" value={value('-')} />
-        <Cell label="평균 동시 시청자" value={value('-')} />
-        <Cell label="채팅 참여자" value={value('-')} />
+        <Cell label="동시 시청자" value={count(stats?.viewers)} />
+        <Cell label="최고 동시 시청자" value={count(stats?.peakViewers)} />
+        <Cell label="평균 동시 시청자" value={count(stats?.averageViewers)} />
+        <Cell label="채팅 참여자" value={count(stats?.chatParticipants)} />
         <Cell label="팔로워수" value={value(followerCount.toLocaleString())} />
         <Cell label="후원수" value={value(donations)} />
       </dl>

@@ -1,6 +1,7 @@
 package com.livestream.broadcast;
 
 import java.util.List;
+import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -13,6 +14,8 @@ public interface BroadcastMapper {
 
     // 그 채널의 진행 중 방송에 종료 시각을 찍는다. 없으면 0행
     void endLive(long channelId);
+
+    Optional<LiveBroadcast> findLiveByMemberId(long memberId);
 
     List<Long> findLiveChannelIds();
 

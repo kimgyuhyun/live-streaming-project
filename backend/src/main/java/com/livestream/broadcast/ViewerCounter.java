@@ -64,9 +64,35 @@ class ViewerCounter {
         for (LiveBroadcast broadcast : live) {
             countsByBroadcast.put(broadcast.id(), sessionsByChannel.getOrDefault(broadcast.channelId(), 0L));
         }
-        if (viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes)) {
+        Map<Long, ViewerSnapshot.PathSample> pathSamples = readPathSamples();
+        boolean published = pathSamples.isEmpty()
+                ? viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes)
+                : viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes, pathSamples);
+        if (published) {
             log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
                     elapsedMs(startedAt));
+        }
+    }
+
+    private Map<Long, ViewerSnapshot.PathSample> readPathSamples() {
+        try {
+            List<MediaMtxClient.PathItem> paths = mediaMtxClient.findPathStats();
+            long sampledAt = System.currentTimeMillis();
+            Map<Long, ViewerSnapshot.PathSample> samples = new HashMap<>();
+            for (MediaMtxClient.PathItem path : paths) {
+                if (path.inboundBytes() == null) {
+                    continue;
+                }
+                LivePath.channelIdOf(path.name()).ifPresent(channelId -> {
+                    MediaMtxClient.CodecProps resolution = path.resolution();
+                    samples.put(channelId, new ViewerSnapshot.PathSample(resolution.width(), resolution.height(),
+                            path.inboundBytes(), sampledAt));
+                });
+            }
+            return samples;
+        } catch (RestClientException e) {
+            log.warn("송출 지표 집계 실패 cause={}", e.getClass().getSimpleName());
+            return Map.of();
         }
     }
 

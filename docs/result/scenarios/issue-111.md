@@ -17,27 +17,27 @@
 
 ### 정상
 
-- [ ] [정상] `GET /api/studio/broadcast/stats` — should return the start time of my active broadcast
-- [ ] [정상] `aggregate` — should expose the resolution from the incoming video track
-- [ ] [정상] `aggregate` — should report 2000 kbps when inbound bytes rise by 750000 in three seconds
-- [ ] [정상] `aggregate` — should report current peak and average from three published rounds
-- [ ] [정상] `send` — should count two unique chat participants when one sends three messages and the other sends one
-- [ ] [정상] `StudioBroadcastPage` — should refresh visible metrics after five seconds and update elapsed time every second with FPS unavailable
+- [x] [정상] `GET /api/studio/broadcast/stats` — should return the start time of my active broadcast
+- [x] [정상] `aggregate` — should expose the resolution from the incoming video track
+- [x] [정상] `aggregate` — should report 2000 kbps when inbound bytes rise by 750000 in three seconds
+- [x] [정상] `aggregate` — should report current peak and average from three published rounds
+- [x] [정상] `send` — should count two unique chat participants when one sends three messages and the other sends one
+- [x] [정상] `StudioBroadcastPage` — should refresh visible metrics after five seconds and update elapsed time every second with FPS unavailable
 
 ### 경계
 
-- [ ] [경계] `GET /api/studio/broadcast/stats` — should return JSON null when my channel is offline
-- [ ] [경계] `aggregate` — should leave bitrate absent when there is no previous inbound byte sample
-- [ ] [경계] `aggregate` — should include a zero-viewer round and round the average to the nearest integer
-- [ ] [경계] `onAvailable` — should reset chat participants for a new broadcast and keep them on duplicate start
-- [ ] [경계] `onUnavailable` — should clear chat participants when the broadcast ends
-- [ ] [경계] `StudioBroadcastPage` — should replace the last broadcast metrics with dashes when the stats endpoint returns null
+- [x] [경계] `GET /api/studio/broadcast/stats` — should return JSON null when my channel is offline
+- [x] [경계] `aggregate` — should leave bitrate absent when there is no previous inbound byte sample
+- [x] [경계] `aggregate` — should include a zero-viewer round and round the average to the nearest integer
+- [x] [경계] `onAvailable` — should reset chat participants for a new broadcast and keep them on duplicate start
+- [x] [경계] `onUnavailable` — should clear chat participants when the broadcast ends
+- [x] [경계] `StudioBroadcastPage` — should replace the last broadcast metrics with dashes when the stats endpoint returns null
 
 ### 예외
 
-- [ ] [예외] `aggregate` — should publish new viewer counts and retain the last media values when the path request fails
-- [ ] [예외] `write` — should exclude the rejected round from peak and average when it loses the lock
-- [ ] [예외] `GET /api/studio/broadcast/stats` — should read only the signed-in streamer's broadcast even when another channel is specified
+- [x] [예외] `aggregate` — should publish new viewer counts and retain the last media values when the path request fails
+- [x] [예외] `write` — should exclude the rejected round from peak and average when it loses the lock
+- [x] [예외] `GET /api/studio/broadcast/stats` — should read only the signed-in streamer's broadcast even when another channel is specified
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -69,3 +69,8 @@
 
 - 백엔드 13개는 구현 전 스텁 또는 누락된 채팅 참여자 집합 동작에서 실패했다.
 - 프론트 2개는 방송 시간·해상도가 표시되지 않아 실패했다.
+
+## 구현 검증
+
+- 데모 MediaMTX 1.21.4의 경로 목록을 읽어 live/62, live/63, live/64에 트랙 해상도 1280×720과 경로의 inboundBytes가 들어오는 것을 확인했다.
+- 스튜디오 방송하기 Vitest 16개와 #111에 관련된 백엔드 테스트가 통과했다.
