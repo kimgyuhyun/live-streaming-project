@@ -11,23 +11,45 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 // 시청자 수 집계의 Redis 키 묶음(#39, PRD viewer V1·V2). 키 이름을 이 클래스 한 곳에 둔다.
-//   viewers:lock         이번 회차 잠금(SET NX, 4초 만료). 서버 2대 중 잡은 쪽만 센다
+//   viewers:lock         이번 회차 소유자 토큰(SET NX, 2초 만료). 토큰이 일치할 때만 판을 공개한다
 //   viewers:seq          판 번호(INCR). 서버 시계가 어긋나도 번호가 겹치지 않는다
 //   viewers:{판}:count   방송ID → 시청자 수. 2분 뒤 만료
-//   viewers:{판}:rank    순위 집합(#41) — 값 {역순 시작 시각}:{방송ID}, 점수 시청자 수. 2분 뒤 만료
+//   viewers:{판}:rank    공개 순위 집합(#41) — 값 {역순 시작 시각}:{방송ID}, 점수 시청자 수. 2분 뒤 만료
+//   viewers:{판}:rank:pending   소유권 확인 전에 쓰는 임시 순위 집합. 2분 뒤 만료
+//   viewers:bytes        직전 성공 회차의 세션ID → 누적 전송 바이트. 2분 뒤 만료
+//   viewers:bytes:{판}   새로 모은 바이트를 RENAME하기 위한 임시 해시. 2분 뒤 만료
 //   viewers:current      지금 판 번호. 만료를 걸지 않는다 — 판이 만료되면 가리키는 판이 없어 0이 된다
 @Component
 class ViewerSnapshot implements ViewerCountReader {
 
     static final String LOCK_KEY = "viewers:lock";
     static final String CURRENT_KEY = "viewers:current";
-    static final Duration LOCK_TTL = Duration.ofSeconds(4);
+    static final Duration LOCK_TTL = Duration.ofSeconds(2);
     static final Duration SNAPSHOT_TTL = Duration.ofMinutes(2);
 
     private static final String SEQ_KEY = "viewers:seq";
+    private static final String SESSION_BYTES_KEY = "viewers:bytes";
+
+    // 잠금 소유권 확인과 바이트·판 공개를 한 번에 한다.
+    private static final RedisScript<Long> PUBLISH = RedisScript.of("""
+            if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+                return 0
+            end
+            if #KEYS == 6 then
+                redis.call('RENAME', KEYS[6], KEYS[3])
+            else
+                redis.call('DEL', KEYS[3])
+            end
+            if redis.call('EXISTS', KEYS[4]) == 1 then
+                redis.call('RENAME', KEYS[4], KEYS[5])
+            end
+            redis.call('SET', KEYS[2], ARGV[2])
+            return 1
+            """, Long.class);
 
     private final StringRedisTemplate redis;
 
@@ -35,16 +57,26 @@ class ViewerSnapshot implements ViewerCountReader {
         this.redis = redis;
     }
 
-    // 이번 회차 잠금. 잡았으면 true. 풀지 않는다 — 다 센 뒤 풀면 다른 서버가 같은 5초 안에 또 센다
-    boolean tryLock() {
-        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, "1", LOCK_TTL));
+    // 회차를 마친 뒤에도 잠금 만료 시각까지 다른 서버의 집계를 막는다.
+    boolean tryLock(String ownerToken) {
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, ownerToken, LOCK_TTL));
     }
 
-    // 새 판에 방송ID → 수(count)와 순위(rank)를 쓰고, 둘 다 쓴 다음 viewers:current를 새 판 번호로 바꾼다.
+    Map<String, Long> readSessionBytes() {
+        Map<String, Long> sessionBytes = new HashMap<>();
+        redis.<String, String>opsForHash().entries(SESSION_BYTES_KEY)
+                .forEach((id, bytes) -> sessionBytes.put(id, Long.parseLong(bytes)));
+        return sessionBytes;
+    }
+
+    // 새 판에 방송별 수와 순위를 쓴 다음 기준 바이트와 viewers:current를 함께 바꾼다.
     // 진행 중 방송은 0명이어도 순위에 넣는다(counts에 없으면 0).
     // 진행 중 방송이 없으면 Redis는 빈 해시·집합을 만들지 않는다. 그래도 current는 새 판으로 바꿔 이전 판이 남아 보이지 않게 한다
-    void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId) {
+    boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
+                  Map<String, Long> sessionBytes) {
         long snapshot = redis.opsForValue().increment(SEQ_KEY);
+        String rankKey = rankKey(snapshot);
+        String tempRankKey = rankKey + ":pending";
         if (!live.isEmpty()) {
             Map<String, String> fields = new HashMap<>();
             Set<TypedTuple<String>> ranks = new HashSet<>();
@@ -56,11 +88,19 @@ class ViewerSnapshot implements ViewerCountReader {
             String countKey = countKey(String.valueOf(snapshot));
             redis.opsForHash().putAll(countKey, fields);
             redis.expire(countKey, SNAPSHOT_TTL);
-            String rankKey = rankKey(snapshot);
-            redis.opsForZSet().add(rankKey, ranks);
-            redis.expire(rankKey, SNAPSHOT_TTL);
+            redis.opsForZSet().add(tempRankKey, ranks);
+            redis.expire(tempRankKey, SNAPSHOT_TTL);
         }
-        redis.opsForValue().set(CURRENT_KEY, String.valueOf(snapshot));
+        List<String> keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey, rankKey);
+        if (!sessionBytes.isEmpty()) {
+            String tempBytesKey = SESSION_BYTES_KEY + ":" + snapshot;
+            Map<String, String> fields = new HashMap<>();
+            sessionBytes.forEach((id, bytes) -> fields.put(id, bytes.toString()));
+            redis.opsForHash().putAll(tempBytesKey, fields);
+            redis.expire(tempBytesKey, SNAPSHOT_TTL);
+            keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey, rankKey, tempBytesKey);
+        }
+        return Long.valueOf(1L).equals(redis.execute(PUBLISH, keys, ownerToken, String.valueOf(snapshot)));
     }
 
     // viewers:current 값. 가리키는 판이 만료됐어도 번호는 돌려준다(살아 있는지는 isAlive)

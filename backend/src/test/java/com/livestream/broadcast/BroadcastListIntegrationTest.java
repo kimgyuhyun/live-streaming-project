@@ -1,18 +1,25 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -93,7 +100,10 @@ class BroadcastListIntegrationTest {
         for (int i = 0; i < live.size(); i++) {
             counts.put(live.get(i).id(), viewers[i]);
         }
-        viewerSnapshot.write(live, counts);
+        redis.delete(ViewerSnapshot.LOCK_KEY);
+        String ownerToken = "broadcast-list-test";
+        assertThat(viewerSnapshot.tryLock(ownerToken)).isTrue();
+        assertThat(viewerSnapshot.write(ownerToken, live, counts, Map.of())).isTrue();
         return Long.parseLong(redis.opsForValue().get(ViewerSnapshot.CURRENT_KEY));
     }
 
@@ -303,6 +313,47 @@ class BroadcastListIntegrationTest {
                     .anyMatch(item -> item.has("viewerCount"));
             assertThat(List.of(body.get("snapshot").isNull(), idsOf(body), anyViewerCount))
                     .containsExactly(true, List.of(earlier.id(), later.id()), false);
+        }
+
+        @Test
+        @DisplayName("should fall back to the current snapshot when a paused round expires, a second round publishes, and the rejected snapshot is requested after the paused round resumes")
+        void rejectsRankFromExpiredRound() throws Exception {
+            LiveBroadcast broadcast = goLive(BASE);
+            String expiredOwner = "paused-round";
+            CountDownLatch roundPaused = new CountDownLatch(1);
+            CountDownLatch allowRoundToResume = new CountDownLatch(1);
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<Boolean> rejectedRound = executor.submit(() -> {
+                    assertThat(viewerSnapshot.tryLock(expiredOwner)).isTrue();
+                    roundPaused.countDown();
+                    assertThat(allowRoundToResume.await(10, TimeUnit.SECONDS)).isTrue();
+                    return viewerSnapshot.write(expiredOwner, List.of(broadcast), Map.of(broadcast.id(), 1L), Map.of());
+                });
+                assertThat(roundPaused.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS)).isPositive();
+                await().atMost(Duration.ofSeconds(6)).pollInterval(Duration.ofMillis(25))
+                        .until(() -> !redis.hasKey(ViewerSnapshot.LOCK_KEY));
+
+                long current = writeSnapshot(List.of(broadcast), 2);
+                assertThat(rejectedRound.isDone()).isFalse();
+
+                allowRoundToResume.countDown();
+                assertThat(rejectedRound.get(5, TimeUnit.SECONDS)).isFalse();
+                long rejected = Long.parseLong(redis.opsForValue().get("viewers:seq"));
+                assertThat(rejected).isGreaterThan(current);
+                JsonNode response = list("?snapshot=" + rejected);
+                long served = response.path("snapshot").asLong();
+                long count = response.path("items").path(0).path("viewerCount").asLong();
+                System.out.printf("Rejected rank: current=%d, rejected=%d, served=%d, count=%d, leaked=%d%n",
+                        current, rejected, served, count, served == rejected ? 1 : 0);
+
+                assertThat(List.of(served, count)).containsExactly(current, 2L);
+            } finally {
+                allowRoundToResume.countDown();
+                executor.shutdownNow();
+            }
         }
 
         @Test

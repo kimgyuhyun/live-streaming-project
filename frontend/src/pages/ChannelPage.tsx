@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext, useParams } from 'react-router'
-import { fetchChannel } from '../api/channels.ts'
+import { fetchChannel, type ChannelResponse } from '../api/channels.ts'
 import { ApiError, errorMessage } from '../api/client.ts'
 import ChannelVideos from '../components/ChannelVideos.tsx'
 import ChatPanel from '../components/ChatPanel.tsx'
@@ -12,9 +12,13 @@ import styles from './ChannelPage.module.css'
 import FollowButton from './FollowButton.tsx'
 import { ChatOpenButtons, PlayerArea } from './LivePlayer.tsx'
 
+// 두 집계와 채널 캐시 갱신을 기다렸다가 10초 안에 한 번 더 읽는다.
+const VIEWER_REFRESH_DELAY_MS = 9000
+
 // 더 보기는 아직 기능이 없어 모양만 있다. 팔로우는 FollowButton(#37)
 function ChannelPage() {
   const channelId = Number(useParams().channelId)
+  const queryClient = useQueryClient()
   const channel = useQuery({
     queryKey: ['channel', channelId],
     queryFn: () => fetchChannel(channelId),
@@ -23,6 +27,17 @@ function ChannelPage() {
     // 방송 중일 때만 5초마다 다시 물어 방송이 끝나면 종료 문구로 바꾼다
     refetchInterval: (query) => pollInterval(query.state.data?.live),
   })
+  const { refetch } = channel
+  const [playbackChanges, setPlaybackChanges] = useState(0)
+  const onPlaybackChange = useCallback(() => setPlaybackChanges((changes) => changes + 1), [])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (queryClient.getQueryData<ChannelResponse>(['channel', channelId])?.live) void refetch()
+    }, VIEWER_REFRESH_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [channelId, playbackChanges, queryClient, refetch])
+
   const view = useBroadcastView(channel.data?.live)
   const [chatOpen, setChatOpen] = useState(true)
   // 넓은 화면은 RootLayout이 갖고 있다(사이드바를 숨긴다). 레이아웃 없이 그릴 때(테스트)는 없다
@@ -58,6 +73,7 @@ function ChannelPage() {
             }
             theater={layout?.theater}
             onToggleTheater={layout && (() => layout.setTheater(!layout.theater))}
+            onPlaybackChange={onPlaybackChange}
           />
         )}
         <div className={styles.info}>
@@ -67,7 +83,7 @@ function ChannelPage() {
             <span className={styles.channelName}>{channel.data.name}</span>
             {/* 운영자가 붙인 데모 표시(확정 사양 10절). 방송 중이든 아니든 보인다 */}
             {channel.data.demo && <span className={styles.tag}>데모 채널</span>}
-            {/* 지금 시청자 수(#39). 위의 5초 폴링 응답으로 갱신된다 */}
+            {/* 채널 조회 응답의 현재 시청자 수를 표시한다. */}
             {viewerLabel && <span>{viewerLabel}</span>}
           </p>
           <div className={styles.streamer}>

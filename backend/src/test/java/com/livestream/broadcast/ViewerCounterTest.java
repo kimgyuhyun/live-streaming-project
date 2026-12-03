@@ -3,6 +3,8 @@ package com.livestream.broadcast;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -12,8 +14,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import com.livestream.broadcast.MediaMtxClient.HlsSession;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -37,18 +41,22 @@ class ViewerCounterTest {
         broadcastMapper = mock(BroadcastMapper.class);
         viewerSnapshot = mock(ViewerSnapshot.class);
         viewerCounter = new ViewerCounter(mediaMtxClient, broadcastMapper, viewerSnapshot, 5);
-        given(viewerSnapshot.tryLock()).willReturn(true);
+        given(viewerSnapshot.tryLock(anyString())).willReturn(true);
     }
 
     private static HlsSession session(String path) {
-        return new HlsSession(path, "172.18.0.9:40000");
+        return session(path, "172.18.0.9:40000");
+    }
+
+    private static HlsSession session(String path, String remoteAddr) {
+        return new HlsSession(UUID.randomUUID().toString(), path, remoteAddr, 1L);
     }
 
     // 같은 IP에서 연 세션 count개. 탭마다 포트가 다르다
     private static List<HlsSession> sessionsFrom(String ip, String path, int count) {
         List<HlsSession> sessions = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            sessions.add(new HlsSession(path, ip + ":" + (40000 + i)));
+            sessions.add(session(path, ip + ":" + (40000 + i)));
         }
         return sessions;
     }
@@ -66,8 +74,34 @@ class ViewerCounterTest {
     @SuppressWarnings("unchecked")
     private Map<Long, Long> written() {
         ArgumentCaptor<Map<Long, Long>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(viewerSnapshot).write(any(), captor.capture());
+        verify(viewerSnapshot).write(anyString(), any(), captor.capture(), any());
         return captor.getValue();
+    }
+
+    private Map<Long, Long> aggregateFor(Map<String, Long> previousBytes, List<HlsSession> currentSessions) {
+        given(viewerSnapshot.readSessionBytes()).willReturn(previousBytes);
+        given(mediaMtxClient.findHlsSessions()).willReturn(currentSessions);
+        given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
+
+        viewerCounter.aggregate();
+
+        return written();
+    }
+
+    private Map<Long, Long> aggregateWithSameIp(int growingSessions) {
+        Map<String, Long> previousBytes = new HashMap<>();
+        List<HlsSession> currentSessions = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            String id = "idle-" + i;
+            previousBytes.put(id, 1000L);
+            currentSessions.add(new HlsSession(id, "live/1", "203.0.113.7:" + (41000 + i), 1000L));
+        }
+        for (int i = 0; i < growingSessions; i++) {
+            String id = "growing-" + i;
+            previousBytes.put(id, 1000L);
+            currentSessions.add(new HlsSession(id, "live/1", "203.0.113.7:" + (42000 + i), 1001L));
+        }
+        return aggregateFor(previousBytes, currentSessions);
     }
 
     @Nested
@@ -84,7 +118,7 @@ class ViewerCounterTest {
 
             viewerCounter.aggregate();
 
-            verify(viewerSnapshot).write(List.of(first, second), Map.of(11L, 1L, 12L, 0L));
+            verify(viewerSnapshot).write(anyString(), eq(List.of(first, second)), eq(Map.of(11L, 1L, 12L, 0L)), any());
         }
 
         @Test
@@ -130,7 +164,7 @@ class ViewerCounterTest {
         @Test
         @DisplayName("should not read the session list when another server holds the round lock")
         void skipsWhenLockIsHeld() {
-            given(viewerSnapshot.tryLock()).willReturn(false);
+            given(viewerSnapshot.tryLock(anyString())).willReturn(false);
 
             viewerCounter.aggregate();
 
@@ -144,7 +178,55 @@ class ViewerCounterTest {
             given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             assertThatCode(() -> viewerCounter.aggregate()).doesNotThrowAnyException();
-            verify(viewerSnapshot, never()).write(any(), any());
+            verify(viewerSnapshot, never()).write(anyString(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("should count one viewer when a refresh leaves an unchanged session and creates a new one on the same IP")
+        void refreshCountsOnlyNewSession() {
+            Map<Long, Long> counts = aggregateFor(Map.of("s1", 1000L), List.of(
+                    new HlsSession("s1", "live/1", "203.0.113.7:41000", 1000L),
+                    new HlsSession("s2", "live/1", "203.0.113.7:41001", 200L)));
+
+            assertThat(counts).containsEntry(11L, 1L);
+        }
+
+        @Test
+        @DisplayName("should count both a session that gains one byte and a first-seen session")
+        void countsGrowingAndFirstSeen() {
+            Map<Long, Long> counts = aggregateFor(Map.of("s1", 1000L), List.of(
+                    new HlsSession("s1", "live/1", "203.0.113.7:41000", 1001L),
+                    new HlsSession("s2", "live/1", "203.0.113.7:41001", 0L)));
+
+            assertThat(counts).containsEntry(11L, 2L);
+        }
+
+        @Test
+        @DisplayName("should count zero when the only session has unchanged outbound bytes")
+        void doesNotCountUnchanged() {
+            HlsSession session = new HlsSession("s1", "live/1", "203.0.113.7:41000", 1000L);
+
+            assertThat(aggregateFor(Map.of("s1", 1000L), List.of(session))).containsEntry(11L, 0L);
+        }
+
+        @Test
+        @DisplayName("should count zero when an existing session has one fewer outbound byte than before")
+        void doesNotCountDecreased() {
+            HlsSession session = new HlsSession("s1", "live/1", "203.0.113.7:41000", 999L);
+
+            assertThat(aggregateFor(Map.of("s1", 1000L), List.of(session))).containsEntry(11L, 0L);
+        }
+
+        @Test
+        @DisplayName("should count four when four sessions gained bytes and three others from the same IP did not")
+        void doesNotRaiseBelowCap() {
+            assertThat(aggregateWithSameIp(4)).containsEntry(11L, 4L);
+        }
+
+        @Test
+        @DisplayName("should count five when six sessions gained bytes and three others from the same IP did not")
+        void filtersBeforeCapping() {
+            assertThat(aggregateWithSameIp(6)).containsEntry(11L, 5L);
         }
 
         // ── IP당 세션 한도(#40) ───────────────────────────────
@@ -219,7 +301,7 @@ class ViewerCounterTest {
             // 같은 주소에 포트만 다른 세션 6개 + 같은 포트 번호를 쓰는 다른 주소 1개
             given(mediaMtxClient.findHlsSessions()).willReturn(concat(
                     sessionsFrom("203.0.113.7", "live/1", 6),
-                    List.of(new HlsSession("live/1", "203.0.113.70:40000"))));
+                    List.of(session("live/1", "203.0.113.70:40000"))));
             given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             viewerCounter.aggregate();

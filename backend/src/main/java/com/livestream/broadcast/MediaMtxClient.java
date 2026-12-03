@@ -70,10 +70,10 @@ class MediaMtxClient implements PublisherDisconnector {
     record PathItem(String name, boolean available) {
     }
 
-    // 시청 세션은 path·remoteAddr만 읽는다(#39). 주소는 저장·로그하지 않는다
+    // 주소는 회차 집계에서 IP별 한도를 적용하는 데 사용하며 저장·로그하지 않는다
     record HlsSessions(int pageCount, List<HlsSession> items) {
     }
 
-    record HlsSession(String path, String remoteAddr) {
+    record HlsSession(String id, String path, String remoteAddr, long outboundBytes) {
     }
 }

@@ -1,16 +1,17 @@
 package com.livestream.broadcast;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
-// 동시 시청자 수 한 회차 집계(#39, PRD viewer V1). MediaMTX 시청 세션을 live/{채널ID}별로 세어
-// 진행 중 방송마다(0명 포함) 판에 쓴다. 진행 중 방송이 없는 경로는 버린다
+// 동시 시청자 수 한 회차 집계(PRD viewer V1). 새 세션과 바이트가 증가한 세션을 세어 진행 중 방송별로 판에 쓴다.
 @Component
 class ViewerCounter {
 
@@ -30,10 +31,11 @@ class ViewerCounter {
     }
 
     // 잠금을 못 잡으면(다른 서버가 이번 회차를 센다) 아무것도 하지 않는다.
-    // MediaMTX 호출이 실패하면 판을 쓰지 않는다 — 이전 판이 그대로 보인다. 실패만 남기고 밖으로 던지지 않는다.
+    // MediaMTX 호출이 실패하면 마지막 성공 회차의 판과 바이트를 유지한다.
     // 세션 주소(remoteAddr)는 남기지 않는다. 예외 메시지도 남기지 않는다(MediaMTX 응답 조각이 섞일 수 있다)
     void aggregate() {
-        if (!viewerSnapshot.tryLock()) {
+        String ownerToken = UUID.randomUUID().toString();
+        if (!viewerSnapshot.tryLock(ownerToken)) {
             return;
         }
         long startedAt = System.nanoTime();
@@ -44,15 +46,28 @@ class ViewerCounter {
             log.warn("시청자 수 집계 실패 cause={} elapsedMs={}", e.getClass().getSimpleName(), elapsedMs(startedAt));
             return;
         }
-        Map<Long, Long> sessionsByChannel = countByChannel(sessions);
+        Map<String, Long> previousBytes = viewerSnapshot.readSessionBytes();
+        Map<String, Long> sessionBytes = new HashMap<>();
+        List<MediaMtxClient.HlsSession> activeSessions = new ArrayList<>();
+        for (MediaMtxClient.HlsSession session : sessions) {
+            String id = session.id();
+            long outboundBytes = session.outboundBytes();
+            sessionBytes.put(id, outboundBytes);
+            Long previous = previousBytes.get(id);
+            if (previous == null || outboundBytes > previous) {
+                activeSessions.add(session);
+            }
+        }
+        Map<Long, Long> sessionsByChannel = countByChannel(activeSessions);
         List<LiveBroadcast> live = broadcastMapper.findLiveBroadcasts();
         Map<Long, Long> countsByBroadcast = new HashMap<>();
         for (LiveBroadcast broadcast : live) {
             countsByBroadcast.put(broadcast.id(), sessionsByChannel.getOrDefault(broadcast.channelId(), 0L));
         }
-        viewerSnapshot.write(live, countsByBroadcast);
-        log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
-                elapsedMs(startedAt));
+        if (viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes)) {
+            log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
+                    elapsedMs(startedAt));
+        }
     }
 
     // 채널ID → 센 세션 수. 같은 채널에서 같은 IP의 세션은 maxSessionsPerIp개까지만 센다(#40)

@@ -1,6 +1,8 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -16,9 +18,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,6 +28,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +56,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class ViewerCountIntegrationTest {
 
     private static final int FAKE_MEDIAMTX_PORT = 19997;
+    private static final String SESSION_BYTES_KEY = "viewers:bytes";
 
     @Autowired
     private MockMvc mockMvc;
@@ -91,10 +95,13 @@ class ViewerCountIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     private HttpServer fakeMediaMtx;
-    // 가짜 MediaMTX가 줄 세션 경로. 페이지마다 한 묶음. "경로|주소:포트"로 쓰면 그 주소로, 경로만 쓰면 기본 주소로 준다
-    private volatile List<List<String>> sessionPages = List.of(List.of());
+    private volatile List<List<SessionFixture>> sessionPages = List.of(List.of());
     private volatile boolean failing;
+    private volatile Integer failingPage;
     private final AtomicInteger listRequests = new AtomicInteger();
+
+    private record SessionFixture(String id, String path, String remoteAddr, long outboundBytes) {
+    }
 
     private static String unique() {
         return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
@@ -102,28 +109,27 @@ class ViewerCountIntegrationTest {
 
     @BeforeEach
     void startFakeMediaMtx() throws Exception {
-        redis.delete(List.of(ViewerSnapshot.LOCK_KEY, ViewerSnapshot.CURRENT_KEY));
+        redis.delete(List.of(ViewerSnapshot.LOCK_KEY, ViewerSnapshot.CURRENT_KEY, SESSION_BYTES_KEY));
         fakeMediaMtx = HttpServer.create(new InetSocketAddress("localhost", FAKE_MEDIAMTX_PORT), 0);
         fakeMediaMtx.createContext("/v3/hlssessions/list", exchange -> {
             listRequests.incrementAndGet();
-            if (failing) {
+            String query = exchange.getRequestURI().getQuery();
+            int page = query != null && query.matches(".*\\bpage=\\d+.*")
+                    ? Integer.parseInt(query.replaceAll(".*\\bpage=(\\d+).*", "$1")) : 0;
+            if (failing || Integer.valueOf(page).equals(failingPage)) {
                 exchange.sendResponseHeaders(500, -1);
                 exchange.close();
                 return;
             }
-            String query = exchange.getRequestURI().getQuery();
-            int page = query != null && query.matches(".*\\bpage=\\d+.*")
-                    ? Integer.parseInt(query.replaceAll(".*\\bpage=(\\d+).*", "$1")) : 0;
-            List<List<String>> pages = sessionPages;
-            List<String> items = page < pages.size() ? pages.get(page) : List.of();
+            List<List<SessionFixture>> pages = sessionPages;
+            List<SessionFixture> items = page < pages.size() ? pages.get(page) : List.of();
             int pageCount = pages.size() == 1 && pages.get(0).isEmpty() ? 0 : pages.size();
             List<String> json = new ArrayList<>();
-            for (String item : items) {
-                String path = item.contains("|") ? item.substring(0, item.indexOf('|')) : item;
-                String remoteAddr = item.contains("|") ? item.substring(item.indexOf('|') + 1) : "172.18.0.9:40000";
-                json.add("{\"id\":\"" + unique() + "\",\"created\":\"2026-11-27T22:05:39Z\","
-                        + "\"remoteAddr\":\"" + remoteAddr + "\",\"path\":\"" + path + "\",\"query\":\"\","
-                        + "\"user\":\"\",\"expiresAt\":null,\"userAgent\":\"test\",\"isCDN\":false,\"outboundBytes\":1}");
+            for (SessionFixture item : items) {
+                json.add("{\"id\":\"" + item.id() + "\",\"created\":\"2026-11-27T22:05:39Z\","
+                        + "\"remoteAddr\":\"" + item.remoteAddr() + "\",\"path\":\"" + item.path() + "\",\"query\":\"\","
+                        + "\"user\":\"\",\"expiresAt\":null,\"userAgent\":\"test\",\"isCDN\":false,\"outboundBytes\":"
+                        + item.outboundBytes() + "}");
             }
             byte[] body = ("{\"itemCount\":" + items.size() + ",\"pageCount\":" + pageCount + ",\"items\":["
                     + String.join(",", json) + "]}").getBytes(StandardCharsets.UTF_8);
@@ -158,21 +164,26 @@ class ViewerCountIntegrationTest {
                 "SELECT id FROM broadcast WHERE channel_id = ? AND ended_at IS NULL", Long.class, channelId);
     }
 
-    private static List<String> sessions(long channelId, int count) {
-        return Collections.nCopies(count, "live/" + channelId);
+    private static List<SessionFixture> sessions(long channelId, int count) {
+        return sessionsFrom("172.18.0.9", channelId, count);
     }
 
     // 같은 IP에서 연 세션 count개. 탭마다 포트가 다르다
-    private static List<String> sessionsFrom(String ip, long channelId, int count) {
-        List<String> sessions = new ArrayList<>();
+    private static List<SessionFixture> sessionsFrom(String ip, long channelId, int count) {
+        List<SessionFixture> sessions = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            sessions.add("live/" + channelId + "|" + ip + ":" + (40000 + i));
+            sessions.add(new SessionFixture(UUID.randomUUID().toString(), "live/" + channelId,
+                    ip + ":" + (40000 + i), 1L));
         }
         return sessions;
     }
 
-    private static List<String> concat(List<String> a, List<String> b) {
-        List<String> all = new ArrayList<>(a);
+    private static SessionFixture session(String id, long channelId, long outboundBytes) {
+        return new SessionFixture(id, "live/" + channelId, "203.0.113.7:41000", outboundBytes);
+    }
+
+    private static List<SessionFixture> concat(List<SessionFixture> a, List<SessionFixture> b) {
+        List<SessionFixture> all = new ArrayList<>(a);
         all.addAll(b);
         return all;
     }
@@ -195,6 +206,29 @@ class ViewerCountIntegrationTest {
         String body = mockMvc.perform(get("/api/channels/" + channelId)).andReturn().getResponse()
                 .getContentAsString();
         return objectMapper.readTree(body).get("viewerCount").asLong();
+    }
+
+    private record PublishedRound(String id, long count, Map<Object, Object> bytes) {
+    }
+
+    private PublishedRound publishedRound(long broadcastId) {
+        return new PublishedRound(redis.opsForValue().get(ViewerSnapshot.CURRENT_KEY),
+                viewerSnapshot.viewerCount(broadcastId), redis.opsForHash().entries(SESSION_BYTES_KEY));
+    }
+
+    private List<Long> publishedCounts(long channelId, List<ViewerCounter> roundCounters) throws Exception {
+        List<List<SessionFixture>> rounds = List.of(
+                List.of(session("s1", channelId, 1000L), session("s2", channelId, 2000L)),
+                List.of(session("s1", channelId, 1001L), session("s2", channelId, 2000L)),
+                List.of(session("s1", channelId, 1001L), session("s2", channelId, 2000L)));
+        List<Long> counts = new ArrayList<>();
+        for (int i = 0; i < roundCounters.size(); i++) {
+            nextRound();
+            sessionPages = List.of(rounds.get(i));
+            roundCounters.get(i).aggregate();
+            counts.add(viewerCountOf(channelId));
+        }
+        return counts;
     }
 
     @Nested
@@ -332,13 +366,13 @@ class ViewerCountIntegrationTest {
         }
 
         @Test
-        @DisplayName("should hold the round lock for at most 4 seconds")
-        void holdsLockForFourSeconds() {
+        @DisplayName("should hold the round lock for at most 2 seconds")
+        void holdsLockForTwoSeconds() {
             sessionPages = List.of(List.of());
 
             viewerCounter.aggregate();
 
-            assertThat(redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 4000L);
+            assertThat(redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 2000L);
         }
 
         @Test
@@ -407,6 +441,173 @@ class ViewerCountIntegrationTest {
             viewerCounter.aggregate();
 
             assertThat(viewerCountOf(a)).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("should publish the same round counts when two counters alternate over the same history as one counter")
+        void sharesHistoryAcrossAlternatingCounters() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            ViewerCounter otherServer = new ViewerCounter(mediaMtxClient, broadcastMapper, new ViewerSnapshot(redis), 5);
+            List<Long> single = publishedCounts(channelId, List.of(viewerCounter, viewerCounter, viewerCounter));
+            redis.delete(SESSION_BYTES_KEY);
+
+            List<Long> alternating = publishedCounts(channelId, List.of(viewerCounter, otherServer, viewerCounter));
+
+            assertThat(List.of(single, alternating)).containsExactly(List.of(2L, 1L, 0L), List.of(2L, 1L, 0L));
+        }
+
+        @Test
+        @DisplayName("should replace session history with all current session ids and byte totals including uncounted sessions")
+        void replacesHistoryWithAllCurrentSessions() {
+            long channelId = newChannel();
+            goLive(channelId);
+            sessionPages = List.of(List.of(session("s1", channelId, 1000L), session("gone", channelId, 2000L)));
+            viewerCounter.aggregate();
+            nextRound();
+            SessionFixture otherPath = new SessionFixture("other", "other/path", "198.51.100.4:41000", 3000L);
+            sessionPages = List.of(List.of(session("s1", channelId, 1000L), otherPath));
+
+            viewerCounter.aggregate();
+
+            assertThat(redis.opsForHash().entries(SESSION_BYTES_KEY))
+                    .containsExactlyInAnyOrderEntriesOf(Map.of("s1", "1000", "other", "3000"));
+        }
+
+        @Test
+        @DisplayName("should count all first-seen sessions even at zero bytes when session history is missing")
+        void countsFirstSeenSessionsAtZeroWithoutHistory() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            sessionPages = List.of(List.of(session("s1", channelId, 0L), session("s2", channelId, 0L)));
+
+            viewerCounter.aggregate();
+
+            assertThat(viewerCountOf(channelId)).isEqualTo(2L);
+        }
+
+        @Test
+        @DisplayName("should remove session history when the MediaMTX session list is empty")
+        void dropsHistoryWhenSessionListIsEmpty() {
+            long channelId = newChannel();
+            goLive(channelId);
+            sessionPages = List.of(List.of(session("s1", channelId, 1000L)));
+            viewerCounter.aggregate();
+            assertThat(redis.hasKey(SESSION_BYTES_KEY)).isTrue();
+            nextRound();
+            sessionPages = List.of(List.of());
+
+            viewerCounter.aggregate();
+
+            assertThat(redis.hasKey(SESSION_BYTES_KEY)).isFalse();
+        }
+
+        @Test
+        @DisplayName("should renew the two-minute session history expiry when replacing the previous history")
+        void renewsHistoryExpiryOnReplacement() {
+            long channelId = newChannel();
+            goLive(channelId);
+            sessionPages = List.of(List.of(session("s1", channelId, 1000L)));
+            viewerCounter.aggregate();
+            redis.expire(SESSION_BYTES_KEY, Duration.ofSeconds(20));
+            nextRound();
+            sessionPages = List.of(List.of(session("s1", channelId, 1001L)));
+
+            viewerCounter.aggregate();
+
+            assertThat(redis.getExpire(SESSION_BYTES_KEY, TimeUnit.MILLISECONDS)).isBetween(115_000L, 120_000L);
+        }
+
+        @Test
+        @DisplayName("should preserve session history when MediaMTX fails on a later page")
+        void preservesHistoryAfterLaterPageFails() {
+            long channelId = newChannel();
+            goLive(channelId);
+            sessionPages = List.of(List.of(session("s1", channelId, 1000L), session("s2", channelId, 2000L)));
+            viewerCounter.aggregate();
+            nextRound();
+            sessionPages = List.of(List.of(session("s1", channelId, 1001L)), List.of(session("s2", channelId, 2000L)));
+            failingPage = 1;
+
+            viewerCounter.aggregate();
+
+            assertThat(redis.opsForHash().entries(SESSION_BYTES_KEY))
+                    .containsExactlyInAnyOrderEntriesOf(Map.of("s1", "1000", "s2", "2000"));
+        }
+
+        @Test
+        @DisplayName("should count only the session that gained bytes since the last successful round after MediaMTX recovers")
+        void countsGrowthSincePreviousSuccess() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            sessionPages = List.of(List.of(session("s1", channelId, 1000L), session("s2", channelId, 2000L)));
+            viewerCounter.aggregate();
+            nextRound();
+            failing = true;
+            viewerCounter.aggregate();
+            nextRound();
+            failing = false;
+            sessionPages = List.of(List.of(session("s1", channelId, 1001L), session("s2", channelId, 2000L)));
+
+            viewerCounter.aggregate();
+
+            assertThat(viewerCountOf(channelId)).isEqualTo(1L);
+        }
+
+        @Test
+        @DisplayName("should preserve the newer snapshot when an expired round tries to publish")
+        void rejectsExpiredRoundAfterSuccessorPublishes() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            CountDownLatch oldReadEntered = new CountDownLatch(1);
+            CountDownLatch allowOldReadToReturn = new CountDownLatch(1);
+            AtomicLong oldReadStartedAt = new AtomicLong();
+            AtomicLong oldReadReturnedAt = new AtomicLong();
+            MediaMtxClient slowMediaMtx = mock(MediaMtxClient.class);
+            when(slowMediaMtx.findHlsSessions()).thenAnswer(invocation -> {
+                oldReadStartedAt.set(System.nanoTime());
+                oldReadEntered.countDown();
+                assertThat(allowOldReadToReturn.await(10, TimeUnit.SECONDS)).isTrue();
+                oldReadReturnedAt.set(System.nanoTime());
+                return List.of(new MediaMtxClient.HlsSession("stale", "live/" + channelId, "203.0.113.7:41000", 1L));
+            });
+            ViewerCounter older = new ViewerCounter(slowMediaMtx, broadcastMapper, new ViewerSnapshot(redis), 5);
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<?> oldRound = executor.submit(older::aggregate);
+                assertThat(oldReadEntered.await(5, TimeUnit.SECONDS)).isTrue();
+                long observedTtl = redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS);
+                assertThat(observedTtl).isPositive();
+                await().atMost(Duration.ofSeconds(6)).pollInterval(Duration.ofMillis(25))
+                        .until(() -> !redis.hasKey(ViewerSnapshot.LOCK_KEY));
+                long leaseExpiredAt = System.nanoTime();
+
+                sessionPages = List.of(List.of(session("new-a", channelId, 10L), session("new-b", channelId, 20L)));
+                viewerCounter.aggregate();
+                long newerPublishedAt = System.nanoTime();
+                PublishedRound newer = publishedRound(broadcastId);
+                assertThat(newer.id()).isNotNull();
+                assertThat(newer.count()).isEqualTo(2L);
+                assertThat(newer.bytes()).containsExactlyInAnyOrderEntriesOf(Map.of("new-a", "10", "new-b", "20"));
+
+                allowOldReadToReturn.countDown();
+                oldRound.get(5, TimeUnit.SECONDS);
+                assertThat(oldReadStartedAt.get()).isLessThan(leaseExpiredAt);
+                assertThat(leaseExpiredAt).isLessThan(newerPublishedAt);
+                assertThat(newerPublishedAt).isLessThan(oldReadReturnedAt.get());
+                PublishedRound afterStaleAttempt = publishedRound(broadcastId);
+                System.out.printf("Expired viewer round: initial TTL=%dms, expiry observed after=%dms, "
+                                + "newer=%s count=%d, final=%s count=%d, stale replaces=%d%n", observedTtl,
+                        TimeUnit.NANOSECONDS.toMillis(leaseExpiredAt - oldReadStartedAt.get()),
+                        newer.id(), newer.count(), afterStaleAttempt.id(), afterStaleAttempt.count(),
+                        newer.equals(afterStaleAttempt) ? 0 : 1);
+
+                assertThat(afterStaleAttempt).isEqualTo(newer);
+            } finally {
+                allowOldReadToReturn.countDown();
+                executor.shutdownNow();
+            }
         }
 
         // ── IP당 세션 한도(#40) ───────────────────────────────
