@@ -240,6 +240,30 @@ class ChannelIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject a fractional category ID without replacing the saved category")
+        void rejectsFractionalId() throws Exception {
+            Cookie session = streamer();
+            setCategory(session, "{\"categoryId\":2}").andExpect(status().isOk());
+
+            setCategory(session, "{\"categoryId\":1.9}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            myChannel(session).andExpect(jsonPath("$.category.id").value(2));
+        }
+
+        @Test
+        @DisplayName("should reject an empty string category ID without clearing the saved category")
+        void rejectsEmptyId() throws Exception {
+            Cookie session = streamer();
+            setCategory(session, "{\"categoryId\":2}").andExpect(status().isOk());
+
+            setCategory(session, "{\"categoryId\":\"\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            myChannel(session).andExpect(jsonPath("$.category.id").value(2));
+        }
+
+        @Test
         @DisplayName("should answer 401 when the caller is not logged in")
         void rejectsGuest() throws Exception {
             setCategory(null, "{\"categoryId\":1}")
