@@ -16,7 +16,7 @@ export function useTransparentPage() {
 export const TTS_RATES = { normal: 1, fast: 1.3, faster: 1.6 } as const
 export type TtsRate = keyof typeof TTS_RATES
 
-const DEFAULT_ALERT_SETTINGS: DonationAlertSettings = {
+export const DEFAULT_ALERT_SETTINGS: DonationAlertSettings = {
   soundEnabled: true, soundVolume: 70, ttsEnabled: true, ttsVolume: 70, ttsRate: 'NORMAL',
 }
 

@@ -23,7 +23,8 @@ function DonationAlertSettings({ channelId }: { channelId: number }) {
   const [draft, setDraft] = useState<Settings | null>(null)
   const mutation = useMutation({
     mutationFn: (settings: Settings) => saveAlertSettings(settings),
-    onSuccess(saved, submitted) {
+    async onSuccess(saved, submitted) {
+      await queryClient.cancelQueries({ queryKey, exact: true })
       queryClient.setQueryData(queryKey, saved)
       setDraft((current) => current === submitted ? null : current)
     },

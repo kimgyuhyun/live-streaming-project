@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
+import type { DonationAlertSettings } from '../api/donationAlertSettings.ts'
 import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
 import styles from './Overlay.module.css'
-import { fetchPlaybackSettings, useTransparentPage } from './overlay.ts'
+import { DEFAULT_ALERT_SETTINGS, fetchPlaybackSettings, useTransparentPage } from './overlay.ts'
 
 // 후원 알림 하나를 띄워 두는 시간
 export const DONATION_ALERT_MS = 5000
@@ -19,11 +20,11 @@ function OverlayDonationsPage() {
   useTransparentPage()
   // 채팅 목록은 최근 200개만 남기므로 위치가 아니라 메시지 객체로 본 것을 가린다
   const seen = useRef(new WeakSet<object>())
-  const audio = useRef<AudioContext | null>(null)
+  const audio = useRef<{ context: AudioContext; nextToneAt: number } | null>(null)
   const [queue, setQueue] = useState<ChatDonationMessage[]>([])
 
   useEffect(() => () => {
-    const context = audio.current
+    const context = audio.current?.context
     audio.current = null
     if (context) void context.close().catch(() => {})
   }, [])
@@ -38,17 +39,28 @@ function OverlayDonationsPage() {
   const current = queue[0]
   useEffect(() => {
     if (!current) return
-    let active = true
-    const timer = window.setTimeout(() => setQueue((waiting) => waiting.slice(1)), DONATION_ALERT_MS)
-    void fetchPlaybackSettings(channelId).then((settings) => {
-      if (!active || !settings.soundEnabled || typeof AudioContext === 'undefined') return
-      const context = audio.current ?? (audio.current = new AudioContext())
-      playTone(context, settings.soundVolume / 100)
-    }).catch(() => {
-      // 오디오 장치를 사용할 수 없어도 후원 화면은 그대로 표시한다.
-    })
+    let soundHandled = false
+
+    function handleSound(settings: DonationAlertSettings) {
+      if (soundHandled) return
+      soundHandled = true
+      if (!settings.soundEnabled || typeof AudioContext === 'undefined') return
+      try {
+        const playback = audio.current ?? (audio.current = { context: new AudioContext(), nextToneAt: 0 })
+        playback.nextToneAt = playTone(playback.context, settings.soundVolume / 100, playback.nextToneAt)
+      } catch {
+        // 오디오 장치를 사용할 수 없어도 후원 화면은 그대로 표시한다.
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      handleSound(DEFAULT_ALERT_SETTINGS)
+      setQueue((waiting) => waiting.slice(1))
+    }, DONATION_ALERT_MS)
+    void fetchPlaybackSettings(channelId).then(handleSound)
+
     return () => {
-      active = false
+      soundHandled = true
       window.clearTimeout(timer)
     }
   }, [channelId, current])
@@ -70,20 +82,23 @@ function OverlayDonationsPage() {
   )
 }
 
-function playTone(context: AudioContext, volume: number) {
+function playTone(context: AudioContext, volume: number, nextToneAt: number): number {
   const oscillator = context.createOscillator()
   const gain = context.createGain()
+  const startAt = Math.max(context.currentTime, nextToneAt)
+  const endAt = startAt + 0.22
   oscillator.frequency.value = 660
   gain.gain.value = volume
   oscillator.connect(gain)
   gain.connect(context.destination)
-  oscillator.start()
-  oscillator.stop(context.currentTime + 0.22)
+  oscillator.start(startAt)
+  oscillator.stop(endAt)
   oscillator.onended = () => {
     oscillator.disconnect()
     gain.disconnect()
   }
   if (context.state === 'suspended') void context.resume().catch(() => {})
+  return endAt
 }
 
 // 후원 알림 그림: 반짝이는 동전. 색은 테마 변수를 따른다
