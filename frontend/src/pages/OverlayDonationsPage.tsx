@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
 import styles from './Overlay.module.css'
-import { useTransparentPage } from './overlay.ts'
+import { fetchPlaybackSettings, useTransparentPage } from './overlay.ts'
 
 // 후원 알림 하나를 띄워 두는 시간
 export const DONATION_ALERT_MS = 5000
@@ -19,7 +19,14 @@ function OverlayDonationsPage() {
   useTransparentPage()
   // 채팅 목록은 최근 200개만 남기므로 위치가 아니라 메시지 객체로 본 것을 가린다
   const seen = useRef(new WeakSet<object>())
+  const audio = useRef<AudioContext | null>(null)
   const [queue, setQueue] = useState<ChatDonationMessage[]>([])
+
+  useEffect(() => () => {
+    const context = audio.current
+    audio.current = null
+    if (context) void context.close().catch(() => {})
+  }, [])
 
   useEffect(() => {
     const fresh = messages.filter((message) => !seen.current.has(message))
@@ -31,9 +38,20 @@ function OverlayDonationsPage() {
   const current = queue[0]
   useEffect(() => {
     if (!current) return
+    let active = true
     const timer = window.setTimeout(() => setQueue((waiting) => waiting.slice(1)), DONATION_ALERT_MS)
-    return () => window.clearTimeout(timer)
-  }, [current])
+    void fetchPlaybackSettings(channelId).then((settings) => {
+      if (!active || !settings.soundEnabled || typeof AudioContext === 'undefined') return
+      const context = audio.current ?? (audio.current = new AudioContext())
+      playTone(context, settings.soundVolume / 100)
+    }).catch(() => {
+      // 오디오 장치를 사용할 수 없어도 후원 화면은 그대로 표시한다.
+    })
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [channelId, current])
 
   if (!current) return null
 
@@ -50,6 +68,22 @@ function OverlayDonationsPage() {
       </div>
     </div>
   )
+}
+
+function playTone(context: AudioContext, volume: number) {
+  const oscillator = context.createOscillator()
+  const gain = context.createGain()
+  oscillator.frequency.value = 660
+  gain.gain.value = volume
+  oscillator.connect(gain)
+  gain.connect(context.destination)
+  oscillator.start()
+  oscillator.stop(context.currentTime + 0.22)
+  oscillator.onended = () => {
+    oscillator.disconnect()
+    gain.disconnect()
+  }
+  if (context.state === 'suspended') void context.resume().catch(() => {})
 }
 
 // 후원 알림 그림: 반짝이는 동전. 색은 테마 변수를 따른다

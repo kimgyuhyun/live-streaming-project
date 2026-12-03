@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 export interface DonationAlertSettings {
   soundEnabled: boolean
   soundVolume: number
@@ -6,10 +8,10 @@ export interface DonationAlertSettings {
   ttsRate: 'NORMAL' | 'FAST' | 'FASTER'
 }
 
-export function fetchAlertSettings(_channelId: number): Promise<DonationAlertSettings> {
-  throw new Error('not implemented')
+export function fetchAlertSettings(channelId: number): Promise<DonationAlertSettings> {
+  return api<DonationAlertSettings>(`/channels/${channelId}/alert-settings`, { cache: 'no-store' })
 }
 
-export function saveAlertSettings(_settings: DonationAlertSettings): Promise<DonationAlertSettings> {
-  throw new Error('not implemented')
+export function saveAlertSettings(settings: DonationAlertSettings): Promise<DonationAlertSettings> {
+  return api<DonationAlertSettings>('/studio/alert-settings', { method: 'PUT', body: JSON.stringify(settings) })
 }

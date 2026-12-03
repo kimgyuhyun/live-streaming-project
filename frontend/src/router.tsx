@@ -14,6 +14,7 @@ import MyPointsPage from './pages/MyPointsPage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
 import OverlayChatPage from './pages/OverlayChatPage.tsx'
 import OverlayDonationsPage from './pages/OverlayDonationsPage.tsx'
+import OverlayTtsPage from './pages/OverlayTtsPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
 import StudioAlertsPage from './pages/StudioAlertsPage.tsx'
 import StudioBroadcastPage from './pages/StudioBroadcastPage.tsx'
@@ -77,4 +78,5 @@ export const router = createBrowserRouter([
   // OBS 브라우저 소스로 방송 화면에 얹는 페이지(스튜디오 > 방송 관리 > 알림). 헤더·사이드바 없이 투명 바탕
   { path: 'overlay/:channelId/chat', element: <OverlayChatPage /> },
   { path: 'overlay/:channelId/donations', element: <OverlayDonationsPage /> },
+  { path: 'overlay/:channelId/tts', element: <OverlayTtsPage /> },
 ])

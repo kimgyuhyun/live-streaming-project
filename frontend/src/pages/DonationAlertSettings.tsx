@@ -1,32 +1,46 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
-import { TTS_RATES, type TtsRate } from './overlay.ts'
+import { errorMessage } from '../api/client.ts'
+import { fetchAlertSettings, saveAlertSettings, type DonationAlertSettings as Settings } from '../api/donationAlertSettings.ts'
+import { donationUtterance, supportsSpeech } from './overlay.ts'
 import styles from './StudioSettingsPage.module.css'
 
-const RATE_LABELS: { value: TtsRate; label: string }[] = [
-  { value: 'normal', label: '보통' },
-  { value: 'fast', label: '빠름' },
-  { value: 'faster', label: '매우빠름' },
+const RATE_LABELS: { value: Settings['ttsRate']; label: string }[] = [
+  { value: 'NORMAL', label: '보통' },
+  { value: 'FAST', label: '빠름' },
+  { value: 'FASTER', label: '매우빠름' },
 ]
 
 const PREVIEW_TEXT = '시청자님이 1,000P 후원했습니다. 오늘 방송도 재밌어요!'
 
 // 스튜디오 > 방송 관리 > 알림의 후원 알림 설정(알림 소리·TTS). 미리듣기는 브라우저 내장 음성으로 읽는다
-function DonationAlertSettings() {
+function DonationAlertSettings({ channelId }: { channelId: number }) {
   const titleId = useId()
   const rateId = useId()
-  const [sound, setSound] = useState(true)
-  const [soundVolume, setSoundVolume] = useState(70)
-  const [tts, setTts] = useState(true)
-  const [ttsVolume, setTtsVolume] = useState(70)
-  const [rate, setRate] = useState<TtsRate>('normal')
+  const queryClient = useQueryClient()
+  const queryKey = ['donationAlertSettings', channelId]
+  const query = useQuery({ queryKey, queryFn: () => fetchAlertSettings(channelId) })
+  const [draft, setDraft] = useState<Settings | null>(null)
+  const mutation = useMutation({
+    mutationFn: (settings: Settings) => saveAlertSettings(settings),
+    onSuccess(saved, submitted) {
+      queryClient.setQueryData(queryKey, saved)
+      setDraft((current) => current === submitted ? null : current)
+    },
+  })
+  if (query.isPending) return null
+  if (query.isError) return <p role="alert">{errorMessage(query.error)}</p>
+  const settings = draft ?? query.data
+  const { soundEnabled, soundVolume, ttsEnabled, ttsVolume, ttsRate } = settings
+
+  function change(patch: Partial<Settings>) {
+    setDraft({ ...settings, ...patch })
+    if (!mutation.isPending) mutation.reset()
+  }
 
   function preview() {
-    const utterance = new SpeechSynthesisUtterance(PREVIEW_TEXT)
-    utterance.lang = 'ko-KR'
-    utterance.volume = ttsVolume / 100
-    utterance.rate = TTS_RATES[rate]
     speechSynthesis.cancel()
-    speechSynthesis.speak(utterance)
+    speechSynthesis.speak(donationUtterance(PREVIEW_TEXT, settings))
   }
 
   return (
@@ -35,10 +49,10 @@ function DonationAlertSettings() {
         후원 알림 설정
       </h2>
       <div className={styles.card}>
-        <SwitchRow label="알림 소리" checked={sound} onChange={setSound} />
-        <VolumeRow label="알림 소리 볼륨" value={soundVolume} disabled={!sound} onChange={setSoundVolume} />
-        <SwitchRow label="TTS" checked={tts} onChange={setTts} />
-        <VolumeRow label="TTS 볼륨" value={ttsVolume} disabled={!tts} onChange={setTtsVolume} />
+        <SwitchRow label="알림 소리" checked={soundEnabled} onChange={(value) => change({ soundEnabled: value })} />
+        <VolumeRow label="알림 소리 볼륨" value={soundVolume} disabled={!soundEnabled} onChange={(value) => change({ soundVolume: value })} />
+        <SwitchRow label="TTS" checked={ttsEnabled} onChange={(value) => change({ ttsEnabled: value })} />
+        <VolumeRow label="TTS 볼륨" value={ttsVolume} disabled={!ttsEnabled} onChange={(value) => change({ ttsVolume: value })} />
         <div className={styles.row}>
           <span id={rateId} className={styles.label}>
             TTS 속도
@@ -50,17 +64,26 @@ function DonationAlertSettings() {
                   <input
                     type="radio"
                     name="tts-rate"
-                    checked={rate === value}
-                    disabled={!tts}
-                    onChange={() => setRate(value)}
+                    checked={ttsRate === value}
+                    disabled={!ttsEnabled}
+                    onChange={() => change({ ttsRate: value })}
                   />
                   {label}
                 </label>
               ))}
             </div>
-            <button className={styles.secondaryButton} type="button" disabled={!tts} onClick={preview}>
+            <button className={styles.secondaryButton} type="button" disabled={!ttsEnabled || !supportsSpeech()} onClick={preview}>
               미리듣기
             </button>
+          </div>
+        </div>
+        <div className={styles.row}>
+          <div className={styles.inline}>
+            <button className={styles.primaryButton} type="button" disabled={mutation.isPending} onClick={() => mutation.mutate(settings)}>
+              저장
+            </button>
+            {mutation.isSuccess && <p className={styles.status} role="status">저장했습니다</p>}
+            {mutation.isError && <p className={styles.error} role="alert">{errorMessage(mutation.error)}</p>}
           </div>
         </div>
       </div>

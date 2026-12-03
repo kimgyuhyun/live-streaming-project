@@ -38,51 +38,51 @@
 
 ### 정상
 
-- [ ] [정상] `get` — should return default settings for an existing channel without a settings row
-- [ ] [정상] `get` — should use the default values when the settings mapper has no saved row
-- [ ] [정상] `put` — should return the submitted settings and expose them through a public lookup
-- [ ] [정상] `save` — should replace existing settings while keeping one row for the channel
-- [ ] [정상] `save` — should leave the other channel settings intact when the owner saves
-- [ ] [정상] `StudioAlertsPage` — should show all five saved settings when the alerts page opens
-- [ ] [정상] `StudioAlertsPage` — should save the edited settings and show the success message
-- [ ] [정상] `StudioAlertsPage` — should preview the sample with the Google Korean voice and selected volume and rate
-- [ ] [정상] `pickKoreanVoice` — should choose the first Korean voice when no Korean Google voice is available
-- [ ] [정상] `OverlayDonationsPage` — should play one alert tone at gain 0.4 when sound is enabled at 40 percent
-- [ ] [정상] `OverlayDonationsPage` — should look up settings for each alert and stay silent after sound is turned off
-- [ ] [정상] `OverlayTtsPage` — should speak a donation with its message in Korean at the configured volume and speed
-- [ ] [정상] `OverlayTtsPage` — should wait for the first utterance to end before reading the next donation
-- [ ] [정상] `StudioAlertsPage` — should show the TTS page link and Chrome and OBS instructions
-- [ ] [정상] `OverlayTtsPage` — should apply the settings fetched for each donation without reopening the page
+- [x] [정상] `get` — should return default settings for an existing channel without a settings row
+- [x] [정상] `get` — should use the default values when the settings mapper has no saved row
+- [x] [정상] `put` — should return the submitted settings and expose them through a public lookup
+- [x] [정상] `save` — should replace existing settings while keeping one row for the channel
+- [x] [정상] `save` — should leave the other channel settings intact when the owner saves
+- [x] [정상] `StudioAlertsPage` — should show all five saved settings when the alerts page opens
+- [x] [정상] `StudioAlertsPage` — should save the edited settings and show the success message
+- [x] [정상] `StudioAlertsPage` — should preview the sample with the Google Korean voice and selected volume and rate
+- [x] [정상] `pickKoreanVoice` — should choose the first Korean voice when no Korean Google voice is available
+- [x] [정상] `OverlayDonationsPage` — should play one alert tone at gain 0.4 when sound is enabled at 40 percent
+- [x] [정상] `OverlayDonationsPage` — should look up settings for each alert and stay silent after sound is turned off
+- [x] [정상] `OverlayTtsPage` — should speak a donation with its message in Korean at the configured volume and speed
+- [x] [정상] `OverlayTtsPage` — should wait for the first utterance to end before reading the next donation
+- [x] [정상] `StudioAlertsPage` — should show the TTS page link and Chrome and OBS instructions
+- [x] [정상] `OverlayTtsPage` — should apply the settings fetched for each donation without reopening the page
 
 ### 경계
 
-- [ ] [경계] `put` — should accept both volume limits and their valid neighbors
-- [ ] [경계] `pickKoreanVoice` — should leave the voice unspecified when no Korean voice is available
-- [ ] [경계] `OverlayDonationsPage` — should stay silent when sound is disabled for an alert
-- [ ] [경계] `OverlayDonationsPage` — should display each alert for exactly five seconds in arrival order
-- [ ] [경계] `OverlayTtsPage` — should ignore donations that arrived before the start button was pressed
-- [ ] [경계] `donationSpeech` — should format only the nickname and amount when the message is empty
-- [ ] [경계] `OverlayTtsPage` — should cancel timed out speech at thirty seconds and read the next donation once
-- [ ] [경계] `OverlayTtsPage` — should skip speech when TTS is disabled in the current settings
-- [ ] [경계] `OverlayTtsPage` — should ignore ordinary chat messages after starting speech
+- [x] [경계] `put` — should accept both volume limits and their valid neighbors
+- [x] [경계] `pickKoreanVoice` — should leave the voice unspecified when no Korean voice is available
+- [x] [경계] `OverlayDonationsPage` — should stay silent when sound is disabled for an alert
+- [x] [경계] `OverlayDonationsPage` — should display each alert for exactly five seconds in arrival order
+- [x] [경계] `OverlayTtsPage` — should ignore donations that arrived before the start button was pressed
+- [x] [경계] `donationSpeech` — should format only the nickname and amount when the message is empty
+- [x] [경계] `OverlayTtsPage` — should cancel timed out speech at thirty seconds and read the next donation once
+- [x] [경계] `OverlayTtsPage` — should skip speech when TTS is disabled in the current settings
+- [x] [경계] `OverlayTtsPage` — should ignore ordinary chat messages after starting speech
 
 ### 예외
 
-- [ ] [예외] `get` — should return CHANNEL_NOT_FOUND when the channel does not exist
-- [ ] [예외] `put` — should return 401 when an anonymous viewer saves settings
-- [ ] [예외] `put` — should return 403 when a member without studio access saves settings
-- [ ] [예외] `put` — should reject out of bounds volumes without changing saved settings
-- [ ] [예외] `put` — should reject fractional and nonnumeric volumes without changing saved settings
-- [ ] [예외] `put` — should reject an unknown rate without changing saved settings
-- [ ] [예외] `put` — should reject a body missing any required setting without changing saved settings
-- [ ] [예외] `save` — should reject invalid settings before touching persistence
-- [ ] [예외] `database` — should reject an SQL update that sets either volume above 100
-- [ ] [예외] `StudioAlertsPage` — should show the server error when saving settings fails
-- [ ] [예외] `OverlayDonationsPage` — should play the default alert tone at gain 0.7 when settings lookup fails
-- [ ] [예외] `OverlayTtsPage` — should read the next donation when speech ends with an error
-- [ ] [예외] `OverlayTtsPage` — should use the default volume and rate when settings lookup fails
-- [ ] [예외] `OverlayTtsPage` — should show the unsupported notice and hide start when speech is unavailable
-- [ ] [예외] `StudioAlertsPage` — should disable preview when browser speech is unavailable
+- [x] [예외] `get` — should return CHANNEL_NOT_FOUND when the channel does not exist
+- [x] [예외] `put` — should return 401 when an anonymous viewer saves settings
+- [x] [예외] `put` — should return 403 when a member without studio access saves settings
+- [x] [예외] `put` — should reject out of bounds volumes without changing saved settings
+- [x] [예외] `put` — should reject fractional and nonnumeric volumes without changing saved settings
+- [x] [예외] `put` — should reject an unknown rate without changing saved settings
+- [x] [예외] `put` — should reject a body missing any required setting without changing saved settings
+- [x] [예외] `save` — should reject invalid settings before touching persistence
+- [x] [예외] `database` — should reject an SQL update that sets either volume above 100
+- [x] [예외] `StudioAlertsPage` — should show the server error when saving settings fails
+- [x] [예외] `OverlayDonationsPage` — should play the default alert tone at gain 0.7 when settings lookup fails
+- [x] [예외] `OverlayTtsPage` — should read the next donation when speech ends with an error
+- [x] [예외] `OverlayTtsPage` — should use the default volume and rate when settings lookup fails
+- [x] [예외] `OverlayTtsPage` — should show the unsupported notice and hide start when speech is unavailable
+- [x] [예외] `StudioAlertsPage` — should disable preview when browser speech is unavailable
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -163,3 +163,5 @@
 ### Oracle 예외 단언 보정
 
 첫 Green에서 Oracle은 소리 볼륨 101을 `ORA-02290`과 `CK_DONATION_ALERT_SOUND_VOLUME`으로 거부했다. JDBC 표준 제약 예외는 Spring 예외의 직접 원인이며 최하위에는 Oracle 예외가 있다. 단언을 직접 원인 타입, 오류 번호, 제약 이름으로 보정했다.
+
+격리된 Oracle에서 소리 볼륨 CHECK만 임시 제거했을 때 제약 테스트가 `Expecting code to raise a throwable`로 실패했다. 테스트 재실행 전에 V15 원본을 복원했다.

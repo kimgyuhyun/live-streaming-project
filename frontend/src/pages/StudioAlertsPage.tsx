@@ -42,7 +42,17 @@ function StudioAlertsPage() {
           '후원이 여러 건 들어오면 하나씩 차례로 보여 줍니다.',
         ]}
       />
-      <DonationAlertSettings />
+      <DonationAlertSettings key={channel.data.id} channelId={channel.data.id} />
+      <OverlayUrlSection
+        title="TTS 재생 페이지"
+        label="TTS 재생 페이지"
+        url={`${base}/tts`}
+        notes={[
+          'Chrome에서 페이지를 열고 시작 버튼을 눌러 주세요.',
+          '방송 중에는 이 탭을 닫지 마세요.',
+          '후원 음성은 OBS의 데스크톱 오디오로 방송에 들어갑니다.',
+        ]}
+      />
     </div>
   )
 }
