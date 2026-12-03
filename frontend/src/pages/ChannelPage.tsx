@@ -78,7 +78,10 @@ function ChannelPage() {
         )}
         <div className={styles.info}>
           {/* 방송 중이면 지금 방송의, 아니면 다음 방송의 제목. 텍스트로 넣어 React가 이스케이프한다 */}
-          <h1 className={styles.title}>{channel.data.title}</h1>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>{channel.data.title}</h1>
+            {channel.data.category && <span className={styles.tag}>{channel.data.category.name}</span>}
+          </div>
           <p className={styles.meta}>
             <span className={styles.channelName}>{channel.data.name}</span>
             {/* 운영자가 붙인 데모 표시(확정 사양 10절). 방송 중이든 아니든 보인다 */}

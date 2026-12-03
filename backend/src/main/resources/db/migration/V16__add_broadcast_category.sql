@@ -1,0 +1,67 @@
+-- 방송 전에 선택한 카테고리를 채널에 저장한다(#113)
+CREATE TABLE category (
+    id         NUMBER            PRIMARY KEY,
+    name       VARCHAR2(100 CHAR) NOT NULL,
+    sort_order NUMBER            NOT NULL,
+    CONSTRAINT uk_category_name UNIQUE (name)
+);
+
+ALTER TABLE channel ADD (
+    category_id NUMBER,
+    CONSTRAINT fk_channel_category FOREIGN KEY (category_id) REFERENCES category (id)
+);
+
+INSERT ALL
+    INTO category (id, name, sort_order) VALUES (1, '리그 오브 레전드', 1)
+    INTO category (id, name, sort_order) VALUES (2, '배틀그라운드', 2)
+    INTO category (id, name, sort_order) VALUES (3, '발로란트', 3)
+    INTO category (id, name, sort_order) VALUES (4, 'FC 온라인', 4)
+    INTO category (id, name, sort_order) VALUES (5, '리니지 클래식', 5)
+    INTO category (id, name, sort_order) VALUES (6, '오버워치', 6)
+    INTO category (id, name, sort_order) VALUES (7, '서든어택', 7)
+    INTO category (id, name, sort_order) VALUES (8, '전략적 팀 전투', 8)
+    INTO category (id, name, sort_order) VALUES (9, '메이플스토리', 9)
+    INTO category (id, name, sort_order) VALUES (10, '로블록스', 10)
+    INTO category (id, name, sort_order) VALUES (11, '카운터 스트라이크 2', 11)
+    INTO category (id, name, sort_order) VALUES (12, '도타 2', 12)
+    INTO category (id, name, sort_order) VALUES (13, '러스트', 13)
+    INTO category (id, name, sort_order) VALUES (14, '팀 포트리스 2', 14)
+    INTO category (id, name, sort_order) VALUES (15, '레인보우 식스 시즈', 15)
+    INTO category (id, name, sort_order) VALUES (16, '콜 오브 듀티', 16)
+    INTO category (id, name, sort_order) VALUES (17, '사이버펑크 2077', 17)
+    INTO category (id, name, sort_order) VALUES (18, '레드 데드 리뎀션 2', 18)
+    INTO category (id, name, sort_order) VALUES (19, 'GTA 5', 19)
+    INTO category (id, name, sort_order) VALUES (20, '슬레이 더 스파이어 2', 20)
+    INTO category (id, name, sort_order) VALUES (21, '에이펙스 레전드', 21)
+    INTO category (id, name, sort_order) VALUES (22, '마블 라이벌즈', 22)
+    INTO category (id, name, sort_order) VALUES (23, '데드 바이 데이라이트', 23)
+    INTO category (id, name, sort_order) VALUES (24, '워 썬더', 24)
+    INTO category (id, name, sort_order) VALUES (25, '지오메트리 대시', 25)
+    INTO category (id, name, sort_order) VALUES (26, '워프레임', 26)
+    INTO category (id, name, sort_order) VALUES (27, 'VRChat', 27)
+    INTO category (id, name, sort_order) VALUES (28, '아크 레이더스', 28)
+    INTO category (id, name, sort_order) VALUES (29, '마인크래프트', 29)
+    INTO category (id, name, sort_order) VALUES (30, '로스트아크', 30)
+    INTO category (id, name, sort_order) VALUES (31, '던전앤파이터', 31)
+    INTO category (id, name, sort_order) VALUES (32, '스타크래프트', 32)
+    INTO category (id, name, sort_order) VALUES (33, '이터널 리턴', 33)
+    INTO category (id, name, sort_order) VALUES (34, '철권 8', 34)
+    INTO category (id, name, sort_order) VALUES (35, '스트리트 파이터 6', 35)
+    INTO category (id, name, sort_order) VALUES (36, '원신', 36)
+    INTO category (id, name, sort_order) VALUES (37, '엘든 링', 37)
+    INTO category (id, name, sort_order) VALUES (38, '몬스터 헌터 와일즈', 38)
+    INTO category (id, name, sort_order) VALUES (39, '패스 오브 엑자일 2', 39)
+    INTO category (id, name, sort_order) VALUES (40, '하스스톤', 40)
+    INTO category (id, name, sort_order) VALUES (41, '포트나이트', 41)
+    INTO category (id, name, sort_order) VALUES (42, '레전드 오브 룬테라', 42)
+    INTO category (id, name, sort_order) VALUES (43, '저스트 채팅', 43)
+    INTO category (id, name, sort_order) VALUES (44, '음악', 44)
+    INTO category (id, name, sort_order) VALUES (45, '먹방', 45)
+    INTO category (id, name, sort_order) VALUES (46, '그림', 46)
+    INTO category (id, name, sort_order) VALUES (47, 'ASMR', 47)
+    INTO category (id, name, sort_order) VALUES (48, '운동', 48)
+    INTO category (id, name, sort_order) VALUES (49, '여행', 49)
+    INTO category (id, name, sort_order) VALUES (50, '공부', 50)
+    INTO category (id, name, sort_order) VALUES (51, '스포츠 시청', 51)
+    INTO category (id, name, sort_order) VALUES (52, '기타', 52)
+SELECT 1 FROM dual;

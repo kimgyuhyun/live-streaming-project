@@ -29,6 +29,7 @@ const CHANNEL: ChannelResponse = {
   demo: false,
   followerCount: 1234,
   viewerCount: 0,
+  category: null,
 }
 
 const CATEGORIES = [

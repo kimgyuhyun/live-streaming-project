@@ -1,4 +1,5 @@
 import type { ChannelResponse } from './channels.ts'
+import { api } from './client.ts'
 
 export interface Category {
   id: number
@@ -6,9 +7,9 @@ export interface Category {
 }
 
 export function fetchCategories(): Promise<Category[]> {
-  throw new Error('not implemented')
+  return api<Category[]>('/categories')
 }
 
-export function updateCategory(_categoryId: number | null): Promise<ChannelResponse> {
-  throw new Error('not implemented')
+export function updateCategory(categoryId: number | null): Promise<ChannelResponse> {
+  return api<ChannelResponse>('/studio/category', { method: 'PUT', body: JSON.stringify({ categoryId }) })
 }

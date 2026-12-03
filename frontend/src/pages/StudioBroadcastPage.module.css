@@ -309,6 +309,45 @@
   color: var(--color-text-muted);
 }
 
+.categoryPicker {
+  position: relative;
+}
+
+.categoryChoices {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: 100%;
+  max-height: calc(6 * var(--control-height));
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.categoryChoices button {
+  width: 100%;
+  min-height: var(--control-height);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.categoryChoices button:hover,
+.categoryChoices button:focus-visible {
+  background: var(--color-surface-raised);
+}
+
+.clearCategory {
+  display: grid;
+  min-width: var(--control-height);
+  height: 100%;
+  place-items: center;
+  cursor: pointer;
+}
+
 /* 미리보기 이미지 올리는 칸(16:9) */
 .upload {
   display: flex;

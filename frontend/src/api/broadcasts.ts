@@ -1,3 +1,4 @@
+import type { Category } from './categories.ts'
 import { api } from './client.ts'
 
 // 메인 화면 방송 목록(#41). 시청자 수 많은 순(같으면 먼저 시작한 순)으로 20개씩
@@ -10,6 +11,7 @@ export interface BroadcastItem {
   // 집계가 멈춘 폴백이면 없다(시작 순 목록)
   viewerCount?: number
   startedAt: string
+  category: Category | null
 }
 
 // snapshot은 이 묶음을 꺼낸 판 번호. "더 보기"는 같은 번호로 묻는다. 폴백이면 null

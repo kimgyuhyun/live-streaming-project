@@ -41,4 +41,10 @@ class ChannelController {
                                 @Valid @RequestBody UpdateTitleRequest request) {
         return channelService.updateTitle(loginMember.id(), request);
     }
+
+    @PutMapping("/api/studio/category")
+    ChannelResponse updateCategory(@AuthenticationPrincipal LoginMember loginMember,
+                                   @RequestBody UpdateCategoryRequest request) {
+        return channelService.updateCategory(loginMember.id(), request);
+    }
 }

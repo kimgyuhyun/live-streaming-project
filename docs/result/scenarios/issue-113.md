@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/113
 > PRD: `docs/result/prd/channel.md`, `docs/result/prd/viewer.md` V2
-> 상태: 시나리오 승인
+> 상태: Green 통과
 
 ## 시그니처
 
@@ -41,28 +41,28 @@ V16이 `category`와 52개 seed, nullable `channel.category_id`를 만든다. �
 
 ### 정상
 
-- [ ] [정상] `GET /api/categories` — should return all 52 seeded categories in display order without login
-- [ ] [정상] `PUT /api/studio/category` — should save the selected category and return it on the next studio channel read
-- [ ] [정상] `PUT /api/studio/category` — should update only the signed-in streamer's channel
-- [ ] [정상] `GET /api/channels/{id}` — should return the category object for a categorized channel and null for an uncategorized channel
-- [ ] [정상] `GET /api/broadcasts` — should return both broadcasts and their categories when a viewer snapshot is live
-- [ ] [정상] `GET /api/broadcasts` — should return both broadcasts and their categories in start order when no snapshot is live
-- [ ] [정상] `StudioBroadcastPage` — should filter categories by substring, save the chosen category and show it after reload
-- [ ] [정상] `ChannelPage` — should show the chosen category next to the broadcast title and omit it when unset
-- [ ] [정상] `HomePage` — should show the chosen category on its popular live card and omit it from an uncategorized card
+- [x] [정상] `GET /api/categories` — should return all 52 seeded categories in display order without login
+- [x] [정상] `PUT /api/studio/category` — should save the selected category and return it on the next studio channel read
+- [x] [정상] `PUT /api/studio/category` — should update only the signed-in streamer's channel
+- [x] [정상] `GET /api/channels/{id}` — should return the category object for a categorized channel and null for an uncategorized channel
+- [x] [정상] `GET /api/broadcasts` — should return both broadcasts and their categories when a viewer snapshot is live
+- [x] [정상] `GET /api/broadcasts` — should return both broadcasts and their categories in start order when no snapshot is live
+- [x] [정상] `StudioBroadcastPage` — should filter categories by substring, save the chosen category and show it after reload
+- [x] [정상] `ChannelPage` — should show the chosen category next to the broadcast title and omit it when unset
+- [x] [정상] `HomePage` — should show the chosen category on its popular live card and omit it from an uncategorized card
 
 ### 경계
 
-- [ ] [경계] `PUT /api/studio/category` — should clear the saved category when categoryId is explicitly null
-- [ ] [경계] `StudioBroadcastPage` — should list all categories in display order for empty input and ignore letter case when filtering
-- [ ] [경계] `StudioBroadcastPage` — should clear the category on X and show an empty field
+- [x] [경계] `PUT /api/studio/category` — should clear the saved category when categoryId is explicitly null
+- [x] [경계] `StudioBroadcastPage` — should list all categories in display order for empty input and ignore letter case when filtering
+- [x] [경계] `StudioBroadcastPage` — should clear the category on X and show an empty field
 
 ### 예외
 
-- [ ] [예외] `PUT /api/studio/category` — should reject an unknown category ID and preserve the previous category
-- [ ] [예외] `PUT /api/studio/category` — should reject a missing categoryId without clearing the previous category
-- [ ] [예외] `PUT /api/studio/category` — should answer 401 when the caller is not logged in
-- [ ] [예외] `PUT /api/studio/category` — should answer 403 when the caller is a regular member
+- [x] [예외] `PUT /api/studio/category` — should reject an unknown category ID and preserve the previous category
+- [x] [예외] `PUT /api/studio/category` — should reject a missing categoryId without clearing the previous category
+- [x] [예외] `PUT /api/studio/category` — should answer 401 when the caller is not logged in
+- [x] [예외] `PUT /api/studio/category` — should answer 403 when the caller is a regular member
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -103,7 +103,9 @@ id는 목록의 원소인지로 판정한다. 숫자 크기에 따른 임곗값�
 
 ## Compose 업그레이드 수동 확인
 
-검증 예정.
+별도 Compose 프로젝트 `live-streaming-issue113-verify`에서 저장소의 Oracle 23.26.4·Redis 이미지와 격리된 볼륨을 사용했다. `main`(`1ba0739`) 앱에서 V1~V15를 적용하고 스트리머의 채널을 추가했다. 채널 1의 이름은 `Legacy113`, 제목은 `BeforeV16`이었다.
+
+같은 DB에서 이번 이슈의 앱을 띄웠다. Flyway 로그가 현재 버전 15와 V16 적용 성공을 기록했다. `GET /api/channels/1`은 HTTP 200과 함께 같은 id·이름·제목, 명시적 `"category":null`을 반환했다. 비로그인 `GET /api/categories`는 52개를 반환했고 첫 항목은 리그 오브 레전드, 끝 항목은 기타였다.
 
 ## Red 기록
 
@@ -121,3 +123,9 @@ id는 목록의 원소인지로 판정한다. 숫자 크기에 따른 임곗값�
 ### Red에서 고친 테스트
 
 없음
+
+## Green 기록
+
+- 백엔드 카테고리 변경 및 인접 테스트 121개 통과. 프론트엔드 스튜디오·채널·홈 및 채널·목록 응답을 쓰는 테스트 98개 통과. TypeScript 검사 통과.
+- 기존 테스트 데이터에 카테고리 필드만 채웠다. 서비스 생성자와 매퍼 테스트 대역도 시그니처를 맞췄다. 기존 동작의 기대값은 모두 유지했다.
+- 하네스에 커버리지 명령이 설정돼 있지 않다.

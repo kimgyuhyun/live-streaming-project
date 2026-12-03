@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import type { Category } from '../api/categories.ts'
 import { formatViewers } from '../pages/sampleHome.ts'
 import { BroadcastIcon, UserIcon } from './icons.tsx'
 import styles from './LiveCard.module.css'
@@ -10,6 +11,7 @@ export interface LiveCardData {
   channelName: string
   viewers?: number
   tags?: string[]
+  category?: Category | null
 }
 
 // 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
@@ -32,6 +34,7 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string }) {
         <div className={styles.text}>
           <h3 className={styles.title}>{live.title}</h3>
           <p className={styles.channelName}>{live.channelName}</p>
+          {live.category && <p className={styles.channelName}>{live.category.name}</p>}
           {live.tags && (
             <ul className={styles.tags}>
               {live.tags.map((tag) => (

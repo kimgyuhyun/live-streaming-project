@@ -1,5 +1,6 @@
 package com.livestream.broadcast;
 
+import com.livestream.category.Category;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.util.List;
@@ -67,7 +68,9 @@ public class BroadcastListService {
 
     // 제목을 정한 적 없으면 "{채널 이름}의 방송"(확정 사양 4절, ChannelService.find와 같은 규칙)
     private static BroadcastListItem item(BroadcastListRow row, Long viewerCount) {
+        Category category = row.categoryId() == null ? null : new Category(row.categoryId(), row.categoryName());
         return new BroadcastListItem(row.broadcastId(), row.channelId(), row.channelName(),
-                Objects.requireNonNullElse(row.title(), row.channelName() + "의 방송"), viewerCount, row.startedAt());
+                Objects.requireNonNullElse(row.title(), row.channelName() + "의 방송"), viewerCount, row.startedAt(),
+                category);
     }
 }

@@ -39,7 +39,7 @@ function confirmUnfollow() {
 }
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
-  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount }
+  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null }
 }
 
 async function advanceViewerTime(milliseconds: number) {
