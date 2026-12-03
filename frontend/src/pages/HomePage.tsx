@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { fetchBroadcasts } from '../api/broadcasts.ts'
 import {
@@ -12,13 +12,7 @@ import {
   VolumeIcon,
 } from '../components/icons.tsx'
 import LiveCard from '../components/LiveCard.tsx'
-import {
-  FIRST_BATCH_REFRESH_MS,
-  mergeBroadcastPage,
-  nextBroadcastRequest,
-  shouldRefreshFirstBatch,
-  type BroadcastListState,
-} from './broadcastList.ts'
+import { mergeBroadcastPage, nextBroadcastRequest, type BroadcastListState } from './broadcastList.ts'
 import { SAMPLE_CATEGORIES, formatViewers, type CategorySummary } from './sampleHome.ts'
 import styles from './HomePage.module.css'
 
@@ -27,28 +21,14 @@ import styles from './HomePage.module.css'
 function HomePage() {
   const [lives, setLives] = useState<BroadcastListState | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
-  // 주기 콜백이 지금 목록을 보고 요청할지 정하게 한다(effect는 한 번만 걸린다)
-  const livesRef = useRef<BroadcastListState | null>(null)
-  useEffect(() => {
-    livesRef.current = lives
-  }, [lives])
 
   useEffect(() => {
     let active = true
     fetchBroadcasts().then((response) => {
       if (active) setLives(mergeBroadcastPage(null, null, response))
     })
-    // 첫 묶음만 보고 있으면 주기마다 다시 읽어 시청자 수와 순위를 새로 그린다. 탭이 숨어 있으면 묻지 않는다
-    const timer = window.setInterval(() => {
-      if (document.hidden || (livesRef.current && !shouldRefreshFirstBatch(livesRef.current))) return
-      fetchBroadcasts().then((response) => {
-        if (!active) return
-        setLives((state) => (state && !shouldRefreshFirstBatch(state) ? state : mergeBroadcastPage(null, null, response)))
-      })
-    }, FIRST_BATCH_REFRESH_MS)
     return () => {
       active = false
-      window.clearInterval(timer)
     }
   }, [])
 

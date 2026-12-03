@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BroadcastItem } from '../api/broadcasts.ts'
-import { mergeBroadcastPage, nextBroadcastRequest, shouldRefreshFirstBatch, type BroadcastListState } from './broadcastList.ts'
+import { mergeBroadcastPage, nextBroadcastRequest, type BroadcastListState } from './broadcastList.ts'
 
 function item(broadcastId: number): BroadcastItem {
   return {
@@ -42,29 +42,6 @@ describe('mergeBroadcastPage', () => {
     const merged = mergeBroadcastPage(first, { snapshot: 7, offset: 20 }, { snapshot: 9, items: items(30, 31), hasMore: false })
 
     expect(merged).toEqual({ snapshot: 9, items: items(30, 31), hasMore: false, nextOffset: 20 })
-  })
-
-  it('should keep the list when it was redrawn from another snapshot before the next batch arrived', () => {
-    const refreshed = mergeBroadcastPage(null, null, { snapshot: 9, items: items(30, 49), hasMore: true })
-
-    const merged = mergeBroadcastPage(refreshed, { snapshot: 7, offset: 20 }, { snapshot: 7, items: items(21, 25), hasMore: false })
-
-    expect(merged).toBe(refreshed)
-  })
-})
-
-describe('shouldRefreshFirstBatch', () => {
-  it('should refresh while only the first batch is shown', () => {
-    const first = mergeBroadcastPage(null, null, { snapshot: 7, items: items(1, 20), hasMore: true })
-
-    expect(shouldRefreshFirstBatch(first)).toBe(true)
-  })
-
-  it('should not refresh after 더 보기 appended another batch', () => {
-    const first = mergeBroadcastPage(null, null, { snapshot: 7, items: items(1, 20), hasMore: true })
-    const more = mergeBroadcastPage(first, { snapshot: 7, offset: 20 }, { snapshot: 7, items: items(21, 25), hasMore: false })
-
-    expect(shouldRefreshFirstBatch(more)).toBe(false)
   })
 })
 
