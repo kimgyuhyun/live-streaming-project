@@ -404,7 +404,7 @@ PRD: docs/result/prd/channel.md
 
 # 이슈 목록 — 시청자 활동·방송 목록 (viewer)
 
-> 상태: **확정, GitHub 등록 완료** (2026-11-26) — #37~#42, 라벨 `viewer`.
+> 상태: **확정, GitHub 등록 완료** (2026-11-26) — #37~#42, 라벨 `viewer`. #107은 2026-12-03에 더했다(V1 세는 규칙 변경).
 > 근거: `docs/result/spec-fixed.md` 7절·9절(방송 목록), `docs/result/prd/viewer.md`(V1·V2), `docs/spikes/infra-validation.md` 4절
 > 번호는 GitHub 번호와 같다(마지막 이슈·PR이 #36).
 
@@ -416,6 +416,7 @@ PRD: docs/result/prd/channel.md
 | 40 | 한 곳(IP)에서 시청을 많이 열어도 5개까지만 센다 | viewer | #39 | 반나절 |
 | 41 | 메인 화면에서 방송 중 목록을 시청자 수 순으로 본다 | viewer | #39 | 1일 |
 | 42 | 시청자 수 집계와 방송 목록을 규모별로 잰다 | viewer | #40, #41 | 반나절 |
+| 107 | 시청자 수는 영상을 받아 가는 세션만 센다 | viewer | #40, #41 | 1일 |
 
 ---
 
@@ -595,6 +596,43 @@ PRD: docs/result/prd/viewer.md
 - 후속 이슈가 필요하면 본문 첫 줄에 `ADR 변경: 없음`을 쓰고 `backlog` 라벨을 붙인다. 빌드 순서 문서의 「배포 후 재측정」에만 기록한다.
 
 PRD: docs/result/prd/viewer.md
+
+---
+
+## #107 시청자 수는 영상을 받아 가는 세션만 센다
+
+MediaMTX 시청 세션 수 대신, 지난 집계보다 `outboundBytes`가 늘어난 세션만 센다. 새로고침하면 한 사람이 잠깐 2명으로 세지고 나간 사람이 35~40초 뒤에야 빠지던 것을 고친다. 하트비트는 쓰지 않는다(서버 요청이 시청자 수에 비례하지 않게). 1일.
+
+**선행**: #40, #41
+
+## 먼저 확인할 것 (구현 전, 결과를 이슈에 남긴다)
+
+- 로컬 도커에서 방송 화면을 열어 두고 세션 목록을 4초 간격으로 여러 번 읽어, 보고 있는 세션의 `outboundBytes`가 매번 늘어나는지 본다. `infra/mediamtx/mediamtx.yml`은 `hlsVariant: lowLatency`이고 조각·부분 길이는 기본값이다(그 값은 확인 안 함). 집계 간격이 4~5초이므로 이 구간마다 늘어야 한다. 늘지 않는 구간이 있으면 이슈를 멈추고 이유를 남긴다
+- 일시정지한 탭의 `outboundBytes`가 늘어나는지 본다. 지금 플레이어(`LivePlayer.tsx`)는 `video.pause()`만 부르고 hls.js 로딩은 멈추지 않는다. 늘면 일시정지 때 `hls.stopLoad()`, 다시 재생할 때 `hls.startLoad()`를 부르게 한다(이 이슈 범위)
+
+## 이 이슈에서 정한 것
+
+- 세는 규칙: 지난 집계 때 저장한 그 세션의 `outboundBytes`보다 지금 값이 크면 센다. 지난 값이 없는 세션(처음 보는 세션)도 센다. 같으면 세지 않는다
+- 지난 값: Redis 해시 `viewers:bytes`(세션 id → `outboundBytes`). 회차마다 이번 목록의 세션을 전부(늘지 않은 세션 포함) 임시 키 `viewers:bytes:{판}`에 쓰고 `RENAME`으로 바꾼다. 세션이 하나도 없으면 `viewers:bytes`를 지운다. 만료 2분(판과 같다). 키 이름은 `ViewerSnapshot` 한 곳에 둔다
+- `viewers:bytes`가 없으면(첫 회차, 집계가 2분 넘게 멈춘 뒤) 모든 세션을 처음 보는 세션으로 센다
+- 순서: 늘어난 세션만 고른 **다음** (IP, 경로)마다 최대 5세션(#40 한도 `app.viewer.max-sessions-per-ip` 그대로)
+- `MediaMtxClient.HlsSession`은 `id`·`path`·`remoteAddr`·`outboundBytes`만 읽는다. 주소는 저장·로그하지 않는다. `viewers:bytes`에는 세션 id와 바이트 수만 넣는다
+- MediaMTX 호출이 실패한 회차는 지금처럼 판도 `viewers:bytes`도 쓰지 않는다. 다음 회차는 마지막으로 성공한 회차의 값과 비교한다
+
+## Acceptance Criteria
+- [ ] Given 지난 집계에 세션 s1(바이트 1,000)이 있었고 지금 s1은 1,000 그대로, 같은 IP에 새 세션 s2가 생김(새로고침 — 이전 세션이 남은 채 새 세션 생성), When 집계하면, Then 그 채널은 1명이다
+- [ ] Given 지난 집계에 있던 세션의 바이트가 이번에 늘지 않음(나간 시청자), When 집계하면, Then 그 세션은 세지 않는다 — 나간 뒤 바이트가 늘지 않은 첫 집계(10초 안)에서 빠진다
+- [ ] Given 바이트가 늘어난 세션과 처음 보는 세션, When 집계하면, Then 둘 다 센다
+- [ ] Given 집계 객체 두 개(서버 2대)가 회차를 번갈아 맡음, When 같은 세션 목록 흐름으로 집계하면, Then 매 회차 결과가 한 대가 계속 센 것과 같다(지난 값을 Redis에서 이어받는다)
+- [ ] Given 지난 집계에 있었고 이번 목록에서 사라진 세션, When 집계하면, Then `viewers:bytes`에 남지 않는다
+- [ ] Given `viewers:bytes`가 없음, When 집계하면, Then 모든 세션을 처음 보는 세션으로 센다
+- [ ] Given MediaMTX 호출이 한 회차 실패, When 다음 회차에 바이트가 늘어난 세션으로 집계하면, Then 그 세션을 센다(0으로 떨어지지 않는다)
+- [ ] Given 채널 A에 같은 IP의 바이트가 늘어난 세션 6개와 늘지 않은 세션 3개, When 집계하면, Then A=5다(늘어난 세션만 고른 다음 IP당 5)
+- [ ] Given 집계, Then 로그·Redis 어디에도 시청자 IP가 남지 않는다
+- [ ] Given 로컬 도커에서 실제 시청, When 방송 화면을 새로고침하면 10초 안에 1명으로 돌아오고, 닫으면 10초 안에 1 준다(수동 확인, 시각을 기록한다)
+- [ ] Given 로컬 도커에서 실제 시청, When 일시정지하면 10초 안에 1 줄고, 다시 재생하면 10초 안에 다시 센다(수동 확인, 결과를 기록한다)
+
+PRD: docs/result/prd/viewer.md (V1, 2026-12-03 변경)
 
 ---
 
