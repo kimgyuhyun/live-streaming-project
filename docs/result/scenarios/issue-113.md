@@ -64,6 +64,11 @@ V16이 `category`와 52개 seed, nullable `channel.category_id`를 만든다. �
 - [x] [예외] `PUT /api/studio/category` — should answer 401 when the caller is not logged in
 - [x] [예외] `PUT /api/studio/category` — should answer 403 when the caller is a regular member
 
+### 리뷰 후 추가
+
+- [ ] [예외] `PUT /api/studio/category` — should reject a fractional category ID without replacing the saved category
+- [ ] [예외] `PUT /api/studio/category` — should reject an empty string category ID without clearing the saved category
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 근거 |
