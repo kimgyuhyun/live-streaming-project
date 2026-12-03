@@ -49,6 +49,7 @@ class ViewerSnapshot implements ViewerCountReader {
             if redis.call('EXISTS', KEYS[4]) == 1 then
                 redis.call('RENAME', KEYS[4], KEYS[5])
             end
+            local statsTtlSeconds = 24 * 60 * 60
             for keyIndex = 7, #KEYS do
                 local key = KEYS[keyIndex]
                 local arg = 3 + (keyIndex - 7) * 5
@@ -78,7 +79,7 @@ class ViewerSnapshot implements ViewerCountReader {
                         redis.call('HDEL', key, 'width', 'height')
                     end
                 end
-                redis.call('EXPIRE', key, 86400)
+                redis.call('EXPIRE', key, statsTtlSeconds)
             end
             redis.call('SET', KEYS[2], ARGV[2])
             return 1
@@ -153,10 +154,14 @@ class ViewerSnapshot implements ViewerCountReader {
             keys.add(statsKey(broadcast.id()));
             args.add(countsByBroadcastId.getOrDefault(broadcast.id(), 0L).toString());
             PathSample path = pathSamples.get(broadcast.channelId());
-            args.add(path == null ? "" : String.valueOf(path.inboundBytes()));
-            args.add(path == null ? "" : String.valueOf(path.sampledAt()));
-            args.add(path == null || path.width() == null ? "" : path.width().toString());
-            args.add(path == null || path.height() == null ? "" : path.height().toString());
+            if (path == null) {
+                args.addAll(List.of("", "", "", ""));
+            } else {
+                args.add(String.valueOf(path.inboundBytes()));
+                args.add(String.valueOf(path.sampledAt()));
+                args.add(path.width() == null ? "" : path.width().toString());
+                args.add(path.height() == null ? "" : path.height().toString());
+            }
         }
         return Long.valueOf(1L).equals(redis.execute(PUBLISH, keys, args.toArray()));
     }
