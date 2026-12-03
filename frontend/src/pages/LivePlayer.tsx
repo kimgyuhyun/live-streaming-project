@@ -33,16 +33,18 @@ type PlayerProps = {
   // 넓은 화면(사이드바를 숨겨 영상을 키운다). 방송 화면이 RootLayout과 이어 준다
   theater?: boolean
   onToggleTheater?: () => void
+  onPlaybackChange?: () => void
 }
 
 // hls.js로 재생한다(저지연 HLS. infra-validation 3절과 같은 lowLatencyMode).
 // hls.js를 못 쓰는 브라우저(MSE가 없는 iOS Safari)는 HLS를 직접 재생하므로 video.src에 넣는다.
 // 브라우저가 소리 있는 자동 재생을 막아 muted로 시작한다. 소리는 컨트롤의 소리 버튼으로 켠다.
 // 단축키: 스페이스 재생·정지, t 넓은 화면, f 전체 화면(키보드가 한글 상태여도 같은 자리의 키)
-export function HlsPlayer({ src, theater = false, onToggleTheater }: PlayerProps): ReactElement {
+export function HlsPlayer({ src, theater = false, onToggleTheater, onPlaybackChange }: PlayerProps): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const hlsRef = useRef<Hls | null>(null)
+  const notifyOnPlay = useRef<string | null>(null)
   const settingsRef = useRef<HTMLDivElement>(null)
   const [paused, setPaused] = useState(false)
   const [muted, setMuted] = useState(true)
@@ -115,11 +117,24 @@ export function HlsPlayer({ src, theater = false, onToggleTheater }: PlayerProps
     if (!video) return
     if (video.paused) {
       // 재생이 막히면(브라우저 정책) 멈춘 채로 둔다
+      notifyOnPlay.current = src
       video.play()?.catch(() => {})
     } else {
       video.pause()
     }
-  }, [])
+  }, [src])
+
+  function onVideoPause() {
+    notifyOnPlay.current = src
+    onPlaybackChange?.()
+  }
+
+  function onVideoPlay() {
+    // 진입 직후 자동 재생은 채널 페이지가 이미 예약한 조회를 사용한다.
+    const resumed = notifyOnPlay.current === src
+    notifyOnPlay.current = null
+    if (resumed) onPlaybackChange?.()
+  }
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
@@ -186,7 +201,14 @@ export function HlsPlayer({ src, theater = false, onToggleTheater }: PlayerProps
 
   return (
     <div ref={boxRef} className={boxClass}>
-      <video ref={videoRef} className={styles.video} autoPlay muted playsInline onClick={togglePlay} />
+      <video
+        ref={videoRef}
+        className={styles.video}
+        autoPlay muted playsInline
+        onClick={togglePlay}
+        onPause={onVideoPause}
+        onPlay={onVideoPlay}
+      />
       {radio && (
         <div className={styles.radio}>
           <VolumeIcon className={styles.radioIcon} />
@@ -319,17 +341,24 @@ export function PlayerArea({
   overlay,
   theater,
   onToggleTheater,
+  onPlaybackChange,
 }: {
   view: BroadcastView
   channelId: number
   overlay?: ReactNode
   theater?: boolean
   onToggleTheater?: () => void
+  onPlaybackChange?: () => void
 }): ReactElement {
   return (
     <div className={`${styles.player} ${theater ? styles.theater : ''}`}>
       {view === 'live' ? (
-        <HlsPlayer src={hlsUrl(channelId)} theater={theater} onToggleTheater={onToggleTheater} />
+        <HlsPlayer
+          src={hlsUrl(channelId)}
+          theater={theater}
+          onToggleTheater={onToggleTheater}
+          onPlaybackChange={onPlaybackChange}
+        />
       ) : (
         <p className={styles.status}>{view === 'ended' ? '방송이 종료되었습니다' : '오프라인'}</p>
       )}

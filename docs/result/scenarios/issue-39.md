@@ -4,6 +4,7 @@
 > PRD: `docs/result/prd/viewer.md`
 > 담당: kimgyuhyun
 > 상태: 시나리오 승인
+> 이 문서의 5초 집계와 4초 잠금은 #39 당시 결정이다. 현재 동작은 [#107의 시나리오](issue-107.md)와 [viewer V1](../prd/viewer.md)을 따른다.
 
 ---
 

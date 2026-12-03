@@ -98,12 +98,12 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 
 ### 10초 기준 보완
 
-- [ ] [경계] `ViewerCountIntegration` — should preserve the newer snapshot when an expired round tries to publish
-- [ ] [경계] `ViewerCountIntegration` — should hold the round lock for at most 2 seconds
-- [ ] [정상] `ViewerCountScheduler.run` — should schedule viewer aggregation every three seconds
-- [ ] [정상] `ChannelPage` — should refresh the first live viewer count within ten seconds with only one extra request
-- [ ] [정상] `ChannelPage` — should refresh the viewer count within ten seconds of the latest playback change
-- [ ] [경계] `ChannelPage` — should cancel the extra viewer count refresh when the channel page unmounts
+- [x] [경계] `ViewerCountIntegration` — should preserve the newer snapshot when an expired round tries to publish
+- [x] [경계] `ViewerCountIntegration` — should hold the round lock for at most 2 seconds
+- [x] [정상] `ViewerCountScheduler.run` — should schedule viewer aggregation every three seconds
+- [x] [정상] `ChannelPage` — should refresh the first live viewer count within ten seconds with only one extra request
+- [x] [정상] `ChannelPage` — should refresh the viewer count within ten seconds of the latest playback change
+- [x] [경계] `ChannelPage` — should cancel the extra viewer count refresh when the channel page unmounts
 
 집계는 3초 주기이며 최대 2초 동안 Redis 소유권을 얻은 작업만 판과 세션 바이트를 함께 공개한다. 로컬 채널 진입과 영상 재생 상태 전환에는 기존 5초 주기 외에 해당 탭의 채널 조회를 한 번 예약한다. 첫 자동 재생에는 진입 예약을 사용하고, 연속 전환은 마지막 전환의 예약으로 바꾼다.
 
@@ -344,3 +344,11 @@ AC 11개 중 — ✅ 8 / ⚠️ 3 / ❌ 0. AC 2·10·11의 10초 기준이 남�
 - 전체 백엔드 836개 중 보완 실패는 3개였다. 집계 설정은 3,000ms 기대에 5,000ms, Redis 잠금은 2,000ms 이하 기대에 3,983ms, 만료 작업은 최신 판 보존 기대에 덮어쓰기 1개였다. nginx 캐시 시험 2개(`NginxBroadcastListCacheTest.java:132`, `NginxChannelCacheTest.java:209`)도 기존 코드에서 실패했다.
 - 전체 프런트엔드 278개 중 보완 3개가 실패했다. 최초 진입과 재생 상태 변경 시 10초가 되기 전에 새 숫자가 표시되지 않았다. 언마운트 시나리오는 먼저 확인한 추가 조회가 3회 기대에 2회였다. 기존 275개는 통과했다.
 - 잠금 관련 기존 시험은 승인된 2초 상한을 단언하게 수정했다. `check-scenarios`의 원래 및 보완 시나리오 22개와 추가·수정 테스트 이름 22개가 일치했다.
+
+### 보완 Green
+
+- `ViewerCountScheduler.run()`을 3초마다 실행한다. `ViewerSnapshot.tryLock(String ownerToken)`은 2초 동안 소유자 토큰을 보관한다. `write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId, Map<String, Long> sessionBytes)`는 Redis 토큰을 확인하면서 판과 바이트를 함께 공개하고 공개 여부를 반환한다.
+- Redis 재현에서 래치 순서와 시각 확인이 끝난 뒤 덮어쓰기는 **1/1 → 0/1**이었다. 대상 Green의 초기 TTL 표본은 1,992ms, 첫 작업 진입부터 실제 만료 관측까지는 1,856ms였다. 전체 Green에서는 각각 1,995ms와 1,874ms였고 새 판 16(2명과 새 세션 두 개의 해시)이 유지됐다.
+- `PlayerArea`와 `HlsPlayer`에 `onPlaybackChange?: () => void`를 추가했다. 채널 화면은 5초 일반 조회를 유지한다. 진입, 일시정지, 재생에서 마지막으로 잡힌 9초 예약만 남고 첫 자동 재생과 페이지 이탈로 추가 호출이 중복되지 않는다.
+- 전체 백엔드 836개와 프런트엔드 36개 파일·278개 테스트가 모두 통과했다. Red에서 실패한 nginx 캐시 테스트도 이 전체 Green 실행에서는 통과했다. 시나리오 22개와 테스트 이름 22개가 일치한다. Green에서 테스트 파일을 바꾸지 않았다.
+- 보완 코드의 실제 방송 반영 시간은 마지막 수동 확인에서 별도로 기록한다.
