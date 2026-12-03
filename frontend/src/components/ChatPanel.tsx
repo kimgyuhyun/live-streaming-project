@@ -7,7 +7,7 @@ import ChatAuthor from './ChatAuthor.tsx'
 import ChatDonation from './ChatDonation.tsx'
 import DonateButton from './DonateButton.tsx'
 import styles from './ChatPanel.module.css'
-import { CoinIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
+import { CoinIcon, MegaphoneIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import { useChat } from './useChat.ts'
 
 export interface ChatPanelProps {
@@ -56,8 +56,15 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
 
       {chat.reconnecting && <p className={styles.reconnectNotice} role="status">다시 연결하는 중…</p>}
 
+      <div className={styles.welcome}>
+        <p className={styles.welcomeTitle}>채팅방에 오신 것을 환영합니다!</p>
+        <p className={styles.welcomeNotice}>
+          <MegaphoneIcon className={styles.welcomeIcon} />
+          쾌적한 시청 환경을 위해 욕설·비방·도배는 삼가 주세요. 클린 라이브 채팅 문화 만들기에 동참해 주세요.
+        </p>
+      </div>
+
       <div className={styles.messages} ref={messagesRef} aria-live="polite">
-        {chat.messages.length === 0 && <p className={styles.empty}>아직 채팅이 없습니다</p>}
         {chat.messages.map((item, index) =>
           item.type === 'CHAT' ? (
             <p className={styles.message} key={String(item.sentAt ?? index) + '-' + index}>
