@@ -30,9 +30,10 @@ class ViewerCounter {
 }
 
 class ViewerSnapshot {
+    boolean tryLock(String ownerToken);
     Map<String, Long> readSessionBytes();
-    void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
-               Map<String, Long> sessionBytes);
+    boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
+                  Map<String, Long> sessionBytes);
 }
 ```
 
@@ -53,6 +54,7 @@ type PlayerProps = {
   src: string
   theater?: boolean
   onToggleTheater?: () => void
+  onPlaybackChange?: () => void
 }
 
 export function HlsPlayer(props: PlayerProps): ReactElement
@@ -106,6 +108,10 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 - [x] [경계] `ChannelPage` — should cancel the extra viewer count refresh when the channel page unmounts
 
 집계는 3초 주기이며 최대 2초 동안 Redis 소유권을 얻은 작업만 판과 세션 바이트를 함께 공개한다. 로컬 채널 진입과 영상 재생 상태 전환에는 기존 5초 주기 외에 해당 탭의 채널 조회를 한 번 예약한다. 첫 자동 재생에는 진입 예약을 사용하고, 연속 전환은 마지막 전환의 예약으로 바꾼다.
+
+### 리뷰 후 추가
+
+- [x] [예외] `BroadcastListIntegration` — should fall back to the current snapshot when a paused round expires, a second round publishes, and the rejected snapshot is requested after the paused round resumes
 
 ---
 
@@ -189,7 +195,7 @@ API·화면은 250ms, Redis·MediaMTX는 1초 간격으로 표본을 읽었다. 
 | 위험 | 처리 | 근거 |
 | --- | --- | --- |
 | 후속 페이지에서 조회가 실패했을 때 앞 페이지 결과만 다음 회차의 기준이 됨 | 시나리오 | [예외] `ViewerCountIntegration` — should preserve session history when MediaMTX fails on a later page |
-| 두 서버가 동시에 집계를 시작함 | 이미 막힘 | [경계] `ViewerCountIntegration` — should not read the session list again when a second counter runs before the lock expires. `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:40`의 기존 잠금과 `backend/src/main/java/com/livestream/broadcast/ViewerCounter.java:36`의 조기 반환을 검증한다. 4초가 지난 뒤에도 완료되지 않은 회차의 잠금 방식 변경은 이번 이슈 범위 밖이다. |
+| 두 서버가 동시에 집계를 시작함 | 이미 막힘 | [경계] `ViewerCountIntegration` — should not read the session list again when a second counter runs before the lock expires. 2초 잠금과 조기 반환을 검증한다. 잠금이 만료됐다가 재개된 작업의 순위 공개는 리뷰 후 추가 시나리오에서 검증한다. |
 | 이번 세션이 없거나 이전 해시가 만료된 뒤에도 지난 값을 사용함 | 시나리오 | [경계] `ViewerCountIntegration` — should remove session history when the MediaMTX session list is empty<br>[경계] `ViewerCountIntegration` — should renew the two-minute session history expiry when replacing the previous history<br>[경계] `ViewerCountIntegration` — should count all first-seen sessions even at zero bytes when session history is missing |
 | 브라우저가 재생을 멈췄지만 요청이 계속 발생함 | 시나리오 | [정상] `HlsPlayer` — should stop loading when the video is paused 및 실제 방송 수동 확인 |
 
@@ -352,3 +358,132 @@ AC 11개 중 — ✅ 8 / ⚠️ 3 / ❌ 0. AC 2·10·11의 10초 기준이 남�
 - `PlayerArea`와 `HlsPlayer`에 `onPlaybackChange?: () => void`를 추가했다. 채널 화면은 5초 일반 조회를 유지한다. 진입, 일시정지, 재생에서 마지막으로 잡힌 9초 예약만 남고 첫 자동 재생과 페이지 이탈로 추가 호출이 중복되지 않는다.
 - 전체 백엔드 836개와 프런트엔드 36개 파일·278개 테스트가 모두 통과했다. Red에서 실패한 nginx 캐시 테스트도 이 전체 Green 실행에서는 통과했다. 시나리오 22개와 테스트 이름 22개가 일치한다. Green에서 테스트 파일을 바꾸지 않았다.
 - 보완 코드의 실제 방송 반영 시간은 마지막 수동 확인에서 별도로 기록한다.
+
+## 보완 후 수동 재검증
+
+2026-12-03 KST에 커밋 `0ef855a`를 확인했다. 기존 Docker 스택에서 `api-1`, `api-2`, `nginx`를 워크트리 코드로 재빌드하고 데모 채널 62를 Chromium 단일 세션에서 재생했다. 각 동작은 새 Redis 판을 관측한 직후 수행했다. API와 화면은 250ms, Redis `TIME`·판·MediaMTX 바이트는 1초 간격으로 관측했다.
+
+### 첫 번째 확인
+
+| 동작과 목표 | 동작 시각 | Redis 판 반영(경과) | 채널 API 반영(경과) | 화면 반영(경과) |
+| --- | --- | --- | --- | --- |
+| 새로고침 후 1명 | 12:15:07.615 | 12:15:13.624 (6.01초) | 12:15:14.368 (6.75초) | 12:15:16.868 (9.25초) |
+| 탭 닫은 뒤 0명 | 12:15:24.192 | 12:15:30.205 (6.01초) | 12:15:31.202 (7.01초) | — |
+| 일시정지 후 0명 | 12:15:46.268 | 12:15:52.282 (6.01초) | 12:15:52.028 (5.76초) | 12:15:55.524 (9.26초) |
+| 다시 재생 후 1명 | 12:16:02.837 | 12:16:05.839 (3.00초) | 12:16:06.601 (3.76초) | 12:16:10.589 (7.75초) |
+
+- 첫 회차의 모든 관측값은 10초 이내였다. 일시정지 때 Redis 판과 API의 관측 순서는 두 표본 간격의 차이 안에 있다.
+- 일시정지 시 217,973바이트에서 첫 1초 표본의 222,067바이트까지 증가한 뒤 고정됐다. 재개 후 첫 0.02초 표본은 232,655바이트, 1.01초 표본은 284,068바이트였다.
+- 새로고침 뒤 8.01초에 Redis 벽시계가 1.155초, 재개 뒤 약 8초에 1.330초 역행했다. 반영은 두 경우 모두 10초 이내였고 로컬 Redis 시계 역행은 계속 관측됐다.
+
+### 두 번째 확인
+
+| 동작과 목표 | 동작 시각 | Redis 판 반영(경과) | 채널 API 반영(경과) | 화면 반영(경과) |
+| --- | --- | --- | --- | --- |
+| 새로고침 후 1명 | 12:16:41.757 | 12:16:47.761 (6.00초) | 12:16:48.765 (7.01초) | 12:16:51.008 (9.25초) |
+| 탭 닫은 뒤 0명 | 12:16:58.317 | 12:17:04.322 (6.00초) | 12:17:05.317 (7.00초) | — |
+| 일시정지 후 0명 | 12:17:20.419 | 12:17:26.426 (6.01초) | 12:17:25.926 (5.51초) | 12:17:29.682 (9.26초) |
+| 다시 재생 후 1명 | 12:17:36.972 | 12:17:39.971 (3.00초) | 12:17:40.978 (4.01초) | 12:17:44.724 (7.75초) |
+
+- 일시정지 직전 218,563바이트에서 1.01초 뒤 222,657바이트까지 늘고 고정됐다. 재생 후 0.02초 표본은 233,253바이트, 1초 표본은 277,607바이트였다.
+- 탭 닫기 8초 뒤 Redis 시계가 1.252초, 일시정지 14초 뒤 0.987초 역행했다. 두 역행 모두 해당 동작이 반영된 뒤 관측됐다.
+- 두 회차에서 새로고침·닫기·일시정지·재생이 모두 10초 이내에 반영됐다. 화면의 가장 늦은 반영은 일시정지 후 9.26초였고, 탭 닫기의 가장 늦은 API 반영은 7.01초였다.
+
+---
+
+## AC 재검증
+
+> `harness:ac-verifier` 재검증 원문 (2026-12-03 KST, `0ef855a`).
+
+### AC 2 — 나간 세션은 바이트가 늘지 않은 첫 집계에서 10초 안에 빠짐
+
+✅ 충족. 바이트 증감 경계 비교와 0명 단언은 기존 단위 테스트로 유지된다(`ViewerCounterTest.java:194–216`). 보완 수동 확인에서 탭을 닫은 뒤 Redis 판은 각각 6.01초와 6.00초, 채널 API는 7.01초와 7.00초에 0명으로 반영됐다(`issue-107.md:365`, `:378`). 두 번 모두 Redis 판이 방금 바뀐 직후 탭을 닫았다.
+
+### AC 4 — 두 집계 객체가 회차를 번갈아 맡아도 한 대와 결과가 같음
+
+✅ 충족. 기존 교대 회차 테스트의 두 객체가 각각 같은 Redis를 이용하며 두 경로 모두 `[2, 1, 0]`을 단언한다. 보완 테스트에는 첫 작업의 시작, Redis 잠금 실만료, 후속 판 공개, 첫 작업 재개가 이 순서였음을 래치와 단조 시각으로 확인하는 단언이 있다(`ViewerCountIntegrationTest.java:558–606`). 실제 Redis 백엔드에서 실행하는 Lua가 토큰 확인 뒤에만 기준 바이트와 포인터를 같은 호출에서 바꾼다(`ViewerSnapshot.java:37–48`, `:98`). 보호가 없던 Red는 1/1 덮어썼고, Green은 0/1이었다(`issue-107.md:343`, `:351`). 최신 전체 Green XML에서 최신 판 16, 2명과 최종 판 16, 2명, 덮어쓰기 0을 확인했다. 테스트 자체는 판 번호, 방송 수, 바이트 해시 전체의 동일성을 단언한다. 재검증 단계에서 별도 변이는 실행하지 않았다.
+
+### AC 10 — 실제 방송 화면 새로고침 및 닫기 후 10초 내 반영
+
+✅ 충족. 새로고침 후 Redis 판은 6.01초와 6.00초, API는 6.75초와 7.01초, 화면은 두 번 모두 9.25초에 안정적으로 1명에 도달했다. 닫기는 두 회차 모두 채널 API 7.01초 이내에 0명으로 반영됐다(`issue-107.md:364–365`, `:377–378`). 화면 진입 후 정확히 9초에 한 번 재조회하고, 첫 자동 재생 때문에 조회가 더 추가되지 않는 테스트가 있다(`ChannelPage.test.tsx:128–149`, `ChannelPage.tsx:16`, `:30–39`). 페이지 이탈 시 타이머 취소도 별도로 검증한다(`ChannelPage.test.tsx:184–200`).
+
+### AC 11 — 실제 일시정지 및 재생 재개 후 10초 내 반영
+
+✅ 충족. 일시정지 후 0명은 채널 API 5.76초와 5.51초, 화면은 두 회차 모두 9.26초에 관측됐다. 재개 후 1명은 채널 API 3.76초와 4.01초, 화면은 두 회차 모두 7.75초에 관측됐다. 실제 MediaMTX 누적 바이트는 일시정지 후 수신 중이던 분량이 반영된 다음 멈췄고, 재개 후 다시 증가했다(`issue-107.md:366–371`, `:379–382`). 플레이어 이벤트는 마지막 동작의 일회성 조회를 예약하고 연속 전환 시 이전 예약을 취소한다(`LivePlayer.tsx:127–136`, `ChannelPage.tsx:30–39`). 테스트는 연속 동작 이후 조회 시간과 화면에 표시된 시청자 수의 감소와 증가를 단언한다(`ChannelPage.test.tsx:152–181`).
+
+### 기존 충족 판정 승계
+
+| AC | 판정 | 보완 diff 및 회귀 근거 |
+| --- | --- | --- |
+| 1 | ✅ | 신규 세션과 바이트가 같은 세션에서 1명을 쓰는 비교·저장 입력 경로와 단언을 유지했다. |
+| 3 | ✅ | +1바이트 기존 세션과 0바이트 신규 세션을 함께 세는 경로와 단언을 유지했다. |
+| 5 | ✅ | Lua 소유권 확인 뒤 같은 임시 해시 `RENAME`을 수행하며 전체 해시 교체 회귀 테스트가 통과했다. |
+| 6 | ✅ | `readSessionBytes()`의 빈 해시 처리와 0바이트 새 세션 집계 경로를 유지했다. |
+| 7 | ✅ | MediaMTX 실패 시 바이트·판 쓰기 전에 종료한다. 부분 페이지 실패와 복구 회귀 테스트가 통과했다. |
+| 8 | ✅ | 증가 여부를 먼저 판단하고 같은 채널과 IP에 한도를 적용하는 순서와 4·5·6개 경계 단언을 유지했다. |
+| 9 | ✅ | 추가 잠금 값은 임의 소유자 토큰이며 주소를 포함하지 않는다. 기존 Redis·집계 로그 IP 부재 테스트가 통과했다. 집계 범위는 이전 판정과 같다. |
+
+### 요약
+
+AC 11개 중 ✅ 11 / ⚠️ 0 / ❌ 0. 10초 시간 기준은 기록된 두 로컬 Docker 회차에서 충족했다. API와 화면은 250ms, 판과 MediaMTX는 1초 단위로 관측했으므로 표본 간격 안에서 관측 순서는 바뀔 수 있다. 로컬 Redis 시계 역행은 보완 후에도 관측됐다. 이번 결과는 로컬 단일 데모 송출과 문서의 동작 배치에 대한 판정이다. 관측된 역행 일부는 해당 동작 반영 뒤였다. 가짜 테스트는 발견되지 않았다.
+
+### 실행한 명령 목록
+
+1. `git status --short --branch`, `git log -6 --oneline`, `git diff --stat 2578bd3..HEAD`, 시나리오 문서 `rg` 및 `Get-Content` → `0ef855a`와 보완 수동 두 회차, 기존 원문을 확인했다.
+2. `git diff 2578bd3..HEAD`의 운영 코드 5개 파일, 관련 테스트 `rg` → 3초·2초·소유권 확인과 5초 일반 폴링·9초 일회 조회 경로를 확인했다.
+3. `Get-ChildItem backend/build/test-results/test -Filter TEST-*.xml` 후 XML 합계, 대상 XML의 `rg` → 최신 백엔드 836개에서 실패와 오류 0, 실제 Redis 오래된 판 덮어쓰기 0을 확인했다.
+4. `Get-Content`로 보완 테스트 본문과 `rg`로 PRD V1 및 로직 줄 번호를 확인했다. 프런트엔드 전체 결과와 수동 시각은 승인된 보완 기록을 사용했다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-03). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 🔴 1 — 잠금이 만료된 집계의 순위 판이 방송 목록 조회에 나온다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:82`, `:98`, `:107`, `backend/src/main/java/com/livestream/broadcast/BroadcastListService.java:35`.
+- 상황: 첫 집계를 MediaMTX 조회에서 멈춘다. 잠금이 만료된 뒤 둘째 집계가 2명인 판을 공개한다. 첫 집계가 이어서 1명인 판을 준비하지만 소유권 확인에 실패한다. 이후 방송 목록에서 그 실패한 판 번호를 지정하면 현재 공개 판으로 대체해야 하는데 실패한 판과 1명이 반환된다.
+- 근거: `write`의 `ZADD`는 토큰을 확인하는 Lua 호출 전에 최종 이름의 순위 키를 만들고, 토큰 불일치 분기는 그 키를 그대로 둔다. `isAlive`는 이 순위 키의 존재로 판단하며, `list`는 지정된 판이 살아 있으면 `viewers:current`와 무관하게 그 판에서 응답한다. 토큰 검사는 최신 판 포인터와 바이트 해시를 보호하지만, 목록에서 번호로 지정할 수 있는 순위 판의 공개를 막지 못한다. 이는 viewer V1의 만료 작업 공개 금지와 어긋난다.
+- 제안 시나리오: - [ ] [예외] `BroadcastListIntegration` — should fall back to the current snapshot when a paused round expires, a second round publishes, and the rejected snapshot is requested after the paused round resumes
+
+### ⚪ 1 — 시나리오 문서 앞부분의 시그니처와 위험 표가 보완 결정과 다르다
+
+- `docs/result/scenarios/issue-107.md:33`의 `write` 시그니처에 보완 후 토큰과 반환 타입이 없고, `:191`은 4초 만료 이후 처리를 범위 밖이라고 적고 있다. 문서 하단의 2초·토큰 보완 결정과 최신 코드가 일치한다. 앞부분을 최초 승인 기록으로 명시하거나 보완 결정에 맞춰 갱신하면 두 시점을 구분하기 쉽다.
+
+### 요약
+
+🔴 1 / 🟡 0 / ⚪ 1. Lua에서 토큰 확인과 기준 바이트·현재 판 포인터 갱신은 한 명령으로 묶여 있다. MediaMTX 조회 실패는 바이트 및 판 쓰기 전에 반환된다. hls.js 로딩 제어는 영상 이벤트에 연결되고, 소스 변경 시 리스너를 제거한다. 채널의 단발 조회 예약은 채널 변경, 재생 전환, 언마운트에서 이전 예약을 해제한다.
+
+### 판단하지 않은 것
+
+- 수용 기준별 재판정과 브라우저 실측은 독립 AC 검증 기록의 범위다.
+- 로그 개인정보 보안 스캔, 비밀값, 의존성 취약점은 보안 점검의 범위다. 이번 리뷰는 세션 주소가 집계 계산에 쓰이며 바이트 해시 및 집계 로그 인자에 전달되지 않는 코드 경로를 읽었다.
+- 기존 네이티브 HLS 재생과 로컬 Redis 시계 역행은 보완 설계에서 분리한 범위다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/code-reviewer.md`로 코드 리뷰 절차를 확인했다.
+2. `Get-Content .claude/harness.json`과 `rg -n '^## |^### '`로 운영 코드 범위와 문서 절을 찾았다. `git status --short --branch`, `git rev-parse --short HEAD`, `git diff --stat 77c0a9b...HEAD`로 현재 커밋과 변경을 확인했다. 같은 기준의 `git diff --no-ext-diff`로 운영 코드 변경을 읽었다.
+3. `Get-Content`와 `rg`로 시나리오 시그니처·위험·보완 절, PRD V1·V2, `CLAUDE.md`의 계층 규칙, 이슈 #107을 확인했다. 운영 코드 참조 경로를 검색하고 `git diff --check`를 실행했다.
+4. `Get-Content`와 `rg -n`으로 `ViewerSnapshot`, `BroadcastListService`, `BroadcastListController`, `MediaMtxClient`, `ChannelPage`, `LivePlayer`, 사용 중인 hls.js의 영상 분리 경로를 확인했다. 판 준비 및 소비 경로를 대조해 위 결함을 확인했다.
+
+### 결함 처리
+
+- 🔴 1 — 실제 Redis에서 첫 작업을 래치로 중단하고 잠금 만료와 후속 판 공개를 확인한 뒤 재개했다. 신규 테스트 한 개에서 수정 전에는 거부된 판 2와 1명이 조회됐다(노출 1/1). 수정 후에는 같은 요청으로 현재 판 1과 2명이 조회됐다(노출 0/1). 순위 집합을 2분 만료 임시 키에 쓰고, Redis에서 잠금 소유권을 확인한 뒤 공개 키로 옮긴다.
+
+## 리팩터링 점검
+
+운영 변경 파일 6개(`MediaMtxClient`, `ViewerCountScheduler`, `ViewerCounter`, `ViewerSnapshot`, `ChannelPage`, `LivePlayer`)의 중복, 이름, 책임, 복잡도와 컨벤션을 검토했다. 변경을 정당화할 항목과 코드 리뷰의 구조 개선 권장 항목이 없었다. 마지막 전체 테스트는 순위 공개 수정 전 Green에서 실행했다. 순위 공개 수정은 신규 통합 테스트 한 개에서 재검증했다.
+
+## 보안 점검
+
+| 분류 | 판정 |
+| --- | --- |
+| 🔴 즉시 수정 | 0건 |
+| 🟡 권장 수정 | 0건 |
+| ⚪ 무시 가능 | 0건 |
+
+- JDK 21의 `gradlew.bat compileJava compileTestJava`와 Node 24의 `tsc -b`를 통과했다. 설정된 `npm audit`에서 취약점 0건이 확인됐다. Gradle 의존성의 별도 감사 명령은 구성돼 있지 않으며, 이 변경은 의존성 선언과 잠금 파일을 수정하지 않았다.
+- 변경된 운영 코드의 자격증명 리터럴, 알려진 비밀 키 접두사와 브라우저 공개 환경변수 접두사를 검색했다. 해당 항목이 없었다. `.env`는 Git에서 무시되며 브랜치 변경 경로와 작업 트리에 추적되는 환경 파일이 없다.
+- `ViewerCounter`에서 주소는 IP별 한도를 적용하는 메모리 맵에 사용한다. `ViewerSnapshot`의 바이트 해시는 세션 ID와 바이트 수를 보관한다. 로그는 건수·경과 시간·MediaMTX 예외 클래스 이름을 기록한다. 잠금 소유자 토큰은 Redis에 2초 동안 보관하고 로그에 넣지 않는다. 채널의 추가 조회는 기존 공개 API를 사용한다.
