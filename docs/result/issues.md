@@ -404,7 +404,7 @@ PRD: docs/result/prd/channel.md
 
 # 이슈 목록 — 시청자 활동·방송 목록 (viewer)
 
-> 상태: **확정, GitHub 등록 완료** (2026-11-26) — #37~#42, 라벨 `viewer`. #107은 2026-12-03에 더했다(V1 세는 규칙 변경).
+> 상태: **확정, GitHub 등록 완료** (2026-11-26) — #37~#42, 라벨 `viewer`. #107은 2026-12-03에 더했다(V1 세는 규칙 변경). #111은 2026-12-03에 #53·#54를 합쳐 더했다(스튜디오 지표).
 > 근거: `docs/result/spec-fixed.md` 7절·9절(방송 목록), `docs/result/prd/viewer.md`(V1·V2), `docs/spikes/infra-validation.md` 4절
 > 번호는 GitHub 번호와 같다(마지막 이슈·PR이 #36).
 
@@ -417,6 +417,7 @@ PRD: docs/result/prd/channel.md
 | 41 | 메인 화면에서 방송 중 목록을 시청자 수 순으로 본다 | viewer | #39 | 1일 |
 | 42 | 시청자 수 집계와 방송 목록을 규모별로 잰다 | viewer | #40, #41 | 반나절 |
 | 107 | 시청자 수는 영상을 받아 가는 세션만 센다 | viewer | #40, #41 | 1일 |
+| 111 | 스튜디오 방송하기에서 송출 상태와 동시·최고·평균 시청자·채팅 참여자를 본다 | viewer | #107, #67 | 1일 |
 
 ---
 
@@ -633,6 +634,44 @@ MediaMTX 시청 세션 수 대신, 지난 집계보다 `outboundBytes`가 늘어
 - [ ] Given 로컬 도커에서 실제 시청, When 일시정지하면 10초 안에 1 줄고, 다시 재생하면 10초 안에 다시 센다(수동 확인, 결과를 기록한다)
 
 PRD: docs/result/prd/viewer.md (V1, 2026-12-03 변경)
+
+---
+
+## #111 스튜디오 방송하기에서 송출 상태와 동시·최고·평균 시청자·채팅 참여자를 본다
+
+스튜디오 > 방송하기의 스트림 상태(방송 시간·해상도·비트레이트)와 실시간 통계(동시·최고·평균 동시 시청자, 채팅 참여자)를 실제 값으로 채운다. 지금은 모두 `-`로 고정돼 있다. #53·#54를 합친 이슈다. 1일. **자율 루프.**
+
+**선행**: #107(같은 집계 코드 `ViewerCounter`·`ViewerSnapshot`·`MediaMtxClient`를 고친다. 머지됨), #67(스튜디오 채팅)
+
+## 먼저 확인한 것
+
+- MediaMTX 1.21.4 `GET /v3/paths/list`(로컬 데모 방송 3개, 2026-12-03): `tracks2[].codecProps`에 영상 `width`·`height`(1280·720)가 있고, 경로마다 누적 `inboundBytes`가 있다. **FPS는 응답 어디에도 없다** → FPS 칸은 이 이슈에서 다루지 않고 `-`로 둔다
+
+## 이 이슈에서 정한 것
+
+- **API 하나**: `GET /api/studio/broadcast/stats` → 방송 중이면 `{startedAt, width, height, bitrateKbps, viewers, peakViewers, averageViewers, chatParticipants}`, 오프라인이면 `null`. 아직 한 번도 집계되지 않은 값은 `null`(칸에 `-`). 방송하기 화면이 5초마다 다시 읽는다(후원수 #79와 같은 주기)
+- **방송 시간**: `broadcast.started_at`을 내려 주고 화면이 1초마다 `HH:MM:SS`로 센다
+- **해상도·비트레이트는 3초 집계 회차에서 읽는다**: `ViewerCounter.aggregate()`가 시청 세션 목록과 함께 `/v3/paths/list`를 한 번 더 부른다. 스튜디오 화면은 Redis만 읽고 MediaMTX를 부르지 않는다(화면을 여러 개 띄워도 MediaMTX 호출 수는 그대로). 비트레이트 = (이번 `inboundBytes` − 지난 회차 `inboundBytes`) × 8 ÷ 두 회차 사이 시간, kbps 정수. 지난 값이 없으면 `null`. 경로 목록 호출이 실패하면 시청자 수 집계는 그대로 하고 해상도·비트레이트만 지난 값을 둔다
+- **최고·평균 동시 시청자도 같은 회차에서 쌓는다**: 판 공개(`write`)가 성공한 회차에만 방송마다 `peak = max(peak, 이번 수)`, `sum += 이번 수`, `samples += 1`. 평균 = `sum ÷ samples` 반올림 정수. 방송 시작 뒤 0명이던 회차도 평균에 들어간다
+- **저장**: Redis 해시 `broadcast:stats:{방송ID}`(`peak`·`sum`·`samples`·`width`·`height`·`inboundBytes`·`sampledAt`·`bitrateKbps`). 회차마다 만료 24시간을 다시 건다. 방송이 끝나도 DB에 남기지 않는다(지난 방송 지표를 보는 화면이 없다). 키 이름은 `ViewerSnapshot` 한 곳에 둔다
+- **채팅 참여자** = 이번 방송에서 메시지를 한 번이라도 보낸 회원 수(스트리머 포함). 보내기 Lua 스크립트가 통과한 메시지마다 Redis 집합 `chat:participants:{채널ID}`에 회원 ID를 `SADD`, 수는 `SCARD`. 방송 시작·종료 때 `chat:live:{채널ID}`와 함께 지운다(`BroadcastService`)
+- 동시 시청자는 지금 판의 값(`ViewerCountReader`) 그대로
+
+## Acceptance Criteria
+- [ ] Given 방송 중인 내 채널, When stats를 읽으면, Then `startedAt`이 진행 중 방송의 시작 시각이다
+- [ ] Given 오프라인, When stats를 읽으면, Then `null`이고 화면의 모든 칸이 `-`다
+- [ ] Given 경로 목록의 영상 트랙이 1280×720, When 집계 후 읽으면, Then `width=1280`, `height=720`이다
+- [ ] Given 두 회차 사이(3초)에 `inboundBytes`가 750,000 늘어남, When 읽으면, Then `bitrateKbps=2000`이다
+- [ ] Given 첫 회차라 지난 `inboundBytes`가 없음, When 읽으면, Then `bitrateKbps`는 `null`이다
+- [ ] Given 경로 목록 호출만 실패한 회차, When 집계하면, Then 시청자 수는 갱신되고 해상도·비트레이트는 지난 값 그대로다
+- [ ] Given 회차별 시청자 수 3, 7, 5, When 읽으면, Then `viewers=5`, `peakViewers=7`, `averageViewers=5`다
+- [ ] Given 판 공개에 실패한 회차(잠금을 놓침), When 집계하면, Then 최고·평균에 반영하지 않는다
+- [ ] Given 회원 A가 메시지 3개, 회원 B가 1개를 보냄, When 읽으면, Then `chatParticipants=2`다
+- [ ] Given 지난 방송에서 채팅한 회원, When 새 방송이 시작되면, Then `chatParticipants`가 0부터 센다
+- [ ] Given 다른 사람의 채널, Then 자기 채널 값만 읽는다(스튜디오 API, 로그인한 스트리머 본인)
+- [ ] Given 방송하기 화면에서 정보 보기를 켬, When 집계가 바뀌면, Then 5초 안에 칸 값이 바뀌고 방송 시간은 1초마다 오른다. FPS 칸은 `-` 그대로다
+
+PRD: docs/result/prd/viewer.md, docs/result/prd/channel.md
 
 ---
 
