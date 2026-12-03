@@ -159,3 +159,7 @@
 ### Red에서 고친 테스트
 
 없음.
+
+### Oracle 예외 단언 보정
+
+첫 Green에서 Oracle은 소리 볼륨 101을 `ORA-02290`과 `CK_DONATION_ALERT_SOUND_VOLUME`으로 거부했다. JDBC 표준 제약 예외는 Spring 예외의 직접 원인이며 최하위에는 Oracle 예외가 있다. 단언을 직접 원인 타입, 오류 번호, 제약 이름으로 보정했다.

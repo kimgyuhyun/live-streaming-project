@@ -80,13 +80,15 @@ class DonationAlertSettingsMapperTest {
             assertThatThrownBy(() -> jdbc.update(
                     "UPDATE donation_alert_setting SET sound_volume = 101 WHERE channel_id = ?", owner.channelId()))
                     .isInstanceOf(DataIntegrityViolationException.class)
-                    .hasRootCauseInstanceOf(SQLIntegrityConstraintViolationException.class)
-                    .hasStackTraceContaining("CK_DONATION_ALERT_SOUND_VOLUME");
+                    .hasCauseInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("ORA-02290")
+                    .hasMessageContaining("CK_DONATION_ALERT_SOUND_VOLUME");
             assertThatThrownBy(() -> jdbc.update(
                     "UPDATE donation_alert_setting SET tts_volume = 101 WHERE channel_id = ?", owner.channelId()))
                     .isInstanceOf(DataIntegrityViolationException.class)
-                    .hasRootCauseInstanceOf(SQLIntegrityConstraintViolationException.class)
-                    .hasStackTraceContaining("CK_DONATION_ALERT_TTS_VOLUME");
+                    .hasCauseInstanceOf(SQLIntegrityConstraintViolationException.class)
+                    .hasMessageContaining("ORA-02290")
+                    .hasMessageContaining("CK_DONATION_ALERT_TTS_VOLUME");
         }
     }
 }
