@@ -93,7 +93,10 @@ class BroadcastListIntegrationTest {
         for (int i = 0; i < live.size(); i++) {
             counts.put(live.get(i).id(), viewers[i]);
         }
-        viewerSnapshot.write(live, counts, Map.of());
+        redis.delete(ViewerSnapshot.LOCK_KEY);
+        String ownerToken = "broadcast-list-test";
+        assertThat(viewerSnapshot.tryLock(ownerToken)).isTrue();
+        assertThat(viewerSnapshot.write(ownerToken, live, counts, Map.of())).isTrue();
         return Long.parseLong(redis.opsForValue().get(ViewerSnapshot.CURRENT_KEY));
     }
 

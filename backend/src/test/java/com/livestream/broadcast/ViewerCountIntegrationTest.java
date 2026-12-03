@@ -1,6 +1,8 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
@@ -26,6 +28,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -205,6 +208,14 @@ class ViewerCountIntegrationTest {
         return objectMapper.readTree(body).get("viewerCount").asLong();
     }
 
+    private record PublishedRound(String id, long count, Map<Object, Object> bytes) {
+    }
+
+    private PublishedRound publishedRound(long broadcastId) {
+        return new PublishedRound(redis.opsForValue().get(ViewerSnapshot.CURRENT_KEY),
+                viewerSnapshot.viewerCount(broadcastId), redis.opsForHash().entries(SESSION_BYTES_KEY));
+    }
+
     private List<Long> publishedCounts(long channelId, List<ViewerCounter> roundCounters) throws Exception {
         List<List<SessionFixture>> rounds = List.of(
                 List.of(session("s1", channelId, 1000L), session("s2", channelId, 2000L)),
@@ -355,13 +366,13 @@ class ViewerCountIntegrationTest {
         }
 
         @Test
-        @DisplayName("should hold the round lock for at most 4 seconds")
-        void holdsLockForFourSeconds() {
+        @DisplayName("should hold the round lock for at most 2 seconds")
+        void holdsLockForTwoSeconds() {
             sessionPages = List.of(List.of());
 
             viewerCounter.aggregate();
 
-            assertThat(redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 4000L);
+            assertThat(redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 2000L);
         }
 
         @Test
@@ -541,6 +552,62 @@ class ViewerCountIntegrationTest {
             viewerCounter.aggregate();
 
             assertThat(viewerCountOf(channelId)).isEqualTo(1L);
+        }
+
+        @Test
+        @DisplayName("should preserve the newer snapshot when an expired round tries to publish")
+        void rejectsExpiredRoundAfterSuccessorPublishes() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            CountDownLatch oldReadEntered = new CountDownLatch(1);
+            CountDownLatch allowOldReadToReturn = new CountDownLatch(1);
+            AtomicLong oldReadStartedAt = new AtomicLong();
+            AtomicLong oldReadReturnedAt = new AtomicLong();
+            MediaMtxClient slowMediaMtx = mock(MediaMtxClient.class);
+            when(slowMediaMtx.findHlsSessions()).thenAnswer(invocation -> {
+                oldReadStartedAt.set(System.nanoTime());
+                oldReadEntered.countDown();
+                assertThat(allowOldReadToReturn.await(10, TimeUnit.SECONDS)).isTrue();
+                oldReadReturnedAt.set(System.nanoTime());
+                return List.of(new MediaMtxClient.HlsSession("stale", "live/" + channelId, "203.0.113.7:41000", 1L));
+            });
+            ViewerCounter older = new ViewerCounter(slowMediaMtx, broadcastMapper, new ViewerSnapshot(redis), 5);
+            ExecutorService executor = Executors.newSingleThreadExecutor();
+
+            try {
+                Future<?> oldRound = executor.submit(older::aggregate);
+                assertThat(oldReadEntered.await(5, TimeUnit.SECONDS)).isTrue();
+                long observedTtl = redis.getExpire(ViewerSnapshot.LOCK_KEY, TimeUnit.MILLISECONDS);
+                assertThat(observedTtl).isPositive();
+                await().atMost(Duration.ofSeconds(6)).pollInterval(Duration.ofMillis(25))
+                        .until(() -> !redis.hasKey(ViewerSnapshot.LOCK_KEY));
+                long leaseExpiredAt = System.nanoTime();
+
+                sessionPages = List.of(List.of(session("new-a", channelId, 10L), session("new-b", channelId, 20L)));
+                viewerCounter.aggregate();
+                long newerPublishedAt = System.nanoTime();
+                PublishedRound newer = publishedRound(broadcastId);
+                assertThat(newer.id()).isNotNull();
+                assertThat(newer.count()).isEqualTo(2L);
+                assertThat(newer.bytes()).containsExactlyInAnyOrderEntriesOf(Map.of("new-a", "10", "new-b", "20"));
+
+                allowOldReadToReturn.countDown();
+                oldRound.get(5, TimeUnit.SECONDS);
+                assertThat(oldReadStartedAt.get()).isLessThan(leaseExpiredAt);
+                assertThat(leaseExpiredAt).isLessThan(newerPublishedAt);
+                assertThat(newerPublishedAt).isLessThan(oldReadReturnedAt.get());
+                PublishedRound afterStaleAttempt = publishedRound(broadcastId);
+                System.out.printf("Expired viewer round: initial TTL=%dms, expiry observed after=%dms, "
+                                + "newer=%s count=%d, final=%s count=%d, stale replaces=%d%n", observedTtl,
+                        TimeUnit.NANOSECONDS.toMillis(leaseExpiredAt - oldReadStartedAt.get()),
+                        newer.id(), newer.count(), afterStaleAttempt.id(), afterStaleAttempt.count(),
+                        newer.equals(afterStaleAttempt) ? 0 : 1);
+
+                assertThat(afterStaleAttempt).isEqualTo(newer);
+            } finally {
+                allowOldReadToReturn.countDown();
+                executor.shutdownNow();
+            }
         }
 
         // ── IP당 세션 한도(#40) ───────────────────────────────

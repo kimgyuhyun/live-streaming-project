@@ -3,6 +3,7 @@ package com.livestream.broadcast;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -40,7 +41,7 @@ class ViewerCounterTest {
         broadcastMapper = mock(BroadcastMapper.class);
         viewerSnapshot = mock(ViewerSnapshot.class);
         viewerCounter = new ViewerCounter(mediaMtxClient, broadcastMapper, viewerSnapshot, 5);
-        given(viewerSnapshot.tryLock()).willReturn(true);
+        given(viewerSnapshot.tryLock(anyString())).willReturn(true);
     }
 
     private static HlsSession session(String path) {
@@ -73,7 +74,7 @@ class ViewerCounterTest {
     @SuppressWarnings("unchecked")
     private Map<Long, Long> written() {
         ArgumentCaptor<Map<Long, Long>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(viewerSnapshot).write(any(), captor.capture(), any());
+        verify(viewerSnapshot).write(anyString(), any(), captor.capture(), any());
         return captor.getValue();
     }
 
@@ -117,7 +118,7 @@ class ViewerCounterTest {
 
             viewerCounter.aggregate();
 
-            verify(viewerSnapshot).write(eq(List.of(first, second)), eq(Map.of(11L, 1L, 12L, 0L)), any());
+            verify(viewerSnapshot).write(anyString(), eq(List.of(first, second)), eq(Map.of(11L, 1L, 12L, 0L)), any());
         }
 
         @Test
@@ -163,7 +164,7 @@ class ViewerCounterTest {
         @Test
         @DisplayName("should not read the session list when another server holds the round lock")
         void skipsWhenLockIsHeld() {
-            given(viewerSnapshot.tryLock()).willReturn(false);
+            given(viewerSnapshot.tryLock(anyString())).willReturn(false);
 
             viewerCounter.aggregate();
 
@@ -177,7 +178,7 @@ class ViewerCounterTest {
             given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
 
             assertThatCode(() -> viewerCounter.aggregate()).doesNotThrowAnyException();
-            verify(viewerSnapshot, never()).write(any(), any(), any());
+            verify(viewerSnapshot, never()).write(anyString(), any(), any(), any());
         }
 
         @Test

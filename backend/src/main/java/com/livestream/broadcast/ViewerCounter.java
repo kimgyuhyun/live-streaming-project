@@ -33,7 +33,8 @@ class ViewerCounter {
     // MediaMTX 호출이 실패하면 마지막 성공 회차의 판과 바이트를 유지한다.
     // 세션 주소(remoteAddr)는 남기지 않는다. 예외 메시지도 남기지 않는다(MediaMTX 응답 조각이 섞일 수 있다)
     void aggregate() {
-        if (!viewerSnapshot.tryLock()) {
+        String ownerToken = "not implemented";
+        if (!viewerSnapshot.tryLock(ownerToken)) {
             return;
         }
         long startedAt = System.nanoTime();
@@ -62,7 +63,7 @@ class ViewerCounter {
         for (LiveBroadcast broadcast : live) {
             countsByBroadcast.put(broadcast.id(), sessionsByChannel.getOrDefault(broadcast.channelId(), 0L));
         }
-        viewerSnapshot.write(live, countsByBroadcast, sessionBytes);
+        viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes);
         log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
                 elapsedMs(startedAt));
     }

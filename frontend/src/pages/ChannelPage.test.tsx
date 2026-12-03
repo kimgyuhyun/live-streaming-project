@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchChannel, type ChannelResponse } from '../api/channels.ts'
@@ -20,6 +20,8 @@ vi.mock('hls.js', () => ({
     loadSource = vi.fn()
     attachMedia = vi.fn()
     destroy = vi.fn()
+    startLoad = vi.fn()
+    stopLoad = vi.fn()
     constructor() {
       hls.instances.push(this)
     }
@@ -38,6 +40,12 @@ function confirmUnfollow() {
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
   return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount }
+}
+
+async function advanceViewerTime(milliseconds: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(milliseconds)
+  })
 }
 
 function renderPage() {
@@ -115,6 +123,81 @@ describe('ChannelPage', () => {
     await vi.advanceTimersByTimeAsync(1)
 
     expect([callsBefore, fetchChannelMock.mock.calls.length]).toEqual([1, 2])
+  })
+
+  it('should refresh the first live viewer count within ten seconds with only one extra request', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    const enteredAt = Date.now()
+    const requestTimes: number[] = []
+    fetchChannelMock.mockImplementation(async () => {
+      const elapsed = Date.now() - enteredAt
+      requestTimes.push(elapsed)
+      return channel(true, false, 0, elapsed >= 8000 ? 1 : 2)
+    })
+    const { container } = renderPage()
+    await advanceViewerTime(400)
+    fireEvent.play(container.querySelector('video')!)
+
+    await advanceViewerTime(8500)
+    expect(screen.getByText('2명 시청 중')).not.toBeNull()
+    await advanceViewerTime(250)
+
+    expect(screen.queryByText('1명 시청 중')).not.toBeNull()
+    expect(requestTimes).toEqual([0, 5000, 9000])
+    await advanceViewerTime(5000)
+    expect(requestTimes).toEqual([0, 5000, 9000, 14000])
+  })
+
+  it('should refresh the viewer count within ten seconds of the latest playback change', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    const enteredAt = Date.now()
+    const requestTimes: number[] = []
+    fetchChannelMock.mockImplementation(async () => {
+      const elapsed = Date.now() - enteredAt
+      requestTimes.push(elapsed)
+      return channel(true, false, 0, elapsed >= 33100 || elapsed < 20100 ? 2 : 1)
+    })
+    const { container } = renderPage()
+    await advanceViewerTime(12000)
+    const video = container.querySelector('video')!
+    fireEvent.play(video)
+    fireEvent.pause(video)
+    await advanceViewerTime(9200)
+
+    expect(screen.queryByText('1명 시청 중')).not.toBeNull()
+    expect(requestTimes.filter((time) => time >= 20000)).toEqual([21000])
+
+    await advanceViewerTime(1800)
+    fireEvent.play(video)
+    await advanceViewerTime(1000)
+    fireEvent.pause(video)
+    await advanceViewerTime(1000)
+    fireEvent.play(video)
+    await advanceViewerTime(9200)
+
+    expect(screen.queryByText('2명 시청 중')).not.toBeNull()
+    expect(requestTimes.filter((time) => time >= 32000)).toEqual([34000])
+  })
+
+  it('should cancel the extra viewer count refresh when the channel page unmounts', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    fetchChannelMock.mockResolvedValue(channel(true))
+    const mounted = renderPage()
+    await advanceViewerTime(9200)
+    expect(fetchChannelMock).toHaveBeenCalledTimes(3)
+    mounted.unmount()
+    fetchChannelMock.mockClear()
+
+    const leaving = renderPage()
+    await advanceViewerTime(5200)
+    expect(fetchChannelMock).toHaveBeenCalledTimes(2)
+    leaving.unmount()
+    await advanceViewerTime(5000)
+
+    expect(fetchChannelMock).toHaveBeenCalledTimes(2)
   })
 
   it('should show the offline notice without a player when a visitor opens an offline channel', async () => {

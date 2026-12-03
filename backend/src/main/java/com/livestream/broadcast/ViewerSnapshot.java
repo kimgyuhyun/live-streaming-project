@@ -51,7 +51,7 @@ class ViewerSnapshot implements ViewerCountReader {
     }
 
     // 이번 회차 잠금. 잡았으면 true. 풀지 않는다 — 다 센 뒤 풀면 다른 서버가 같은 5초 안에 또 센다
-    boolean tryLock() {
+    boolean tryLock(String ownerToken) {
         return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(LOCK_KEY, "1", LOCK_TTL));
     }
 
@@ -65,7 +65,8 @@ class ViewerSnapshot implements ViewerCountReader {
     // 새 판에 방송별 수와 순위를 쓴 다음 기준 바이트와 viewers:current를 함께 바꾼다.
     // 진행 중 방송은 0명이어도 순위에 넣는다(counts에 없으면 0).
     // 진행 중 방송이 없으면 Redis는 빈 해시·집합을 만들지 않는다. 그래도 current는 새 판으로 바꿔 이전 판이 남아 보이지 않게 한다
-    void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId, Map<String, Long> sessionBytes) {
+    boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
+                  Map<String, Long> sessionBytes) {
         long snapshot = redis.opsForValue().increment(SEQ_KEY);
         if (!live.isEmpty()) {
             Map<String, String> fields = new HashMap<>();
@@ -92,6 +93,7 @@ class ViewerSnapshot implements ViewerCountReader {
             keys = List.of(CURRENT_KEY, SESSION_BYTES_KEY, tempBytesKey);
         }
         redis.execute(PUBLISH, keys, String.valueOf(snapshot));
+        return true;
     }
 
     // viewers:current 값. 가리키는 판이 만료됐어도 번호는 돌려준다(살아 있는지는 isAlive)
