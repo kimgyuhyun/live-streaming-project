@@ -96,6 +96,17 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 - [x] [예외] `ViewerCountIntegration` — should preserve session history when MediaMTX fails on a later page
 - [x] [예외] `ViewerCountIntegration` — should count only the session that gained bytes since the last successful round after MediaMTX recovers
 
+### 10초 기준 보완
+
+- [ ] [경계] `ViewerCountIntegration` — should preserve the newer snapshot when an expired round tries to publish
+- [ ] [경계] `ViewerCountIntegration` — should hold the round lock for at most 2 seconds
+- [ ] [정상] `ViewerCountScheduler.run` — should schedule viewer aggregation every three seconds
+- [ ] [정상] `ChannelPage` — should refresh the first live viewer count within ten seconds with only one extra request
+- [ ] [정상] `ChannelPage` — should refresh the viewer count within ten seconds of the latest playback change
+- [ ] [경계] `ChannelPage` — should cancel the extra viewer count refresh when the channel page unmounts
+
+집계는 3초 주기이며 최대 2초 동안 Redis 소유권을 얻은 작업만 판과 세션 바이트를 함께 공개한다. 로컬 채널 진입과 영상 재생 상태 전환에는 기존 5초 주기 외에 해당 탭의 채널 조회를 한 번 예약한다. 첫 자동 재생에는 진입 예약을 사용하고, 연속 전환은 마지막 전환의 예약으로 바꾼다.
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
@@ -143,7 +154,35 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 3. 다시 열어 1명을 확인한다. 일시정지 직후부터 API·화면이 0명이 되는 시각과, 다시 재생한 뒤 API·화면이 1명이 되는 시각을 기록한다. 시청 세션의 바이트도 함께 읽어 영상 전송과 집계·화면 갱신을 구분한다.
 4. 결과에는 동작 시각(KST), 반영 시각과 경과 시간을 적는다. 10초 이내인지 각 동작별로 판정한다.
 
-결과는 구현 후 기록한다.
+### 실행 결과 (2026-12-03 KST)
+
+커밋 `2578bd3`, MediaMTX 1.21.4, hls.js 1.7.4에서 데모 채널 62(방송 ID 61)를 확인했다. 기존 `live-streaming` 스택에서 `api-1`, `api-2`, `nginx`만 워크트리 코드로 빌드했다. DB·Redis·MediaMTX를 유지하고, 각 동작은 Chromium 시청 세션 하나씩으로 확인했다.
+
+#### 첫 번째 확인
+
+| 동작과 목표 | 동작 시각 | 채널 API 반영(경과) | 화면 반영(경과) |
+| --- | --- | --- | --- |
+| 새로고침 후 1명 | 11:40:18.961 | 11:40:27.970 (9.01초) | 11:40:29.973 (11.01초) |
+| 탭 닫은 뒤 0명 | 11:40:33.097 | 11:40:46.101 (13.00초) | — |
+| 일시정지 후 0명 | 11:40:52.811 | 11:41:00.812 (8.00초) | 11:41:02.821 (10.01초) |
+| 다시 재생 후 1명 | 11:41:06.950 | 11:41:13.951 (7.00초) | 11:41:17.957 (11.01초) |
+
+1초 간격으로 관측했다. 일시정지 후 같은 MediaMTX 세션의 `outboundBytes`가 208,970에서 멈췄고, 재생 후 첫 표본에서 213,806으로 증가했다.
+
+#### 두 번째 확인
+
+| 동작과 목표 | 동작 시각 | Redis 판 반영(경과) | 채널 API 반영(경과) | 화면 반영(경과) |
+| --- | --- | --- | --- | --- |
+| 새로고침 후 1명 | 11:42:00.821 | 11:42:12.830 (12.01초) | 11:42:13.576 (12.76초) | 11:42:16.075 (15.25초) |
+| 탭 닫은 뒤 0명 | 11:42:16.968 | 11:42:22.968 (6.00초) | 11:42:22.719 (5.75초) | — |
+| 일시정지 후 0명 | 11:42:38.729 | 11:42:45.733 (7.00초) | 11:42:47.001 (8.27초) | 11:42:48.481 (9.75초) |
+| 다시 재생 후 1명 | 11:42:54.861 | 11:43:03.877 (9.02초) | 11:43:03.877 (9.02초) | 11:43:08.616 (13.75초) |
+
+API·화면은 250ms, Redis·MediaMTX는 1초 간격으로 표본을 읽었다. 두 번째 닫기에서 API를 먼저 관측한 시각은 각 표본의 차이 안에 있다. 새로고침 후 10초 안에 1명이 보였다가 다시 2명으로 올라간 경우는 안정적으로 1명이 된 첫 시각을 기록했다.
+
+- 탭 닫기 후 첫 번째 API 반영은 13.00초였다. 두 번째 새로고침 후에는 Redis 판, API, 화면이 모두 10초를 넘겨 1명으로 돌아왔다.
+- 일시정지 후 API는 두 회차 모두 10초 이내였다. 화면은 첫 회차에서 1초 표본상 10.01초, 두 번째 회차에서 9.75초였다. 재생 재개 후 API는 두 회차 모두 10초 이내였고, 화면은 각각 11.01초와 13.75초였다.
+- 성공한 집계의 로그 간격이 7.75초(11:40:36.618 → 11:40:44.368), 7.73초(11:41:59.780 → 11:42:07.513)인 구간이 있었다. 간격이 길어진 원인은 확인하지 못했다. 두 실행에서 AC 2·10·11의 10초 기준을 일부 넘겼다.
 
 ## 놓치기 쉬운 위험
 
@@ -183,3 +222,118 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 - 대상 검증은 MediaMTX 클라이언트 13개, 집계 단위 19개, 시청 집계 통합 25개, 방송 목록 통합 14개, 플레이어 9개가 모두 통과했다. 기존의 수용 기준 회귀 테스트 6개도 통과했다.
 - `>`를 `>=`로 바꾸면 동일 바이트 테스트가, `RENAME`을 제거하면 세션 이력 교체 테스트가 각각 단언 실패했다. 원복 후 전체 백엔드 834개와 프런트엔드 36파일·275개가 모두 통과했다. 변경 전 실행에서 실패했던 nginx 캐시 테스트도 통과했다.
 - Red 커밋 이후 테스트 파일 변경 없이, 시나리오 16개와 신규 테스트 이름 16개의 불일치가 0개임을 확인했다. `coverage` 명령이 설정되지 않아 커버리지 수치는 측정하지 않았다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-03). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — 새로고침으로 같은 IP에 새 세션이 생기고 이전 세션이 그대로면 1명
+
+✅ 충족
+- 테스트: `should count one viewer when a refresh leaves an unchanged session and creates a new one on the same IP` (`ViewerCounterTest.java:184`)
+- 구현: `ViewerCounter.aggregate()` (`ViewerCounter.java:47–65`)
+- 근거: 기존 s1은 1,000에서 그대로이고 같은 IP의 s2가 처음 등장한다. 집계가 전달한 방송별 결과를 1로 단언한다.
+
+### AC 2 — 나간 세션은 바이트가 늘지 않은 첫 집계에서 10초 안에 빠짐
+
+⚠️ 부분 충족
+- 테스트: `ViewerCounterTest.java:194–216`의 +1, 0, −1바이트 경계가 통과했다. `ViewerCounter.java:50–65`의 엄격한 `>` 비교가 같거나 감소한 세션을 제외한다.
+- 수동 확인: 첫 탭 닫기에서 API의 0명이 13.00초에 처음 관측됐다(`issue-107.md:155`). 집계 로그도 닫은 뒤 성공 집계 사이 7.75초 간격을 기록했다(`issue-107.md:174`). 두 번째 닫기에서는 Redis 6.00초, API 5.75초에 0명이 관측됐다(`issue-107.md:166`). 첫 회에 Redis 판을 직접 읽지 않았으므로 첫 회의 판 반영 시점을 API 표본으로 확정할 수 없다. 10초 안의 사용자 관측 조건은 첫 회에서 충족하지 못했다.
+
+### AC 3 — 증가한 세션과 처음 보는 세션을 모두 셈
+
+✅ 충족
+- 테스트: `should count both a session that gains one byte and a first-seen session` (`ViewerCounterTest.java:194`)
+- 구현: `ViewerCounter.aggregate()` (`ViewerCounter.java:50–65`)
+- 근거: 같은 IP에서 기존 세션은 1바이트 늘고 새 세션은 0바이트로 시작한다. 쓰기에 사용한 결과가 2명이다.
+
+### AC 4 — 두 집계 객체가 회차를 번갈아 맡아도 한 대와 매 회차 결과가 같음
+
+✅ 충족
+- 테스트: `should publish the same round counts when two counters alternate over the same history as one counter` (`ViewerCountIntegrationTest.java:436`, 회차 실행 `:208`)
+- 구현: `ViewerCounter.aggregate()` (`ViewerCounter.java:47`), Redis 해시 읽기와 공개 (`ViewerSnapshot.java:58`, `:85`)
+- 근거: 동일한 세 회차 입력으로 단일 객체와 교대 객체의 결과를 채널 조회 API에서 읽어 각각 `[2, 1, 0]`으로 단언한다. 두 객체의 `ViewerSnapshot`은 서로 다르고 실제 Redis를 공유한다.
+
+### AC 5 — 이번 목록에서 사라진 세션은 `viewers:bytes`에서 제거됨
+
+✅ 충족
+- 테스트: `should replace session history with all current session ids and byte totals including uncounted sessions` (`ViewerCountIntegrationTest.java:450`)
+- 구현: `ViewerCounter.java:48–58`, `ViewerSnapshot.java:37–45`, `:85–94`
+- 근거: 기존 `gone` 필드가 빠지고 증가하지 않은 현재 세션과 다른 경로의 현재 세션이 정확히 남는다. 구현은 매 회차 새 임시 해시를 `RENAME`한다.
+
+### AC 6 — 바이트 해시가 없으면 전부 처음 보는 세션으로 셈
+
+✅ 충족
+- 테스트: `should count all first-seen sessions even at zero bytes when session history is missing` (`ViewerCountIntegrationTest.java:467`, 해시 초기화 `:107–109`)
+- 구현: `ViewerSnapshot.readSessionBytes()` (`ViewerSnapshot.java:58–62`), `ViewerCounter.java:54–56`
+- 근거: 해시가 없는 실제 Redis에서 0바이트 두 세션을 집계해 채널 API 결과가 2명임을 확인한다.
+
+### AC 7 — MediaMTX 실패 뒤 마지막 성공 회차 대비 증가분을 셈
+
+✅ 충족
+- 테스트: `should keep viewerCount of the previous snapshot when MediaMTX fails in the next round`, `should preserve session history when MediaMTX fails on a later page`, `should count only the session that gained bytes since the last successful round after MediaMTX recovers` (`ViewerCountIntegrationTest.java:421`, `:511`, `:528`)
+- 구현: `MediaMtxClient.findHlsSessions()` (`MediaMtxClient.java:47–57`), `ViewerCounter.java:41–47`, `:65`
+- 근거: 중간 실패 때 이전 수와 정확한 해시를 각각 확인한다. 복구 때 두 세션 중 하나만 1바이트 늘려 최종 1명을 단언하므로 기준 누락에 따른 2명과 비교 실패에 따른 0명을 모두 구별한다.
+
+### AC 8 — 같은 IP의 증가 세션 6개와 비증가 3개 중 최대 5개를 셈
+
+✅ 충족
+- 테스트: 4개와 6개 증가 경계 (`ViewerCounterTest.java:220–228`), 정확히 5개 (`:276`), 경로별 5개 (`ViewerCountIntegrationTest.java:562`)
+- 구현: `ViewerCounter.java:50–59`, `:72–81`
+- 근거: 동일 IP의 비증가 3개를 입력 목록 앞에 두는 테스트가 아래·위 경계를 확인한다. 정확히 5개인 경계와 경로 분리도 확인한다. 구현은 바이트를 먼저 비교한 뒤 IP와 채널별로 한도를 적용한다.
+
+### AC 9 — 집계가 Redis와 집계 로그에 시청자 IP를 남기지 않음
+
+✅ 충족
+- 테스트: `should leave no viewer IP in any Redis key or value after aggregating`, `should leave no viewer IP in the log after aggregating` (`ViewerCountIntegrationTest.java:578`, `:590`, Redis 값 검사 `:606–621`)
+- 구현: `ViewerCounter.java:43–45`, `:48–66`, `:72–81`, `ViewerSnapshot.java:78–94`
+- 근거: 알려진 두 IP를 넣어 Redis 키·해시 필드·값과 실제로 포착된 집계 로그에서 모두 부재를 단언한다. 저장 값은 세션 ID와 바이트 또는 방송 집계 수이며 실패 로그는 예외 클래스명만 쓴다. 이 판정은 이슈의 집계 동작과 PRD viewer V1의 집계 주소 처리 범위에 해당한다. 기존 nginx 요청 액세스 로그는 별도로 `$remote_addr` 형식을 사용한다(`infra/nginx/nginx.conf:7`, `:48`).
+
+### AC 10 — 실제 방송 화면 새로고침 및 닫기 후 10초 내 반영
+
+⚠️ 부분 충족
+- 수동 확인: 새로고침이 1명에 안정된 첫 표본은 두 번의 화면에서 11.01초와 15.25초다. 두 번째에는 Redis 12.01초와 API 12.76초도 넘었다. 닫기 후 API가 0명인 첫 표본은 13.00초, 5.75초였다(`issue-107.md:150–170`). 두 번째의 250ms API·화면 표본과 1초 Redis 표본의 해상도로도 명확한 초과가 있다.
+- 구현 경로: `ViewerCountScheduler.java:23`, `ViewerSnapshot.java:114–121`, `ChannelPage.tsx:24`. 화면은 5초 폴링을 사용한다(`broadcastView.ts:27–30`). 지연 원인은 확정되지 않았다.
+
+### AC 11 — 실제 일시정지 및 재생 재개 후 10초 내 반영
+
+⚠️ 부분 충족
+- 테스트: `should stop loading when the video is paused`, `should restart loading when the video resumes after a pause` (`LivePlayer.test.tsx:63`, `:72`). 이벤트에 연결된 `stopLoad()`와 `startLoad()` 호출을 단언한다(`LivePlayer.tsx:68–82`).
+- 수동 확인: 일시정지에서 MediaMTX 바이트가 208,970에서 멈추고 재개 후 첫 표본에서 213,806으로 늘었다. API는 일시정지 8.00초·8.27초, 재개 7.00초·9.02초로 두 번 모두 기준 안이다. 화면은 일시정지 10.01초(1초 표본으로 경계 판정 보류)·9.75초, 재개 11.01초·13.75초로 재개에서 명확히 초과했다(`issue-107.md:156–170`).
+
+### 요약
+
+AC 11개 중 — ✅ 8 / ⚠️ 3 / ❌ 0. AC 2·10·11의 10초 기준이 남았다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] 탭 닫기 — 마지막 바이트 증가가 직전 판 이후에 남아 있어도 로컬 두 API 환경에서 채널 API가 10초 이내 0명을 보여 준다.
+- [ ] [경계] 새로고침 — 같은 시청자의 두 세션이 관측되어도 Redis 판·채널 API·화면이 10초 이내 안정적으로 1명으로 돌아온다.
+- [ ] [경계] 일시정지와 재개 — 실제 재생 로딩 상태가 바뀔 때 화면이 각 동작으로부터 10초 이내 0명과 1명을 보여 준다.
+
+### 가짜 테스트 목록
+
+발견 없음. 관련 백엔드 테스트의 Green XML을 읽었으며 테스트와 실측을 이 단계에서 별도로 재실행하지 않았다. 변이 검사는 요청 범위에 없었다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/ac-verifier.md` → 검증·기록 절차 확인.
+2. `Get-Content .claude/harness.json`, `gh issue view 107` → 시나리오 경로와 GitHub AC 11개 확인.
+3. `rg -n -A 54` 등으로 PRD V1·확정 사양 7절·시나리오 AC 대조표를 읽음 → 수동 포함 AC 2·10·11과 두 실측 표 확인.
+4. 구현·테스트 일괄 `rg` 명령을 PowerShell에서 실행 → Bash 경로 확장이 구문 오류여서 개별 경로로 재실행.
+5. `rg -n` 및 `Get-Content`로 `ViewerCounter`, `ViewerSnapshot`, `MediaMtxClient`, `ViewerCountScheduler`, `LivePlayer`, 관련 테스트를 확인 → AC별 실제 입력·호출·단언과 구현 흐름 확인.
+6. `git rev-parse --short HEAD`, `Get-ChildItem backend/build/test-results/test -Filter TEST-*.xml -Recurse` 및 대상 XML 읽기 → `2578bd3`, 집계 단위 19개·통합 25개·MediaMTX 13개에서 실패와 오류 0.
+7. `rg`로 `ViewerCountIntegrationTest` 준비·회차·복구, nginx 액세스 로그·캐시, `broadcastView` 폴링을 확인 → 해시 부재와 각 관측 범위를 확인.
+
+## 10초 반영 지연 조사
+
+- **로컬 시계 역행.** 실행 중인 스택에서 Redis `TIME`, `PTTL viewers:lock`(잠금의 남은 시간, ms), `GET viewers:current`를 읽기 전용으로 250ms 간격에 관측했다. 같은 판이 유지되는 동안 Redis 시계가 연속 두 표본에서 뒤로 갔고, 잠금의 남은 시간이 2,286 → 2,887 → 4,083ms로 늘었다. 두 번째 관측에서도 2,334 → 2,891 → 4,106ms로 늘었다. Windows Stopwatch(단조 시계)로 잰 성공 판 사이 간격은 평소 4.44~4.69초였고, 첫 역행이 포함된 구간은 9.216초였다. 두 API 인스턴스는 HTTP 200으로 응답했고, 성공한 집계의 처리 시간은 10~25ms였다.
+- **3초 바이트 관측.** 같은 스택에서 코드와 환경을 유지하고 데모 채널 62를 단일 Chromium 세션으로 재생했다. 11:50:59~11:52:11 KST에 3초 간격 24구간 모두 `outboundBytes`가 증가했다. 구간당 87,008~160,398바이트, 누적 30,696 → 2,791,742바이트였다. 단일 데모 송출에서 확인한 결과다.
+- **현행 주기의 지연.** 시계가 안정돼도 종료나 일시정지 직후 첫 집계에서 바이트가 증가하면 다음 집계까지 기다린다. 5초 집계 두 회차에 기존 화면의 5초 폴링과 nginx 캐시 지연이 더해지면 10초를 넘길 수 있다.
+- **보완 후보는 보류 중.** 3초 집계와 더 짧은 잠금에서 만료된 작업의 쓰기를 막는 방법을 검토한다. 평소 5초 화면 폴링을 유지하고 동작이 발생한 탭만 한 번 더 조회하는 안을 검토하며, 시계 역행은 별도 로컬 환경 문제로 다룬다.
+
+### 보완 결정
+
+독립 검증의 AC 2·10·11과 지연 조사에 따라 3초 집계, 2초 잠금과 쓰기 직전 소유권 확인, 방송 중 기존 5초 폴링에 진입·재생 상태 전환 후 해당 탭의 1회 추가 조회를 적용한다. 기존 AC 검증은 첫 구현의 판정으로 보존한다.
