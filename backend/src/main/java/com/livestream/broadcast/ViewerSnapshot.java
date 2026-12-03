@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
 
 // 시청자 수 집계의 Redis 키 묶음(#39, PRD viewer V1·V2). 키 이름을 이 클래스 한 곳에 둔다.
@@ -18,6 +19,8 @@ import org.springframework.stereotype.Component;
 //   viewers:seq          판 번호(INCR). 서버 시계가 어긋나도 번호가 겹치지 않는다
 //   viewers:{판}:count   방송ID → 시청자 수. 2분 뒤 만료
 //   viewers:{판}:rank    순위 집합(#41) — 값 {역순 시작 시각}:{방송ID}, 점수 시청자 수. 2분 뒤 만료
+//   viewers:bytes        직전 성공 회차의 세션ID → 누적 전송 바이트. 2분 뒤 만료
+//   viewers:bytes:{판}   새로 모은 바이트를 RENAME하기 위한 임시 해시. 2분 뒤 만료
 //   viewers:current      지금 판 번호. 만료를 걸지 않는다 — 판이 만료되면 가리키는 판이 없어 0이 된다
 @Component
 class ViewerSnapshot implements ViewerCountReader {
@@ -28,6 +31,18 @@ class ViewerSnapshot implements ViewerCountReader {
     static final Duration SNAPSHOT_TTL = Duration.ofMinutes(2);
 
     private static final String SEQ_KEY = "viewers:seq";
+    private static final String SESSION_BYTES_KEY = "viewers:bytes";
+
+    // 회차의 누적 바이트와 시청자 수 판을 함께 공개한다.
+    private static final RedisScript<Long> PUBLISH = RedisScript.of("""
+            if #KEYS == 3 then
+                redis.call('RENAME', KEYS[3], KEYS[2])
+            else
+                redis.call('DEL', KEYS[2])
+            end
+            redis.call('SET', KEYS[1], ARGV[1])
+            return 1
+            """, Long.class);
 
     private final StringRedisTemplate redis;
 
@@ -41,10 +56,13 @@ class ViewerSnapshot implements ViewerCountReader {
     }
 
     Map<String, Long> readSessionBytes() {
-        throw new UnsupportedOperationException("not implemented");
+        Map<String, Long> sessionBytes = new HashMap<>();
+        redis.<String, String>opsForHash().entries(SESSION_BYTES_KEY)
+                .forEach((id, bytes) -> sessionBytes.put(id, Long.parseLong(bytes)));
+        return sessionBytes;
     }
 
-    // 새 판에 방송ID → 수(count)와 순위(rank)를 쓰고, 둘 다 쓴 다음 viewers:current를 새 판 번호로 바꾼다.
+    // 새 판에 방송별 수와 순위를 쓴 다음 기준 바이트와 viewers:current를 함께 바꾼다.
     // 진행 중 방송은 0명이어도 순위에 넣는다(counts에 없으면 0).
     // 진행 중 방송이 없으면 Redis는 빈 해시·집합을 만들지 않는다. 그래도 current는 새 판으로 바꿔 이전 판이 남아 보이지 않게 한다
     void write(List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId, Map<String, Long> sessionBytes) {
@@ -64,7 +82,16 @@ class ViewerSnapshot implements ViewerCountReader {
             redis.opsForZSet().add(rankKey, ranks);
             redis.expire(rankKey, SNAPSHOT_TTL);
         }
-        redis.opsForValue().set(CURRENT_KEY, String.valueOf(snapshot));
+        List<String> keys = List.of(CURRENT_KEY, SESSION_BYTES_KEY);
+        if (!sessionBytes.isEmpty()) {
+            String tempBytesKey = SESSION_BYTES_KEY + ":" + snapshot;
+            Map<String, String> fields = new HashMap<>();
+            sessionBytes.forEach((id, bytes) -> fields.put(id, bytes.toString()));
+            redis.opsForHash().putAll(tempBytesKey, fields);
+            redis.expire(tempBytesKey, SNAPSHOT_TTL);
+            keys = List.of(CURRENT_KEY, SESSION_BYTES_KEY, tempBytesKey);
+        }
+        redis.execute(PUBLISH, keys, String.valueOf(snapshot));
     }
 
     // viewers:current 값. 가리키는 판이 만료됐어도 번호는 돌려준다(살아 있는지는 isAlive)

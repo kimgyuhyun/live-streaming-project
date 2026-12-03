@@ -73,28 +73,28 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 
 ### 정상
 
-- [ ] [정상] `MediaMtxClient.findHlsSessions` — should read session id and long outbound bytes from every session page
-- [ ] [정상] `ViewerCounter.aggregate` — should count one viewer when a refresh leaves an unchanged session and creates a new one on the same IP
-- [ ] [정상] `ViewerCounter.aggregate` — should count both a session that gains one byte and a first-seen session
-- [ ] [정상] `ViewerCountIntegration` — should publish the same round counts when two counters alternate over the same history as one counter
-- [ ] [정상] `ViewerCountIntegration` — should replace session history with all current session ids and byte totals including uncounted sessions
-- [ ] [정상] `HlsPlayer` — should stop loading when the video is paused
-- [ ] [정상] `HlsPlayer` — should restart loading when the video resumes after a pause
+- [x] [정상] `MediaMtxClient.findHlsSessions` — should read session id and long outbound bytes from every session page
+- [x] [정상] `ViewerCounter.aggregate` — should count one viewer when a refresh leaves an unchanged session and creates a new one on the same IP
+- [x] [정상] `ViewerCounter.aggregate` — should count both a session that gains one byte and a first-seen session
+- [x] [정상] `ViewerCountIntegration` — should publish the same round counts when two counters alternate over the same history as one counter
+- [x] [정상] `ViewerCountIntegration` — should replace session history with all current session ids and byte totals including uncounted sessions
+- [x] [정상] `HlsPlayer` — should stop loading when the video is paused
+- [x] [정상] `HlsPlayer` — should restart loading when the video resumes after a pause
 
 ### 경계
 
-- [ ] [경계] `ViewerCounter.aggregate` — should count zero when the only session has unchanged outbound bytes
-- [ ] [경계] `ViewerCounter.aggregate` — should count zero when an existing session has one fewer outbound byte than before
-- [ ] [경계] `ViewerCountIntegration` — should count all first-seen sessions even at zero bytes when session history is missing
-- [ ] [경계] `ViewerCountIntegration` — should remove session history when the MediaMTX session list is empty
-- [ ] [경계] `ViewerCountIntegration` — should renew the two-minute session history expiry when replacing the previous history
-- [ ] [경계] `ViewerCounter.aggregate` — should count four when four sessions gained bytes and three others from the same IP did not
-- [ ] [경계] `ViewerCounter.aggregate` — should count five when six sessions gained bytes and three others from the same IP did not
+- [x] [경계] `ViewerCounter.aggregate` — should count zero when the only session has unchanged outbound bytes
+- [x] [경계] `ViewerCounter.aggregate` — should count zero when an existing session has one fewer outbound byte than before
+- [x] [경계] `ViewerCountIntegration` — should count all first-seen sessions even at zero bytes when session history is missing
+- [x] [경계] `ViewerCountIntegration` — should remove session history when the MediaMTX session list is empty
+- [x] [경계] `ViewerCountIntegration` — should renew the two-minute session history expiry when replacing the previous history
+- [x] [경계] `ViewerCounter.aggregate` — should count four when four sessions gained bytes and three others from the same IP did not
+- [x] [경계] `ViewerCounter.aggregate` — should count five when six sessions gained bytes and three others from the same IP did not
 
 ### 예외
 
-- [ ] [예외] `ViewerCountIntegration` — should preserve session history when MediaMTX fails on a later page
-- [ ] [예외] `ViewerCountIntegration` — should count only the session that gained bytes since the last successful round after MediaMTX recovers
+- [x] [예외] `ViewerCountIntegration` — should preserve session history when MediaMTX fails on a later page
+- [x] [예외] `ViewerCountIntegration` — should count only the session that gained bytes since the last successful round after MediaMTX recovers
 
 ---
 
@@ -174,3 +174,12 @@ export function HlsPlayer(props: PlayerProps): ReactElement
 ### Red에서 고친 테스트
 
 없음.
+
+## Green 기록
+
+- 새 세션과 바이트가 증가한 세션을 고른 뒤 기존 경로·IP별 한도를 적용한다. Redis의 이전 해시가 없으면 모든 세션을 처음 보는 것으로 센다.
+- 이번 회차의 모든 세션 ID와 누적 바이트를 임시 해시에 쓴다. 만료를 2분으로 설정하고, Redis에서 `RENAME`과 현재 판 포인터 갱신을 함께 실행한다. 빈 목록에서는 기존 해시를 삭제한다.
+- 영상의 일시정지 이벤트에서 hls.js 로딩을 멈추고, 이후 재생 이벤트에서 재개한다.
+- 대상 검증은 MediaMTX 클라이언트 13개, 집계 단위 19개, 시청 집계 통합 25개, 방송 목록 통합 14개, 플레이어 9개가 모두 통과했다. 기존의 수용 기준 회귀 테스트 6개도 통과했다.
+- `>`를 `>=`로 바꾸면 동일 바이트 테스트가, `RENAME`을 제거하면 세션 이력 교체 테스트가 각각 단언 실패했다. 원복 후 전체 백엔드 834개와 프런트엔드 36파일·275개가 모두 통과했다. 변경 전 실행에서 실패했던 nginx 캐시 테스트도 통과했다.
+- Red 커밋 이후 테스트 파일 변경 없이, 시나리오 16개와 신규 테스트 이름 16개의 불일치가 0개임을 확인했다. `coverage` 명령이 설정되지 않아 커버리지 수치는 측정하지 않았다.

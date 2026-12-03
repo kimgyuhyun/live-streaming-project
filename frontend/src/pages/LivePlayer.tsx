@@ -63,7 +63,23 @@ export function HlsPlayer({ src, theater = false, onToggleTheater }: PlayerProps
     hls.loadSource(src)
     hls.attachMedia(video)
     hlsRef.current = hls
+
+    let stoppedOnPause = false
+    const stopLoading = () => {
+      hls.stopLoad()
+      stoppedOnPause = true
+    }
+    const resumeLoading = () => {
+      if (stoppedOnPause) {
+        hls.startLoad()
+        stoppedOnPause = false
+      }
+    }
+    video.addEventListener('pause', stopLoading)
+    video.addEventListener('play', resumeLoading)
     return () => {
+      video.removeEventListener('pause', stopLoading)
+      video.removeEventListener('play', resumeLoading)
       hls.destroy()
       hlsRef.current = null
     }
