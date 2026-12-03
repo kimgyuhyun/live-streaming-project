@@ -39,6 +39,11 @@
 - [x] [예외] `write` — should exclude the rejected round from peak and average when it loses the lock
 - [x] [예외] `GET /api/studio/broadcast/stats` — should read only the signed-in streamer's broadcast even when another channel is specified
 
+### 검증 후 추가 (자동 메우기)
+
+- [ ] [경계] `StudioBroadcastPage` — should clear the previous metrics when stats returns null while the channel still reports live
+- [ ] [정상] `GET /api/studio/broadcast/stats` — should return two distinct chat participants after four accepted messages and zero on the next broadcast
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 없음
@@ -74,3 +79,45 @@
 
 - 데모 MediaMTX 1.21.4의 경로 목록을 읽어 live/62, live/63, live/64에 트랙 해상도 1280×720과 경로의 inboundBytes가 들어오는 것을 확인했다.
 - 스튜디오 방송하기 Vitest 16개와 #111에 관련된 백엔드 테스트가 통과했다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-04). 이견은 아래 `### 구현자 이견`에 쓴다.
+
+| AC | 판정 | 확인한 근거 |
+| --- | --- | --- |
+| 1. 진행 중인 내 방송의 시작 시각 | ✅ | `ViewerCountIntegrationTest.java:301`이 DB에 저장한 시각을 API 응답에서 확인한다. `BroadcastMapper.xml:40`에서 `started_at`을 읽고 `StudioBroadcastStatsService.java:24`에서 UTC 시각으로 반환한다. |
+| 2. 오프라인 JSON null과 지표 칸의 대시 | ⚠️ | `ViewerCountIntegrationTest.java:311`은 `'null'` 응답 본문을 확인한다. `StudioBroadcastPage.test.tsx:233`은 `stats=null`과 `channel.live=false`를 동시에 주므로 `StudioBroadcastPage.tsx:56`에서 채널 상태에 의한 초기화만으로도 통과한다. 채널 상태가 아직 갱신되지 않은 동안 통계 응답으로 지표가 지워지는지 단언이 필요하다. |
+| 3. 트랙의 해상도 1280×720 | ✅ | `ViewerCountIntegrationTest.java:338`이 경로 응답의 해상도를 집계하고 두 API 필드를 단언한다. `MediaMtxClient.java:44`가 경로 응답을 읽고 `ViewerCounter.java:77`이 트랙 크기를 통계에 전달한다. |
+| 4. 3초에 750,000바이트 증가 시 2,000 kbps | ✅ | `ViewerCountIntegrationTest.java:350`이 두 표본의 시각과 누적 바이트를 지정해 실제 Redis 쓰기와 API 읽기를 검증한다. `ViewerSnapshot.java:69`에서 두 누적값과 실제 밀리초 간격으로 계산한다. |
+| 5. 이전 바이트 표본이 없으면 비트레이트 null | ✅ | `ViewerCountIntegrationTest.java:363`이 첫 집계의 해상도와 비트레이트 null을 함께 확인한다. `ViewerSnapshot.java:65`에서 이전 표본이 있어야 값을 구한다. |
+| 6. 경로 목록 호출만 실패하면 시청자 수 갱신 및 미디어 지표 유지 | ✅ | `ViewerCountIntegrationTest.java:399`가 성공한 이전 회차 뒤 경로 목록의 HTTP 500을 재현하고 동시 시청자 3과 이전 해상도·비트레이트 전부를 확인한다. `ViewerCounter.java:77`에서 경로 호출 오류를 처리하고 `ViewerSnapshot.java:61`은 미디어 표본 없이 시청자만 기록한다. |
+| 7. 3·7·5 회차의 동시·최고·평균과 0명 회차 | ✅ | `ViewerCountIntegrationTest.java:375`가 5·7·5를, `:388`이 0·3 회차의 반올림 결과 2를 확인한다. `ViewerSnapshot.java:55`에서 0도 누적하고 `:160`에서 현재 판의 값 및 평균을 읽는다. |
+| 8. 잠금 손실 회차 제외 | ✅ | `ViewerCountIntegrationTest.java:416`이 기존 소유자의 잠금 소멸, 다음 소유자의 잠금 획득, 기존 회차 거절을 단언한다. 실제 해시의 샘플 수와 합 및 API의 최고·평균도 검증한다. `ViewerSnapshot.java:41`에서 소유권을 확인한 뒤에만 누적한다. |
+| 9. A 3건과 B 1건이면 채팅 참여자 2 | ⚠️ | `ChatWebSocketIntegrationTest.java:547`이 스트리머를 포함한 네 건이 수락되고 Redis 집합 크기가 2인지 확인한다. `ChatService.java:42`의 저장과 `StudioBroadcastStatsService.java:28`의 응답 연결은 확인했다. API의 `chatParticipants` 값을 현재 테스트가 단언하지 않는다. |
+| 10. 새 방송의 채팅 참여자는 0부터 시작 | ⚠️ | `BroadcastIntegrationTest.java:132`와 `:147`이 이전 구성원 초기화, 중복 시작의 보존, 종료 시 삭제를 확인한다. `BroadcastService.java:76`에서 새 방송의 키를 초기화한다. 새 방송의 API 응답에 0이 내려오는지 검증이 필요하다. |
+| 11. 요청으로 다른 채널을 지정해도 로그인한 스트리머 방송만 조회 | ✅ | `ViewerCountIntegrationTest.java:321`이 서로 다른 시작 시각인 두 채널을 만들고, 다른 채널을 요청하면서 자신의 시각만 반환되는지 확인한다. `StudioBroadcastStatsController.java:20`이 로그인 주체를 사용하고 `BroadcastMapper.xml:44`에서 소유자로 제한한다. |
+| 12. 정보 보기의 5초 갱신, 1초 방송 시간, FPS 대시 | ✅ | `StudioBroadcastPage.test.tsx:189`가 정보 보기 전환, 갱신 직전인 4,999ms와 5,000ms의 호출 경계, 1초 시간 갱신, 모든 변경 수치와 FPS 대시를 확인한다. `StudioBroadcastPage.tsx:39`, `:121`, `:157`에서 각 동작을 확인했다. |
+
+### 요약
+
+AC 12개 중 ✅ 9 / ⚠️ 3 / ❌ 0.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `StudioBroadcastPage` — should clear the previous metrics when stats returns null while the channel still reports live
+- [ ] [정상] `GET /api/studio/broadcast/stats` — should return two distinct chat participants after four accepted messages and zero on the next broadcast
+
+### 가짜 테스트 목록
+
+해당 없음. AC 2·9·10의 테스트는 각각 화면 초기화와 Redis 집합을 검증하고 있어 빠진 응답 경로는 위에 기록했다.
+
+### 실행한 명령 목록
+
+1. `git diff --stat 62ca659...20b51f4` 및 `Get-Content`로 `docs/result/issues.md`와 `docs/result/scenarios/issue-111.md`를 읽었다. 변경 범위와 15개 시나리오를 확인했다.
+2. `Get-Content .claude/harness.json`과 `gh issue view 111 --json body`로 설정과 공식 AC 12개를 확인했다.
+3. `rg -n`으로 새 테스트 이름을 찾고 `git diff 62ca659...20b51f4`로 백엔드 및 프론트 운영 코드 변경을 읽었다.
+4. `Get-Content`로 `ViewerCountIntegrationTest.java`, `BroadcastIntegrationTest.java`, `ChatWebSocketIntegrationTest.java`, `StudioBroadcastPage.test.tsx`의 시나리오 본문을 읽었다. `rg`로 실행 경로와 단언을 대조했다.
+5. `Get-Content`와 `rg`로 경로 API 실패 응답, Redis 초기화, DTO 조립과 화면의 폴링·표시 코드 위치를 다시 확인했다. 이 검증에서 테스트를 재실행하지 않았으며 변이 검사를 수행하지 않았다.
