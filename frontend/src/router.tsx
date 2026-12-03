@@ -12,7 +12,10 @@ import MyChannelPage from './pages/MyChannelPage.tsx'
 import MyPage from './pages/MyPage.tsx'
 import MyPointsPage from './pages/MyPointsPage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
+import OverlayChatPage from './pages/OverlayChatPage.tsx'
+import OverlayDonationsPage from './pages/OverlayDonationsPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
+import StudioAlertsPage from './pages/StudioAlertsPage.tsx'
 import StudioBroadcastPage from './pages/StudioBroadcastPage.tsx'
 import StudioDashboardPage from './pages/StudioDashboardPage.tsx'
 import StudioDonationsPage from './pages/StudioDonationsPage.tsx'
@@ -61,6 +64,7 @@ export const router = createBrowserRouter([
       { index: true, element: <StudioDashboardPage /> },
       { path: 'broadcast/live', element: <StudioBroadcastPage /> },
       { path: 'broadcast/settings', element: <StudioSettingsPage /> },
+      { path: 'broadcast/alerts', element: <StudioAlertsPage /> },
       { path: 'analytics/live', element: <StudioLiveAnalyticsPage /> },
       { path: 'analytics/video', element: <StudioVideoAnalyticsPage /> },
       { path: 'viewers/followers', element: <StudioFollowersPage /> },
@@ -70,4 +74,7 @@ export const router = createBrowserRouter([
       { path: 'guide/obs', element: <StudioObsGuidePage /> },
     ],
   },
+  // OBS 브라우저 소스로 방송 화면에 얹는 페이지(스튜디오 > 방송 관리 > 알림). 헤더·사이드바 없이 투명 바탕
+  { path: 'overlay/:channelId/chat', element: <OverlayChatPage /> },
+  { path: 'overlay/:channelId/donations', element: <OverlayDonationsPage /> },
 ])

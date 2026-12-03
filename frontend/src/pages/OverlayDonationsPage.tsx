@@ -1,0 +1,74 @@
+import { useEffect, useRef, useState } from 'react'
+import { useParams } from 'react-router'
+import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
+import styles from './Overlay.module.css'
+import { useTransparentPage } from './overlay.ts'
+
+// 후원 알림 하나를 띄워 두는 시간
+export const DONATION_ALERT_MS = 5000
+
+function isDonation(message: ChatMessage | ChatDonationMessage): message is ChatDonationMessage {
+  return message.type === 'DONATION'
+}
+
+// OBS 브라우저 소스용 후원 알림(/overlay/{채널ID}/donations). 채팅방의 후원 메시지(#75)만 골라
+// 들어온 순서대로 하나씩 DONATION_ALERT_MS 동안 보여 준다. 채팅은 지난 기록을 다시 보내지 않아 재연결해도 겹치지 않는다
+function OverlayDonationsPage() {
+  const channelId = Number(useParams().channelId)
+  const { messages } = useChat(channelId)
+  useTransparentPage()
+  // 채팅 목록은 최근 200개만 남기므로 위치가 아니라 메시지 객체로 본 것을 가린다
+  const seen = useRef(new WeakSet<object>())
+  const [queue, setQueue] = useState<ChatDonationMessage[]>([])
+
+  useEffect(() => {
+    const fresh = messages.filter((message) => !seen.current.has(message))
+    for (const message of fresh) seen.current.add(message)
+    const donations = fresh.filter(isDonation)
+    if (donations.length > 0) setQueue((waiting) => [...waiting, ...donations])
+  }, [messages])
+
+  const current = queue[0]
+  useEffect(() => {
+    if (!current) return
+    const timer = window.setTimeout(() => setQueue((waiting) => waiting.slice(1)), DONATION_ALERT_MS)
+    return () => window.clearTimeout(timer)
+  }, [current])
+
+  if (!current) return null
+
+  return (
+    <div className={styles.alertStage}>
+      <div className={styles.alert} role="status">
+        <DonationArt className={styles.alertArt} />
+        <p className={styles.alertText}>
+          <strong className={styles.alertTitle}>
+            {current.nickname}님이 {current.amount.toLocaleString('ko-KR')}P 후원
+          </strong>
+          {current.text && <span className={styles.alertMessage}>{current.text}</span>}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+// 후원 알림 그림: 반짝이는 동전. 색은 테마 변수를 따른다
+function DonationArt({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 96 96" aria-hidden="true">
+      <circle cx="48" cy="52" r="30" fill="var(--color-primary)" />
+      <circle cx="48" cy="52" r="22" fill="none" stroke="var(--color-primary-text)" strokeWidth="4" opacity="0.6" />
+      <path
+        d="M48 38v28M40 44c0-4 4-6 8-6s8 2 8 6-4 6-8 6-8 2-8 6 4 6 8 6 8-2 8-6"
+        fill="none"
+        stroke="var(--color-primary-text)"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      <path d="M78 14l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="var(--color-primary-text)" />
+      <path d="M16 20l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="var(--color-primary-text)" />
+    </svg>
+  )
+}
+
+export default OverlayDonationsPage

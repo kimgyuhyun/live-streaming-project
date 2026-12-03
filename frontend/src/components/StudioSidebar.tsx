@@ -30,6 +30,7 @@ const ITEMS: Item[] = [
     children: [
       { label: '방송하기', to: '/studio/broadcast/live' },
       { label: '설정', to: '/studio/broadcast/settings' },
+      { label: '알림', to: '/studio/broadcast/alerts' },
     ],
   },
   {

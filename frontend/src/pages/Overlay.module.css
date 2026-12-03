@@ -1,0 +1,85 @@
+/* OBS 브라우저 소스로 방송 화면 위에 얹는 오버레이. 바탕은 비우고(global.css html[data-overlay]),
+   영상 위에서도 읽히게 글자에 어두운 그림자를 준다 */
+
+/* 채팅창: 최근 메시지가 아래에 쌓인다. 너비 520px 기준(OBS 브라우저 소스 너비) */
+.chat {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-height: 100vh;
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+  font-size: var(--font-size-lg);
+  text-shadow: 0 0 0.25rem var(--color-bg), 0 0 0.125rem var(--color-bg);
+}
+
+.chatLine {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chatText {
+  min-width: 0;
+}
+
+/* 후원 알림: 화면 가운데 위쪽에 하나씩 */
+.alertStage {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+}
+
+.alert {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: center;
+  animation: alert-in 0.4s ease-out;
+}
+
+.alertArt {
+  width: 8rem;
+  height: 8rem;
+}
+
+.alertText {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  text-shadow: 0 0 0.375rem var(--color-bg), 0 0 0.125rem var(--color-bg);
+}
+
+.alertTitle {
+  color: var(--color-link);
+  font-size: var(--font-size-2xl);
+  font-weight: 800;
+}
+
+.alertMessage {
+  color: var(--color-text);
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+}
+
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem) scale(0.9);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert {
+    animation: none;
+  }
+}

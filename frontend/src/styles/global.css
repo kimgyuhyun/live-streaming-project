@@ -71,3 +71,8 @@ body {
   font-family: var(--font-sans);
   font-size: var(--font-size-md);
 }
+
+/* OBS 브라우저 소스로 방송 화면 위에 얹는 오버레이 페이지(/overlay/…)만 바탕을 비운다(pages/overlay.ts) */
+html[data-overlay] body {
+  background: transparent;
+}
