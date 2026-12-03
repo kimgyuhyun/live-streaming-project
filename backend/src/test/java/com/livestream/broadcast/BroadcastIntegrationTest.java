@@ -125,6 +125,40 @@ class BroadcastIntegrationTest {
     }
 
     @Nested
+    @DisplayName("chat participant lifecycle")
+    class ChatParticipants {
+
+        @Test
+        @DisplayName("should reset chat participants for a new broadcast and keep them on duplicate start")
+        void resetsNewBroadcast() throws Exception {
+            long channelId = newChannel();
+            String key = "chat:participants:" + channelId;
+            redis.opsForSet().add(key, "old-member");
+
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+            assertThat(redis.opsForSet().size(key)).isZero();
+
+            redis.opsForSet().add(key, "current-member");
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+            assertThat(redis.opsForSet().members(key)).containsExactly("current-member");
+        }
+
+        @Test
+        @DisplayName("should clear chat participants when the broadcast ends")
+        void clearsEndedBroadcast() throws Exception {
+            long channelId = newChannel();
+            String path = "live/" + channelId;
+            hook("available", path).andExpect(status().isNoContent());
+            String key = "chat:participants:" + channelId;
+            redis.opsForSet().add(key, "participant");
+
+            hook("unavailable", path).andExpect(status().isNoContent());
+
+            assertThat(redis.hasKey(key)).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("BroadcastIntegration")
     class Integration {
 

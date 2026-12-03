@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 //   viewers:{판}:rank:pending   소유권 확인 전에 쓰는 임시 순위 집합. 2분 뒤 만료
 //   viewers:bytes        직전 성공 회차의 세션ID → 누적 전송 바이트. 2분 뒤 만료
 //   viewers:bytes:{판}   새로 모은 바이트를 RENAME하기 위한 임시 해시. 2분 뒤 만료
+//   broadcast:stats:{방송ID}   마지막으로 공개된 방송 지표. 회차마다 24시간 만료를 다시 건다
 //   viewers:current      지금 판 번호. 만료를 걸지 않는다 — 판이 만료되면 가리키는 판이 없어 0이 된다
 @Component
 class ViewerSnapshot implements ViewerCountReader {
@@ -34,12 +36,12 @@ class ViewerSnapshot implements ViewerCountReader {
     private static final String SEQ_KEY = "viewers:seq";
     private static final String SESSION_BYTES_KEY = "viewers:bytes";
 
-    // 잠금 소유권 확인과 바이트·판 공개를 한 번에 한다.
+    // 잠금 소유권 확인, 바이트와 판 공개, 방송별 통계 갱신을 한 번에 한다.
     private static final RedisScript<Long> PUBLISH = RedisScript.of("""
             if redis.call('GET', KEYS[1]) ~= ARGV[1] then
                 return 0
             end
-            if #KEYS == 6 then
+            if redis.call('EXISTS', KEYS[6]) == 1 then
                 redis.call('RENAME', KEYS[6], KEYS[3])
             else
                 redis.call('DEL', KEYS[3])
@@ -47,9 +49,51 @@ class ViewerSnapshot implements ViewerCountReader {
             if redis.call('EXISTS', KEYS[4]) == 1 then
                 redis.call('RENAME', KEYS[4], KEYS[5])
             end
+            local statsTtlSeconds = 24 * 60 * 60
+            for keyIndex = 7, #KEYS do
+                local key = KEYS[keyIndex]
+                local arg = 3 + (keyIndex - 7) * 5
+                local viewers = tonumber(ARGV[arg])
+                local peak = tonumber(redis.call('HGET', key, 'peak')) or 0
+                redis.call('HSET', key, 'peak', math.max(peak, viewers))
+                redis.call('HINCRBY', key, 'sum', viewers)
+                redis.call('HINCRBY', key, 'samples', 1)
+
+                local inboundBytes = tonumber(ARGV[arg + 1])
+                if inboundBytes then
+                    local sampledAt = tonumber(ARGV[arg + 2])
+                    local previous = redis.call('HMGET', key, 'inboundBytes', 'sampledAt')
+                    local previousBytes = tonumber(previous[1])
+                    local previousTime = tonumber(previous[2])
+                    if previousBytes and previousTime and sampledAt > previousTime
+                            and inboundBytes >= previousBytes then
+                        local bitrate = math.floor((inboundBytes - previousBytes) * 8 / (sampledAt - previousTime))
+                        redis.call('HSET', key, 'bitrateKbps', bitrate)
+                    else
+                        redis.call('HDEL', key, 'bitrateKbps')
+                    end
+                    redis.call('HSET', key, 'inboundBytes', ARGV[arg + 1], 'sampledAt', ARGV[arg + 2])
+                    if ARGV[arg + 3] ~= '' then
+                        redis.call('HSET', key, 'width', ARGV[arg + 3], 'height', ARGV[arg + 4])
+                    else
+                        redis.call('HDEL', key, 'width', 'height')
+                    end
+                end
+                redis.call('EXPIRE', key, statsTtlSeconds)
+            end
             redis.call('SET', KEYS[2], ARGV[2])
             return 1
             """, Long.class);
+
+    private static final RedisScript<List> READ_STATS = RedisScript.of("""
+            local stats = redis.call('HMGET', KEYS[2], 'width', 'height', 'bitrateKbps', 'peak', 'sum', 'samples')
+            local snapshot = redis.call('GET', KEYS[1])
+            stats[7] = false
+            if snapshot then
+                stats[7] = redis.call('HGET', 'viewers:' .. snapshot .. ':count', ARGV[1])
+            end
+            return stats
+            """, List.class);
 
     private final StringRedisTemplate redis;
 
@@ -74,6 +118,11 @@ class ViewerSnapshot implements ViewerCountReader {
     // 진행 중 방송이 없으면 Redis는 빈 해시·집합을 만들지 않는다. 그래도 current는 새 판으로 바꿔 이전 판이 남아 보이지 않게 한다
     boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
                   Map<String, Long> sessionBytes) {
+        return write(ownerToken, live, countsByBroadcastId, sessionBytes, Map.of());
+    }
+
+    boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
+                  Map<String, Long> sessionBytes, Map<Long, PathSample> pathSamples) {
         long snapshot = redis.opsForValue().increment(SEQ_KEY);
         String rankKey = rankKey(snapshot);
         String tempRankKey = rankKey + ":pending";
@@ -91,16 +140,59 @@ class ViewerSnapshot implements ViewerCountReader {
             redis.opsForZSet().add(tempRankKey, ranks);
             redis.expire(tempRankKey, SNAPSHOT_TTL);
         }
-        List<String> keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey, rankKey);
+        String tempBytesKey = SESSION_BYTES_KEY + ":" + snapshot;
         if (!sessionBytes.isEmpty()) {
-            String tempBytesKey = SESSION_BYTES_KEY + ":" + snapshot;
             Map<String, String> fields = new HashMap<>();
             sessionBytes.forEach((id, bytes) -> fields.put(id, bytes.toString()));
             redis.opsForHash().putAll(tempBytesKey, fields);
             redis.expire(tempBytesKey, SNAPSHOT_TTL);
-            keys = List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey, rankKey, tempBytesKey);
         }
-        return Long.valueOf(1L).equals(redis.execute(PUBLISH, keys, ownerToken, String.valueOf(snapshot)));
+        List<String> keys = new ArrayList<>(List.of(LOCK_KEY, CURRENT_KEY, SESSION_BYTES_KEY, tempRankKey,
+                rankKey, tempBytesKey));
+        List<String> args = new ArrayList<>(List.of(ownerToken, String.valueOf(snapshot)));
+        for (LiveBroadcast broadcast : live) {
+            keys.add(statsKey(broadcast.id()));
+            args.add(countsByBroadcastId.getOrDefault(broadcast.id(), 0L).toString());
+            PathSample path = pathSamples.get(broadcast.channelId());
+            if (path == null) {
+                args.addAll(List.of("", "", "", ""));
+            } else {
+                args.add(String.valueOf(path.inboundBytes()));
+                args.add(String.valueOf(path.sampledAt()));
+                args.add(path.width() == null ? "" : path.width().toString());
+                args.add(path.height() == null ? "" : path.height().toString());
+            }
+        }
+        return Long.valueOf(1L).equals(redis.execute(PUBLISH, keys, args.toArray()));
+    }
+
+    record PathSample(Integer width, Integer height, long inboundBytes, long sampledAt) {
+    }
+
+    record Stats(Integer width, Integer height, Long bitrateKbps, Long viewers, Long peakViewers, Long averageViewers) {
+    }
+
+    Stats readStats(LiveBroadcast broadcast) {
+        List<?> values = redis.execute(READ_STATS, List.of(CURRENT_KEY, statsKey(broadcast.id())),
+                String.valueOf(broadcast.id()));
+        String samples = (String) values.get(5);
+        Long viewers = longValue((String) values.get(6));
+        return new Stats(integer((String) values.get(0)), integer((String) values.get(1)),
+                longValue((String) values.get(2)), viewers == null && samples != null ? Long.valueOf(0) : viewers,
+                longValue((String) values.get(3)), samples == null ? null
+                : Math.round(Long.parseLong((String) values.get(4)) / (double) Long.parseLong(samples)));
+    }
+
+    private static Integer integer(String value) {
+        return value == null ? null : Integer.valueOf(value);
+    }
+
+    private static Long longValue(String value) {
+        return value == null ? null : Long.valueOf(value);
+    }
+
+    private static String statsKey(long broadcastId) {
+        return "broadcast:stats:" + broadcastId;
     }
 
     // viewers:current 값. 가리키는 판이 만료됐어도 번호는 돌려준다(살아 있는지는 isAlive)
@@ -122,12 +214,14 @@ class ViewerSnapshot implements ViewerCountReader {
 
     @Override
     public long viewerCount(long broadcastId) {
+        Long count = currentViewerCount(broadcastId);
+        return count == null ? 0 : count;
+    }
+
+    private Long currentViewerCount(long broadcastId) {
         String snapshot = redis.opsForValue().get(CURRENT_KEY);
-        if (snapshot == null) {
-            return 0;
-        }
-        Object count = redis.opsForHash().get(countKey(snapshot), String.valueOf(broadcastId));
-        return count == null ? 0 : Long.parseLong((String) count);
+        return snapshot == null ? null
+                : longValue(redis.<String, String>opsForHash().get(countKey(snapshot), String.valueOf(broadcastId)));
     }
 
     // {역순 시작 시각}:{방송ID}. 역순 시작 시각 = Long.MAX_VALUE − 시작 시각(epoch ms), 19자리 0채움 — 먼저 시작할수록 값이 크다.

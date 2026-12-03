@@ -37,6 +37,17 @@
         OFFSET #{offset} ROWS FETCH NEXT #{limit} ROWS ONLY
     </select>
 
+    <select id="findLiveIdByChannelId" resultType="long">
+        SELECT id FROM broadcast WHERE channel_id = #{channelId} AND ended_at IS NULL
+    </select>
+
+    <select id="findLiveByMemberId" resultType="com.livestream.broadcast.LiveBroadcast">
+        SELECT b.id, b.channel_id, b.started_at
+        FROM broadcast b
+        JOIN channel c ON c.id = b.channel_id
+        WHERE c.member_id = #{memberId} AND b.ended_at IS NULL
+    </select>
+
     <select id="findLiveChannelIds" resultType="long">
         SELECT channel_id FROM broadcast WHERE ended_at IS NULL
     </select>

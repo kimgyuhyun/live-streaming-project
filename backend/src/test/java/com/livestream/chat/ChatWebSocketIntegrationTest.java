@@ -540,6 +540,29 @@ class ChatWebSocketIntegrationTest {
     }
 
     @Nested
+    @DisplayName("chat participants")
+    class Participants {
+
+        @Test
+        @DisplayName("should count two unique chat participants when one sends three messages and the other sends one")
+        void countsUniqueMembers() {
+            long channelId = newChannelId();
+            redis.opsForValue().set("chat:live:" + channelId, "true");
+            long streamer = newMemberId();
+            long member = newMemberId();
+            String streamerSession = createActiveSession();
+            for (int i = 0; i < 3; i++) {
+                assertThat(firstChatService.send(channelId, streamer, streamerSession, "방송 채팅 " + i, true))
+                        .isEqualTo(ChatSendResult.SENT);
+            }
+            assertThat(firstChatService.send(channelId, member, createActiveSession(), "시청자 채팅", false))
+                    .isEqualTo(ChatSendResult.SENT);
+
+            assertThat(redis.opsForSet().size("chat:participants:" + channelId)).isEqualTo(2);
+        }
+    }
+
+    @Nested
     @DisplayName("ChatService.send")
     class Send {
 

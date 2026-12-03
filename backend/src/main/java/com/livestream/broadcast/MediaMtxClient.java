@@ -1,9 +1,12 @@
 package com.livestream.broadcast;
 
 import com.livestream.channel.PublisherDisconnector;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -12,13 +15,21 @@ import org.springframework.web.client.RestClient;
 @Component
 class MediaMtxClient implements PublisherDisconnector {
 
+    static final Duration PATH_STATS_TIMEOUT = Duration.ofMillis(500);
+
     private final RestClient restClient;
+    private final RestClient pathStatsClient;
 
     MediaMtxClient(RestClient.Builder builder, @Value("${app.mediamtx.api-url}") String apiUrl,
                    @Value("${app.mediamtx.api-password:}") String apiPassword) {
         this.restClient = builder.baseUrl(apiUrl)
                 .defaultHeaders(headers -> headers.setBasicAuth(MediaMtxApiAuthService.INTERNAL_USER, apiPassword))
                 .build();
+
+        var pathRequestFactory = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(PATH_STATS_TIMEOUT).build());
+        pathRequestFactory.setReadTimeout(PATH_STATS_TIMEOUT);
+        this.pathStatsClient = restClient.mutate().requestFactory(pathRequestFactory).build();
     }
 
     // live/{채널ID}로 송출 중인 RTMP 연결을 끊는다(스파이크 1절 E·F). 없으면 아무것도 하지 않는다.
@@ -38,8 +49,16 @@ class MediaMtxClient implements PublisherDisconnector {
     // 지금 읽을 수 있는(available) 경로 이름. 1.21에서 ready의 새 이름이 available이다.
     // 첫 페이지(기본 100개)만 본다 — 1인 플랫폼 + 데모 몇 개라 넘지 않는다
     List<String> findAvailablePaths() {
-        Paths paths = restClient.get().uri("/v3/paths/list").retrieve().body(Paths.class);
-        return paths.items().stream().filter(PathItem::available).map(PathItem::name).toList();
+        return availablePaths(restClient).stream().map(PathItem::name).toList();
+    }
+
+    List<PathItem> findPathStats() {
+        return availablePaths(pathStatsClient);
+    }
+
+    private static List<PathItem> availablePaths(RestClient client) {
+        Paths paths = client.get().uri("/v3/paths/list").retrieve().body(Paths.class);
+        return paths.items().stream().filter(PathItem::available).toList();
     }
 
     // 시청 세션 전부(#39). ?page=0부터 응답의 pageCount 직전 페이지까지 읽는다(MediaMTX 페이지 번호는 0부터).
@@ -67,7 +86,24 @@ class MediaMtxClient implements PublisherDisconnector {
     record Paths(List<PathItem> items) {
     }
 
-    record PathItem(String name, boolean available) {
+    record PathItem(String name, boolean available, Long inboundBytes, List<PathTrack> tracks2) {
+        CodecProps resolution() {
+            if (tracks2 != null) {
+                for (PathTrack track : tracks2) {
+                    CodecProps props = track.codecProps();
+                    if (props != null && props.width() != null && props.height() != null) {
+                        return props;
+                    }
+                }
+            }
+            return new CodecProps(null, null);
+        }
+    }
+
+    record PathTrack(CodecProps codecProps) {
+    }
+
+    record CodecProps(Integer width, Integer height) {
     }
 
     // 주소는 회차 집계에서 IP별 한도를 적용하는 데 사용하며 저장·로그하지 않는다
