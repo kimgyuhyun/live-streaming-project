@@ -2,16 +2,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchBroadcastStats } from '../api/broadcastStats.ts'
 import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { fetchMe } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
+vi.mock('../api/broadcastStats.ts', () => ({ fetchBroadcastStats: vi.fn() }))
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTitle: vi.fn() }))
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 // jsdom에는 MediaSource가 없다. 미리보기 플레이어는 이름만 남긴다
 vi.mock('./LivePlayer.tsx', () => ({ HlsPlayer: ({ src }: { src: string }) => <p>재생 {src}</p> }))
 
+const statsMock = vi.mocked(fetchBroadcastStats)
 const fetchMyChannelMock = vi.mocked(fetchMyChannel)
 const updateTitleMock = vi.mocked(updateTitle)
 
@@ -71,6 +74,7 @@ function renderPage(withChannelChat = false) {
 }
 
 beforeEach(() => {
+  statsMock.mockReset().mockResolvedValue(null)
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
   vi.mocked(fetchMe).mockReset().mockResolvedValue({ id: 12, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER' })
@@ -180,6 +184,69 @@ describe('StudioBroadcastPage', () => {
 
     const row = channelChat.getByText('스튜디오에서 인사').closest('p')!
     expect(within(row).getByText('스트리머')).not.toBeNull()
+  })
+
+  it('should refresh visible metrics after five seconds and update elapsed time every second with FPS unavailable', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-04T05:00:01Z'))
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    const requestedAt: number[] = []
+    const initial = {
+      startedAt: '2026-12-04T05:00:00Z', width: 1280, height: 720, bitrateKbps: 2000,
+      viewers: 3, peakViewers: 4, averageViewers: 2, chatParticipants: 0,
+    }
+    statsMock.mockImplementation(async () => {
+      requestedAt.push(Date.now())
+      return requestedAt.length === 1 ? initial : {
+        ...initial, width: 1920, height: 1080, bitrateKbps: 3000,
+        viewers: 5, peakViewers: 7, averageViewers: 4, chatParticipants: 2,
+      }
+    })
+    renderPage()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByText('동시 시청자').nextElementSibling?.textContent).toBe('•')
+    fireEvent.click(screen.getByRole('switch', { name: '정보 보기' }))
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    const cell = (label: string) => screen.getByText(label, { exact: true }).nextElementSibling?.textContent
+
+    expect(cell('방송 시간')).toBe('00:00:01')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(cell('방송 시간')).toBe('00:00:02')
+    expect(cell('채팅 참여자')).toBe('0')
+    await act(() => vi.advanceTimersByTimeAsync(requestedAt[0] + 4999 - Date.now()))
+    expect(statsMock).toHaveBeenCalledTimes(1)
+    expect(cell('동시 시청자')).toBe('3')
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(statsMock).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+
+    expect(cell('방송 시간')).toBe('00:00:06')
+    expect(cell('해상도')).toBe('1920×1080')
+    expect(cell('비트레이트')).toBe('3,000 kbps')
+    expect(cell('동시 시청자')).toBe('5')
+    expect(cell('최고 동시 시청자')).toBe('7')
+    expect(cell('평균 동시 시청자')).toBe('4')
+    expect(cell('채팅 참여자')).toBe('2')
+    expect(cell('FPS')).toBe('-')
+  })
+
+  it('should replace the last broadcast metrics with dashes when the stats endpoint returns null', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    statsMock.mockResolvedValueOnce({
+      startedAt: '2026-12-04T05:00:00Z', width: 1280, height: 720, bitrateKbps: 2000,
+      viewers: 3, peakViewers: 4, averageViewers: 2, chatParticipants: 0,
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('switch', { name: '정보 보기' }))
+    await screen.findByText('1280×720')
+
+    fetchMyChannelMock.mockResolvedValue(CHANNEL)
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    for (const label of ['방송 시간', '해상도', '비트레이트', '동시 시청자', '최고 동시 시청자', '평균 동시 시청자', '채팅 참여자', 'FPS']) {
+      expect(screen.getByText(label, { exact: true }).nextElementSibling?.textContent, label).toBe('-')
+    }
   })
 
   it('should replace the previous total with a dash when the summary becomes null', async () => {

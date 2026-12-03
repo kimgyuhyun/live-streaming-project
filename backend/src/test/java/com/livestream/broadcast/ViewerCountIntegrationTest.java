@@ -1,6 +1,11 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.awaitility.Awaitility.await;
@@ -10,6 +15,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.channel.StreamerApplicationReviewService;
 import com.livestream.channel.StreamerApplicationService;
+import com.livestream.channel.StudioTerms;
+import com.livestream.channel.StudioTermsService;
+import com.livestream.member.LoginMember;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
 import com.livestream.member.SignUpRequest;
@@ -44,7 +52,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.connection.DataType;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 // 집계는 5초를 기다리지 않고 aggregate()를 직접 부른다(테스트 설정 app.scheduling.enabled=false).
 // MediaMTX API는 테스트 설정의 주소(:19997)에 띄운 가짜다. 세션 목록을 페이지로 나눠 주고, 요청 수를 센다.
@@ -96,6 +107,11 @@ class ViewerCountIntegrationTest {
 
     private HttpServer fakeMediaMtx;
     private volatile List<List<SessionFixture>> sessionPages = List.of(List.of());
+    @Autowired
+    private StudioTermsService studioTerms;
+
+    private volatile String pathsResponse = "{\"items\":[]}";
+    private volatile boolean pathRequestFails;
     private volatile boolean failing;
     private volatile Integer failingPage;
     private final AtomicInteger listRequests = new AtomicInteger();
@@ -136,6 +152,17 @@ class ViewerCountIntegrationTest {
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        fakeMediaMtx.createContext("/v3/paths/list", exchange -> {
+            if (pathRequestFails) {
+                exchange.sendResponseHeaders(500, -1);
+            } else {
+                byte[] body = pathsResponse.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
             exchange.close();
         });
         fakeMediaMtx.start();
@@ -229,6 +256,190 @@ class ViewerCountIntegrationTest {
             counts.add(viewerCountOf(channelId));
         }
         return counts;
+    }
+
+    private void publishStatsRound(long channelId, int count) {
+        nextRound();
+        List<SessionFixture> all = concat(sessions(channelId, Math.min(count, 5)),
+                sessionsFrom("172.18.0.10", channelId, Math.max(count - 5, 0)));
+        sessionPages = List.of(all);
+        viewerCounter.aggregate();
+    }
+
+    private Map<String, String> studioMetrics(long broadcastId) {
+        return redis.<String, String>opsForHash().entries("broadcast:stats:" + broadcastId);
+    }
+
+    private void samplePath(long channelId, int width, int height, long inboundBytes) {
+        pathsResponse = """
+                {"pageCount":1,"items":[{"name":"live/%d","available":true,"inboundBytes":%d,
+                    "tracks2":[{"codec":"MPEG-4 Audio","codecProps":{}},
+                               {"codec":"H264","codecProps":{"width":%d,"height":%d}}]}]}
+                """.formatted(channelId, inboundBytes, width, height);
+    }
+
+    private ResultActions stats(long channelId, long requestedChannel) throws Exception {
+        long memberId = jdbcTemplate.queryForObject("SELECT member_id FROM channel WHERE id = ?", Long.class, channelId);
+        studioTerms.agree(memberId, List.of(StudioTerms.values()));
+        LoginMember principal = new LoginMember(memberId, Role.STREAMER);
+        var token = UsernamePasswordAuthenticationToken.authenticated(
+                principal, null, List.of(new SimpleGrantedAuthority("ROLE_STREAMER")));
+        return mockMvc.perform(get("/api/studio/broadcast/stats").param("channelId", String.valueOf(requestedChannel))
+                .with(authentication(token)));
+    }
+
+    private void startedAt(long broadcastId, String startedAt) {
+        jdbcTemplate.update("UPDATE broadcast SET started_at = TO_TIMESTAMP(?, 'YYYY-MM-DD HH24:MI:SS') WHERE id = ?",
+                startedAt, broadcastId);
+    }
+
+    @Nested
+    @DisplayName("GET /api/studio/broadcast/stats")
+    class StudioStats {
+
+        @Test
+        @DisplayName("should return the start time of my active broadcast")
+        void returnsStartTime() throws Exception {
+            long channelId = newChannel();
+            startedAt(goLive(channelId), "2026-11-12 05:00:00");
+
+            stats(channelId, channelId).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.startedAt").value("2026-11-12T05:00:00Z"));
+        }
+
+        @Test
+        @DisplayName("should return JSON null when my channel is offline")
+        void returnsJsonNull() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            broadcastService.onUnavailable("live/" + channelId);
+
+            stats(channelId, channelId).andExpect(status().isOk()).andExpect(content().string("null"));
+        }
+
+        @Test
+        @DisplayName("should read only the signed-in streamer's broadcast even when another channel is specified")
+        void ignoresOtherChannel() throws Exception {
+            long own = newChannel();
+            long other = newChannel();
+            startedAt(goLive(own), "2026-11-12 05:00:00");
+            startedAt(goLive(other), "2026-11-12 06:00:00");
+
+            stats(own, other).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.startedAt").value("2026-11-12T05:00:00Z"));
+        }
+    }
+
+    @Nested
+    @DisplayName("aggregate and write broadcast stats")
+    class StudioAggregation {
+
+        @Test
+        @DisplayName("should expose the resolution from the incoming video track")
+        void exposesResolution() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            samplePath(channelId, 1280, 720, 1000);
+            publishStatsRound(channelId, 0);
+
+            stats(channelId, channelId).andExpect(jsonPath("$.width").value(1280))
+                    .andExpect(jsonPath("$.height").value(720));
+        }
+
+        @Test
+        @DisplayName("should report 2000 kbps when inbound bytes rise by 750000 in three seconds")
+        void reportsBitrate() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            LiveBroadcast broadcast = broadcastMapper.findLiveBroadcasts().stream()
+                    .filter(row -> row.id() == broadcastId).findFirst().orElseThrow();
+            writeStudioRound(broadcast, 0L, new ViewerSnapshot.PathSample(1280, 720, 1000, 100_000L));
+            writeStudioRound(broadcast, 0L, new ViewerSnapshot.PathSample(1280, 720, 751_000, 103_000L));
+
+            stats(channelId, channelId).andExpect(jsonPath("$.bitrateKbps").value(2000));
+        }
+
+        @Test
+        @DisplayName("should leave bitrate absent when there is no previous inbound byte sample")
+        void firstSampleHasNoBitrate() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            samplePath(channelId, 1280, 720, 1000);
+            publishStatsRound(channelId, 0);
+
+            stats(channelId, channelId).andExpect(jsonPath("$.width").value(1280))
+                    .andExpect(jsonPath("$.bitrateKbps").value(nullValue()));
+        }
+
+        @Test
+        @DisplayName("should report current peak and average from three published rounds")
+        void aggregatesCounts() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            for (int count : List.of(3, 7, 5)) {
+                publishStatsRound(channelId, count);
+            }
+
+            stats(channelId, channelId).andExpect(jsonPath("$.viewers").value(5))
+                    .andExpect(jsonPath("$.peakViewers").value(7)).andExpect(jsonPath("$.averageViewers").value(5));
+        }
+
+        @Test
+        @DisplayName("should include a zero-viewer round and round the average to the nearest integer")
+        void includesZeroAndRounds() throws Exception {
+            long channelId = newChannel();
+            goLive(channelId);
+            publishStatsRound(channelId, 0);
+            publishStatsRound(channelId, 3);
+
+            stats(channelId, channelId).andExpect(jsonPath("$.averageViewers").value(2));
+        }
+
+        @Test
+        @DisplayName("should publish new viewer counts and retain the last media values when the path request fails")
+        void retainsMediaOnFailure() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            LiveBroadcast broadcast = broadcastMapper.findLiveBroadcasts().stream()
+                    .filter(row -> row.id() == broadcastId).findFirst().orElseThrow();
+            writeStudioRound(broadcast, 2L, new ViewerSnapshot.PathSample(1280, 720, 1000, 100_000L));
+            writeStudioRound(broadcast, 2L, new ViewerSnapshot.PathSample(1280, 720, 751_000, 103_000L));
+            pathRequestFails = true;
+            publishStatsRound(channelId, 3);
+
+            stats(channelId, channelId).andExpect(jsonPath("$.viewers").value(3))
+                    .andExpect(jsonPath("$.width").value(1280)).andExpect(jsonPath("$.height").value(720))
+                    .andExpect(jsonPath("$.bitrateKbps").value(2000));
+        }
+
+        @Test
+        @DisplayName("should exclude the rejected round from peak and average when it loses the lock")
+        void excludesLostLock() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            LiveBroadcast broadcast = broadcastMapper.findLiveBroadcasts().stream()
+                    .filter(row -> row.id() == broadcastId).findFirst().orElseThrow();
+            writeStudioRound(broadcast, 2L, null);
+            nextRound();
+            assertThat(viewerSnapshot.tryLock("expired-owner")).isTrue();
+            nextRound();
+            assertThat(viewerSnapshot.tryLock("current-owner")).isTrue();
+            assertThat(viewerSnapshot.write("expired-owner", List.of(broadcast), Map.of(broadcast.id(), 50L),
+                    Map.of(), Map.of())).isFalse();
+            assertThat(viewerSnapshot.write("current-owner", List.of(broadcast), Map.of(broadcast.id(), 4L),
+                    Map.of(), Map.of())).isTrue();
+
+            assertThat(studioMetrics(broadcastId)).containsEntry("samples", "2").containsEntry("sum", "6");
+            stats(channelId, channelId).andExpect(jsonPath("$.peakViewers").value(4))
+                    .andExpect(jsonPath("$.averageViewers").value(3));
+        }
+
+        private void writeStudioRound(LiveBroadcast broadcast, long count, ViewerSnapshot.PathSample media) {
+            nextRound();
+            assertThat(viewerSnapshot.tryLock("studio-round")).isTrue();
+            assertThat(viewerSnapshot.write("studio-round", List.of(broadcast), Map.of(broadcast.id(), count),
+                    Map.of(), media == null ? Map.of() : Map.of(broadcast.channelId(), media))).isTrue();
+        }
     }
 
     @Nested

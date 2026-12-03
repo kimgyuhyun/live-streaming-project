@@ -103,6 +103,14 @@ class ViewerSnapshot implements ViewerCountReader {
         return Long.valueOf(1L).equals(redis.execute(PUBLISH, keys, ownerToken, String.valueOf(snapshot)));
     }
 
+    record PathSample(Integer width, Integer height, long inboundBytes, long sampledAt) {
+    }
+
+    boolean write(String ownerToken, List<LiveBroadcast> live, Map<Long, Long> countsByBroadcastId,
+                  Map<String, Long> sessionBytes, Map<Long, PathSample> pathSamples) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     // viewers:current 값. 가리키는 판이 만료됐어도 번호는 돌려준다(살아 있는지는 isAlive)
     Optional<Long> currentSnapshot() {
         return Optional.ofNullable(redis.opsForValue().get(CURRENT_KEY)).map(Long::parseLong);
