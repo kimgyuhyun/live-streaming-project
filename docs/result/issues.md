@@ -33,6 +33,7 @@
 | 26 | MediaMTX API는 Spring만 부를 수 있다 | channel | #10 | 반나절 |
 | 29 | 시청자가 몰려도 채널 조회는 nginx에서 1초 캐시로 답한다 | channel | #12 | 반나절 |
 | 31 | 공개 API는 IP당 요청 수를 제한한다 | channel | #29 | 1일 |
+| 113 | 스튜디오에서 방송 카테고리를 고르고, 채널 페이지와 방송 목록에서 본다 | channel | #13, #41 | 1일 |
 
 
 ---
@@ -397,6 +398,86 @@ PRD: docs/result/prd/channel.md
 - [ ] Given 팝업, When "모두 동의하기"를 누르면 전부 체크·해제되고, "취소"·X는 스튜디오로 가지 않고 닫는다
 - [ ] Given 동의한 스트리머, When 스튜디오 버튼을 누르면, Then 팝업 없이 스튜디오로 간다
 - [ ] Given 데모 설정 스크립트, When 데모 채널의 키를 발급하기 전에, Then 약관에 먼저 동의한다
+
+PRD: docs/result/prd/channel.md
+
+---
+
+## #113 스튜디오에서 방송 카테고리를 고르고, 채널 페이지와 방송 목록에서 본다
+
+> 2026-12-04 사용자 요청으로 추가했다(가벼운 이슈, CLAUDE.md "새 기능" 기준). 본문·AC는 GitHub 이슈와 같다.
+
+경로: 가벼운 이슈 (기획 조건 1~5 해당 없음)
+
+스튜디오 > 방송하기의 카테고리 칸은 지금 입력만 받고 저장하지 않는다. 정해 둔 카테고리 목록에서 하나를 골라 채널에 저장하고, 채널 페이지와 메인 인기 LIVE 카드에 카테고리 이름을 보인다. 1일. **자율 루프.**
+
+**선행**: #13(스튜디오 방송 제목 저장), #41(방송 목록). 둘 다 머지됨
+
+## 분류 근거
+
+- 돈·포인트, 한 번만 처리, 동시에 바꾸거나 세는 값이 없다
+- 시청자가 몰리는 경로(채널 조회, 방송 목록)의 응답에 필드가 하나 늘지만, 기존 쿼리에 조인을 더해 같이 읽으므로 요청당 DB 왕복 수, nginx 캐시 키, 읽는 저장소가 그대로다. Redis 시청자 판(PRD viewer V2)은 건드리지 않는다
+- 새 권한 경계가 없다: 저장은 기존 `/api/studio/**` 규칙(스트리머·운영자, 약관 동의)을 그대로 쓰고, 목록 조회는 `/api/broadcasts`처럼 로그인 없이 읽는다
+
+## 건드리는 것
+
+- 마이그레이션 V16: 새 테이블 `category`(`id`, `name` 유일, `sort_order`) + seed 52개, `channel.category_id`(NULL 허용, `category` 참조)
+- 새 엔드포인트: `GET /api/categories`, `PUT /api/studio/category`
+- 응답 변경: `ChannelResponse`(채널 조회, 내 채널, 채널 정보·제목 수정 응답), `BroadcastListItem`(방송 목록)에 `category` 추가
+- 백엔드: `ChannelMapper.xml`(채널 조회), `BroadcastMapper.xml`(`findLiveRows`·`findLiveRowsByStart`), `BroadcastListRow`·`BroadcastListService`, `ChannelService`·`ChannelController`, `SecurityConfig`(`GET /api/categories` 공개), `ErrorCode`(`CATEGORY_NOT_FOUND`), 새 `category` 조회 코드
+- 프론트: `StudioBroadcastPage`(카테고리 칸), `ChannelPage`, `LiveCard`, API 함수·타입
+- Redis 키: 없음
+
+## 이 이슈에서 정한 것
+
+- **채널에 둔다**: 방송 제목(`channel.title`, V6)과 같은 자리. 버린 대안: `broadcast`에 두기 — `broadcast` 행은 송출이 시작돼야 생겨서 방송 전에 고를 수 없고, 지난 방송의 카테고리를 보는 화면도 없다
+- **목록은 테이블 + 마이그레이션 seed**: 버린 대안: 프론트 상수나 Java enum — 저장값을 서버가 검증해야 하고(없는 ID 거절), 카테고리별 목록을 나중에 만들 때 조인할 테이블이 필요하다. 추가·수정 화면은 만들지 않는다(바꿀 때는 새 마이그레이션)
+- **이름은 기존 쿼리에 `LEFT JOIN category`로 같이 읽는다**: 따로 조회하지 않는다. `LEFT`여야 카테고리 없는 채널의 방송이 목록에서 빠지지 않는다
+- **API**
+  - `GET /api/categories` → `[{id, name}]`, `sort_order` 순. 로그인 없이 읽는다
+  - `PUT /api/studio/category` `{categoryId}` → 로그인한 스트리머 본인 채널에 저장하고 `ChannelResponse`를 준다(제목 저장 `PUT /api/studio/title`과 같은 모양). `categoryId: null`이면 지운다. 없는 ID면 400 `CATEGORY_NOT_FOUND`
+  - 채널 응답·방송 목록 한 줄에 `category: {id, name} | null`
+- **화면**
+  - 방송하기 카테고리 칸: 목록을 처음 한 번 읽어 화면에서 거른다(52개라 서버 검색 없음). 이름에 입력한 글자가 들어 있으면 후보로 보인다(대소문자 무시). 입력이 비어 있으면 전체를 `sort_order` 순으로 보인다. 후보를 고르면 바로 저장하고, 칸에는 고른 이름과 X가 보인다. X를 누르면 지운다(`null` 저장). 처음 열 때는 내 채널의 카테고리로 채운다
+  - 채널 페이지 방송 제목 옆, 메인 인기 LIVE 카드에 카테고리 이름. 없으면 그 자리에 아무것도 보이지 않는다
+  - 이미지는 넣지 않는다(게임 아트 저작권)
+
+## 하지 않는 것
+
+- 카테고리별 방송 목록·필터, 카테고리별 시청자 수 합계, 메인 "이런 카테고리는 어때요?"·사이드바 "인기 카테고리" 실데이터 연결 — 시청자 순위 판(PRD viewer V2)에 카테고리 축이 생겨 기획 대상이다
+- 전체 방송 화면(`LivesPage`, 아직 예시 데이터), 팔로잉·시청 기록 화면에 카테고리 표시
+- 게임 이미지·게임사·장르 태그, 카테고리 추가·수정 화면
+
+## seed 목록 (sort_order 순, 52개)
+
+게임(42): 리그 오브 레전드, 배틀그라운드, 발로란트, FC 온라인, 리니지 클래식, 오버워치, 서든어택, 전략적 팀 전투, 메이플스토리, 로블록스, 카운터 스트라이크 2, 도타 2, 러스트, 팀 포트리스 2, 레인보우 식스 시즈, 콜 오브 듀티, 사이버펑크 2077, 레드 데드 리뎀션 2, GTA 5, 슬레이 더 스파이어 2, 에이펙스 레전드, 마블 라이벌즈, 데드 바이 데이라이트, 워 썬더, 지오메트리 대시, 워프레임, VRChat, 아크 레이더스, 마인크래프트, 로스트아크, 던전앤파이터, 스타크래프트, 이터널 리턴, 철권 8, 스트리트 파이터 6, 원신, 엘든 링, 몬스터 헌터 와일즈, 패스 오브 엑자일 2, 하스스톤, 포트나이트, 레전드 오브 룬테라
+
+게임이 아닌 카테고리(10): 저스트 채팅, 음악, 먹방, 그림, ASMR, 운동, 여행, 공부, 스포츠 시청, 기타
+
+고른 기준: 국내 PC방 점유율 상위, Steam 동시접속 상위, 국내 방송에서 자주 보이는 게임
+
+## 자율 루프를 멈추는 조건
+
+- 위 "건드리는 것"에 없는 테이블·Redis 키·엔드포인트가 필요해진다
+- 카테고리 이름을 읽으려고 채널 조회·방송 목록에 쿼리가 하나 더 생기거나, `ViewerCounter`·`ViewerSnapshot`·nginx 설정을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다(응답에 `category` 필드가 더해지는 것은 제외)
+
+ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한다.
+
+## Acceptance Criteria
+- [ ] Given 마이그레이션 적용 후, When 로그인 없이 `GET /api/categories`, Then 52개가 `sort_order` 순으로 `{id, name}`으로 온다
+- [ ] Given 스트리머, When `PUT /api/studio/category`에 "리그 오브 레전드"의 id를 보내면, Then 200이고 이후 `GET /api/studio/channel`의 `category.name`이 "리그 오브 레전드"다
+- [ ] Given 카테고리를 정한 채널, When `{categoryId: null}`로 저장하면, Then 이후 채널 응답의 `category`가 `null`이다
+- [ ] Given 없는 categoryId, When 저장하면, Then 400 `CATEGORY_NOT_FOUND`이고 저장된 카테고리는 그대로다
+- [ ] Given 로그인하지 않음, When `PUT /api/studio/category`, Then 401이다
+- [ ] Given 일반 회원(스트리머 아님), When `PUT /api/studio/category`, Then 403이다
+- [ ] Given 스트리머 A·B, When A가 카테고리를 저장하면, Then B 채널의 카테고리는 그대로다
+- [ ] Given 카테고리를 정한 채널과 정하지 않은 채널, When `GET /api/channels/{id}`, Then 앞의 것은 `category: {id, name}`, 뒤의 것은 `category: null`이다
+- [ ] Given 방송 중인 채널 둘 중 하나만 카테고리가 있음, When `GET /api/broadcasts`, Then 두 방송이 모두 오고 카테고리 있는 쪽만 `category.name`이 있다. 시청자 판이 있을 때와 판이 없어 시작 순으로 주는 경우 모두 같다
+- [ ] Given 데이터가 있는 docker compose DB, When 앱을 띄워 V16이 적용되면, Then 실패하지 않고 기존 채널 조회의 `category`는 `null`이다(수동 확인)
+- [ ] Given 방송하기 화면, When 카테고리 칸에 "리그"를 입력하면, Then "리그 오브 레전드"가 후보에 보이고, 고르면 저장되어 새로고침 뒤에도 칸에 그 이름이 보인다
+- [ ] Given 카테고리를 고른 칸, When X를 누르면, Then 카테고리가 지워지고 칸이 빈다
+- [ ] Given 카테고리를 정한 방송 중인 채널, Then 채널 페이지 방송 제목 옆과 메인 인기 LIVE 카드에 카테고리 이름이 보이고, 정하지 않은 채널은 그 자리에 아무것도 보이지 않는다
 
 PRD: docs/result/prd/channel.md
 
