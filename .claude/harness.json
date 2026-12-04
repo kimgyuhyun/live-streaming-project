@@ -35,7 +35,7 @@
     {
       "pattern": "\\bgh\\b.*\\bissue\\s+create\\b",
       "check": "node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs issue-check",
-      "reason": "측정 관련 이슈는 \"## 측정 설계\" 칸(단계·검증할 결정·결과별 행동·시간 상한)이, 측정 뒤 후속 이슈는 본문 첫 줄 \"ADR 변경: ADR-{번호} → {대안}\" 또는 \"ADR 변경: 없음\"+backlog 라벨이 있어야 연다 (기획 스킬 \"측정 이슈\", #100~#104)"
+      "reason": "측정 관련 이슈는 \"## 측정 설계\" 칸(단계·검증할 결정·결과별 행동·시간 상한)이, 측정 뒤 후속 이슈는 본문 첫 줄 \"ADR 변경: ADR-{번호} → {대안}\" 또는 \"ADR 변경: 없음\"+backlog 라벨이 있어야 연다. 같은 도메인(라벨)에 측정 이슈가 이미 있으면 측정 설계를 넣은 기능 이슈도 막는다 (기획 스킬 \"측정 이슈\", #100~#104, #116)"
     },
     {
       "pattern": "\\bdocker\\b.*\\b(compose\\b.*\\bdown\\b.*\\s(-v|--volumes)\\b|volume\\s+(rm|prune)\\b|system\\s+prune\\b)",
