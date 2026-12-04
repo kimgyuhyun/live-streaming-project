@@ -13,6 +13,7 @@
   "branch": "feat/{domain}/issue-{N}",
   "test": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test); b=$?; (cd frontend && npm test); f=$?; [ $b -eq 0 ] && [ $f -eq 0 ]",
   "testFile": "case \"{file}\" in *.java) (cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test --tests \"$(basename {file} .java)*\") ;; *) (cd frontend && npx vitest run \"$(basename {file})\") ;; esac",
+  "testFiles": "set -f; j=''; v=''; for f in {files}; do case \"$f\" in *.java) j=\"$j --tests $(basename \"$f\" .java)*\" ;; *) v=\"$v $(basename \"$f\")\" ;; esac; done; r=0; if [ -n \"$j\" ]; then (cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test $j) || r=1; fi; if [ -n \"$v\" ]; then (cd frontend && npx vitest run $v) || r=1; fi; [ $r -eq 0 ]",
   "testGlobs": ["backend/src/test/*Test.java", "frontend/src/*.test.ts", "frontend/src/*.test.tsx"],
   "coverage": "",
   "verify": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew build) && (cd frontend && npm run lint && npm run build && npm test) && node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint",
