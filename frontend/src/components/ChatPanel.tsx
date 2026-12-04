@@ -10,6 +10,12 @@ import styles from './ChatPanel.module.css'
 import { CoinIcon, MegaphoneIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import { useChat } from './useChat.ts'
 
+// 이모티콘 버튼으로 여는 목록. 코드 한 점(code point)짜리 유니코드 이모지만 둔다
+const EMOJIS = [
+  '😀', '😂', '🤣', '😊', '😍', '🥰', '😎', '🤔', '😮', '😢',
+  '😭', '😡', '👍', '👏', '🙏', '🙌', '🔥', '💯', '💕', '🎉',
+]
+
 export interface ChatPanelProps {
   channelId: number
   // 방송 중이면 true. 후원 버튼이 오프라인에서 눌리지 않게 한다(#73)
@@ -24,11 +30,35 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const isAnonymous = member.data === undefined
   const messagesRef = useRef<HTMLDivElement>(null)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const emojiRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const messages = messagesRef.current
     if (messages) messages.scrollTop = messages.scrollHeight
   }, [chat.messages])
+
+  // 이모지 목록은 밖을 누르거나 Esc로 닫는다
+  useEffect(() => {
+    if (!emojiOpen) return
+    function closeOnOutside(e: MouseEvent) {
+      if (!emojiRef.current?.contains(e.target as Node)) setEmojiOpen(false)
+    }
+    function closeOnEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setEmojiOpen(false)
+    }
+    document.addEventListener('mousedown', closeOnOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [emojiOpen])
+
+  function pickEmoji(emoji: string) {
+    setMessage((text) => text + emoji)
+    setEmojiOpen(false)
+  }
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -109,9 +139,26 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
               placeholder="채팅을 입력해주세요"
               aria-label="채팅 입력"
             />
-            <button className={styles.iconButton} type="button" aria-label="이모티콘">
-              <SmileIcon className={styles.icon} />
-            </button>
+            <div className={styles.emoji} ref={emojiRef}>
+              <button
+                className={styles.iconButton}
+                type="button"
+                aria-label="이모티콘"
+                aria-expanded={emojiOpen}
+                onClick={() => setEmojiOpen((open) => !open)}
+              >
+                <SmileIcon className={styles.icon} />
+              </button>
+              {emojiOpen && (
+                <div className={styles.emojiList} role="group" aria-label="이모지 목록">
+                  {EMOJIS.map((emoji) => (
+                    <button key={emoji} className={styles.emojiItem} type="button" onClick={() => pickEmoji(emoji)}>
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </form>
           <div className={styles.bar}>
             <DonateButton className={styles.donate} channelId={channelId} live={live}>
