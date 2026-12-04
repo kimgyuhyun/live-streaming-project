@@ -34,6 +34,7 @@
 | 29 | 시청자가 몰려도 채널 조회는 nginx에서 1초 캐시로 답한다 | channel | #12 | 반나절 |
 | 31 | 공개 API는 IP당 요청 수를 제한한다 | channel | #29 | 1일 |
 | 113 | 스튜디오에서 방송 카테고리를 고르고, 채널 페이지와 방송 목록에서 본다 | channel | #13, #41 | 1일 |
+| 115 | 스튜디오 방송하기에서 태그를 저장하고 채널·방송 목록에 보여 준다 | channel | #113 | 1일 |
 
 
 ---
@@ -478,6 +479,106 @@ ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한
 - [ ] Given 방송하기 화면, When 카테고리 칸에 "리그"를 입력하면, Then "리그 오브 레전드"가 후보에 보이고, 고르면 저장되어 새로고침 뒤에도 칸에 그 이름이 보인다
 - [ ] Given 카테고리를 고른 칸, When X를 누르면, Then 카테고리가 지워지고 칸이 빈다
 - [ ] Given 카테고리를 정한 방송 중인 채널, Then 채널 페이지 방송 제목 옆과 메인 인기 LIVE 카드에 카테고리 이름이 보이고, 정하지 않은 채널은 그 자리에 아무것도 보이지 않는다
+
+PRD: docs/result/prd/channel.md
+
+---
+
+## #115 스튜디오 방송하기에서 태그를 저장하고 채널·방송 목록에 보여 준다
+
+> 2026-12-04 사용자 요청으로 추가했다(가벼운 이슈, CLAUDE.md "새 기능" 기준). 본문·AC는 GitHub 이슈와 같다. #61(카테고리·태그 검토)은 카테고리를 #113, 태그를 #115로 옮기고 닫았다.
+
+경로: 가벼운 이슈 (기획 조건 1~5 해당 없음)
+
+스튜디오 > 방송하기의 태그 칸은 지금 입력만 받고 저장하지 않는다. 태그를 최대 5개 적어 채널에 저장하고, 채널 페이지와 메인 인기 LIVE 카드에 등록 순서대로 보인다. 1일. **자율 루프.**
+
+**선행**: #113(카테고리). 같은 응답(`ChannelResponse`·`BroadcastListItem`)과 같은 화면 파일(`StudioBroadcastPage`·`ChannelPage`·`HomePage`·`LiveCard`)을 고친다. #113이 머지되기 전이면 `feat/channel/issue-113`에서 브랜치를 딴다
+
+## 분류 근거
+
+- 돈·포인트, 한 번만 처리, 동시에 바꾸거나 세는 값이 없다. 같은 스트리머가 동시에 두 번 저장하면 나중에 커밋한 목록이 남는다(방송 제목과 같다)
+- 시청자가 몰리는 경로(채널 조회, 방송 목록)의 응답에 필드가 하나 늘지만, 태그는 기존 SELECT 안에서 같이 읽는다. 요청당 DB 왕복 수, nginx 캐시 키, 읽는 저장소가 그대로다. Redis 시청자 판(PRD viewer V2)은 건드리지 않는다
+- 새 권한 경계가 없다: 저장은 기존 `/api/studio/**` 규칙(스트리머·운영자, 약관 동의)을 그대로 쓴다
+
+## 건드리는 것
+
+- 마이그레이션 V17(#113의 V16 다음): 새 테이블 `channel_tag`(`channel_id` → `channel` 참조, `sort_order`, `name` `VARCHAR2(15 CHAR)`). 기본 키 (`channel_id`, `sort_order`), 유일 인덱스 (`channel_id`, `LOWER(name)`). 기존 테이블은 바꾸지 않는다
+- 새 엔드포인트: `PUT /api/studio/tags`
+- 응답 변경: `ChannelResponse`(채널 조회, 내 채널, 채널 정보·제목·카테고리 수정 응답), `BroadcastListItem`(방송 목록)에 `tags` 추가
+- 백엔드: `ChannelMapper.xml`(`columns`, 태그 지우기·넣기), `ChannelMapper`, `Channel`, `BroadcastMapper.xml`(`findLiveRows`·`findLiveRowsByStart`), `BroadcastListRow`·`BroadcastListService`, `ChannelService`·`ChannelController`, 새 `UpdateTagsRequest`, `ErrorCode`(`TAG_DUPLICATED`)
+- 프론트: `StudioBroadcastPage`(태그 칸), `ChannelPage`, `HomePage`(목록 항목 → 카드 값), `LiveCard`(빈 배열이면 태그 목록을 그리지 않는다), `api/channels.ts`·`api/broadcasts.ts`(타입·저장 함수)
+- Redis 키, nginx 설정, `SecurityConfig`: 바꾸지 않는다
+
+## 이 이슈에서 정한 것
+
+- **채널에 둔다**: 방송 제목·카테고리와 같은 자리. 버린 대안: `broadcast`에 두기 — 송출이 시작돼야 행이 생겨 방송 전에 정할 수 없다
+- **별도 테이블 `channel_tag`**: 버린 대안: `channel`에 쉼표로 이은 열 하나 — 전체 방송의 태그 검색(#52)에서 태그 하나를 인덱스로 찾을 수 없다(`LIKE '%롤%'`로 훑어야 하고 "롤"이 "롤토체스"에도 걸린다)
+- **기존 SELECT 안에서 같이 읽는다**: 채널 조회의 `columns`와 방송 목록 두 쿼리에 스칼라 서브쿼리로 태그를 `sort_order` 순으로 모아(예: `LISTAGG(name, ',') WITHIN GROUP (ORDER BY sort_order)`) 서비스가 배열로 나눈다. 쉼표는 태그에 들어갈 수 없는 글자라 구분자로 쓴다. 버린 대안 1: 태그를 따로 조회 — 요청당 DB 왕복이 하나 늘어 기획 조건 3에 걸린다. 버린 대안 2: `LEFT JOIN channel_tag` — 방송 하나가 태그 수만큼 행이 되어 시작순 목록의 `OFFSET/FETCH`가 방송이 아니라 행을 센다
+- **규칙**: 채널당 0~5개. 태그 하나는 `^[가-힣A-Za-z0-9]{1,15}$`(완성형 한글·영문·숫자 1~15자). 자모만 쓴 태그(`ㅋㅋ`)·공백·특수문자·이모지는 거절한다. 대소문자만 다른 태그는 같은 태그로 본다. 버린 대안: 앞뒤 공백을 서버가 떼고 받기 — 화면에서 고칠 수 있는 입력을 서버가 바꿔 저장하면 보낸 값과 저장값이 달라진다
+- **검증과 실패 응답**: 개수·글자 규칙·`tags` 누락은 `@Valid`로 400 `INVALID_INPUT`, 메시지는 처음 걸린 필드의 메시지(`UpdateTitleRequest`와 같은 방식). 메시지: 개수 "태그는 5개까지 넣을 수 있습니다", 글자 "태그는 공백·특수문자 없이 15자까지 입력할 수 있습니다", 누락 "태그 목록을 보내 주세요". 대소문자 무시 중복은 애너테이션으로 못 막아 서비스에서 400 `TAG_DUPLICATED`("같은 태그가 있습니다"). 버린 대안: 중복을 조용히 하나로 합치기 — 보낸 목록과 저장된 목록이 달라진다
+- **지우기는 `[]`로만**: `tags`가 없거나 `null`이면 400이다. 버린 대안: `null`을 빈 목록으로 읽기 — #113 리뷰에서 빈 값이 지우기로 읽혀 저장값이 사라진 결함과 같은 자리다
+- **API**: `PUT /api/studio/tags` `{tags: string[]}` → 로그인한 스트리머 본인 채널의 태그를 한 트랜잭션에서 지우고 순서대로 넣는다. 응답은 `ChannelResponse`(`PUT /api/studio/title`·`/category`와 같은 모양)
+- **응답**: `ChannelResponse`·`BroadcastListItem`에 `tags: string[]`(등록 순서). 없으면 `[]`(`null` 아님)
+- **화면**
+  - 방송하기: 처음 열 때 내 채널의 태그를 칩으로 채운다. Enter나 추가 버튼으로 기존 태그 뒤에 붙인 목록을 바로 저장하고, 응답의 `tags`로 칩을 다시 그린다. 칩의 X는 그 태그를 뺀 목록을 저장한다. 5개가 차면 입력 칸과 추가 버튼을 막는다
+  - 화면은 서버와 같은 규칙(글자·중복)을 먼저 검사해, 어긋나면 저장 요청을 보내지 않고 칸 아래에 이유를 보인다. 서버가 거절하면 칩은 그대로 두고 응답 `message`를 칸 아래에 보인다. 규칙 검사는 순수 함수로 뺀다
+  - 채널 페이지는 방송 제목 줄 바로 아래 줄에 태그를 등록 순서대로 보인다(카테고리는 #113대로 제목 옆). 메인 인기 LIVE 카드는 `LiveCard`에 이미 있는 태그 줄에 보인다. 없으면 그 자리에 아무것도 보이지 않는다(빈 줄도 남기지 않는다)
+  - 방송이 끝나도 태그는 남아 다음 방송에 그대로 쓰인다(방송 제목과 같다). 방송 중이 아닐 때 채널 페이지는 다음 방송의 제목과 태그를 보인다
+
+## 하지 않는 것
+
+- 전체 방송의 태그 검색(#52), 태그 눌러서 모아 보기 — 방송 목록의 순위 판(PRD viewer V2)이 전역 하나라 태그로 거르면 기획 조건 3이다. 검색 방식(일치·앞부분 일치)과 그에 맞는 인덱스(`LOWER(name)`이 앞에 오는 인덱스)는 #52에서 정한다
+- 인기 태그·추천 태그
+- 태그 순서 바꾸기(끌어 옮기기). 바꾸려면 지우고 다시 넣는다
+- 전체 방송 화면(`LivesPage`, 아직 예시 데이터)과 팔로잉·시청 기록 화면에 태그 표시
+
+## 자율 루프를 멈추는 조건
+
+- 위 "건드리는 것"에 없는 테이블·Redis 키·엔드포인트가 필요해진다
+- 태그를 읽으려고 채널 조회·방송 목록에 쿼리가 하나 더 생기거나, `ViewerCounter`·`ViewerSnapshot`·nginx 설정을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다(응답에 `tags` 필드가 더해지는 것은 제외)
+
+ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한다.
+
+## Acceptance Criteria
+
+저장 API
+- [ ] Given 스트리머, When `PUT /api/studio/tags`에 `["솔로", "롤", "랭크"]`를 보내면, Then 이후 `GET /api/studio/channel`의 `tags`가 `["솔로", "롤", "랭크"]`다
+- [ ] Given 태그 `["롤"]`인 채널, When `["랭크"]`를 저장하면, Then 이후 `tags`가 `["랭크"]`다(덧붙지 않고 바뀐다)
+- [ ] Given 태그가 있는 채널, When `[]`를 저장하면, Then 이후 `tags`가 `[]`다
+- [ ] Given 스트리머, When 15자 태그 5개를 저장하면, Then 200이고 이후 `tags`에 5개가 모두 있다
+- [ ] Given 스트리머, When 태그 6개를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When 16자 태그를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When `"롤 랭크"`(공백 포함)를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When `"#롤"`(특수문자)을 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 태그가 있는 채널, When `{"tags": null}`을 보내면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When `["LoL", "lol"]`을 저장하면, Then 400 `TAG_DUPLICATED`이다
+- [ ] Given 태그 `["롤"]`인 채널, When `["LoL", "lol"]` 저장이 거절되면, Then 이후 `tags`는 `["롤"]` 그대로다
+- [ ] Given 로그인하지 않음, When `PUT /api/studio/tags`, Then 401이다
+- [ ] Given 일반 회원(스트리머 아님), When `PUT /api/studio/tags`, Then 403이다
+- [ ] Given 스트리머 A·B, When A가 태그를 저장하면, Then B 채널의 `tags`는 그대로다
+
+조회 응답
+- [ ] Given 태그가 있는 채널과 없는 채널, When `GET /api/channels/{id}`, Then 앞의 것은 등록 순서의 `tags`, 뒤의 것은 `tags: []`다
+- [ ] Given 시청자 판이 있고 방송 중인 채널 둘 중 하나만 태그 3개, When `GET /api/broadcasts`, Then 두 방송이 한 번씩 오고 태그 있는 쪽만 `tags`가 등록 순서로 차 있다
+- [ ] Given 판이 없어 시작 순으로 주는 경우, 방송 중인 채널 둘 중 하나만 태그 3개, When `GET /api/broadcasts`, Then 두 방송이 한 번씩 오고 태그 있는 쪽만 `tags`가 등록 순서로 차 있다
+- [ ] Given 데이터가 있는 docker compose DB, When 앱을 띄워 V17이 적용되면, Then 실패하지 않고 기존 채널 조회의 `tags`는 `[]`다(수동 확인)
+
+방송하기 화면
+- [ ] Given 내 채널의 태그가 `["롤", "랭크"]`, When 방송하기를 열면, Then 칩이 "롤", "랭크" 순서로 보인다
+- [ ] Given 칩 `["롤"]`, When 태그 칸에 "랭크"를 입력하고 Enter를 누르면, Then `["롤", "랭크"]`로 저장 요청을 보낸다
+- [ ] Given 칩 `["롤", "랭크"]`, When "롤" 칩의 X를 누르면, Then `["랭크"]`로 저장 요청을 보낸다
+- [ ] Given 칩 5개, Then 태그 입력 칸과 추가 버튼이 막혀 있다
+- [ ] Given 방송하기 화면, When "롤 랭크"를 입력하고 추가를 누르면, Then 저장 요청을 보내지 않는다
+- [ ] Given 방송하기 화면, When "롤 랭크"를 입력하고 추가를 누르면, Then 칸 아래에 공백·특수문자를 쓸 수 없다는 이유가 보인다
+- [ ] Given 칩 `["LoL"]`, When "lol"을 입력하고 추가를 누르면, Then 칸 아래에 같은 태그가 있다는 이유가 보인다
+- [ ] Given 서버가 태그 저장을 400으로 거절함, When "랭크"를 추가하면, Then 칩은 저장 전 그대로다
+- [ ] Given 서버가 태그 저장을 400으로 거절함, When "랭크"를 추가하면, Then 칸 아래에 응답의 `message`가 보인다
+
+표시
+- [ ] Given 태그 `["롤", "랭크"]`인 채널, When 채널 페이지를 열면, Then 방송 제목 아래 줄에 "롤", "랭크"가 그 순서로 보인다
+- [ ] Given 태그가 없는 채널, When 채널 페이지를 열면, Then 태그 목록이 보이지 않는다
+- [ ] Given 방송 목록에 태그 있는 방송과 없는 방송, When 메인을 열면, Then 태그 있는 방송 카드에만 태그가 등록 순서로 보인다
 
 PRD: docs/result/prd/channel.md
 
