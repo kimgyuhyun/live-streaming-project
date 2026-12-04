@@ -36,6 +36,8 @@
 | 113 | 스튜디오에서 방송 카테고리를 고르고, 채널 페이지와 방송 목록에서 본다 | channel | #13, #41 | 1일 |
 | 115 | 스튜디오 방송하기에서 태그를 저장하고 채널·방송 목록에 보여 준다 | channel | #113 | 1일 |
 | 116 | 메인 방송 카드에 방송 화면 썸네일이 보이고 5분마다 바뀐다 | channel | #11, #14, #41 | 1일 + 측정 30분 |
+| 120 | 라이브 분석에서 기간 안의 방송 수·방송 시간·방송 목록·후원을 본다 | channel | #11, #73 | 1일 |
+| 122 | 채널 관리에서 소셜 링크를 등록하고 채널 페이지에 보여 준다 | channel | #8, #115 | 1일 |
 
 
 ---
@@ -674,6 +676,205 @@ PRD: docs/result/prd/channel.md
 
 ---
 
+## #120 라이브 분석에서 기간 안의 방송 수·방송 시간·방송 목록·후원을 본다
+
+> 2026-12-05 사용자 요청으로 추가했다(가벼운 이슈, CLAUDE.md "새 기능" 기준). 본문·AC는 GitHub 이슈와 같다.
+
+경로: 가벼운 이슈 (기획 조건 1~5 해당 없음)
+
+스튜디오 > 분석 > 라이브 분석(`/studio/analytics/live`)은 숫자가 모두 0이고, 조회·다운로드 버튼은 모양만 있다. 고른 기간 안에 시작한 방송의 수, 방송 시간, 방송별 목록(시작·종료·길이·후원)과 후원 합계를 보이고, 목록을 CSV로 내려받는다. 시청 지표 칸(재생수·시청자수 등)은 저장된 값이 없어 이번에 채우지 않고 화면에 그대로 둔다. 1일. **자율 루프.**
+
+**선행**: #11(방송 시작·종료 기록), #73(후원). 둘 다 머지됨. #55를 이 이슈로 대신한다.
+
+## 분류 근거
+
+- 돈·포인트를 바꾸지 않는다. 후원은 이미 쌓인 `donation`을 읽기만 한다. 한 번만 처리돼야 하는 요청이 없다
+- 동시에 바꾸거나 세는 값이 없다. 합계는 요청마다 DB 행에서 계산한다
+- 스트리머 한 명이 자기 스튜디오에서 여는 화면이라 시청자 수에 비례해 불리는 경로(채널 조회, 방송 목록, 채팅 전달, 집계 회차)가 아니다. 그 경로의 쿼리·캐시 키·읽는 저장소는 그대로다. Redis와 `ViewerCounter`·`ViewerSnapshot`은 건드리지 않는다
+- PRD 기술 결정(C1~C5, viewer V1·V2)을 바꾸지 않는다. PRD channel "하지 않을 것"의 "지난 방송 목록·방송 통계" 줄은 이 이슈 범위에 맞게 고친다(2026-12-05 사용자 결정). 시청자 지표를 남기지 않는다는 PRD viewer 결정은 그대로다
+- 새 권한 경계가 없다: 기존 `/api/studio/**` 규칙(스트리머·운영자, 약관 동의)을 그대로 쓰고, 로그인한 회원의 채널만 읽는다
+
+## 건드리는 것
+
+- 마이그레이션 V18: 색인 `idx_broadcast_channel_started` ON `broadcast(channel_id, started_at)`. 테이블·열은 바꾸지 않는다. 색인은 index-measurement 절차를 따른다(마이그레이션을 쓰기 전에 색인 없는 실행 계획을 `DBMS_XPLAN`으로 남기고, 만든 뒤 같은 쿼리의 계획과 비교한다)
+- 새 엔드포인트: `GET /api/studio/analytics/live?from=YYYY-MM-DD&to=YYYY-MM-DD`
+- 백엔드: `BroadcastMapper.java`·`BroadcastMapper.xml`(기간 안 방송과 방송별 후원 집계 SELECT 하나), 새 `StudioLiveAnalyticsController`·`StudioLiveAnalyticsService`, 응답 record(`LiveAnalyticsResponse`·`LiveAnalyticsBroadcast`), 기간 검증(`HistoryPeriod`처럼 한국 날짜를 UTC 시각으로 바꾸는 작은 record)
+- 프론트: `StudioLiveAnalyticsPage.tsx`, `StudioAnalytics.tsx`(`AnalyticsHeader`에 조회·다운로드 동작을 넘길 수 있게, 표가 행을 그릴 수 있게), `analyticsRange.ts`(기간 상한 함수), 새 `api/liveAnalytics.ts`, 새 CSV 만드는 순수 함수
+- 고치지 않는 것: `StudioVideoAnalyticsPage.tsx`(조회·다운로드는 지금처럼 모양만), `SecurityConfig`, nginx 설정
+- Redis 키: 없음
+
+## 이 이슈에서 정한 것
+
+- **기간은 한국 시간 날짜, 시작 시각이 기간 안인 방송을 센다**: `from` 00:00(KST) 이상, `to` 다음 날 00:00(KST) 미만. `started_at`은 UTC로 저장돼 있어 경계를 UTC로 바꿔 비교한다(`HistoryPeriod`와 같다). 버린 대안: 기간과 겹치는 방송을 모두 세기 — 하루를 넘긴 방송이 두 기간에 모두 잡혀 기간별 합계를 더하면 실제 방송 시간보다 커진다
+- **진행 중인 방송도 센다**: 길이는 지금까지 흐른 시간(서버 현재 시각 − 시작)이고 `endedAt`은 `null`이다. 버린 대안: 끝난 방송만 세기 — 방송 중에 열면 이번 방송이 목록에서 빠진다
+- **기간 상한 90일(시작일·종료일 포함)**: `analyticsRange.ts`에는 상한이 없다(기본 기간은 오늘 포함 31일, 종료일은 오늘까지, 시작일 ≤ 종료일만 막는다). 목록을 나눠 받지 않고 한 번에 주므로 행 수의 상한을 기간으로 둔다. 화면은 종료일에서 89일 전까지만 시작일로 고르게 하고, 서버도 400으로 막는다. 버린 대안: 목록을 20개씩 나눠 받기 — 합계와 CSV를 만들려면 결국 전부 받아야 하고, 페이지 상태가 화면에 하나 더 생긴다
+- **입력 검증**: `from`·`to`가 없거나 날짜 모양이 아니거나, `from > to`이거나, 91일 이상이면 400 `INVALID_INPUT`. 미래 날짜는 막지 않는다(그 기간에 시작한 방송이 없을 뿐이다)
+- **SELECT 한 번으로 읽는다**: `broadcast b LEFT JOIN donation d ON d.broadcast_id = b.id`를 방송별로 묶어 건수(`COUNT(d.id)`)와 합계(`NVL(SUM(d.amount), 0)`)를 같이 읽는다. 정렬은 `started_at DESC, id DESC`. 방송 수·방송 시간·후원 합계는 서비스가 행을 더해 만든다. 버린 대안: 합계를 따로 묻는 SQL — 같은 행을 두 번 읽고 두 쿼리 사이에 후원이 들어오면 합계와 목록이 어긋난다
+- **색인은 `broadcast(channel_id, started_at)`**: 지금 `broadcast`에는 진행 중 방송용 함수 색인(`uk_broadcast_live_channel`)뿐이라 채널의 지난 방송을 찾으려면 표 전체를 읽는다. 이 색인이 외래 키 `channel_id`의 색인도 겸한다. 후원은 기존 `idx_donation_broadcast`로 방송마다 찾는다. 버린 대안: `(channel_id, started_at, ended_at)` 커버링 색인 — 행 수가 기간으로 묶여 있어 표 접근을 줄이는 이득이 작다
+- **응답**:
+  `{ broadcastCount, totalSeconds, donationCount, donationPoints, broadcasts: [{ broadcastId, startedAt, endedAt, durationSeconds, donationCount, donationPoints }] }`. 시각은 받은 후원 내역(`ReceivedDonationItem`)처럼 시간대가 붙은 ISO 문자열, 길이는 초(내림)
+- **후원 단위는 포인트**: 수익 관리(`StudioDonationsPage`)와 같다. 지금 화면의 "원"을 "포인트"로 바꾼다
+- **조회 버튼**: 화면을 처음 열면 기본 기간으로 한 번 읽는다. 그 뒤에는 기간을 바꾸고 조회를 눌러야 다시 읽는다. 버린 대안: 날짜를 바꿀 때마다 읽기 — 시작일·종료일을 차례로 고치는 동안 중간 기간으로 요청이 간다
+- **다운로드(CSV)는 화면에서 만든다**: 마지막으로 받은 응답으로 만든다. 열은 시작, 종료, 길이, 후원 건수, 후원 합계(포인트). 진행 중이면 종료 칸에 "진행 중". 엑셀이 한글을 읽도록 UTF-8 BOM을 붙인다. 파일 이름 `live-analytics_{from}_{to}.csv`. 값이 날짜와 숫자뿐이라 수식 주입(`=`로 시작하는 칸)이 생기지 않는다. 응답을 받기 전에는 버튼을 막고, 0건이면 머리줄만 있는 파일이다. 버린 대안: 서버 CSV 엔드포인트 — 같은 데이터에 엔드포인트와 응답 모양이 하나씩 더 는다
+- **화면 칸**
+  - 숫자 칸: "진행한 라이브"(개), "라이브 시간"(`HH:MM:SS`, 시간은 두 자리를 넘을 수 있다), "후원"(이름 옆 "총 N건", 값은 포인트 합계)을 채운다
+  - 표: "영상" 칸에는 썸네일 자리를 비우고 시작~종료 일시와 길이를 글로 보인다. 지난 방송의 영상이 없어서다(다시보기 #59). "후원" 칸에는 건수와 포인트 합계를 보인다. 시각은 브라우저 시간대로 보인다
+  - 채우지 않는 칸: 숫자 칸의 재생수·시청자수·시청 시간·최대 동시 시청자·평균 동시 시청자·평균 시청 지속률·채팅 참여자와 표의 같은 이름 칸은 화면 구조를 그대로 둔다. 숫자 칸은 지금 모양 그대로이고, 표의 행에서는 "-"로 보인다
+  - 기간 안에 방송이 없으면 표에 "라이브 방송이 없습니다."
+
+## 하지 않는 것
+
+- 시청 지표 값 채우기: 재생수, 시청자수, 시청 시간, 최대·평균 동시 시청자, 평균 시청 지속률, 채팅 참여자. 동시 시청자·채팅 참여자는 방송 중에만 Redis에 있고(#111) 끝난 방송의 지표는 남기지 않는다(PRD viewer "하지 않을 것" "시청자 수 기록·그래프, 끝난 방송의 지표"). 남기려면 PRD viewer 결정과 집계 회차를 바꿔야 해서 기획(P4) 대상이다. 시청자수(고유 인원)·지속률은 비로그인 시청자를 구분할 값이 없어(IP 저장 안 함, viewer V1) 그 결정도 함께 다시 봐야 한다
+- 방송별 제목: 방송 기록에 제목을 남기지 않는다(PRD channel 작은 결정 "방송 제목")
+- 동영상 분석(`StudioVideoAnalyticsPage`) — 다시보기 #59
+- 기간별 그래프, 지난 기간과 비교
+- 배포 후 측정
+
+## 자율 루프를 멈추는 조건
+
+- 위 "건드리는 것"에 없는 테이블·열·Redis 키·엔드포인트가 필요해진다
+- 채널 조회·방송 목록의 쿼리, `ViewerCounter`·`ViewerSnapshot`, nginx 설정을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다
+
+ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한다.
+
+## Acceptance Criteria
+
+조회 API
+- [ ] Given 기간 안에 시작해 끝난 방송 2개(1시간, 30분)와 첫 방송의 후원 2건(1,000·2,000포인트), When 스트리머가 그 기간으로 `GET /api/studio/analytics/live`, Then `broadcastCount` 2, `totalSeconds` 5400, `donationCount` 2, `donationPoints` 3000이다
+- [ ] Given 같은 데이터, When 조회하면, Then `broadcasts`가 시작 시각 최근 순으로 2개이고 각 행의 `durationSeconds`·`donationCount`·`donationPoints`가 그 방송의 값이다(후원 없는 방송은 0, 0)
+- [ ] Given 진행 중인 방송, When 조회하면, Then 그 행의 `endedAt`이 `null`이고 `durationSeconds`가 시작부터 지금까지의 초이며 `totalSeconds`에도 더해진다
+- [ ] Given `from` 00:00:00(KST)에 시작한 방송, When 그 날짜를 `from`으로 조회하면, Then 목록에 있다
+- [ ] Given `from` 전날 23:59:59(KST)에 시작해 기간 안에 끝난 방송, When 조회하면, Then 목록에 없다
+- [ ] Given `to` 다음 날 00:00:00(KST)에 시작한 방송, When 조회하면, Then 목록에 없다
+- [ ] Given 기간 안에 방송이 없음, When 조회하면, Then 200이고 합계가 모두 0, `broadcasts`가 `[]`다
+- [ ] Given 시작일·종료일 포함 90일, When 조회하면, Then 200이다
+- [ ] Given 시작일·종료일 포함 91일, When 조회하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given `from`이 `to`보다 늦음, When 조회하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given `from`이 없거나 `2026-13-01`처럼 날짜가 아님, When 조회하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 로그인하지 않음, When 조회하면, Then 401이다
+- [ ] Given 일반 회원(스트리머 아님), When 조회하면, Then 403이다
+- [ ] Given 스트리머 A·B가 같은 기간에 방송하고 후원을 받음, When A가 조회하면, Then B의 방송과 후원이 섞이지 않는다
+- [ ] Given 데이터가 있는 docker compose DB, When 앱을 띄워 V18이 적용되면, Then 실패하지 않는다(수동 확인)
+
+화면
+- [ ] Given 라이브 분석 화면, When 처음 열면, Then 기본 기간(오늘 포함 31일)으로 한 번 요청하고 "진행한 라이브"·"라이브 시간"·"후원(총 N건, 포인트 합계)" 칸에 응답 값이 보인다
+- [ ] Given 응답에 방송 2개, Then 표에 2행이 보이고, "영상" 칸에 시작~종료 일시와 길이, "후원" 칸에 건수와 포인트 합계, 나머지 칸에 "-"가 보인다
+- [ ] Given 진행 중인 방송 행, Then 종료 자리에 "진행 중"이 보인다
+- [ ] Given 기간을 바꿈, When 조회를 누르기 전, Then 새 요청을 보내지 않는다
+- [ ] Given 기간을 바꿈, When 조회를 누르면, Then 바꾼 기간으로 요청한다
+- [ ] Given 종료일, Then 시작일은 종료일 89일 전보다 앞을 고를 수 없다
+- [ ] Given 응답을 받은 화면, When 다운로드를 누르면, Then 머리줄(시작, 종료, 길이, 후원 건수, 후원 합계)과 방송마다 한 줄이 있는 CSV가 만들어진다
+- [ ] Given 기간 안에 방송 없음, Then 표에 "라이브 방송이 없습니다."가 보인다
+- [ ] Given 라이브 분석 화면, Then 재생수·시청자수·시청 시간·최대 동시 시청자·평균 동시 시청자·평균 시청 지속률·채팅 참여자 칸과 표의 같은 이름 칸이 그대로 있다
+- [ ] Given 동영상 분석 화면, When 조회를 누르면, Then 요청을 보내지 않는다(지금과 같다)
+
+PRD: docs/result/prd/channel.md (하지 않을 것 "지난 방송의 시청자 지표·영상"), docs/result/prd/viewer.md (하지 않을 것 "시청자 수 기록·그래프, 끝난 방송의 지표")
+
+---
+
+## #122 채널 관리에서 소셜 링크를 등록하고 채널 페이지에 보여 준다
+
+> 2026-12-05 사용자 요청으로 추가했다(가벼운 이슈, CLAUDE.md "새 기능" 기준). 본문·AC는 GitHub 이슈와 같다.
+
+경로: 가벼운 이슈 (기획 조건 1~5 해당 없음)
+
+내 채널 > 채널 관리(`/me/manage`)의 "링크 추가"는 모양만 있다. 소셜 링크(유튜브·인스타그램 등 주소)를 최대 5개 저장하고, 채널 페이지에 등록 순서대로 보인다. 1일. **자율 루프.**
+
+**선행**: #8(채널 정보 수정), #115(태그 — 같은 저장·읽기 방식, 같은 `ChannelMapper.xml`·`ChannelResponse`·`ChannelPage`). 둘 다 머지됨
+
+## 분류 근거
+
+- 돈·포인트, 한 번만 처리, 동시에 바꾸거나 세는 값이 없다. 같은 스트리머가 동시에 두 번 저장하면 나중에 커밋한 목록이 남는다(태그와 같다)
+- 시청자 수에 비례해 불리는 경로 중 채널 조회의 응답에 필드가 하나 늘지만, 링크는 기존 SELECT 안의 스칼라 서브쿼리로 같이 읽는다. 요청당 DB 왕복 수, nginx 캐시 키(`$uri`), 읽는 저장소가 그대로다. 방송 목록(`BroadcastListItem`)과 Redis는 건드리지 않는다
+- PRD 기술 결정을 바꾸지 않는다. 장치(Redis 키, 잠금, 집계 회차, nginx 캐시, Lua)에 덧붙이지 않는다
+- 새 권한 경계가 없다: 저장은 기존 `/api/studio/**` 규칙(스트리머·운영자, 약관 동의)을 그대로 쓰고 로그인한 회원의 채널에만 쓴다. 읽기는 기존 채널 조회와 같다
+
+## 건드리는 것
+
+- 마이그레이션 V20: 새 테이블 `channel_link`(`channel_id` → `channel` 참조, `sort_order`, `url` `VARCHAR2(300)`). 기본 키 (`channel_id`, `sort_order`). 기존 테이블은 바꾸지 않는다
+- 새 엔드포인트: `PUT /api/studio/links`
+- 응답 변경: `ChannelResponse`(채널 조회, 내 채널, 채널 정보·제목·카테고리·태그 수정 응답)에 `links` 추가
+- 백엔드: `ChannelMapper.xml`(`columns`에 링크 서브쿼리, 링크 지우기·넣기), `ChannelMapper`, `Channel`, `ChannelResponse`, `ChannelService`·`ChannelController`, 새 `UpdateLinksRequest`
+- 프론트: `ChannelManagePage.tsx`(+ `.module.css`, "소셜 링크" 줄), `ChannelPage.tsx`(+ `.module.css`), `api/channels.ts`(타입·저장 함수), 주소 규칙 검사 순수 함수
+- Redis 키, nginx 설정, `SecurityConfig`, `BroadcastMapper.xml`: 바꾸지 않는다
+
+## 이 이슈에서 정한 것
+
+- **별도 테이블 `channel_link`**: 태그(`channel_tag`, #115)와 같은 모양. 버린 대안: `channel`에 열 하나(구분자로 이은 문자열) — 저장값 하나의 길이 상한을 열 크기로 관리해야 하고, 태그와 읽기·쓰기 방식이 갈린다
+- **기존 SELECT 안에서 같이 읽는다**: `columns`에 `(SELECT LISTAGG(l.url, ' ') WITHIN GROUP (ORDER BY l.sort_order) FROM channel_link l WHERE l.channel_id = c.id)`를 더하고 `Channel`이 공백으로 나눠 배열로 만든다(태그의 `tags_csv`와 같은 방식). 버린 대안: 링크를 따로 조회 — 채널 조회의 요청당 DB 왕복이 하나 늘어 기획 조건 3에 걸린다. 버린 대안: `LEFT JOIN channel_link` — 채널 한 행이 링크 수만큼 행이 된다
+- **구분자는 공백(` `)**: 아래 주소 규칙이 공백을 받지 않으므로(RFC 3986도 주소에 공백을 허용하지 않고 `%20`으로 쓴다) 저장된 어떤 주소에도 공백이 없어 나누기가 한 가지로만 된다. 버린 대안: 쉼표 — 주소의 쿼리·경로에 쉼표가 들어갈 수 있다(`?a=1,2`). 버린 대안: 줄바꿈 `CHR(10)` — 공백과 같은 이유로 쓸 수 있지만 SQL·로그에서 읽기 어렵다
+- **주소 규칙**: 소문자 `http://` 또는 `https://`로 시작하고, 그 뒤에 호스트가 1자 이상(`/`·`?`·`#`이 아닌 글자) 있으며, 전체가 공백·제어문자 없는 ASCII 출력 글자(0x21~0x7E)로 된 300자 이하. `javascript:`·`data:` 같은 주소를 막아 링크를 눌러도 스크립트가 돌지 않게 한다
+  - **ASCII만 받는 이유**: `LISTAGG` 결과는 `VARCHAR2` 4,000바이트를 넘으면 오류(ORA-01489)가 나고, 그러면 채널 조회 자체가 실패한다. ASCII만이면 5 × 300 + 구분자 4 = 1,504바이트로 한도 안이다. 버린 대안: 한글 주소 그대로 받기 — 글자당 최대 4바이트라 길이 상한을 190자 안쪽으로 줄여야 한다. 한글 주소는 퍼센트 인코딩해 넣는다(화면 안내 문구로 알린다)
+- **개수와 지우기**: 채널당 0~5개. 지우기는 `[]`로만 한다. `links`가 없거나 `null`이면 400(태그 #115와 같다). 같은 주소를 두 번 넣는 것은 막지 않는다
+- **검증과 실패 응답**: 모두 `@Valid`로 400 `INVALID_INPUT`, 메시지는 처음 걸린 필드의 메시지(`UpdateTagsRequest`와 같은 방식). 개수 "링크는 5개까지 넣을 수 있습니다", 주소 "링크는 http:// 또는 https://로 시작하는 300자 이하 주소만 넣을 수 있습니다", 누락 "링크 목록을 보내 주세요". 서버는 앞뒤 공백을 떼지 않는다(보낸 값과 저장값이 같아야 한다)
+- **API**: `PUT /api/studio/links` `{links: string[]}` → 로그인한 스트리머 본인 채널의 링크를 한 트랜잭션에서 지우고 순서대로 넣는다. 태그처럼 채널 행을 먼저 잠근다. 응답은 `ChannelResponse`
+- **응답**: `ChannelResponse.links: string[]`(등록 순서). 없으면 `[]`(`null` 아님)
+- **채널 관리 화면**
+  - "링크 추가"를 누르면 주소 입력 칸과 추가 버튼이 나온다. 추가하면 기존 링크 뒤에 붙인 목록을 바로 저장하고 응답의 `links`로 목록을 다시 그린다. 각 링크 옆 X는 그 링크를 뺀 목록을 저장한다(태그 #115와 같다)
+  - 페이지 위·아래의 "저장" 버튼(이름·소개)과 따로 저장한다. 버린 대안: "저장" 버튼에 묶기 — 요청 두 개(`PUT /api/channels/{id}`, `PUT /api/studio/links`) 중 하나만 성공하는 경우를 화면이 다뤄야 한다
+  - 5개가 차면 "링크 추가"를 막는다
+  - 화면은 서버와 같은 주소 규칙을 먼저 검사해, 어긋나면 저장 요청을 보내지 않고 칸 아래에 이유를 보인다. 서버가 거절하면 목록은 그대로 두고 응답 `message`를 보인다. 입력의 앞뒤 공백은 화면이 떼고 검사한다
+- **채널 페이지에서 보이는 자리**: 채널 소개 바로 아래 줄(소개가 없으면 그 자리). 등록 순서로, 글은 주소의 호스트 이름(앞의 `www.`는 뗀다, 예: `youtube.com`), 링크는 원래 주소다. 새 탭으로 열고 `rel="noopener noreferrer"`를 붙인다. 링크가 없으면 그 줄을 그리지 않는다. 버린 대안: 스트리머 이름 줄(아바타·팔로워 수 옆) — 팔로우·더 보기 버튼과 한 줄에 놓여 좁은 화면에서 밀린다
+
+## 하지 않는 것
+
+- 링크 표시 이름 직접 입력, 사이트별 아이콘(브랜드 로고)
+- 링크 순서 바꾸기(끌어 옮기기). 바꾸려면 지우고 다시 넣는다
+- 주소가 실제로 열리는지 확인, 링크 클릭 수
+- 메인 방송 카드·방송 목록·스튜디오 방송하기에 링크 보이기
+- 배포 후 측정
+
+## 자율 루프를 멈추는 조건
+
+- 위 "건드리는 것"에 없는 테이블·Redis 키·엔드포인트가 필요해진다
+- 링크를 읽으려고 채널 조회에 쿼리가 하나 더 생기거나, 방송 목록 쿼리·`ViewerCounter`·`ViewerSnapshot`·nginx 설정을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다(응답에 `links` 필드가 더해지는 것은 제외)
+
+ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한다.
+
+## Acceptance Criteria
+
+저장 API
+- [ ] Given 스트리머, When `PUT /api/studio/links`에 `["https://youtube.com/@a", "https://instagram.com/a"]`를 보내면, Then 200이고 이후 `GET /api/studio/channel`의 `links`가 그 순서 그대로다
+- [ ] Given 링크 `["https://a.com"]`인 채널, When `["https://b.com"]`을 저장하면, Then 이후 `links`가 `["https://b.com"]`이다(덧붙지 않고 바뀐다)
+- [ ] Given 링크가 있는 채널, When `[]`를 저장하면, Then 이후 `links`가 `[]`다
+- [ ] Given 스트리머, When 쉼표가 든 주소 `https://a.com/?q=1,2`를 저장하면, Then 이후 `links`에 그 주소가 하나로 그대로 있다
+- [ ] Given 스트리머, When 300자 주소 5개를 저장하면, Then 200이고 이후 채널 조회의 `links`에 5개가 모두 있다
+- [ ] Given 스트리머, When 링크 6개를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When 301자 주소를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When `javascript:alert(1)`을 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When `ftp://a.com`을 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When `https://`(호스트 없음)를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When 공백이 든 `https://a.com/b c`를 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 스트리머, When 한글이 든 `https://a.com/한글`을 저장하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 링크가 있는 채널, When `{"links": null}`을 보내면, Then 400 `INVALID_INPUT`이고 저장된 링크는 그대로다
+- [ ] Given 로그인하지 않음, When `PUT /api/studio/links`, Then 401이다
+- [ ] Given 일반 회원(스트리머 아님), When `PUT /api/studio/links`, Then 403이다
+- [ ] Given 스트리머 A·B, When A가 링크를 저장하면, Then B 채널의 `links`는 그대로다
+
+조회 응답
+- [ ] Given 링크가 있는 채널과 없는 채널, When 로그인 없이 `GET /api/channels/{id}`, Then 앞의 것은 등록 순서의 `links`, 뒤의 것은 `links: []`다
+- [ ] Given 링크·태그·카테고리가 모두 있는 채널, When 채널 조회, Then `links`·`tags`·`category`가 모두 맞게 온다
+- [ ] Given 데이터가 있는 docker compose DB, When 앱을 띄워 V20이 적용되면, Then 실패하지 않고 기존 채널 조회의 `links`는 `[]`다(수동 확인)
+
+채널 관리 화면
+- [ ] Given 내 채널의 링크가 2개, When 채널 관리를 열면, Then 소셜 링크 줄에 두 주소가 등록 순서로 보인다
+- [ ] Given 링크 1개, When 주소를 입력하고 추가를 누르면, Then 기존 링크 뒤에 붙인 2개 목록으로 저장 요청을 보낸다
+- [ ] Given 링크 2개, When 첫 링크의 X를 누르면, Then 두 번째 링크만 담아 저장 요청을 보낸다
+- [ ] Given 링크 5개, Then "링크 추가"가 막혀 있다
+- [ ] Given 채널 관리 화면, When `youtube.com/a`(http 없음)를 입력하고 추가를 누르면, Then 저장 요청을 보내지 않고 칸 아래에 이유가 보인다
+- [ ] Given 서버가 링크 저장을 400으로 거절함, When 추가를 누르면, Then 목록은 저장 전 그대로이고 칸 아래에 응답의 `message`가 보인다
+- [ ] Given 링크를 추가함, Then 이름·소개 입력 칸의 값과 "저장" 버튼 상태는 그대로다
+
+채널 페이지
+- [ ] Given 링크 `["https://www.youtube.com/@a", "https://instagram.com/a"]`인 채널, When 채널 페이지를 열면, Then 채널 소개 아래에 "youtube.com", "instagram.com"이 그 순서로 보이고 각각 원래 주소로 새 탭에서 열리는 링크다
+- [ ] Given 링크가 없는 채널, When 채널 페이지를 열면, Then 링크 줄이 보이지 않는다
+
+PRD: docs/result/prd/channel.md
+
+---
+
 # 이슈 목록 — 시청자 활동·방송 목록 (viewer)
 
 > 상태: **확정, GitHub 등록 완료** (2026-11-26) — #37~#42, 라벨 `viewer`. #107은 2026-12-03에 더했다(V1 세는 규칙 변경). #111은 2026-12-03에 #53·#54를 합쳐 더했다(스튜디오 지표).
@@ -690,6 +891,7 @@ PRD: docs/result/prd/channel.md
 | 42 | 시청자 수 집계와 방송 목록을 규모별로 잰다 | viewer | #40, #41 | 반나절 |
 | 107 | 시청자 수는 영상을 받아 가는 세션만 센다 | viewer | #40, #41 | 1일 |
 | 111 | 스튜디오 방송하기에서 송출 상태와 동시·최고·평균 시청자·채팅 참여자를 본다 | viewer | #107, #67 | 1일 |
+| 121 | 스튜디오에서 팔로워 목록을 최근 팔로우 순으로 보고 닉네임으로 찾는다 | viewer | #37, #38 | 1일 |
 
 ---
 
@@ -944,6 +1146,97 @@ PRD: docs/result/prd/viewer.md (V1, 2026-12-03 변경)
 - [ ] Given 방송하기 화면에서 정보 보기를 켬, When 집계가 바뀌면, Then 5초 안에 칸 값이 바뀌고 방송 시간은 1초마다 오른다. FPS 칸은 `-` 그대로다
 
 PRD: docs/result/prd/viewer.md, docs/result/prd/channel.md
+
+---
+
+## #121 스튜디오에서 팔로워 목록을 최근 팔로우 순으로 보고 닉네임으로 찾는다
+
+> 2026-12-05 사용자 요청으로 추가했다(가벼운 이슈, CLAUDE.md "새 기능" 기준). 본문·AC는 GitHub 이슈와 같다.
+
+경로: 가벼운 이슈 (기획 조건 1~5 해당 없음)
+
+스튜디오 > 시청자 관리 > 팔로워(`/studio/viewers/followers`)는 팔로워 수만 실제 값이고, 목록과 닉네임 검색은 "팔로워 목록은 준비 중입니다"로 비어 있다. 내 채널 팔로워의 닉네임과 팔로우한 날짜를 최근 팔로우 순으로 20개씩 보고, 닉네임 일부로 찾는다. 1일. **자율 루프.**
+
+**선행**: #37(팔로우), #38(팔로잉 목록 — 같은 페이지 방식). 둘 다 머지됨. #56을 이 이슈로 대신한다.
+
+## 분류 근거
+
+- 돈·포인트, 한 번만 처리, 동시에 바꾸거나 세는 값이 없다. 팔로우·팔로워 수 규칙(#37)은 그대로이고 읽기만 더한다
+- 스트리머 한 명이 자기 스튜디오에서 여는 화면이라 시청자 수에 비례해 불리는 경로(채널 조회, 방송 목록, 채팅 전달, 집계 회차)가 아니다. 그 경로의 쿼리·캐시 키·읽는 저장소는 그대로다
+- PRD viewer "하지 않을 것"의 "내 채널의 팔로워 목록 — 수만 보인다"를 "스트리머는 자기 채널 팔로워의 닉네임·팔로우 날짜를 본다"로 바꾼다(2026-12-05 사용자 결정). 기술 결정 V1·V2와 작은 결정(팔로우 저장·팔로워 수)은 바꾸지 않는다
+- 새 권한 경계가 없다: 기존 `/api/studio/**` 규칙(스트리머·운영자, 약관 동의)을 그대로 쓰고, 로그인한 회원의 채널 팔로워만 읽는다. 응답에는 닉네임과 팔로우 날짜만 담고 회원 ID·이메일은 담지 않는다
+
+## 건드리는 것
+
+- 마이그레이션 V19: 색인 `idx_follow_channel_created` ON `follow(channel_id, created_at, member_id)`를 만들고, 앞 열이 같은 기존 `idx_follow_channel(channel_id)`를 지운다. 테이블·열은 바꾸지 않는다. 색인 추가·삭제는 index-measurement 절차를 따른다(마이그레이션을 쓰기 전에 지금 색인으로 목록 쿼리의 실행 계획을 `DBMS_XPLAN`으로 남기고, 바꾼 뒤 같은 쿼리의 계획과 비교한다)
+- 새 엔드포인트: `GET /api/studio/followers?offset=0&nickname=`
+- 백엔드: `FollowMapper.java`·`FollowMapper.xml`(팔로워 목록 SELECT), `FollowService`, 새 `StudioFollowerController`(또는 `FollowController`에 메서드 하나), 응답 record(`FollowerItem`·`FollowersResponse`), 내 채널 ID는 기존 `ChannelMapper.findByMemberId`로 찾는다
+- 프론트: `StudioFollowersPage.tsx`, `api/follows.ts`(타입·조회 함수), 표 행을 그리는 데 필요하면 `StudioAnalytics.tsx`의 `EmptyTable` 대신 이 화면의 표
+- Redis 키, nginx 설정, `SecurityConfig`: 바꾸지 않는다
+
+## 이 이슈에서 정한 것
+
+- **페이지: 오프셋, 20개씩**: 21개를 물어 20개를 돌려주고 21번째가 있으면 `hasMore: true`(팔로잉 목록 #38과 같다). `offset`이 음수면 400 `INVALID_INPUT`. 화면은 "더 보기"로 받은 개수를 `offset`으로 보낸다. 버린 대안: 커서(마지막 `created_at`·`member_id`) — 깊은 페이지가 빨라지지만 #38과 방식이 갈리고, 스트리머 한 명이 넘겨 보는 화면이라 깊은 페이지가 드물다
+- **정렬: 팔로우 최근 순, 같은 시각이면 `member_id` 큰 순**: 오프셋으로 나눠 읽어도 순서가 매번 같아야 겹치거나 빠지지 않는다(#38과 같은 이유). 버린 대안: 닉네임 순 — 화면이 "팔로우 등록일"을 보이고, 새 팔로워를 먼저 보는 것이 이 화면의 쓰임이다
+- **색인 `(channel_id, created_at, member_id)`**: 정렬 열까지 색인에 넣어 정렬 없이 색인 순서로 21개에서 멈춘다(`idx_donation_channel (channel_id, created_at, id)`와 같은 모양). 기존 `idx_follow_channel(channel_id)`는 새 색인의 앞 열과 같아 지운다. 외래 키 색인 역할은 새 색인이 맡는다. 버린 대안: `(channel_id, created_at)`만 — 같은 시각 팔로우의 순서를 정하려고 행을 더 읽는다. 버린 대안: 기존 색인을 남기기 — 팔로우·취소마다 같은 앞 열의 색인 두 개를 고친다
+- **닉네임 검색: 부분 일치, 대소문자 무시**: `INSTR(LOWER(m.nickname), LOWER(#{nickname})) > 0`. `LIKE`가 아니라서 `%`·`_`를 이스케이프하지 않아도 된다(닉네임 규칙상 들어갈 수 없는 글자이기도 하다). 버린 대안: 앞부분 일치 — `member` 닉네임 유일 색인에서 출발할 수 있지만 닉네임 중간 글자로는 찾지 못한다. 부분 일치는 그 채널의 팔로워 행을 색인 순서로 훑으며 닉네임을 걸러서 비용이 그 채널 팔로워 수에 비례한다. 다시 볼 조건: 팔로워가 많은 채널에서 검색이 느리면 앞부분 일치로 바꿔 닉네임 색인에서 출발한다
+- **검색어 규칙**: 화면이 앞뒤 공백을 떼고 보낸다. 없거나 빈 문자열이면 전체 목록이다. 12자(닉네임 최대 길이)를 넘으면 400 `INVALID_INPUT`. 검색 결과에도 같은 정렬·페이지 규칙을 쓴다
+- **응답**: `{ items: [{ nickname, followedAt }], hasMore }`. 닉네임은 지금 닉네임(팔로우할 때의 닉네임이 아니다). `followedAt`은 시간대가 붙은 ISO 문자열(`ReceivedDonationItem`과 같다)
+- **화면**
+  - 표 칸: 닉네임, 팔로우 등록일(`YYYY.MM.DD`), 기간. "액션" 칸은 뺀다
+  - 기간: 팔로우 등록일부터 오늘까지 날짜 수를 화면에서 계산해 "N일"로 보인다(등록일이 오늘이면 "1일"). 브라우저 날짜 기준
+  - 검색: 검색 버튼이나 Enter로 요청한다. 입력할 때마다 요청하지 않는다. 검색하면 목록을 처음(`offset=0`)부터 다시 받는다
+  - 빈 목록: 팔로워가 0명이면 지금처럼 "아직은 고요합니다..", 검색 결과가 없으면 "검색 결과가 없습니다."
+  - 팔로워 수 줄(`followerCount`)은 지금처럼 채널 응답에서 읽는다
+
+## 하지 않는 것
+
+- "액션" 칸(차단, 강제 팔로우 취소 등). 화면에서 칸을 뺀다
+- 닉네임 외의 검색(팔로우 날짜 범위 등), 정렬 바꾸기
+- 팔로워 목록 내려받기
+- 남의 채널 팔로워 목록 보기, 채널 페이지에 팔로워 목록 보이기
+- 배포 후 측정
+
+## 자율 루프를 멈추는 조건
+
+- 위 "건드리는 것"에 없는 테이블·열·Redis 키·엔드포인트가 필요해진다
+- 팔로우·취소(`FollowService.follow`·`unfollow`), 팔로워 수, 채널 조회 쿼리, nginx 설정을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다
+
+ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한다.
+
+## Acceptance Criteria
+
+조회 API
+- [ ] Given 내 채널을 회원 3명이 서로 다른 시각에 팔로우함, When 스트리머가 `GET /api/studio/followers`, Then `items`가 팔로우 최근 순으로 3개이고 각각 `nickname`·`followedAt`이 있다
+- [ ] Given 같은 `created_at`으로 팔로우한 두 회원, When 조회하면, Then `member_id`가 큰 회원이 먼저 온다
+- [ ] Given 팔로워 21명, When `offset=0`, Then 20명과 `hasMore: true`다
+- [ ] Given 팔로워 21명, When `offset=20`, Then 1명과 `hasMore: false`이고 첫 묶음과 겹치지 않는다
+- [ ] Given 팔로워 20명, When `offset=0`, Then 20명과 `hasMore: false`다
+- [ ] Given `offset=-1`, When 조회하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given 팔로워 "솔로랭크", "랭커", "Rank1", When `nickname=랭`, Then "솔로랭크"·"랭커"만 온다
+- [ ] Given 팔로워 "Rank1", When `nickname=rank`, Then "Rank1"이 온다(대소문자 무시)
+- [ ] Given 검색어 12자, When 조회하면, Then 200이다
+- [ ] Given 검색어 13자, When 조회하면, Then 400 `INVALID_INPUT`이다
+- [ ] Given `nickname=`(빈 값), When 조회하면, Then 전체 목록이 온다
+- [ ] Given 팔로워가 없는 채널, When 조회하면, Then `items: []`, `hasMore: false`다
+- [ ] Given 팔로우한 뒤 닉네임을 바꾼 회원, When 조회하면, Then 바꾼 닉네임이 보인다
+- [ ] Given 응답, Then 항목에 `nickname`·`followedAt` 말고 회원 ID·이메일이 없다
+- [ ] Given 로그인하지 않음, When 조회하면, Then 401이다
+- [ ] Given 일반 회원(스트리머 아님), When 조회하면, Then 403이다
+- [ ] Given 스트리머 A·B와 B만 팔로우한 회원, When A가 조회하면, Then 그 회원이 A의 목록에 없다
+- [ ] Given 데이터가 있는 docker compose DB, When 앱을 띄워 V19가 적용되면, Then 실패하지 않고 팔로우·취소와 팔로워 수가 그대로 동작한다(수동 확인)
+
+화면
+- [ ] Given 팔로워가 있는 채널, When 팔로워 화면을 열면, Then 표에 닉네임·팔로우 등록일·기간 칸이 있고 "액션" 칸이 없다
+- [ ] Given 오늘 팔로우한 회원, Then 기간 칸에 "1일"이 보인다
+- [ ] Given `hasMore: true`, When "더 보기"를 누르면, Then 받은 개수를 `offset`으로 다음 묶음을 요청해 아래에 붙인다
+- [ ] Given 닉네임 칸에 " 랭 "을 입력함, When 검색을 누르면, Then `nickname=랭`, `offset=0`으로 요청한다
+- [ ] Given 닉네임 칸에 입력 중, When 검색을 누르기 전, Then 요청을 보내지 않는다
+- [ ] Given 검색 결과가 없음, Then "검색 결과가 없습니다."가 보인다
+- [ ] Given 팔로워가 0명, Then "아직은 고요합니다.."가 보인다
+
+PRD: docs/result/prd/viewer.md (작은 결정 "팔로우 저장", 하지 않을 것 "내 채널의 팔로워 목록")
 
 ---
 
