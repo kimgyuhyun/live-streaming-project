@@ -70,6 +70,7 @@
 | 44 | #107 시청자 수는 영상을 받아 가는 세션만 센다 | #40, #41 | viewer | 승인 |
 | 46 | #111 스튜디오 방송하기에서 송출 상태와 동시·최고·평균 시청자·채팅 참여자를 본다 | #107, #67 | viewer | 완료 |
 | 51 | #121 스튜디오에서 팔로워 목록을 최근 팔로우 순으로 보고 닉네임으로 찾는다 | #37, #38 | viewer | 자율 |
+| 53 | #123 방송이 끝날 때 최고·평균 동시 시청자와 채팅 참여자를 남겨 라이브 분석에 보인다 | #111, #120 | viewer | 승인 |
 
 #37·#38(팔로우)과 #39~#42(시청자 수)는 서로 기대지 않는다. 다만 둘 다 `ChannelResponse`·`ChannelMapper.xml`·`ChannelPage.tsx`를 고치므로 동시에 하지 않고 순서대로 머지한다.
 
@@ -78,6 +79,8 @@
 #111은 2026-12-03에 #53·#54를 합쳐 더했다. 이미 있는 3초 집계 회차에 경로 목록 읽기와 최고·평균 쌓기를 붙이고, 채팅 보내기에 참여자 집합을 더한다. 돈 규칙이나 서버 2대 사이 규칙을 새로 만들지 않아 `자율`이다. `ViewerCounter`·`ViewerSnapshot`·`MediaMtxClient`·`ChatService`·`BroadcastService`·`StudioBroadcastPage.tsx`를 고친다. FPS는 MediaMTX 1.21.4 API에 값이 없어 다루지 않는다.
 
 #121은 2026-12-05에 더했다(가벼운 이슈, #56을 대신함). PRD viewer "하지 않을 것"의 팔로워 목록 줄을 바꿨다(사용자 결정). 마이그레이션은 V19(`follow(channel_id, created_at, member_id)` 색인을 만들고 `idx_follow_channel`을 지움)이다. #120(V18)·#122(V20)과 번호가 겹치면 나중에 머지하는 쪽이 번호를 올린다. 선행(#37·#38)은 모두 머지됐다. `FollowMapper.xml`·`FollowMapper`·`FollowService`, `StudioFollowersPage.tsx`·`api/follows.ts`를 고친다.
+
+#123은 2026-12-05에 더했다(가벼운 이슈). 방송이 끝날 때 #111이 Redis에 쌓던 최고·평균 동시 시청자와 채팅 참여자 수를 `broadcast` 행에 한 번 남기고 #120의 라이브 분석 칸을 채운다. 방송 종료 처리(PRD channel C2, 훅과 1분 대조가 같이 쓰는 함수)에서 PRD viewer V1의 지표 키를 읽어 `승인`이다. 마이그레이션은 V21(`broadcast`에 열 3개)이다. #120(V18)·#121(V19)·#122(V20)과 번호가 겹치면 나중에 머지하는 쪽이 번호를 올린다. #120을 선행으로 두어, #120이 머지되기 전이면 `feat/channel/issue-120`에서 브랜치를 딴다. `BroadcastService`·`BroadcastMapper.xml`·`ViewerSnapshot`과 #120의 분석 서비스·`StudioLiveAnalyticsPage.tsx`를 고친다. PRD viewer "하지 않을 것"의 끝난 방송 지표 줄을 같이 고쳤다.
 
 ## 채팅
 
