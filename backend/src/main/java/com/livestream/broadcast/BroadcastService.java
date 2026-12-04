@@ -90,7 +90,8 @@ public class BroadcastService {
             }
         }
         if (thumbnailFiles != null) {
-            thumbnailFiles.deleteOffline(new HashSet<>(broadcastMapper.findLiveChannelIds()));
+            thumbnailFiles.deleteOffline(new HashSet<>(broadcastMapper.findLiveChannelIds()),
+                    channelId -> broadcastMapper.findLiveIdByChannelId(channelId).isPresent());
         }
         reconcileChatLiveKeys();
     }
@@ -114,9 +115,10 @@ public class BroadcastService {
 
     private void end(long channelId) {
         String generation = redis == null ? null : redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId);
-        broadcastMapper.endLive(channelId);
-        if (thumbnailFiles != null) {
-            thumbnailFiles.delete(channelId);
+        if (thumbnailFiles == null) {
+            broadcastMapper.endLive(channelId);
+        } else {
+            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(channelId));
         }
         if (generation != null) {
             closeChat(channelId, generation);

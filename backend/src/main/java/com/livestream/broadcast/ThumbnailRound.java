@@ -29,6 +29,16 @@ class ThumbnailRound {
     private static final int ROUND_LIMIT = 20;
     private static final int CONCURRENCY = 4;
     private static final int CAPTURE_TIMEOUT_SECONDS = 10;
+    private static final long START_RESERVE_MILLIS = 1000;
+    private static final long REQUIRED_LEASE_MILLIS = TimeUnit.SECONDS.toMillis(CAPTURE_TIMEOUT_SECONDS)
+            + START_RESERVE_MILLIS;
+
+    private static final RedisScript<Long> CAN_START_CAPTURE = RedisScript.of("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] and redis.call('PTTL', KEYS[1]) > tonumber(ARGV[2]) then
+                return 1
+            end
+            return 0
+            """, Long.class);
 
     private static final RedisScript<Long> RELEASE_LOCK = RedisScript.of("""
             if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -57,7 +67,9 @@ class ThumbnailRound {
             List<LiveBroadcast> targets = selectTargets(broadcastMapper.findLiveBroadcasts(), Instant.now());
             List<Callable<Boolean>> captures = targets.stream().<Callable<Boolean>>map(broadcast -> () -> {
                 long channelId = broadcast.channelId();
-                return files.replace(channelId, output -> captureFrame(channelId, output));
+                return files.replace(channelId,
+                        output -> canStartCapture(owner, started) && captureFrame(channelId, output),
+                        () -> broadcastMapper.findLiveIdByChannelId(channelId).filter(id -> id == broadcast.id()).isPresent());
             }).toList();
             int successes = captureAll(captures);
             RoundResult result = new RoundResult(targets.size(), successes, targets.size() - successes,
@@ -68,6 +80,17 @@ class ThumbnailRound {
         } finally {
             redis.execute(RELEASE_LOCK, List.of(LOCK_KEY), owner);
         }
+    }
+
+    private boolean canStartCapture(String owner, long started) {
+        long checkStarted = System.nanoTime();
+        long remaining = LOCK_TTL.toMillis() - TimeUnit.NANOSECONDS.toMillis(checkStarted - started);
+        if (remaining <= REQUIRED_LEASE_MILLIS) {
+            return false;
+        }
+        Long allowed = redis.execute(CAN_START_CAPTURE, List.of(LOCK_KEY), owner, Long.toString(REQUIRED_LEASE_MILLIS));
+        return Long.valueOf(1).equals(allowed)
+                && TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - checkStarted) < START_RESERVE_MILLIS;
     }
 
     List<LiveBroadcast> selectTargets(List<LiveBroadcast> live, Instant now) {

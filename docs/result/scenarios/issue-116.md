@@ -131,10 +131,10 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `run` — should reject a previous broadcast frame when its capture pauses before writing and the same channel ends and starts a new broadcast
-- [ ] [예외] `run` — should skip captures when the first owner is released from a blocked live query after its lease expires and the replacement owner has entered four captures
-- [ ] [예외] `reconcile` — should preserve a live thumbnail when reconciliation pauses after reading live channel ids and a new broadcast publishes its thumbnail before the scan resumes
-- [ ] [정상] `main` — should create a fresh smoke run without touching committed evidence when the checkout already contains a completed measurement
+- [x] [예외] `run` — should reject a previous broadcast frame when its capture pauses before writing and the same channel ends and starts a new broadcast
+- [x] [예외] `run` — should skip captures when the first owner is released from a blocked live query after its lease expires and the replacement owner has entered four captures
+- [x] [예외] `reconcile` — should preserve a live thumbnail when reconciliation pauses after reading live channel ids and a new broadcast publishes its thumbnail before the scan resumes
+- [x] [정상] `main` — should create a fresh smoke run without touching committed evidence when the checkout already contains a completed measurement
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -452,3 +452,14 @@ AC 6의 자동화 시나리오는 이미 충족했다. 미확인인 것은 23개
 3. `git show 6b46133:<경로>`로 스케줄러, 회차, 파일 저장소, 방송 서비스, 매퍼, PRD C4·C5, 시나리오, 이슈 본문, 실행기와 측정 문서를 읽었다. `git grep`으로 기존 스케줄러, 잠금, Compose 마운트와 nginx 라우팅을 대조했다.
 4. `git ls-tree -r --name-only 6b46133 -- perf/issue-116`과 `git show 6b46133:perf/issue-116/plan-start.txt`로 과거 시작 시각과 기존 `smoke/` 파일 8개가 커밋에 포함된 것을 확인했다. `DateTimeOffset.UtcNow`를 사용해 현재 시각에서 `elapsed + 30 >= 1800`이 참임을 계산했다. Docker 또는 측정 실행기는 호출하지 않았다.
 5. `git diff --check fbcb5c8...6b46133`, `git branch --show-current`, `git rev-parse --short HEAD`, `rg -n '^## (AC 검증|코드 리뷰)' docs/result/scenarios/issue-116.md`로 커밋과 리뷰 기록 위치를 확인했다.
+
+### 결함 처리
+
+- 🔴 1 — 고침. 첫 프레임을 읽은 뒤 쓰기를 배리어로 멈추고 종료·재시작 경로를 실행했다. 이전 방송의 파일이 공개되는 실패를 확인했다. 파일 교체와 종료를 같은 파일 잠금으로 직렬화하고 공개 직전에 기존 방송 ID 조회로 세대를 확인하자 이전 프레임이 공개되지 않았다.
+- 🔴 2 — 고침. Redis의 첫 토큰 만료, 교체 토큰 획득, 교체 회차의 뽑기 4개 진입을 확인한 뒤 첫 조회를 풀었다. 이전 소유자가 작업을 시작해 실패했다. 같은 키의 토큰과 남은 임대 시간을 뽑기 직전에 검사하고, 결과를 확인하는 순간에도 장당 제한 시간만큼의 여유를 요구한다. 교체 회차가 네 장을 처리하는 동안 이전 소유자의 시작은 0개였다.
+- 🔴 3 — 고침. 진행 중 채널 목록을 얻은 상태에서 대조를 멈추고 새 방송을 시작해 JPEG가 보이는 것을 확인했다. 기존 대조가 새 파일을 지워 실패했다. 초기 목록에서 빠진 후보만 공유 파일 잠금을 잡고 기존 진행 중 방송 ID 조회를 한 번 더 해, 이미 방송 중인 파일을 보존한다. 디렉터리 순회는 잠금 밖에 둔다.
+- 🔴 4 — 고침. 완료된 계획의 시작 시각과 스모크 파일이 있는 셸 픽스처에서 실행기가 예산 검사로 종료됐다. 현재 실행은 `perf/issue-116/runs/<실행 이름>`에 새 시작 시각과 결과를 만들고, 이전 증거는 그대로 둔다. 같은 실행의 후속 회차에는 같은 `THUMBNAIL_RUN_ID`를 사용한다. 셸 픽스처는 사전 점검 모형에서 멈추며 Docker를 호출하지 않는다.
+
+C5의 JPEG 저장 방식에 필요한 내부 잠금 파일 한 개를 추가했다. 물리 경로는 `/thumbnails/live/.thumbnail.lock`이다. 볼륨 루트는 기존 볼륨에서 UID `10001`이 쓸 수 없어 이미 쓰기 가능한 `live` 디렉터리를 사용한다. nginx의 숫자 채널 ID JPEG 규칙과 `.jpg` 정리 목록에서 제외된다. ffmpeg 실행은 잠금 밖에 있다. 기존 격리 Linux 볼륨에서 UID `10001`인 두 일회용 JVM으로 같은 파일에 동시에 잠글 수 없고 첫 JVM이 해제하면 두 번째 JVM이 획득하는 것을 확인했다. 별도 Compose 서비스와 볼륨 소유권 변경은 적용하지 않았다.
+
+수정 전 신규 JVM 테스트 3건과 셸 픽스처 1건에서 의도한 실패를 확인했다. 수정 후 썸네일·방송 수명주기 JUnit 48건과 셸 픽스처 1건이 통과했다. 하네스는 JVM·Vitest 시나리오 30건을 대조했고, 셸 시나리오 한 건은 하네스 파일 범위 밖이라 픽스처를 따로 실행해 이름과 결과를 확인했다. 기존 테스트의 기대값과 단언은 유지했고, 변경된 의존성의 입력과 물리적 잠금 경로만 테스트 준비에 반영했다. 측정 결과의 판정 불가와 당시 원시 증거는 유지했다.

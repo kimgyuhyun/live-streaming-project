@@ -3,16 +3,19 @@
 # bash perf/thumbnail-run.sh smoke
 # bash perf/thumbnail-run.sh target
 # 구조 결함 수정 뒤에만: bash perf/thumbnail-run.sh compare after
+# 독립된 새 계획은 THUMBNAIL_RUN_ID를 바꾸고 이후 회차에도 같은 값을 쓴다.
 set -euo pipefail
 shopt -s inherit_errexit
 umask 077
 
 MODE="${1:?smoke|target|compare}"
 LABEL="${2:-$MODE}"
-PROJECT=live-streaming-perf-thumbnail
+RUN_ID="${THUMBNAIL_RUN_ID:-local}"
+[[ "$RUN_ID" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "측정 이름 형식이 올바르지 않습니다." >&2; exit 2; }
+PROJECT="live-streaming-perf-thumbnail-$RUN_ID"
 PREFIX=live-streaming-perf
-ROOT=perf/issue-116
-RUNTIME=perf/.secrets/issue-116
+ROOT="perf/issue-116/runs/$RUN_ID"
+RUNTIME="perf/.secrets/issue-116/$RUN_ID"
 BUDGET_MIN=30
 TARGET_SECONDS=600
 GUARD="${PERF_GUARD:-C:/dev-standards/skills/load-test/scripts/perf-guard.mjs}"

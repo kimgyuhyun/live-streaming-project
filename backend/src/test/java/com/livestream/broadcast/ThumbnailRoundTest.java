@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 
 class ThumbnailRoundTest {
 
@@ -48,6 +49,8 @@ class ThumbnailRoundTest {
 
     @TempDir
     Path directory;
+    @TempDir
+    Path lockDirectory;
 
     private final BroadcastMapper mapper = mock(BroadcastMapper.class);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
@@ -57,7 +60,11 @@ class ThumbnailRoundTest {
     void setUp() {
         when(redis.opsForValue().setIfAbsent(eq("thumbnail:round:lock"), anyString(), eq(Duration.ofSeconds(60))))
                 .thenReturn(true);
-        round = spy(new ThumbnailRound(mapper, redis, new ThumbnailFiles(directory)));
+        when(redis.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), eq(List.of("thumbnail:round:lock")),
+                anyString(), anyString())).thenReturn(1L);
+        when(mapper.findLiveIdByChannelId(anyLong())).thenAnswer(invocation ->
+                Optional.of(1000L + invocation.<Long>getArgument(0)));
+        round = spy(new ThumbnailRound(mapper, redis, new ThumbnailFiles(directory, lockDirectory.resolve(".thumbnail.lock"))));
     }
 
     @Nested
@@ -140,7 +147,8 @@ class ThumbnailRoundTest {
             when(mapper.findLiveIdByChannelId(channelId)).thenAnswer(invocation -> Optional.of(liveId.get()));
             doAnswer(invocation -> { liveId.set(0); return null; }).when(mapper).endLive(channelId);
             doAnswer(invocation -> { liveId.set(1022L); return null; }).when(mapper).insertLive(channelId);
-            BroadcastService hook = new BroadcastService(mapper, mock(MediaMtxClient.class), null, new ThumbnailFiles(directory));
+            BroadcastService hook = new BroadcastService(mapper, mock(MediaMtxClient.class), null,
+                    new ThumbnailFiles(directory, lockDirectory.resolve(".thumbnail.lock")));
             CompletableFuture<Void> frameRead = new CompletableFuture<>();
             CountDownLatch finishCapture = new CountDownLatch(1);
             Path published = directory.resolve("21.jpg");
