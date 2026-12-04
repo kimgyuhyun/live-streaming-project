@@ -20,7 +20,8 @@
     <!-- 방송 목록(#41). 판에서 꺼낸 방송 중 아직 진행 중인 것만(판이 만들어진 뒤 끝난 방송은 거른다). 순서는 서비스가 판 순서로 맞춘다 -->
     <select id="findLiveRows" resultType="com.livestream.broadcast.BroadcastListRow">
         SELECT b.id AS broadcast_id, b.channel_id, c.name AS channel_name, c.title, b.started_at,
-               cat.id AS category_id, cat.name AS category_name
+               cat.id AS category_id, cat.name AS category_name,
+               <include refid="com.livestream.channel.ChannelMapper.tagNames"/> AS tags_csv
         FROM broadcast b
         JOIN channel c ON c.id = b.channel_id
         LEFT JOIN category cat ON cat.id = c.category_id
@@ -32,7 +33,8 @@
     <!-- 집계가 멈춘 폴백(#41): 진행 중 방송을 시작 순으로. 같은 시각이면 id 순(offset으로 나눠 읽어도 순서가 같게) -->
     <select id="findLiveRowsByStart" resultType="com.livestream.broadcast.BroadcastListRow">
         SELECT b.id AS broadcast_id, b.channel_id, c.name AS channel_name, c.title, b.started_at,
-               cat.id AS category_id, cat.name AS category_name
+               cat.id AS category_id, cat.name AS category_name,
+               <include refid="com.livestream.channel.ChannelMapper.tagNames"/> AS tags_csv
         FROM broadcast b
         JOIN channel c ON c.id = b.channel_id
         LEFT JOIN category cat ON cat.id = c.category_id

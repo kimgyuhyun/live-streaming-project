@@ -18,6 +18,7 @@ const CHANNEL: ChannelResponse = {
   followerCount: 0,
   viewerCount: 0,
   category: null,
+  tags: [],
 }
 
 function renderPage(followerCount: number) {

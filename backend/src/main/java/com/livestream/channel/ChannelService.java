@@ -4,8 +4,13 @@ import com.livestream.category.Category;
 import com.livestream.category.CategoryMapper;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ChannelService {
@@ -62,6 +67,29 @@ public class ChannelService {
         return toResponse(channel);
     }
 
+    @Transactional
+    public ChannelResponse updateTags(long memberId, UpdateTagsRequest request) {
+        List<String> tags = request.tags();
+        Set<String> normalized = new HashSet<>();
+        for (String tag : tags) {
+            if (!normalized.add(tag.toLowerCase(Locale.ROOT))) {
+                throw new BusinessException(ErrorCode.TAG_DUPLICATED);
+            }
+        }
+
+        Channel channel = channelMapper.findByMemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND));
+        long channelId = channel.getId();
+        // 태그가 아직 없어도 채널 행을 잠가 같은 채널의 교체가 한 번에 하나씩 실행되게 한다.
+        channelMapper.lockForTagUpdate(channelId);
+        channelMapper.deleteTags(channelId);
+        for (int index = 0; index < tags.size(); index++) {
+            channelMapper.insertTag(channelId, index + 1, tags.get(index));
+        }
+        channel.setTags(tags);
+        return toResponse(channel);
+    }
+
     // 운영자가 채널에 데모 표시를 붙인다(PRD channel C3). 이미 데모 채널이어도 같은 응답
     public ChannelResponse markDemo(long channelId) {
         Channel channel = findChannel(channelId);
@@ -81,7 +109,7 @@ public class ChannelService {
         return new ChannelResponse(channel.getId(), channel.getName(),
                 Objects.requireNonNullElse(channel.getDescription(), ""), channel.isLive(),
                 Objects.requireNonNullElse(channel.getTitle(), channel.getName() + "의 방송"), channel.isDemo(),
-                channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory());
+                channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory(), channel.getTags());
     }
 
     // 방송 중일 때만 판을 읽는다(#39). 읽는 쪽은 MediaMTX를 부르지 않는다(PRD viewer V1)

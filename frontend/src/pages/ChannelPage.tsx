@@ -82,6 +82,11 @@ function ChannelPage() {
             <h1 className={styles.title}>{channel.data.title}</h1>
             {channel.data.category && <span className={styles.tag}>{channel.data.category.name}</span>}
           </div>
+          {channel.data.tags?.length > 0 && (
+            <ul className={styles.tagList} aria-label="방송 태그">
+              {channel.data.tags.map((tag) => <li className={styles.tag} key={tag}>{tag}</li>)}
+            </ul>
+          )}
           <p className={styles.meta}>
             <span className={styles.channelName}>{channel.data.name}</span>
             {/* 운영자가 붙인 데모 표시(확정 사양 10절). 방송 중이든 아니든 보인다 */}

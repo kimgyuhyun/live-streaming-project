@@ -17,6 +17,7 @@ function item(broadcastId: number, title = `제목${broadcastId}`, viewerCount: 
     viewerCount,
     startedAt: '2026-11-29T10:00:00',
     category: null,
+    tags: [],
   }
 }
 
@@ -53,6 +54,19 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('HomePage', () => {
+  it('should show ordered tags only on tagged popular live cards', async () => {
+    const tagged = { ...item(1, '태그 방송'), tags: ['롤', '랭크'] }
+    const untagged = { ...item(2, '일반 방송'), tags: [] }
+    fetchBroadcastsMock.mockResolvedValue(page(7, [tagged, untagged]))
+    renderPage()
+
+    const taggedCard = (await screen.findByText('태그 방송')).closest('article') as HTMLElement
+    const untaggedCard = screen.getByText('일반 방송').closest('article') as HTMLElement
+
+    expect(within(taggedCard).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['롤', '랭크'])
+    expect(within(untaggedCard).queryByRole('list')).toBeNull()
+  })
+
   it('should show the chosen category on its popular live card and omit it from an uncategorized card', async () => {
     const categorized = { ...item(1, '분류 방송'), category: { id: 1, name: '리그 오브 레전드' } }
     const uncategorized = { ...item(2, '미분류 방송'), category: null }

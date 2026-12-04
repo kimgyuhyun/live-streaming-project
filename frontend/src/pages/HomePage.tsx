@@ -60,7 +60,13 @@ function HomePage() {
               {lives.items.map((live) => (
                 <li key={live.broadcastId}>
                   <LiveCard
-                    live={{ title: live.title, channelName: live.channelName, viewers: live.viewerCount, category: live.category }}
+                    live={{
+                      title: live.title,
+                      channelName: live.channelName,
+                      viewers: live.viewerCount,
+                      category: live.category,
+                      tags: live.tags,
+                    }}
                     to={`/channels/${live.channelId}`}
                   />
                 </li>

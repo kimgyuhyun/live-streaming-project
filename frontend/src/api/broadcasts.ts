@@ -12,6 +12,7 @@ export interface BroadcastItem {
   viewerCount?: number
   startedAt: string
   category: Category | null
+  tags: string[]
 }
 
 // snapshot은 이 묶음을 꺼낸 판 번호. "더 보기"는 같은 번호로 묻는다. 폴백이면 null

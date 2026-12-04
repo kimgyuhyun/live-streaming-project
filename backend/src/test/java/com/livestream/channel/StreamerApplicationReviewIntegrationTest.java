@@ -391,6 +391,21 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public long lockForTagUpdate(long id) {
+                    return channelMapper.lockForTagUpdate(id);
+                }
+
+                @Override
+                public void deleteTags(long channelId) {
+                    channelMapper.deleteTags(channelId);
+                }
+
+                @Override
+                public void insertTag(long channelId, int sortOrder, String name) {
+                    channelMapper.insertTag(channelId, sortOrder, name);
+                }
+
+                @Override
                 public void markDemo(long id) {
                     channelMapper.markDemo(id);
                 }

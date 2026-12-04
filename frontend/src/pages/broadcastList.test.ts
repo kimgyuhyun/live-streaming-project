@@ -11,6 +11,7 @@ function item(broadcastId: number): BroadcastItem {
     viewerCount: 1000 - broadcastId,
     startedAt: '2026-11-29T10:00:00',
     category: null,
+    tags: [],
   }
 }
 

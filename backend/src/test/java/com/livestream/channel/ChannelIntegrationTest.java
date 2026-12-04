@@ -1,6 +1,8 @@
 package com.livestream.channel;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -16,10 +18,15 @@ import com.livestream.member.LoginRequest;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
 import com.livestream.member.SignUpRequest;
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import jakarta.servlet.http.Cookie;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -30,9 +37,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.testcontainers.oracle.OracleContainer;
 
 // 진짜 Oracle·Redis 컨테이너와 보안 필터·Spring Session 필터를 모두 거친다.
 // 스트리머는 실제 흐름(가입 → 신청 → 운영자 승인)으로 만든다. DB를 테스트끼리 같이 쓰므로 매번 새로 만든다
@@ -66,6 +77,12 @@ class ChannelIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private OracleContainer oracleContainer;
 
     // 진행 중 방송은 송출 시작 알림과 같은 처리로 만든다(#11)
     @Autowired
@@ -314,6 +331,315 @@ class ChannelIntegrationTest {
     }
 
     // 운영자 계정은 앱 시작 때 환경변수로 만든다(#5). 여기서는 회원을 만들어 역할만 바꾼다
+    @Nested
+    @DisplayName("PUT /api/studio/tags")
+    class UpdateTags {
+
+        private static final String MISSING_TAGS = "태그 목록을 보내 주세요";
+        private static final String INVALID_TAG = "태그는 공백·특수문자 없이 15자까지 입력할 수 있습니다";
+
+        private Cookie streamer() throws Exception {
+            String email = newEmail();
+            streamerChannel(email);
+            return loggedIn(email);
+        }
+
+        private ResultActions setTags(Cookie session, String json) throws Exception {
+            var request = put("/api/studio/tags")
+                    .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json);
+            return mockMvc.perform(session == null ? request : request.cookie(session));
+        }
+
+        private ResultActions myChannel(Cookie session) throws Exception {
+            return mockMvc.perform(get("/api/studio/channel").cookie(session)).andExpect(status().isOk());
+        }
+
+        private void invalid(Cookie session, String json, String message) throws Exception {
+            setTags(session, json).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value(message));
+        }
+
+        @Test
+        @DisplayName("should save tags in registration order and return them on the next studio read")
+        void savesTagsInOrder() throws Exception {
+            Cookie session = streamer();
+
+            setTags(session, """
+                    {"tags":["솔로","롤","랭크"]}""")
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.tags").value(is(List.of("솔로", "롤", "랭크"))));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("솔로", "롤", "랭크"))));
+        }
+
+        @Test
+        @DisplayName("should replace the previous list when new tags are saved")
+        void replacesTags() throws Exception {
+            Cookie session = streamer();
+            setTags(session, """
+                    {"tags":["롤"]}""").andExpect(status().isOk());
+
+            setTags(session, """
+                    {"tags":["랭크"]}""").andExpect(status().isOk());
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("랭크"))));
+        }
+
+        @Test
+        @DisplayName("should return an empty array after saving an empty list")
+        void clearsTags() throws Exception {
+            Cookie session = streamer();
+            setTags(session, """
+                    {"tags":["롤"]}""").andExpect(status().isOk());
+
+            setTags(session, """
+                    {"tags":[]}""").andExpect(status().isOk());
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of())));
+        }
+
+        @Test
+        @DisplayName("should accept and persist five distinct 15-character tags")
+        void acceptsMaximumTags() throws Exception {
+            Cookie session = streamer();
+            List<String> tags = List.of("가".repeat(15), "나".repeat(15), "A".repeat(15), "B".repeat(15), "0".repeat(15));
+
+            setTags(session, objectMapper.writeValueAsString(Map.of("tags", tags))).andExpect(status().isOk());
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(tags)));
+        }
+
+        @Test
+        @DisplayName("should persist four tags including one-character and 14-character tags")
+        void acceptsBelowMaxima() throws Exception {
+            Cookie session = streamer();
+            List<String> tags = List.of("롤", "a".repeat(14), "솔로", "123");
+
+            setTags(session, objectMapper.writeValueAsString(Map.of("tags", tags))).andExpect(status().isOk());
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(tags)));
+        }
+
+        @Test
+        @DisplayName("should reject a list with six tags")
+        void rejectsSixTags() throws Exception {
+            invalid(streamer(), """
+                    {"tags":["1","2","3","4","5","6"]}""", "태그는 5개까지 넣을 수 있습니다");
+        }
+
+        @Test
+        @DisplayName("should reject a tag with 16 characters")
+        void rejectsLongTag() throws Exception {
+            invalid(streamer(), """
+                    {"tags":["1234567890123456"]}""", INVALID_TAG);
+        }
+
+        @Test
+        @DisplayName("should reject a tag with an internal space")
+        void rejectsSpace() throws Exception {
+            invalid(streamer(), """
+                    {"tags":["롤 랭크"]}""", INVALID_TAG);
+        }
+
+        @Test
+        @DisplayName("should reject a tag with a special character")
+        void rejectsSpecialCharacter() throws Exception {
+            invalid(streamer(), """
+                    {"tags":["#롤"]}""", INVALID_TAG);
+        }
+
+        @Test
+        @DisplayName("should reject a null tag list without clearing stored tags")
+        void rejectsNullList() throws Exception {
+            Cookie session = streamer();
+            setTags(session, """
+                    {"tags":["롤"]}""").andExpect(status().isOk());
+
+            invalid(session, """
+                    {"tags":null}""", MISSING_TAGS);
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
+        }
+
+        @Test
+        @DisplayName("should reject a missing tag list without clearing stored tags")
+        void rejectsMissingList() throws Exception {
+            Cookie session = streamer();
+            setTags(session, """
+                    {"tags":["롤"]}""").andExpect(status().isOk());
+
+            invalid(session, "{}", MISSING_TAGS);
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
+        }
+
+        @Test
+        @DisplayName("should reject an empty tag")
+        void rejectsEmptyTag() throws Exception {
+            invalid(streamer(), """
+                    {"tags":[""]}""", INVALID_TAG);
+        }
+
+        @Test
+        @DisplayName("should reject a null tag")
+        void rejectsNullTag() throws Exception {
+            invalid(streamer(), """
+                    {"tags":[null]}""", INVALID_TAG);
+        }
+
+        @Test
+        @DisplayName("should reject a tag with only Hangul jamo")
+        void rejectsJamo() throws Exception {
+            invalid(streamer(), """
+                    {"tags":["ㅋㅋ"]}""", INVALID_TAG);
+        }
+
+        @Test
+        @DisplayName("should reject a JSON number as a tag")
+        void rejectsNumber() throws Exception {
+            setTags(streamer(), """
+                    {"tags":[123]}""").andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+
+        @Test
+        @DisplayName("should reject tags that differ only by case")
+        void rejectsDuplicates() throws Exception {
+            setTags(streamer(), """
+                    {"tags":["LoL","lol"]}""").andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("TAG_DUPLICATED"))
+                    .andExpect(jsonPath("$.message").value("같은 태그가 있습니다"));
+        }
+
+        @Test
+        @DisplayName("should preserve stored tags after rejecting a case-insensitive duplicate")
+        void preservesTagsOnDuplicate() throws Exception {
+            Cookie session = streamer();
+            setTags(session, """
+                    {"tags":["롤"]}""").andExpect(status().isOk());
+
+            setTags(session, """
+                    {"tags":["LoL","lol"]}""").andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("TAG_DUPLICATED"));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
+        }
+
+        @Test
+        @DisplayName("should return 401 for an anonymous tag update")
+        void requiresLogin() throws Exception {
+            setTags(null, """
+                    {"tags":["롤"]}""").andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("should return 403 for a regular member tag update")
+        void forbidsMember() throws Exception {
+            String email = newEmail();
+            signUp(email);
+
+            setTags(loggedIn(email), """
+                    {"tags":["롤"]}""").andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+
+        @Test
+        @DisplayName("should reject a tag update from a streamer without studio terms acceptance")
+        void requiresStudioTerms() throws Exception {
+            String email = newEmail();
+            long memberId = signUp(email);
+            applicationService.apply(memberId, Role.MEMBER);
+            long applicationId = jdbcTemplate.queryForObject(
+                    "SELECT id FROM streamer_application WHERE member_id = ? AND status = 'PENDING'", Long.class, memberId);
+            reviewService.approve(applicationId);
+
+            setTags(loggedIn(email), """
+                    {"tags":["롤"]}""").andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("STUDIO_TERMS_NOT_AGREED"));
+        }
+
+        @Test
+        @DisplayName("should replace only the signed-in streamer's tags")
+        void updatesOnlyOwnChannel() throws Exception {
+            Cookie a = streamer();
+            Cookie b = streamer();
+            setTags(b, """
+                    {"tags":["솔로"]}""").andExpect(status().isOk());
+
+            setTags(a, """
+                    {"tags":["롤"]}""").andExpect(status().isOk());
+            myChannel(a).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
+            myChannel(b).andExpect(jsonPath("$.tags").value(is(List.of("솔로"))));
+        }
+
+        @Test
+        @DisplayName("should persist the later committed list when two updates overlap on a channel without tags")
+        void serializesReplacement() throws Exception {
+            Cookie session = streamer();
+            AtomicInteger secondSid = new AtomicInteger();
+            var firstTransaction = transactionManager.getTransaction(TransactionDefinition.withDefaults());
+
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                try {
+                    int firstSid = oracleSessionId();
+                    setTags(session, """
+                            {"tags":["롤","솔로"]}""").andExpect(status().isOk());
+
+                    var second = pool.submit(() -> {
+                        var transaction = transactionManager.getTransaction(TransactionDefinition.withDefaults());
+                        try {
+                            secondSid.set(oracleSessionId());
+                            int statusCode = setTags(session, """
+                                    {"tags":["랭크"]}""").andReturn().getResponse().getStatus();
+                            transactionManager.commit(transaction);
+                            return statusCode;
+                        } finally {
+                            if (!transaction.isCompleted()) transactionManager.rollback(transaction);
+                        }
+                    });
+
+                    var systemDataSource = new DriverManagerDataSource(
+                            oracleContainer.getJdbcUrl(), "system", oracleContainer.getPassword());
+                    var systemJdbc = new JdbcTemplate(systemDataSource);
+                    // 두 번째 요청이 Oracle에서 첫 번째 커밋을 기다리는 것을 확인한 뒤 커밋한다.
+                    await().atMost(Duration.ofSeconds(4)).pollInterval(Duration.ofMillis(50)).until(() ->
+                            systemJdbc.queryForObject("""
+                                    SELECT COUNT(*) FROM v$session WHERE sid = ? AND blocking_session = ?
+                                    """, Integer.class, secondSid.get(), firstSid) == 1);
+                    transactionManager.commit(firstTransaction);
+
+                    assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+                    myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("랭크"))));
+                } finally {
+                    if (!firstTransaction.isCompleted()) transactionManager.rollback(firstTransaction);
+                }
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("GET /api/channels/{channelId} tags")
+    class ChannelTags {
+
+        @Test
+        @DisplayName("should return ordered tags for a tagged channel and an empty array for an untagged channel")
+        void readsPublicTags() throws Exception {
+            String email = newEmail();
+            long tagged = streamerChannel(email);
+            long untagged = streamerChannel(newEmail());
+
+            // 기존 채널도 명시적인 빈 목록을 돌려준다.
+            channelPage(untagged).andExpect(status().isOk()).andExpect(jsonPath("$.tags").value(is(List.of())));
+            var request = put("/api/studio/tags").cookie(loggedIn(email))
+                    .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                            {"tags":["솔로","롤","랭크"]}""");
+            mockMvc.perform(request).andExpect(status().isOk());
+            channelPage(tagged).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.tags").value(is(List.of("솔로", "롤", "랭크"))));
+        }
+    }
+
+    private int oracleSessionId() {
+        return jdbcTemplate.queryForObject("SELECT sys_context('USERENV', 'SID') FROM dual", Integer.class);
+    }
+
     private Cookie operatorCookie() throws Exception {
         String email = newEmail();
         long memberId = signUp(email);

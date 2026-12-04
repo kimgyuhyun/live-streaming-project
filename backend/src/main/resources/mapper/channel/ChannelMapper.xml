@@ -40,7 +40,13 @@
         c.follower_count, cat.id AS category_id, cat.name AS category_name,
         <include refid="live"/> AS live,
         <!-- 진행 중 방송의 id(#39 시청자 수는 방송 id로 센다). live와 같은 식으로 uk_broadcast_live_channel을 탄다 -->
-        (SELECT b.id FROM broadcast b WHERE (CASE WHEN b.ended_at IS NULL THEN b.channel_id END) = c.id) AS live_broadcast_id
+        (SELECT b.id FROM broadcast b WHERE (CASE WHEN b.ended_at IS NULL THEN b.channel_id END) = c.id) AS live_broadcast_id,
+        <include refid="tagNames"/> AS tags_csv
+    </sql>
+
+    <sql id="tagNames">
+        (SELECT LISTAGG(t.name, ',') WITHIN GROUP (ORDER BY t.sort_order)
+         FROM channel_tag t WHERE t.channel_id = c.id)
     </sql>
 
     <select id="findById" resultMap="channel">
@@ -69,6 +75,18 @@
     <update id="updateCategory">
         UPDATE channel SET category_id = #{categoryId,jdbcType=NUMERIC} WHERE id = #{id}
     </update>
+
+    <select id="lockForTagUpdate" resultType="long">
+        SELECT id FROM channel WHERE id = #{id} FOR UPDATE WAIT 5
+    </select>
+
+    <delete id="deleteTags">
+        DELETE FROM channel_tag WHERE channel_id = #{channelId}
+    </delete>
+
+    <insert id="insertTag">
+        INSERT INTO channel_tag (channel_id, sort_order, name) VALUES (#{channelId}, #{sortOrder}, #{name})
+    </insert>
 
     <update id="markDemo">
         UPDATE channel SET demo = 1 WHERE id = #{id}

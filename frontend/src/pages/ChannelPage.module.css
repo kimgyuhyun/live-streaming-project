@@ -52,6 +52,13 @@
   font-weight: 600;
 }
 
+.tagList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
 .streamer {
   display: flex;
   flex-wrap: wrap;

@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useOutletContext } from 'react-router'
 import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory, type Category } from '../api/categories.ts'
-import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
+import type { MemberResponse } from '../api/members.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import chatStyles from '../components/ChatPanel.module.css'
 import ChatDonation from '../components/ChatDonation.tsx'
@@ -33,12 +34,16 @@ import parts from './StudioSettingsPage.module.css'
 
 const OBS_GUIDE_PATH = '/studio/guide/obs'
 const BROADCAST_REFETCH_INTERVAL = 5000
+type MyChannelKey = readonly ['myChannel', number]
 
 // 스튜디오 > 방송 관리 > 방송하기. 왼쪽: 미리보기·스트림 상태·방송 정보 / 가운데: 채팅 / 오른쪽: 빠른 설정.
-// 미리보기, 송출 상태·통계, 방송 제목·카테고리, 채팅을 제공한다.
+// 미리보기, 송출 상태·통계, 방송 제목·카테고리·태그, 채팅을 제공한다.
 function StudioBroadcastPage() {
+  const { id: memberId } = useOutletContext<MemberResponse>()
+  // 태그 목록 전체를 저장하므로 이전 회원의 채널을 새 회원의 입력에 쓰지 않는다.
+  const channelKey: MyChannelKey = ['myChannel', memberId]
   // 송출을 켜고 끈 뒤 몇 초 안에 미리보기·상태가 바뀌도록 5초마다 다시 읽는다
-  const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
+  const channel = useQuery({ queryKey: channelKey, queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
   const { data: broadcastStats } = useQuery({
     queryKey: ['studioBroadcastStats', channel.data?.id],
     queryFn: ({ signal }) => fetchBroadcastStats(signal),
@@ -54,7 +59,7 @@ function StudioBroadcastPage() {
   if (channel.isPending) return null
   if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
 
-  const { id, live, title, followerCount, category } = channel.data
+  const { id, live, title, followerCount, category, tags } = channel.data
   const stats = live ? broadcastStats : null
 
   return (
@@ -85,7 +90,7 @@ function StudioBroadcastPage() {
               <StreamStatus channelId={id} live={live} stats={stats} />
               <LiveStats channelId={id} followerCount={followerCount} stats={stats} />
             </div>
-            <BroadcastInfo title={title} category={category} />
+            <BroadcastInfo key={memberId} title={title} category={category} tags={tags} channelKey={channelKey} />
           </div>
         </div>
 
@@ -249,7 +254,12 @@ function Radios<T extends string>({ name, options, value, onChange }: {
   )
 }
 
-function BroadcastInfo({ title: savedTitle, category }: { title: string; category: Category | null }) {
+function BroadcastInfo({ title: savedTitle, category, tags, channelKey }: {
+  title: string
+  category: Category | null
+  tags: string[]
+  channelKey: MyChannelKey
+}) {
   const queryClient = useQueryClient()
   // 입력란은 처음 읽은 값으로 채운다. 저장하면 입력한 값이 곧 저장된 값이다
   const [title, setTitle] = useState(savedTitle)
@@ -257,11 +267,10 @@ function BroadcastInfo({ title: savedTitle, category }: { title: string; categor
     mutationFn: () => updateTitle(title),
     onSuccess: (channel) =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['myChannel'] }),
+        queryClient.invalidateQueries({ queryKey: channelKey }),
         queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
       ]),
   })
-  const [tag, setTag] = useState('')
   const [replay, setReplay] = useState<'review' | 'auto' | 'none'>('review')
 
   function handleSubmit(e: FormEvent) {
@@ -302,31 +311,9 @@ function BroadcastInfo({ title: savedTitle, category }: { title: string; categor
         </div>
       </form>
 
-      <BroadcastCategory category={category} />
+      <BroadcastCategory category={category} channelKey={channelKey} />
 
-      <Row label="태그 (최대 5개)" htmlFor="broadcast-tag">
-        <div className={parts.inline}>
-          <div className={`${styles.searchField} ${parts.grow}`}>
-            <SearchIcon className={styles.searchIcon} />
-            <input
-              id="broadcast-tag"
-              className={styles.searchInput}
-              placeholder="태그 입력 후 Enter 또는 추가 버튼을 클릭해주세요."
-              maxLength={15}
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-            />
-          </div>
-          {/* 모양만 있다: 태그 저장 API가 아직 없다 */}
-          <button className={parts.secondaryButton} type="button" disabled={tag.trim() === ''}>
-            추가
-          </button>
-        </div>
-        <ul className={parts.notes}>
-          <li>공백 및 특수 문자 없이 15자까지 입력할 수 있습니다.</li>
-          <li>등록한 순서대로 방송 정보에 노출됩니다.</li>
-        </ul>
-      </Row>
+      <BroadcastTags tags={tags} channelKey={channelKey} />
 
       <Row label="미리보기 이미지" help="방송 목록에 보이는 대표 이미지입니다">
         {/* 모양만 있다: 이미지 업로드 API가 아직 없다 */}
@@ -351,7 +338,102 @@ function BroadcastInfo({ title: savedTitle, category }: { title: string; categor
   )
 }
 
-function BroadcastCategory({ category }: { category: Category | null }) {
+function validateTag(tag: string, tags: string[]): string | null {
+  if (tag.length < 1 || tag.length > 15 || /[^가-힣A-Za-z0-9]/.test(tag)) {
+    return '태그는 공백·특수문자 없이 15자까지 입력할 수 있습니다'
+  }
+  if (tags.some((saved) => saved.toLowerCase() === tag.toLowerCase())) {
+    return '같은 태그가 있습니다'
+  }
+  return null
+}
+
+function BroadcastTags({ tags = [], channelKey }: { tags: string[]; channelKey: MyChannelKey }) {
+  const queryClient = useQueryClient()
+  const [tag, setTag] = useState('')
+  const [validationError, setValidationError] = useState<string | null>(null)
+  const mutation = useMutation({
+    mutationFn: (nextTags: string[]) => updateTags(nextTags),
+    onSuccess: async (channel) => {
+      await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
+      queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
+        current?.id === channel.id ? { ...current, tags: channel.tags } : current,
+      )
+      void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })
+    },
+  })
+  const inputDisabled = mutation.isPending || tags.length >= 5
+  const error = validationError ?? (mutation.isError ? errorMessage(mutation.error) : null)
+
+  function addTag() {
+    if (inputDisabled || tag === '') return
+    const validation = validateTag(tag, tags)
+    setValidationError(validation)
+    if (validation) return
+
+    mutation.mutate([...tags, tag], { onSuccess: () => setTag('') })
+  }
+
+  return (
+    <Row label="태그 (최대 5개)" htmlFor="broadcast-tag">
+      <div className={parts.inline}>
+        <div className={`${styles.searchField} ${parts.grow}`}>
+          <SearchIcon className={styles.searchIcon} />
+          <input
+            id="broadcast-tag"
+            className={styles.searchInput}
+            placeholder="태그 입력 후 Enter 또는 추가 버튼을 클릭해주세요."
+            value={tag}
+            disabled={inputDisabled}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? 'broadcast-tag-error' : undefined}
+            onChange={(e) => {
+              setTag(e.target.value)
+              setValidationError(null)
+              mutation.reset()
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+              e.preventDefault()
+              addTag()
+            }}
+          />
+        </div>
+        <button className={parts.secondaryButton} type="button" disabled={inputDisabled || tag === ''} onClick={addTag}>
+          추가
+        </button>
+      </div>
+      {error && <p id="broadcast-tag-error" className={form.error} role="alert">{error}</p>}
+      {tags.length > 0 && (
+        <ul className={styles.tagList} aria-label="방송 태그">
+          {tags.map((saved) => (
+            <li className={styles.tagChip} key={saved}>
+              {saved}
+              <button
+                className={styles.iconButton}
+                type="button"
+                aria-label={`${saved} 태그 삭제`}
+                disabled={mutation.isPending}
+                onClick={() => {
+                  setValidationError(null)
+                  mutation.mutate(tags.filter((current) => current !== saved))
+                }}
+              >
+                <CloseIcon className={styles.iconSvg} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ul className={parts.notes}>
+        <li>공백 및 특수 문자 없이 15자까지 입력할 수 있습니다.</li>
+        <li>등록한 순서대로 방송 정보에 노출됩니다.</li>
+      </ul>
+    </Row>
+  )
+}
+
+function BroadcastCategory({ category, channelKey }: { category: Category | null; channelKey: MyChannelKey }) {
   const queryClient = useQueryClient()
   const categories = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: Infinity })
   const [search, setSearch] = useState('')
@@ -359,9 +441,9 @@ function BroadcastCategory({ category }: { category: Category | null }) {
   const mutation = useMutation({
     mutationFn: (categoryId: number | null) => updateCategory(categoryId),
     onSuccess: async (channel) => {
-      await queryClient.cancelQueries({ queryKey: ['myChannel'] })
-      queryClient.setQueryData<ChannelResponse>(['myChannel'], (current) =>
-        current && { ...current, category: channel.category },
+      await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
+      queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
+        current?.id === channel.id ? { ...current, category: channel.category } : current,
       )
       setSearch('')
       setOpen(false)

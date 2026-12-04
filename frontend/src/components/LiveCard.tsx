@@ -5,7 +5,7 @@ import { BroadcastIcon, UserIcon } from './icons.tsx'
 import styles from './LiveCard.module.css'
 
 // 카드에 그리는 값. 예시 데이터(LiveSummary)와 방송 목록 API 항목이 같이 쓴다.
-// viewers가 없으면(집계가 멈춘 목록) 시청자 수를 그리지 않는다. tags는 예시 데이터에만 있다
+// viewers가 없으면(집계가 멈춘 목록) 시청자 수를 그리지 않는다
 export interface LiveCardData {
   title: string
   channelName: string
@@ -35,7 +35,7 @@ function LiveCard({ live, to }: { live: LiveCardData; to?: string }) {
           <h3 className={styles.title}>{live.title}</h3>
           <p className={styles.channelName}>{live.channelName}</p>
           {live.category && <p className={styles.channelName}>{live.category.name}</p>}
-          {live.tags && (
+          {live.tags && live.tags.length > 0 && (
             <ul className={styles.tags}>
               {live.tags.map((tag) => (
                 <li key={tag} className={styles.tag}>

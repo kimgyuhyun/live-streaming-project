@@ -14,6 +14,7 @@ export interface ChannelResponse {
   followerCount: number
   viewerCount: number
   category: Category | null
+  tags: string[]
 }
 
 export interface UpdateChannelRequest {
@@ -39,4 +40,8 @@ export function updateChannel(channelId: number, req: UpdateChannelRequest): Pro
 // 스튜디오에서 내 채널의 방송 제목을 바꾼다. 1~50자(공백만은 안 됨)가 아니면 400
 export function updateTitle(title: string): Promise<ChannelResponse> {
   return api<ChannelResponse>('/studio/title', { method: 'PUT', body: JSON.stringify({ title }) })
+}
+
+export function updateTags(tags: string[]): Promise<ChannelResponse> {
+  return api<ChannelResponse>('/studio/tags', { method: 'PUT', body: JSON.stringify({ tags }) })
 }

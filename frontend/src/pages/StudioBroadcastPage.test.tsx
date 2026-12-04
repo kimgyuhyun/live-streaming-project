@@ -1,17 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory } from '../api/categories.ts'
-import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
-import { fetchMe } from '../api/members.ts'
+import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import { ApiError } from '../api/client.ts'
+import { fetchMe, type MemberResponse } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
 vi.mock('../api/broadcastStats.ts', () => ({ fetchBroadcastStats: vi.fn() }))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
-vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTitle: vi.fn() }))
+vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn() }))
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 // jsdom에는 MediaSource가 없다. 미리보기 플레이어는 이름만 남긴다
 vi.mock('./LivePlayer.tsx', () => ({ HlsPlayer: ({ src }: { src: string }) => <p>재생 {src}</p> }))
@@ -30,7 +31,12 @@ const CHANNEL: ChannelResponse = {
   followerCount: 1234,
   viewerCount: 0,
   category: null,
+  tags: [],
 }
+
+const STREAMER: MemberResponse = { id: 12, email: 'studio@example.com', nickname: '하늘', role: 'STREAMER' }
+const OTHER_STREAMER: MemberResponse = { id: 13, email: 'other@example.com', nickname: '다른회원', role: 'STREAMER' }
+const OTHER_CHANNEL = { ...CHANNEL, id: 8, name: '다른회원', tags: ['다른태그'] }
 
 const CATEGORIES = [
   { id: 1, name: '리그 오브 레전드' },
@@ -71,20 +77,47 @@ class ChatSocket extends EventTarget {
   }
 }
 
-function renderPage(withChannelChat = false) {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+function renderPage(withChannelChat = false, client = new QueryClient(), member = STREAMER) {
+  return render(
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         {withChannelChat && <ChatPanel channelId={CHANNEL.id} live onClose={vi.fn()} />}
-        <StudioBroadcastPage />
+        <Routes>
+          <Route element={<Outlet context={member} />}>
+            <Route index element={<StudioBroadcastPage />} />
+          </Route>
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
 }
 
+function openWithTags(tags: string[]) {
+  const response = { ...CHANNEL, tags }
+  fetchMyChannelMock.mockResolvedValue(response)
+  renderPage()
+}
+
+async function enterTag(value: string) {
+  const input = await screen.findByLabelText('태그 (최대 5개)')
+  fireEvent.change(input, { target: { value } })
+  return input
+}
+
+function addTagButton() {
+  return screen.getByRole('button', { name: '추가' })
+}
+
+function pendingChannel() {
+  let resolve!: (channel: ChannelResponse) => void
+  const promise = new Promise<ChannelResponse>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 beforeEach(() => {
   statsMock.mockReset().mockResolvedValue(null)
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
+  vi.mocked(updateTags).mockReset()
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
   vi.mocked(fetchCategories).mockReset().mockResolvedValue(CATEGORIES)
   vi.mocked(updateCategory).mockReset()
@@ -100,7 +133,150 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('BroadcastTags', () => {
+  it("should wait for the current member channel when another member's channel is cached and the current query is deferred", async () => {
+    const client = new QueryClient()
+    fetchMyChannelMock.mockResolvedValueOnce({ ...CHANNEL, tags: ['이전태그'] })
+    const firstView = renderPage(false, client)
+    await screen.findByRole('button', { name: '이전태그 태그 삭제' })
+    firstView.unmount()
+
+    const load = pendingChannel()
+    fetchMyChannelMock.mockReturnValueOnce(load.promise)
+    renderPage(false, client, OTHER_STREAMER)
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+
+    expect(screen.queryByLabelText('태그 (최대 5개)')).toBeNull()
+    await act(async () => load.resolve(OTHER_CHANNEL))
+    expect(await screen.findByRole('button', { name: '다른태그 태그 삭제' })).not.toBeNull()
+  })
+
+  it("should keep the current member's tags when a previous member's save resolves after switching members", async () => {
+    const client = new QueryClient()
+    const save = pendingChannel()
+    const update = vi.mocked(updateTags).mockReturnValueOnce(save.promise)
+    fetchMyChannelMock.mockResolvedValueOnce({ ...CHANNEL, tags: ['이전태그'] })
+    const firstView = renderPage(false, client)
+    await enterTag('새태그')
+    fireEvent.click(addTagButton())
+    await waitFor(() => expect(update).toHaveBeenCalledExactlyOnceWith(['이전태그', '새태그']))
+    firstView.unmount()
+
+    fetchMyChannelMock.mockResolvedValueOnce(OTHER_CHANNEL)
+    renderPage(false, client, OTHER_STREAMER)
+    await screen.findByRole('button', { name: '다른태그 태그 삭제' })
+
+    await act(async () => save.resolve({ ...CHANNEL, tags: ['이전태그', '새태그'] }))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    const tags = within(screen.getByRole('list', { name: '방송 태그' }))
+    expect(tags.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['다른태그'])
+  })
+})
+
 describe('StudioBroadcastPage', () => {
+  it('should show saved tag chips in registration order when the studio opens', async () => {
+    openWithTags(['롤', '랭크'])
+
+    const list = await screen.findByRole('list', { name: '방송 태그' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['롤', '랭크'])
+  })
+
+  it('should save the appended list with Enter and show the tags returned by the server', async () => {
+    openWithTags(['롤'])
+    const response = { ...CHANNEL, tags: ['롤', 'Rank'] }
+    vi.mocked(updateTags).mockResolvedValue(response)
+
+    const input = await enterTag('랭크')
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    const chip = await screen.findByRole('button', { name: 'Rank 태그 삭제' })
+    expect(vi.mocked(updateTags)).toHaveBeenCalledExactlyOnceWith(['롤', '랭크'])
+    expect(chip).not.toBeNull()
+  })
+
+  it('should save the remaining list when removing a tag', async () => {
+    openWithTags(['롤', '랭크'])
+    const response = { ...CHANNEL, tags: ['랭크'] }
+    vi.mocked(updateTags).mockResolvedValue(response)
+
+    fireEvent.click(await screen.findByRole('button', { name: '롤 태그 삭제' }))
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: '롤 태그 삭제' })).toBeNull())
+    expect(vi.mocked(updateTags)).toHaveBeenCalledExactlyOnceWith(['랭크'])
+  })
+
+  it('should disable the tag input and add button when there are five tags', async () => {
+    openWithTags(['롤', '랭크', '솔로', '게임', '방송'])
+
+    const input = await enterTag('추가')
+    expect([(input as HTMLInputElement).disabled, (addTagButton() as HTMLButtonElement).disabled])
+      .toEqual([true, true])
+  })
+
+  it('should not send a tag update when the input contains a space', async () => {
+    openWithTags([])
+    await enterTag('롤 랭크')
+
+    fireEvent.click(addTagButton())
+
+    expect(vi.mocked(updateTags)).not.toHaveBeenCalled()
+  })
+
+  it('should show the field error when a tag contains a space', async () => {
+    openWithTags([])
+    await enterTag('롤 랭크')
+
+    fireEvent.click(addTagButton())
+
+    const error = await screen.findByText('태그는 공백·특수문자 없이 15자까지 입력할 수 있습니다')
+    expect(error).not.toBeNull()
+  })
+
+  it('should show the duplicate error when a tag differs only by case', async () => {
+    openWithTags(['LoL'])
+    await enterTag('lol')
+
+    fireEvent.click(addTagButton())
+
+    expect(await screen.findByText('같은 태그가 있습니다')).not.toBeNull()
+  })
+
+  it('should keep the previous chips when the tag update is rejected', async () => {
+    openWithTags(['롤'])
+    vi.mocked(updateTags).mockRejectedValue(new ApiError(400, { message: '태그 저장 오류' }))
+    await enterTag('랭크')
+
+    fireEvent.click(addTagButton())
+
+    await screen.findByText('태그 저장 오류')
+    const list = within(screen.getByRole('list', { name: '방송 태그' }))
+    expect(list.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['롤'])
+  })
+
+  it('should show the server message under the tag field when an update is rejected', async () => {
+    openWithTags(['롤'])
+    vi.mocked(updateTags).mockRejectedValue(new ApiError(400, { message: '태그 저장 오류' }))
+    const input = await enterTag('랭크')
+
+    fireEvent.click(addTagButton())
+
+    const error = await screen.findByText('태그 저장 오류')
+    expect(input.getAttribute('aria-describedby')).toBe(error.id)
+  })
+
+  it('should save a valid tag when the add button is clicked', async () => {
+    openWithTags([])
+    const response = { ...CHANNEL, tags: ['솔로'] }
+    vi.mocked(updateTags).mockResolvedValue(response)
+    await enterTag('솔로')
+
+    fireEvent.click(addTagButton())
+
+    expect(await screen.findByRole('button', { name: '솔로 태그 삭제' })).not.toBeNull()
+    expect(vi.mocked(updateTags)).toHaveBeenCalledExactlyOnceWith(['솔로'])
+  })
+
   it('should filter categories by substring, save the chosen category and show it after reload', async () => {
     let saved = { ...CHANNEL, category: null as (typeof CATEGORIES)[number] | null }
     fetchMyChannelMock.mockImplementation(async () => saved)

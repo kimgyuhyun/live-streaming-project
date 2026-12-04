@@ -47,4 +47,10 @@ class ChannelController {
                                    @RequestBody UpdateCategoryRequest request) {
         return channelService.updateCategory(loginMember.id(), request);
     }
+
+    @PutMapping("/api/studio/tags")
+    ChannelResponse updateTags(@AuthenticationPrincipal LoginMember loginMember,
+                               @Valid @RequestBody UpdateTagsRequest request) {
+        return channelService.updateTags(loginMember.id(), request);
+    }
 }

@@ -39,7 +39,7 @@ function confirmUnfollow() {
 }
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
-  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null }
+  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [] }
 }
 
 async function advanceViewerTime(milliseconds: number) {
@@ -78,6 +78,27 @@ afterEach(() => {
 })
 
 describe('ChannelPage', () => {
+  it('should show the saved tags in order immediately under the title on an offline channel', async () => {
+    const tagged = { ...channel(false), tags: ['롤', '랭크'] }
+    fetchChannelMock.mockResolvedValue(tagged)
+    renderPage()
+
+    const title = await screen.findByRole('heading', { name: '오늘은 노래' })
+    const list = screen.getByRole('list', { name: '방송 태그' })
+    expect(title.parentElement?.nextElementSibling).toBe(list)
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['롤', '랭크'])
+  })
+
+  it('should omit the tag list on an untagged channel', async () => {
+    const untagged = { ...channel(false), tags: [] }
+    fetchChannelMock.mockResolvedValue(untagged)
+    renderPage()
+
+    await screen.findByRole('heading', { name: '오늘은 노래' })
+
+    expect(screen.queryByRole('list', { name: '방송 태그' })).toBeNull()
+  })
+
   it('should show the chosen category next to the broadcast title and omit it when unset', async () => {
     const categorized = { ...channel(true), category: { id: 1, name: '리그 오브 레전드' } }
     const uncategorized = { ...channel(true), category: null }
