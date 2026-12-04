@@ -38,10 +38,13 @@
 | 17 | #31 공개 API는 IP당 요청 수를 제한한다 | #29 | channel | 완료 |
 | 18 | #35 스튜디오에 처음 들어갈 때 약관에 동의한다 | #13 | channel | 완료 |
 | 47 | #113 스튜디오에서 방송 카테고리를 고르고, 채널 페이지와 방송 목록에서 본다 | #13, #41 | channel | 자율 |
+| 48 | #115 스튜디오 방송하기에서 태그를 저장하고 채널·방송 목록에 보여 준다 | #113 | channel | 자율 |
 
 #3·#4·#5·#6은 모두 #2에만 기대고 서로 파일이 겹칠 수 있다(보안 설정, 회원 서비스). 순서대로 하나씩 머지한다.
 
 #113은 2026-12-04에 더했다(가벼운 이슈). 새 마이그레이션 번호는 main의 마지막(V15) 다음인 V16으로 적었다. 진행 중인 다른 이슈와 번호가 겹치면 나중에 머지하는 쪽이 번호를 올린다. `ChannelMapper.xml`·`BroadcastMapper.xml`·`ChannelResponse`·`BroadcastListItem`·`SecurityConfig`·`StudioBroadcastPage`·`LiveCard`를 고친다.
+
+#115는 2026-12-04에 더했다(가벼운 이슈). #113과 같은 응답(`ChannelResponse`·`BroadcastListItem`)과 같은 화면 파일(`StudioBroadcastPage`·`ChannelPage`·`HomePage`·`LiveCard`)을 고쳐 #113을 선행으로 둔다. 마이그레이션은 #113의 V16 다음인 V17이다. #113이 머지되기 전이면 `feat/channel/issue-113`에서 브랜치를 딴다.
 
 #26은 #10(머지됨)에만 기댄다. #12~#14보다 먼저 해도 된다. `PublishAuthService`·`MediaMtxClient`·`mediamtx.yml`을 건드리므로 같은 파일을 고치는 이슈와 동시에 하지 않는다.
 
