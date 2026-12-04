@@ -40,3 +40,8 @@ export function updateChannel(channelId: number, req: UpdateChannelRequest): Pro
 export function updateTitle(title: string): Promise<ChannelResponse> {
   return api<ChannelResponse>('/studio/title', { method: 'PUT', body: JSON.stringify({ title }) })
 }
+
+export async function updateTags(tags: string[]): Promise<ChannelResponse>
+export async function updateTags(): Promise<ChannelResponse> {
+  throw new Error('not implemented')
+}

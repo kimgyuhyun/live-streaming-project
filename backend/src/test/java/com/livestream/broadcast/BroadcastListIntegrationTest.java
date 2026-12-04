@@ -201,6 +201,49 @@ class BroadcastListIntegrationTest {
     @DisplayName("GET /api/broadcasts")
     class GetBroadcasts {
 
+        @Test
+        @DisplayName("should return each snapshot-ranked broadcast once with its ordered tags")
+        void ranksTaggedBroadcasts() throws Exception {
+            LiveBroadcast untagged = goLive(BASE);
+            LiveBroadcast tagged = goLive(BASE.plusMinutes(1));
+            long snapshot = writeSnapshot(List.of(untagged, tagged), 1, 2);
+            String query = "?snapshot=" + snapshot;
+            assertTags(list(query).path("items").path(1), "[]");
+            insertTags(tagged);
+
+            JsonNode body = list(query);
+            assertThat(body.path("snapshot").longValue()).isEqualTo(snapshot);
+            assertThat(idsOf(body)).containsExactly(tagged.id(), untagged.id());
+            assertTags(body.path("items").path(0), "[\"솔로\",\"롤\",\"랭크\"]");
+            assertTags(body.path("items").path(1), "[]");
+        }
+
+        @Test
+        @DisplayName("should return each start-ordered broadcast once with its ordered tags")
+        void startsTaggedBroadcasts() throws Exception {
+            LiveBroadcast untagged = goLive(BASE);
+            LiveBroadcast tagged = goLive(BASE.plusMinutes(1));
+            assertTags(list("").path("items").path(0), "[]");
+            insertTags(tagged);
+
+            JsonNode body = list("");
+            assertThat(body.path("snapshot").isNull()).isTrue();
+            assertThat(idsOf(body)).containsExactly(untagged.id(), tagged.id());
+            assertTags(body.path("items").path(0), "[]");
+            assertTags(body.path("items").path(1), "[\"솔로\",\"롤\",\"랭크\"]");
+        }
+
+        private void assertTags(JsonNode item, String expected) throws Exception {
+            assertThat(item.path("tags")).isEqualTo(objectMapper.readTree(expected));
+        }
+
+        private void insertTags(LiveBroadcast broadcast) {
+            String sql = "INSERT INTO channel_tag (channel_id, sort_order, name) VALUES (?, ?, ?)";
+            jdbcTemplate.update(sql, broadcast.channelId(), 2, "롤");
+            jdbcTemplate.update(sql, broadcast.channelId(), 3, "랭크");
+            jdbcTemplate.update(sql, broadcast.channelId(), 1, "솔로");
+        }
+
         private void assertCategory(JsonNode items, int index, LiveBroadcast broadcast, String expected)
                 throws Exception {
             JsonNode item = items.get(index);

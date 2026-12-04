@@ -145,3 +145,21 @@ function validateTag(tag: string, tags: string[]): string | null
 | null·숫자 요소가 문자열 목록으로 들어간다 | 시나리오 | [예외] `updateTags` — should reject a null tag, [예외] `updateTags` — should reject a JSON number as a tag |
 | 자모만 들어간 태그가 저장된다 | 시나리오 | [예외] `updateTags` — should reject a tag with only Hangul jamo |
 | 새 엔드포인트가 약관 동의 없이 열린다 | 기존 권한 경계 회귀 테스트 | [예외] `updateTags` — should reject a tag update from a streamer without studio terms acceptance |
+
+## Red 기록
+
+- 백엔드 대상 2개 파일에서 75개 실행, 22개 실패. 저장 경로 부재로 HTTP 상태 단언이 실패했고, 조회 응답에는 `tags` 필드가 없었다.
+- 프론트엔드 대상 파일에서 84개 실행, 11개 실패. 칩과 태그 목록, 입력 차단, 검증 및 저장 실패 메시지 단언이 실패했다.
+- 시나리오 대조: 시나리오 38개와 추가 테스트 38개 일치.
+
+### 기존 구현으로 통과
+
+익명·일반 회원·약관 미동의 저장 요청 거부, 잘못된 태그 입력 시 저장 요청 없음, 태그 없는 채널에서 태그 목록 없음.
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음.
+
+### Red에서 고친 테스트
+
+없음.
