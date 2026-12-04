@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory } from '../api/categories.ts'
 import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
-import { fetchMe } from '../api/members.ts'
+import { fetchMe, type MemberResponse } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
@@ -33,6 +33,10 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
 }
+
+const STREAMER: MemberResponse = { id: 12, email: 'studio@example.com', nickname: '하늘', role: 'STREAMER' }
+const OTHER_STREAMER: MemberResponse = { id: 13, email: 'other@example.com', nickname: '다른회원', role: 'STREAMER' }
+const OTHER_CHANNEL = { ...CHANNEL, id: 8, name: '다른회원', tags: ['다른태그'] }
 
 const CATEGORIES = [
   { id: 1, name: '리그 오브 레전드' },
@@ -73,12 +77,16 @@ class ChatSocket extends EventTarget {
   }
 }
 
-function renderPage(withChannelChat = false) {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+function renderPage(withChannelChat = false, client = new QueryClient(), member = STREAMER) {
+  return render(
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         {withChannelChat && <ChatPanel channelId={CHANNEL.id} live onClose={vi.fn()} />}
-        <StudioBroadcastPage />
+        <Routes>
+          <Route element={<Outlet context={member} />}>
+            <Route index element={<StudioBroadcastPage />} />
+          </Route>
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -100,6 +108,12 @@ function addTagButton() {
   return screen.getByRole('button', { name: '추가' })
 }
 
+function pendingChannel() {
+  let resolve!: (channel: ChannelResponse) => void
+  const promise = new Promise<ChannelResponse>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 beforeEach(() => {
   statsMock.mockReset().mockResolvedValue(null)
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
@@ -117,6 +131,47 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+describe('BroadcastTags', () => {
+  it("should wait for the current member channel when another member's channel is cached and the current query is deferred", async () => {
+    const client = new QueryClient()
+    fetchMyChannelMock.mockResolvedValueOnce({ ...CHANNEL, tags: ['이전태그'] })
+    const firstView = renderPage(false, client)
+    await screen.findByRole('button', { name: '이전태그 태그 삭제' })
+    firstView.unmount()
+
+    const load = pendingChannel()
+    fetchMyChannelMock.mockReturnValueOnce(load.promise)
+    renderPage(false, client, OTHER_STREAMER)
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+
+    expect(screen.queryByLabelText('태그 (최대 5개)')).toBeNull()
+    await act(async () => load.resolve(OTHER_CHANNEL))
+    expect(await screen.findByRole('button', { name: '다른태그 태그 삭제' })).not.toBeNull()
+  })
+
+  it("should keep the current member's tags when a previous member's save resolves after switching members", async () => {
+    const client = new QueryClient()
+    const save = pendingChannel()
+    const update = vi.mocked(updateTags).mockReturnValueOnce(save.promise)
+    fetchMyChannelMock.mockResolvedValueOnce({ ...CHANNEL, tags: ['이전태그'] })
+    const firstView = renderPage(false, client)
+    await enterTag('새태그')
+    fireEvent.click(addTagButton())
+    await waitFor(() => expect(update).toHaveBeenCalledExactlyOnceWith(['이전태그', '새태그']))
+    firstView.unmount()
+
+    fetchMyChannelMock.mockResolvedValueOnce(OTHER_CHANNEL)
+    renderPage(false, client, OTHER_STREAMER)
+    await screen.findByRole('button', { name: '다른태그 태그 삭제' })
+
+    await act(async () => save.resolve({ ...CHANNEL, tags: ['이전태그', '새태그'] }))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    const tags = within(screen.getByRole('list', { name: '방송 태그' }))
+    expect(tags.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['다른태그'])
+  })
 })
 
 describe('StudioBroadcastPage', () => {
