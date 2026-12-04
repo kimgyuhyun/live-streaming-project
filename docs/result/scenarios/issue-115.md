@@ -89,6 +89,11 @@ function validateTag(tag: string, tags: string[]): string | null
 - [x] [예외] `updateTags` — should reject a JSON number as a tag
 - [x] [예외] `updateTags` — should reject a tag update from a streamer without studio terms acceptance
 
+### 리뷰 후 추가
+
+- [ ] [예외] `BroadcastTags` — should wait for the current member channel when another member's channel is cached and the current query is deferred
+- [ ] [예외] `BroadcastTags` — should keep the current member's tags when a previous member's save resolves after switching members
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 근거 |
