@@ -40,7 +40,8 @@ import org.testcontainers.oracle.OracleContainer;
 class PointAccountSlotMigrationTest {
 
     private static final String V14 = "db/migration/V14__create_point_account_slot.sql";
-    private static final String SCHEMA = "V14_RACE";
+    // 테스트 Oracle 컨테이너는 Gradle 실행끼리 같이 쓴다(TestcontainersConfiguration). 동시에 도는 실행끼리 겹치지 않게 프로세스 번호를 붙인다
+    private static final String SCHEMA = "V14_RACE_" + ProcessHandle.current().pid();
     private static final String SCHEMA_PASSWORD = "v14race";
 
     @Autowired

@@ -88,6 +88,7 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
 
 - **k6는 `perf/`의 실행기로만 띄운다.** 손으로 `k6 run`(컨테이너 안 포함)을 치면 하네스 금지 명령 훅이 막는다 — 실행기가 하는 측정 전 점검과 준비 시간 검사를 건너뛰기 때문이다. 스택당 한 번 하는 준비 스크립트(`*prepare.js`)만 손으로 띄운다.
 - **새 PC·새 클론에서 커밋 훅을 켠다:** `git config core.hooksPath .githooks`. `perf/`가 바뀐 커밋이면 `.githooks/pre-commit`이 perf lint를 돌린다. 안 켜면 경고 없이 꺼져 있다(하네스 `verify`의 lint만 남는다).
+- **새 PC에서 테스트 Oracle 재사용을 켠다:** `~/.testcontainers.properties`에 `testcontainers.reuse.enable=true` 한 줄. 켜면 Gradle 실행이 끝나도 테스트용 Oracle 컨테이너(약 2.4GB 메모리)가 남아 다음 실행이 기동 60초 남짓을 건너뛴다. 실행마다 빈 사용자(`T_…`)를 새로 만들어 쓰므로 데이터·마이그레이션이 섞이지 않는다(`TestcontainersConfiguration`). 안 켜면 지금처럼 실행마다 새로 띄운다. 메모리가 필요하면 `docker stop`으로 내리고, 내린 컨테이너는 다시 쓰지 않으니 `docker rm`으로 지운다.
 
 - `./gradlew`는 **JDK 21**이 필요하다. 이 PC는 `JAVA_HOME`·PATH를 일부러 잡아 두지 않았고, JDK는 IntelliJ가 받아 둔 `~/.jdks/liberica-21.0.7`이다. 명령 앞에 `JAVA_HOME="$HOME/.jdks/liberica-21.0.7"`을 붙여 실행한다. `harness.json`의 Gradle 명령은 `JAVA_HOME`이 없으면 이 경로를 쓴다. "JDK가 없다"고 결론 내거나 환경변수를 설정하라고 하지 않는다.
 - `.claude/launch.json`(앱의 브라우저 미리보기로 `backend`·`frontend` 서버를 띄우는 설정)에는 **이 PC 전용 절대 경로가 두 개** 있다. `backend`의 `runtimeExecutable`(`C:/live-streaming-project/backend/gradlew.bat`)과 `env.JAVA_HOME`(`C:/Users/USER/.jdks/liberica-21.0.7`)이다. 다른 PC에서는 저장소 위치와 JDK 21 경로에 맞게 이 둘을 고친다. JSON이라 파일 안에 주석을 달 수 없어 여기 적는다.
@@ -145,7 +146,7 @@ class MemberServiceTest {
 
 - **예외 단언은 구체적인 타입으로 한다.** `assertThrows(Exception.class, …)`·`assertThrows(RuntimeException.class, …)`·`isInstanceOf(Exception.class)`는 어떤 에러든 통과한다. 이 프로젝트의 예외 클래스를 쓰고, 필요하면 메시지나 에러 코드까지 확인한다.
 - 한 테스트는 한 가지만 검사한다.
-- Oracle 컨테이너는 뜨는 데 오래 걸린다. 같은 설정의 `@SpringBootTest`끼리는 Spring 컨텍스트 캐시로 컨테이너를 같이 쓴다. 테스트마다 설정을 바꿔 컨텍스트를 새로 띄우지 않는다.
+- Oracle 컨테이너는 뜨는 데 오래 걸린다. 같은 설정의 `@SpringBootTest`끼리는 Spring 컨텍스트 캐시로 컨테이너를 같이 쓴다. 테스트에서 Oracle 사용자를 따로 만들 때는 이름에 실행마다 다른 값을 붙인다 — 컨테이너를 Gradle 실행끼리 같이 쓴다(`PointAccountSlotMigrationTest`). 테스트마다 설정을 바꿔 컨텍스트를 새로 띄우지 않는다.
 
 ## 프론트 컨벤션
 
