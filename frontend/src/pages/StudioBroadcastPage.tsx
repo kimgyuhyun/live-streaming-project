@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useOutletContext } from 'react-router'
 import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory, type Category } from '../api/categories.ts'
 import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
+import type { MemberResponse } from '../api/members.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import chatStyles from '../components/ChatPanel.module.css'
 import ChatDonation from '../components/ChatDonation.tsx'
@@ -33,12 +34,16 @@ import parts from './StudioSettingsPage.module.css'
 
 const OBS_GUIDE_PATH = '/studio/guide/obs'
 const BROADCAST_REFETCH_INTERVAL = 5000
+type MyChannelKey = readonly ['myChannel', number]
 
 // 스튜디오 > 방송 관리 > 방송하기. 왼쪽: 미리보기·스트림 상태·방송 정보 / 가운데: 채팅 / 오른쪽: 빠른 설정.
 // 미리보기, 송출 상태·통계, 방송 제목·카테고리·태그, 채팅을 제공한다.
 function StudioBroadcastPage() {
+  const { id: memberId } = useOutletContext<MemberResponse>()
+  // 태그 목록 전체를 저장하므로 이전 회원의 채널을 새 회원의 입력에 쓰지 않는다.
+  const channelKey: MyChannelKey = ['myChannel', memberId]
   // 송출을 켜고 끈 뒤 몇 초 안에 미리보기·상태가 바뀌도록 5초마다 다시 읽는다
-  const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
+  const channel = useQuery({ queryKey: channelKey, queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
   const { data: broadcastStats } = useQuery({
     queryKey: ['studioBroadcastStats', channel.data?.id],
     queryFn: ({ signal }) => fetchBroadcastStats(signal),
@@ -85,7 +90,7 @@ function StudioBroadcastPage() {
               <StreamStatus channelId={id} live={live} stats={stats} />
               <LiveStats channelId={id} followerCount={followerCount} stats={stats} />
             </div>
-            <BroadcastInfo title={title} category={category} tags={tags} />
+            <BroadcastInfo key={memberId} title={title} category={category} tags={tags} channelKey={channelKey} />
           </div>
         </div>
 
@@ -249,7 +254,12 @@ function Radios<T extends string>({ name, options, value, onChange }: {
   )
 }
 
-function BroadcastInfo({ title: savedTitle, category, tags }: { title: string; category: Category | null; tags: string[] }) {
+function BroadcastInfo({ title: savedTitle, category, tags, channelKey }: {
+  title: string
+  category: Category | null
+  tags: string[]
+  channelKey: MyChannelKey
+}) {
   const queryClient = useQueryClient()
   // 입력란은 처음 읽은 값으로 채운다. 저장하면 입력한 값이 곧 저장된 값이다
   const [title, setTitle] = useState(savedTitle)
@@ -257,7 +267,7 @@ function BroadcastInfo({ title: savedTitle, category, tags }: { title: string; c
     mutationFn: () => updateTitle(title),
     onSuccess: (channel) =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['myChannel'] }),
+        queryClient.invalidateQueries({ queryKey: channelKey }),
         queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
       ]),
   })
@@ -301,9 +311,9 @@ function BroadcastInfo({ title: savedTitle, category, tags }: { title: string; c
         </div>
       </form>
 
-      <BroadcastCategory category={category} />
+      <BroadcastCategory category={category} channelKey={channelKey} />
 
-      <BroadcastTags tags={tags} />
+      <BroadcastTags tags={tags} channelKey={channelKey} />
 
       <Row label="미리보기 이미지" help="방송 목록에 보이는 대표 이미지입니다">
         {/* 모양만 있다: 이미지 업로드 API가 아직 없다 */}
@@ -338,16 +348,16 @@ function validateTag(tag: string, tags: string[]): string | null {
   return null
 }
 
-function BroadcastTags({ tags = [] }: { tags: string[] }) {
+function BroadcastTags({ tags = [], channelKey }: { tags: string[]; channelKey: MyChannelKey }) {
   const queryClient = useQueryClient()
   const [tag, setTag] = useState('')
   const [validationError, setValidationError] = useState<string | null>(null)
   const mutation = useMutation({
     mutationFn: (nextTags: string[]) => updateTags(nextTags),
     onSuccess: async (channel) => {
-      await queryClient.cancelQueries({ queryKey: ['myChannel'] })
-      queryClient.setQueryData<ChannelResponse>(['myChannel'], (current) =>
-        current && { ...current, tags: channel.tags },
+      await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
+      queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
+        current?.id === channel.id ? { ...current, tags: channel.tags } : current,
       )
       void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })
     },
@@ -423,7 +433,7 @@ function BroadcastTags({ tags = [] }: { tags: string[] }) {
   )
 }
 
-function BroadcastCategory({ category }: { category: Category | null }) {
+function BroadcastCategory({ category, channelKey }: { category: Category | null; channelKey: MyChannelKey }) {
   const queryClient = useQueryClient()
   const categories = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: Infinity })
   const [search, setSearch] = useState('')
@@ -431,9 +441,9 @@ function BroadcastCategory({ category }: { category: Category | null }) {
   const mutation = useMutation({
     mutationFn: (categoryId: number | null) => updateCategory(categoryId),
     onSuccess: async (channel) => {
-      await queryClient.cancelQueries({ queryKey: ['myChannel'] })
-      queryClient.setQueryData<ChannelResponse>(['myChannel'], (current) =>
-        current && { ...current, category: channel.category },
+      await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
+      queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
+        current?.id === channel.id ? { ...current, category: channel.category } : current,
       )
       setSearch('')
       setOpen(false)
