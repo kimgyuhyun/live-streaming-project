@@ -3,6 +3,7 @@ package com.livestream.broadcast;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -14,6 +15,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -65,6 +71,41 @@ class ThumbnailLifecycleTest {
     @Nested
     @DisplayName("reconcile")
     class Reconcile {
+
+        @Test
+        @DisplayName("should preserve a live thumbnail when reconciliation pauses after reading live channel ids and a new broadcast publishes its thumbnail before the scan resumes")
+        void preservesThumbnailPublishedAfterSnapshot() throws Exception {
+            AtomicBoolean live = new AtomicBoolean();
+            CountDownLatch tookSnapshot = new CountDownLatch(1);
+            CountDownLatch resumeReconcile = new CountDownLatch(1);
+            when(mediaMtxClient.findAvailablePaths()).thenReturn(List.of());
+            when(mapper.findLiveChannelIds()).thenReturn(List.of()).thenAnswer(invocation -> {
+                List<Long> snapshot = live.get() ? List.of(25L) : List.of();
+                assertThat(snapshot).isEmpty();
+                tookSnapshot.countDown();
+                assertThat(resumeReconcile.await(5, TimeUnit.SECONDS)).isTrue();
+                return snapshot;
+            });
+            doAnswer(invocation -> { live.set(true); return null; }).when(mapper).insertLive(25L);
+            when(mapper.findLiveIdByChannelId(25L)).thenAnswer(invocation -> live.get() ? Optional.of(1025L) : Optional.empty());
+            Path published = directory.resolve("25.jpg");
+
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var finished = executor.submit(service::reconcile);
+                try {
+                    assertThat(tookSnapshot.await(5, TimeUnit.SECONDS)).isTrue();
+                    assertThat(published).doesNotExist();
+                    service.onAvailable("live/25");
+                    assertThat(live).isTrue();
+                    Files.writeString(published, "new broadcast JPEG");
+                    assertThat(published).hasContent("new broadcast JPEG");
+                } finally {
+                    resumeReconcile.countDown();
+                }
+                finished.get(5, TimeUnit.SECONDS);
+            }
+            assertThat(published).hasContent("new broadcast JPEG");
+        }
 
         @Test
         @DisplayName("should delete only the offline channel thumbnail after reconciling live channels")

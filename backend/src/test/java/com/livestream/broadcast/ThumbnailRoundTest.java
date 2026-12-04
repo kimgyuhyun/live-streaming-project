@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -32,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -127,6 +129,46 @@ class ThumbnailRoundTest {
     @Nested
     @DisplayName("run")
     class Run {
+
+        @Test
+        @DisplayName("should reject a previous broadcast frame when its capture pauses before writing and the same channel ends and starts a new broadcast")
+        void rejectsPreviousBroadcastFrame() throws Exception {
+            long channelId = 21L;
+            LiveBroadcast first = live(channelId, Instant.now().minusSeconds(900));
+            AtomicLong liveId = new AtomicLong(first.id());
+            when(mapper.findLiveBroadcasts()).thenReturn(List.of(first));
+            when(mapper.findLiveIdByChannelId(channelId)).thenAnswer(invocation -> Optional.of(liveId.get()));
+            doAnswer(invocation -> { liveId.set(0); return null; }).when(mapper).endLive(channelId);
+            doAnswer(invocation -> { liveId.set(1022L); return null; }).when(mapper).insertLive(channelId);
+            BroadcastService hook = new BroadcastService(mapper, mock(MediaMtxClient.class), null, new ThumbnailFiles(directory));
+            CompletableFuture<Void> frameRead = new CompletableFuture<>();
+            CountDownLatch finishCapture = new CountDownLatch(1);
+            Path published = directory.resolve("21.jpg");
+            existingThumbnail(channelId, Instant.now().minusSeconds(400));
+            doAnswer(invocation -> {
+                assertThat(liveId.get()).isEqualTo(first.id());
+                frameRead.complete(null);
+                assertThat(finishCapture.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(liveId.get()).isEqualTo(1022L);
+                return writeFrame(invocation.getArgument(1), "previous broadcast frame");
+            }).when(round).captureFrame(eq(channelId), org.mockito.ArgumentMatchers.any(Path.class));
+
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var finished = CompletableFuture.supplyAsync(round::run, executor);
+                try {
+                    awaitStart(frameRead, finished);
+                    hook.onUnavailable("live/21");
+                    assertThat(published).doesNotExist();
+                    hook.onAvailable("live/21");
+                    assertThat(liveId.get()).isEqualTo(1022L);
+                } finally {
+                    finishCapture.countDown();
+                }
+                var result = finished.get(5, TimeUnit.SECONDS).orElseThrow();
+                assertThat(published).doesNotExist();
+                assertThat(result.failures()).isEqualTo(1);
+            }
+        }
 
         @Test
         @DisplayName("should capture all 19 eligible broadcasts when the round is below its limit")

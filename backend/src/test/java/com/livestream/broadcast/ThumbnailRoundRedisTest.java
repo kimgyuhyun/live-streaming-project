@@ -3,18 +3,28 @@ package com.livestream.broadcast;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -132,6 +142,84 @@ class ThumbnailRoundRedisTest {
                 }
             }
         }
+
+        @Test
+        @DisplayName("should skip captures when the first owner is released from a blocked live query after its lease expires and the replacement owner has entered four captures")
+        void expiredOwnerSkipsCapturesWhileReplacementIsWorking() throws Exception {
+            BroadcastMapper firstMapper = mock(BroadcastMapper.class);
+            BroadcastMapper replacementMapper = mock(BroadcastMapper.class);
+            List<LiveBroadcast> firstLive = broadcasts(21, 24);
+            List<LiveBroadcast> replacementLive = broadcasts(31, 34);
+            CompletableFuture<String> firstOwner = new CompletableFuture<>();
+            CountDownLatch releaseFirstQuery = new CountDownLatch(1);
+            CountDownLatch replacementCaptures = new CountDownLatch(4);
+            CountDownLatch releaseReplacement = new CountDownLatch(1);
+            AtomicInteger expiredOwnerStarts = new AtomicInteger();
+            AtomicInteger active = new AtomicInteger();
+            AtomicInteger peak = new AtomicInteger();
+            when(firstMapper.findLiveBroadcasts()).thenAnswer(invocation -> {
+                firstOwner.complete(redis.opsForValue().get(LOCK_KEY));
+                assertThat(releaseFirstQuery.await(10, TimeUnit.SECONDS)).isTrue();
+                return firstLive;
+            });
+            when(replacementMapper.findLiveBroadcasts()).thenReturn(replacementLive);
+            when(replacementMapper.findLiveIdByChannelId(anyLong())).thenAnswer(invocation ->
+                    Optional.of(1000L + invocation.<Long>getArgument(0)));
+            var first = spy(new ThumbnailRound(firstMapper, redis, new ThumbnailFiles(directory)));
+            var replacement = spy(new ThumbnailRound(replacementMapper, redis, new ThumbnailFiles(directory)));
+            doAnswer(invocation -> {
+                expiredOwnerStarts.incrementAndGet();
+                peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                try {
+                    Files.writeString(invocation.getArgument(1), "expired owner's frame");
+                    return true;
+                } finally {
+                    active.decrementAndGet();
+                }
+            }).when(first).captureFrame(anyLong(), any(Path.class));
+            doAnswer(invocation -> {
+                peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+                replacementCaptures.countDown();
+                try {
+                    assertThat(releaseReplacement.await(10, TimeUnit.SECONDS)).isTrue();
+                    Files.writeString(invocation.getArgument(1), "replacement owner's frame");
+                    return true;
+                } finally {
+                    active.decrementAndGet();
+                }
+            }).when(replacement).captureFrame(anyLong(), any(Path.class));
+
+            try (var executor = Executors.newFixedThreadPool(2)) {
+                try {
+                    var firstDone = CompletableFuture.supplyAsync(first::run, executor);
+                    String firstToken = awaitOwner(firstOwner, firstDone);
+                    assertThat(redis.expire(LOCK_KEY, Duration.ofMillis(50))).isTrue();
+                    await().atMost(Duration.ofSeconds(2)).until(() -> Boolean.FALSE.equals(redis.hasKey(LOCK_KEY)));
+                    var replacementDone = CompletableFuture.supplyAsync(replacement::run, executor);
+                    assertThat(replacementCaptures.await(5, TimeUnit.SECONDS)).isTrue();
+                    String replacementToken = redis.opsForValue().get(LOCK_KEY);
+                    assertThat(replacementToken).isNotBlank().isNotEqualTo(firstToken);
+                    assertThat(active).hasValue(4);
+
+                    releaseFirstQuery.countDown();
+                    firstDone.get(5, TimeUnit.SECONDS);
+
+                    assertThat(expiredOwnerStarts.get()).as("expired owner starts (peak concurrent captures: %s)", peak.get())
+                            .isZero();
+                    assertThat(peak).hasValue(4);
+                    releaseReplacement.countDown();
+                    assertThat(replacementDone.get(5, TimeUnit.SECONDS).orElseThrow().successes()).isEqualTo(4);
+                } finally {
+                    releaseFirstQuery.countDown();
+                    releaseReplacement.countDown();
+                }
+            }
+        }
+    }
+
+    private static List<LiveBroadcast> broadcasts(long first, long last) {
+        var started = LocalDateTime.now(ZoneOffset.UTC).minusMinutes(1);
+        return LongStream.rangeClosed(first, last).mapToObj(channel -> new LiveBroadcast(channel + 1000, channel, started)).toList();
     }
 
     private ThumbnailRound blockedRound(CompletableFuture<String> owner, CountDownLatch finish) {
