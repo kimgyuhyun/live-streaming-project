@@ -1,0 +1,6 @@
+utc	event	detail
+2026-12-04T02:23:20.605Z	process_samples	489/600; delayed sample terminated process collector
+2026-12-04T02:23:20.629Z	nominal_load_end	2026-12-04T02:22:33.996Z
+2026-12-04T02:23:22.723Z	channels_after	23
+2026-12-04T02:23:22.765Z	frame_cpu_start	outside 600-second target
+2026-12-04T02:23:52.1237412Z	frame_cpu_exit	0

@@ -1,3 +1,4 @@
+import { useState, type ReactElement } from 'react'
 import { Link } from 'react-router'
 import type { Category } from '../api/categories.ts'
 import { formatViewers } from '../pages/sampleHome.ts'
@@ -16,14 +17,29 @@ export interface LiveCardData {
 
 // 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
 // to가 있으면 카드 전체가 그 주소로 가는 링크다
-function LiveCard({ live, to }: { live: LiveCardData; to?: string }) {
+function LiveCard({ live, to, channelId }: { live: LiveCardData; to?: string; channelId?: number }): ReactElement {
+  const thumbnailUrl = channelId === undefined ? undefined : `/thumbnails/live/${channelId}.jpg`
+  const [image, setImage] = useState<{ url: string; status: 'loaded' | 'failed' }>()
+  const status = image?.url === thumbnailUrl ? image?.status : undefined
+
   const card = (
     <article className={styles.card}>
-      {/* 썸네일은 방송 화면에서 자동으로 만든다(확정 사양 5절). 아직 없어 기본 그림을 둔다 */}
       <div className={styles.thumbnail}>
-        <span className={styles.thumbnailImage} role="img" aria-label="기본 썸네일">
-          <BroadcastIcon className={styles.thumbnailIcon} />
-        </span>
+        {status !== 'loaded' && (
+          <span className={styles.thumbnailImage} role="img" aria-label="기본 썸네일">
+            <BroadcastIcon className={styles.thumbnailIcon} />
+          </span>
+        )}
+        {thumbnailUrl && status !== 'failed' && (
+          <img
+            className={styles.thumbnailPhoto}
+            src={thumbnailUrl}
+            alt=""
+            hidden={status !== 'loaded'}
+            onLoad={() => setImage({ url: thumbnailUrl, status: 'loaded' })}
+            onError={() => setImage({ url: thumbnailUrl, status: 'failed' })}
+          />
+        )}
         <span className={styles.badges}>
           <span className={styles.liveBadge}>LIVE</span>
           {live.viewers !== undefined && <span className={styles.viewerBadge}>{formatViewers(live.viewers)}</span>}

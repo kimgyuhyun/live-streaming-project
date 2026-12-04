@@ -68,6 +68,7 @@ function HomePage() {
                       tags: live.tags,
                     }}
                     to={`/channels/${live.channelId}`}
+                    channelId={live.channelId}
                   />
                 </li>
               ))}

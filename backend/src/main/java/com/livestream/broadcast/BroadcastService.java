@@ -42,12 +42,19 @@ public class BroadcastService {
     private final BroadcastMapper broadcastMapper;
     private final MediaMtxClient mediaMtxClient;
     private final StringRedisTemplate redis;
+    private final ThumbnailFiles thumbnailFiles;
 
     @Autowired
-    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis) {
+    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis,
+                     ThumbnailFiles thumbnailFiles) {
         this.broadcastMapper = broadcastMapper;
         this.mediaMtxClient = mediaMtxClient;
         this.redis = redis;
+        this.thumbnailFiles = thumbnailFiles;
+    }
+
+    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis) {
+        this(broadcastMapper, mediaMtxClient, redis, null);
     }
 
     BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient) {
@@ -82,6 +89,10 @@ public class BroadcastService {
                 end(channelId);
             }
         }
+        if (thumbnailFiles != null) {
+            thumbnailFiles.deleteOffline(new HashSet<>(broadcastMapper.findLiveChannelIds()),
+                    channelId -> broadcastMapper.findLiveIdByChannelId(channelId).isPresent());
+        }
         reconcileChatLiveKeys();
     }
 
@@ -104,7 +115,11 @@ public class BroadcastService {
 
     private void end(long channelId) {
         String generation = redis == null ? null : redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId);
-        broadcastMapper.endLive(channelId);
+        if (thumbnailFiles == null) {
+            broadcastMapper.endLive(channelId);
+        } else {
+            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(channelId));
+        }
         if (generation != null) {
             closeChat(channelId, generation);
         }
