@@ -892,6 +892,7 @@ PRD: docs/result/prd/channel.md
 | 107 | 시청자 수는 영상을 받아 가는 세션만 센다 | viewer | #40, #41 | 1일 |
 | 111 | 스튜디오 방송하기에서 송출 상태와 동시·최고·평균 시청자·채팅 참여자를 본다 | viewer | #107, #67 | 1일 |
 | 121 | 스튜디오에서 팔로워 목록을 최근 팔로우 순으로 보고 닉네임으로 찾는다 | viewer | #37, #38 | 1일 |
+| 123 | 방송이 끝날 때 최고·평균 동시 시청자와 채팅 참여자를 남겨 라이브 분석에 보인다 | viewer | #111, #120 | 1일 |
 
 ---
 
@@ -1237,6 +1238,100 @@ ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한
 - [ ] Given 팔로워가 0명, Then "아직은 고요합니다.."가 보인다
 
 PRD: docs/result/prd/viewer.md (작은 결정 "팔로우 저장", 하지 않을 것 "내 채널의 팔로워 목록")
+
+---
+
+## #123 방송이 끝날 때 최고·평균 동시 시청자와 채팅 참여자를 남겨 라이브 분석에 보인다
+
+> 2026-12-05 사용자 요청으로 추가했다(가벼운 이슈, CLAUDE.md "새 기능" 기준). 본문·AC는 GitHub 이슈와 같다.
+
+경로: 가벼운 이슈 (기획 조건 1~5 해당 없음)
+
+방송하기 화면(#111)이 방송 중에 보이는 최고·평균 동시 시청자와 채팅 참여자 수는 Redis에만 있고, 방송이 끝나면 남지 않는다. 방송이 끝날 때 이 세 값을 그 방송의 `broadcast` 행에 한 번 저장하고, 라이브 분석(#120)의 최대·평균 동시 시청자, 시청 시간, 채팅 참여자 칸을 채운다. 1일. **승인 루프.**
+
+**선행**: #111(방송 지표, 머지됨), #120(라이브 분석 조회·화면, 아직 머지 전). #120이 머지되기 전이면 `feat/channel/issue-120`에서 브랜치를 딴다
+
+## 분류 근거
+
+- 돈·포인트, 한 번만 처리돼야 하는 요청이 없다
+- 동시에 바꾸거나 세는 규칙을 새로 만들지 않는다. 값은 #111이 이미 쌓는 것(`broadcast:stats:{방송ID}`의 `peak`·`sum`·`samples`, `chat:participants:{채널ID}`)을 읽기만 한다. 서버 2대가 같은 방송을 동시에 끝내도 기존 조건부 UPDATE(`ended_at IS NULL`) 한 문장에 같이 써서 한 번만 들어간다
+- 시청자 수에 비례해 불리는 경로(채널 조회, 방송 목록, 채팅 전달, 3초 집계 회차)는 그대로다. 바뀌는 곳은 방송 종료 처리(방송 하나에 한 번)와 스튜디오 라이브 분석(스트리머 한 명)이다. 집계 회차의 Redis 키·왕복·만료는 바꾸지 않는다
+- PRD viewer "하지 않을 것"의 "시청자 수 기록·그래프, 끝난 방송의 지표" 줄을 이 범위에 맞게 고친다(2026-12-05 사용자 결정). 기술 결정 V1·V2는 그대로다
+- **루프가 `승인`인 이유**: 방송 종료 처리(`BroadcastService.end`)는 MediaMTX 훅과 1분 대조가 같이 쓰는 함수(PRD channel C2)이고, PRD viewer V1이 정한 Redis 지표 키를 새 자리에서 읽는다. PRD가 정한 장치에 덧붙이는 일이라 사람이 게이트를 본다
+
+## 건드리는 것
+
+- 마이그레이션 V21(#120 V18, #121 V19, #122 V20 다음): `broadcast`에 `peak_viewers`, `average_viewers`, `chat_participants`(모두 `NUMBER`, NULL 허용) 추가. 기존 행은 NULL로 남는다(기본값 없음, 값을 채우지 않는다)
+- 엔드포인트: 새 것 없음. `GET /api/studio/analytics/live`(#120) 응답에 필드 추가
+- Redis 키: 새 것 없음. 기존 `broadcast:stats:{방송ID}`, `chat:live:{채널ID}`, `chat:participants:{채널ID}`를 종료 처리에서 읽는다(쓰기·만료는 바꾸지 않는다)
+- 백엔드: `BroadcastService`(`end`), `BroadcastMapper.java`·`BroadcastMapper.xml`(`endLive`가 지표를 같이 쓰게, #120의 분석 SELECT에 세 열 추가), `ViewerSnapshot`(방송 ID로 `peak`·`sum`·`samples`를 읽는 메서드 — 기존 `readStats`와 같은 계산), #120의 `StudioLiveAnalyticsService`·응답 record
+- 프론트: `StudioLiveAnalyticsPage.tsx`(숫자 칸·표 칸), #120의 CSV 함수, `api/liveAnalytics.ts`(타입)
+- 고치지 않는 것: `ViewerCounter`, `ViewerSnapshot`의 `PUBLISH`·`READ_STATS` 스크립트, `ChatService`의 보내기 스크립트, `StudioBroadcastPage`, nginx 설정
+
+## 이 이슈에서 정한 것
+
+- **종료할 때 한 번 저장한다**: `end(channelId)`가 진행 중 방송 ID를 찾고, 그 방송의 지표와 채팅 참여자 수를 Redis에서 읽은 뒤, `UPDATE broadcast SET ended_at = SYSTIMESTAMP, peak_viewers = …, average_viewers = …, chat_participants = … WHERE id = #{broadcastId} AND ended_at IS NULL`로 끝낸다. 버린 대안: 3초 회차마다 DB에 쓰기 — 집계 회차에 진행 중 방송 수만큼 DB 쓰기가 생겨 기획 조건 3이다
+- **`broadcast` 열로 둔다**: 방송 한 번에 값 한 벌이다. 버린 대안: 별도 테이블 `broadcast_stats` — 1:1이라 조인만 늘고, 분석 SELECT가 `broadcast`를 이미 읽는다
+- **채팅 참여자는 채팅을 닫기 전에 읽는다**: `chat:participants:{채널ID}`는 종료 처리의 `END_CHAT`이 지운다. 그래서 `endLive` 전에 `SCARD`로 읽는다. `chat:live:{채널ID}` 값이 이 방송 ID일 때만 읽고, 다르면(Redis를 비운 뒤 등) NULL로 둔다. 버린 대안: 참여자 키를 방송 ID로 바꾸기 — 채팅 보내기 스크립트(채팅 전달 경로)를 고쳐야 한다
+- **평균은 #111과 같은 계산**: `round(sum / samples)`(`ViewerSnapshot.readStats`와 같다). 최고는 `peak`. 지표 해시가 없으면(이 기능 전에 시작한 방송, Redis를 비운 뒤) 세 값 중 그 값만 NULL이다
+- **시청 시간은 저장하지 않고 계산한다**: 방송 하나의 시청 시간 = 평균 동시 시청자 × 방송 길이(초). 근삿값이다. 버린 대안: `sum × 3초` — 회차 간격이 실행 시간·건너뛴 회차로 3초가 아니다
+- **서버 2대·중복 종료**: 훅과 1분 대조가 같은 방송을 같이 끝내면 둘 다 값을 읽지만 `ended_at IS NULL` 조건으로 한쪽 UPDATE만 반영된다. 종료와 마지막 회차가 겹쳐 마지막 몇 초가 빠질 수 있다(무시한다)
+- **분석 응답(#120에 더함)**
+  - 방송 행: `peakViewers`, `averageViewers`, `watchSeconds`, `chatParticipants`. 값이 없거나 진행 중인 방송이면 `null`
+  - 합계: `peakViewers`(값 있는 방송 중 최고), `averageViewers`(값 있는 방송의 시청 시간 합 ÷ 그 방송들의 길이 합, 반올림), `watchSeconds`(합), `chatParticipants`(방송별 참여자 수의 합 — 두 방송에 참여한 회원은 두 번 센다). 값 있는 방송이 없으면 `null`
+- **화면(#120 화면에 더함)**
+  - 숫자 칸: "시청 시간"(`HH:MM:SS`), "최대 동시 시청자", "평균 동시 시청자", "채팅 참여자"를 채운다. 합계가 `null`이면 "-". "채팅 참여자"의 괄호 비율은 총 시청자를 셀 수 없어 "-"로 둔다
+  - 표: "최대 동시 시청자", "평균 동시 시청자", "총 시청 시간", "채팅 참여" 칸을 채운다. `null`이면 "-"
+  - CSV에 최대 동시 시청자, 평균 동시 시청자, 시청 시간, 채팅 참여자 열을 더한다(`null`은 빈 칸)
+  - 재생수·시청자수·평균 시청 지속률·평균 시청 지속 시간 칸은 #120대로 둔다
+
+## 하지 않는 것
+
+- 재생수, 시청자수(고유 인원), 평균 시청 지속률·지속 시간, 채팅 참여 비율 — 사람을 구분할 값이 없어(PRD viewer V1, IP 저장 안 함) 집계 회차에 새 세는 규칙이 필요하다. 기획 대상
+- 진행 중인 방송의 지표를 분석 화면에 보이기(방송하기 화면 #111에서 본다)
+- 이 기능 전에 끝난 방송의 값 채우기
+- 회차별 시청자 수 기록·그래프
+- 배포 후 측정
+
+## 자율 루프를 멈추는 조건
+
+(승인 루프지만 같은 기준으로 멈춘다)
+
+- 위 "건드리는 것"에 없는 테이블·Redis 키·엔드포인트가 필요해진다
+- `ViewerCounter`, 집계 회차의 Redis 스크립트·만료, 채팅 보내기 스크립트, 채널 조회·방송 목록 쿼리, nginx 설정을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다(분석 응답에 필드가 더해지는 것은 제외)
+
+ac-verifier·code-reviewer는 이 "건드리는 것"과 실제 diff를 대조한다.
+
+## Acceptance Criteria
+
+종료 처리
+- [ ] Given 진행 중 방송의 지표 해시 `peak=12, sum=30, samples=4`와 참여자 3명, When 종료 훅이 오면, Then 그 방송 행에 `peak_viewers` 12, `average_viewers` 8, `chat_participants` 3이 저장된다
+- [ ] Given 같은 상태, When 훅 없이 1분 대조가 방송을 끝내면, Then 같은 값이 저장된다
+- [ ] Given 지표 해시가 없는 진행 중 방송, When 끝나면, Then 방송은 끝나고 `peak_viewers`·`average_viewers`가 NULL이다
+- [ ] Given `chat:live:{채널ID}` 값이 다른 방송 ID, When 끝나면, Then `chat_participants`가 NULL이고 방송은 끝난다
+- [ ] Given 종료 처리 뒤, Then `chat:participants:{채널ID}`는 지금처럼 지워져 있다
+- [ ] Given 같은 방송에 종료 훅이 두 번 옴, When 두 번째 처리가 끝나면, Then 첫 번째에 저장한 값이 그대로다
+- [ ] Given 서버 2대가 같은 방송을 동시에 끝냄, Then `ended_at`과 지표가 한 번만 쓰이고 예외가 나지 않는다
+- [ ] Given 같은 채널이 끝난 뒤 다시 방송함, When 두 번째 방송이 끝나면, Then 첫 방송의 저장값은 그대로다
+- [ ] Given 데이터가 있는 docker compose DB, When V21이 적용되면, Then 실패하지 않고 기존 방송 행의 세 열은 NULL이다(수동 확인)
+
+분석 API
+- [ ] Given 기간 안에 끝난 방송 2개(1시간·평균 10명·최고 15명·참여자 4명, 30분·평균 4명·최고 6명·참여자 2명), When 조회하면, Then 합계 `peakViewers` 15, `watchSeconds` 43200, `averageViewers` 8, `chatParticipants` 6이다
+- [ ] Given 같은 데이터, Then 각 방송 행에 그 방송의 `peakViewers`·`averageViewers`·`watchSeconds`·`chatParticipants`가 있다
+- [ ] Given 지표가 NULL인 방송과 값 있는 방송, When 조회하면, Then NULL인 방송 행의 지표는 `null`이고 합계는 값 있는 방송만으로 낸다
+- [ ] Given 기간 안의 방송이 모두 지표 NULL이거나 진행 중, When 조회하면, Then 합계 지표 네 개가 `null`이다
+- [ ] Given 스트리머 A·B, When A가 조회하면, Then B 방송의 지표가 합계에 섞이지 않는다
+- [ ] Given 로그인하지 않음 / 일반 회원, When 조회하면, Then 401 / 403이다(#120과 같다)
+
+화면
+- [ ] Given 지표 합계가 있는 응답, Then "시청 시간"·"최대 동시 시청자"·"평균 동시 시청자"·"채팅 참여자" 칸에 값이 보이고, 채팅 참여자의 비율 자리는 "-"다
+- [ ] Given 합계 지표가 `null`, Then 그 네 칸이 "-"다
+- [ ] Given 지표가 있는 방송 행과 `null`인 행, Then 앞 행의 최대·평균 동시 시청자·총 시청 시간·채팅 참여 칸에 값이, 뒤 행에는 "-"가 보인다
+- [ ] Given 다운로드를 누름, Then CSV에 최대 동시 시청자·평균 동시 시청자·시청 시간·채팅 참여자 열이 있고 `null`은 빈 칸이다
+- [ ] Given 라이브 분석 화면, Then 재생수·시청자수·평균 시청 지속률 칸과 표의 재생수·총 시청자·평균 시청 지속 시간 칸은 #120과 같다
+
+PRD: docs/result/prd/viewer.md (하지 않을 것 "시청자 수 기록·그래프, 끝난 방송의 지표", V1 지표 키), docs/result/prd/channel.md (C2 방송 종료)
 
 ---
 
