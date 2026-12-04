@@ -23,6 +23,9 @@ public interface ChannelMapper {
     void updateTitle(@Param("id") long id, @Param("title") String title);
 
     void updateCategory(@Param("id") long id, @Param("categoryId") Long categoryId);
+    long lockForTagUpdate(long id);
+    void deleteTags(long channelId);
+    void insertTag(@Param("channelId") long channelId, @Param("sortOrder") int sortOrder, @Param("name") String name);
 
     // channel.demo = 1. 이미 1이어도 그대로(#14)
     void markDemo(long id);

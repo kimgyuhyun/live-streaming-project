@@ -14,6 +14,7 @@ export interface ChannelResponse {
   followerCount: number
   viewerCount: number
   category: Category | null
+  tags: string[]
 }
 
 export interface UpdateChannelRequest {
@@ -41,7 +42,6 @@ export function updateTitle(title: string): Promise<ChannelResponse> {
   return api<ChannelResponse>('/studio/title', { method: 'PUT', body: JSON.stringify({ title }) })
 }
 
-export async function updateTags(tags: string[]): Promise<ChannelResponse>
-export async function updateTags(): Promise<ChannelResponse> {
-  throw new Error('not implemented')
+export function updateTags(tags: string[]): Promise<ChannelResponse> {
+  return api<ChannelResponse>('/studio/tags', { method: 'PUT', body: JSON.stringify({ tags }) })
 }

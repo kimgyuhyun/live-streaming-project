@@ -2,6 +2,7 @@ package com.livestream.channel;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -369,8 +370,8 @@ class ChannelIntegrationTest {
             setTags(session, """
                     {"tags":["솔로","롤","랭크"]}""")
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.tags").value(List.of("솔로", "롤", "랭크")));
-            myChannel(session).andExpect(jsonPath("$.tags").value(List.of("솔로", "롤", "랭크")));
+                    .andExpect(jsonPath("$.tags").value(is(List.of("솔로", "롤", "랭크"))));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("솔로", "롤", "랭크"))));
         }
 
         @Test
@@ -382,7 +383,7 @@ class ChannelIntegrationTest {
 
             setTags(session, """
                     {"tags":["랭크"]}""").andExpect(status().isOk());
-            myChannel(session).andExpect(jsonPath("$.tags").value(List.of("랭크")));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("랭크"))));
         }
 
         @Test
@@ -394,7 +395,7 @@ class ChannelIntegrationTest {
 
             setTags(session, """
                     {"tags":[]}""").andExpect(status().isOk());
-            myChannel(session).andExpect(jsonPath("$.tags").value(List.of()));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of())));
         }
 
         @Test
@@ -404,7 +405,7 @@ class ChannelIntegrationTest {
             List<String> tags = List.of("가".repeat(15), "나".repeat(15), "A".repeat(15), "B".repeat(15), "0".repeat(15));
 
             setTags(session, objectMapper.writeValueAsString(Map.of("tags", tags))).andExpect(status().isOk());
-            myChannel(session).andExpect(jsonPath("$.tags").value(tags));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(tags)));
         }
 
         @Test
@@ -414,7 +415,7 @@ class ChannelIntegrationTest {
             List<String> tags = List.of("롤", "a".repeat(14), "솔로", "123");
 
             setTags(session, objectMapper.writeValueAsString(Map.of("tags", tags))).andExpect(status().isOk());
-            myChannel(session).andExpect(jsonPath("$.tags").value(tags));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(tags)));
         }
 
         @Test
@@ -454,7 +455,7 @@ class ChannelIntegrationTest {
 
             invalid(session, """
                     {"tags":null}""", MISSING_TAGS);
-            myChannel(session).andExpect(jsonPath("$.tags").value(List.of("롤")));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
         }
 
         @Test
@@ -465,7 +466,7 @@ class ChannelIntegrationTest {
                     {"tags":["롤"]}""").andExpect(status().isOk());
 
             invalid(session, "{}", MISSING_TAGS);
-            myChannel(session).andExpect(jsonPath("$.tags").value(List.of("롤")));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
         }
 
         @Test
@@ -516,7 +517,7 @@ class ChannelIntegrationTest {
             setTags(session, """
                     {"tags":["LoL","lol"]}""").andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("TAG_DUPLICATED"));
-            myChannel(session).andExpect(jsonPath("$.tags").value(List.of("롤")));
+            myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
         }
 
         @Test
@@ -562,8 +563,8 @@ class ChannelIntegrationTest {
 
             setTags(a, """
                     {"tags":["롤"]}""").andExpect(status().isOk());
-            myChannel(a).andExpect(jsonPath("$.tags").value(List.of("롤")));
-            myChannel(b).andExpect(jsonPath("$.tags").value(List.of("솔로")));
+            myChannel(a).andExpect(jsonPath("$.tags").value(is(List.of("롤"))));
+            myChannel(b).andExpect(jsonPath("$.tags").value(is(List.of("솔로"))));
         }
 
         @Test
@@ -603,7 +604,7 @@ class ChannelIntegrationTest {
                     transactionManager.commit(firstTransaction);
 
                     assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(200);
-                    myChannel(session).andExpect(jsonPath("$.tags").value(List.of("랭크")));
+                    myChannel(session).andExpect(jsonPath("$.tags").value(is(List.of("랭크"))));
                 } finally {
                     if (!firstTransaction.isCompleted()) transactionManager.rollback(firstTransaction);
                 }
@@ -623,7 +624,7 @@ class ChannelIntegrationTest {
             long untagged = streamerChannel(newEmail());
 
             // 기존 채널도 명시적인 빈 목록을 돌려준다.
-            channelPage(untagged).andExpect(status().isOk()).andExpect(jsonPath("$.tags").value(List.of()));
+            channelPage(untagged).andExpect(status().isOk()).andExpect(jsonPath("$.tags").value(is(List.of())));
             var request = put("/api/studio/tags").cookie(loggedIn(email))
                     .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
                     .contentType(MediaType.APPLICATION_JSON)
@@ -631,7 +632,7 @@ class ChannelIntegrationTest {
                             {"tags":["솔로","롤","랭크"]}""");
             mockMvc.perform(request).andExpect(status().isOk());
             channelPage(tagged).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.tags").value(List.of("솔로", "롤", "랭크")));
+                    .andExpect(jsonPath("$.tags").value(is(List.of("솔로", "롤", "랭크"))));
         }
     }
 

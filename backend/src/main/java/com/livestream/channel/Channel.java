@@ -1,6 +1,7 @@
 package com.livestream.channel;
 
 import com.livestream.category.Category;
+import java.util.List;
 
 public class Channel {
 
@@ -23,6 +24,7 @@ public class Channel {
     // 진행 중 방송의 id(#39). 방송 중이 아니면 null. 조회 SQL이 함께 읽는다
     private Long liveBroadcastId;
     private Category category;
+    private List<String> tags = List.of();
 
     public Channel() {
     }
@@ -127,5 +129,17 @@ public class Channel {
 
     public void setCategory(Category category) {
         this.category = category;
+    }
+
+    public List<String> getTags() {
+        return tags;
+    }
+
+    public void setTags(List<String> tags) {
+        this.tags = List.copyOf(tags);
+    }
+
+    public void setTagsCsv(String tagsCsv) {
+        this.tags = tagsCsv == null ? List.of() : List.of(tagsCsv.split(","));
     }
 }

@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,7 @@ class ChannelOperatorControllerTest {
         @DisplayName("should return 200 with the channel when an operator marks it as demo")
         void returnsDemoChannel() throws Exception {
             given(channelService.markDemo(CHANNEL_ID))
-                    .willReturn(new ChannelResponse(CHANNEL_ID, "데모채널1", "", true, "데모채널1의 방송", true, 0, 0, null));
+                    .willReturn(new ChannelResponse(CHANNEL_ID, "데모채널1", "", true, "데모채널1의 방송", true, 0, 0, null, List.of()));
 
             mockMvc.perform(put("/api/operator/channels/{channelId}/demo", CHANNEL_ID))
                     .andExpect(status().isOk())

@@ -31,6 +31,7 @@ const CHANNEL: ChannelResponse = {
   followerCount: 1234,
   viewerCount: 0,
   category: null,
+  tags: [],
 }
 
 const CATEGORIES = [
@@ -96,7 +97,7 @@ async function enterTag(value: string) {
 }
 
 function addTagButton() {
-  return screen.getByRole('button', { name: '추가', exact: true })
+  return screen.getByRole('button', { name: '추가' })
 }
 
 beforeEach(() => {

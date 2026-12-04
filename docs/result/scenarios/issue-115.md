@@ -15,11 +15,11 @@ ChannelResponse updateTags(LoginMember loginMember, UpdateTagsRequest request);
 // ChannelService: 본인 채널의 태그를 트랜잭션으로 교체
 ChannelResponse updateTags(long memberId, UpdateTagsRequest request);
 // ChannelMapper: 저장 요청에서만 채널 행을 잡고 태그 삭제·삽입을 직렬화
-void lockForTagUpdate(long id);
+long lockForTagUpdate(long id);
 void deleteTags(long channelId);
 void insertTag(long channelId, int sortOrder, String name);
 // ChannelResponse, BroadcastListItem: List<String> tags (등록 순서, 기본값 [])
-// Channel, BroadcastListRow: SELECT에서 null 또는 쉼표로 묶은 tagsCsv
+// Channel.setTagsCsv, BroadcastListRow.tagsCsv: SELECT에서 읽는 쉼표 구분 문자열 또는 null
 ```
 
 ```typescript
@@ -44,50 +44,50 @@ function validateTag(tag: string, tags: string[]): string | null
 
 ### 정상
 
-- [ ] [정상] `updateTags` — should save tags in registration order and return them on the next studio read
-- [ ] [정상] `updateTags` — should replace the previous list when new tags are saved
-- [ ] [정상] `updateTags` — should replace only the signed-in streamer's tags
-- [ ] [정상] `channel` — should return ordered tags for a tagged channel and an empty array for an untagged channel
-- [ ] [정상] `broadcasts` — should return each snapshot-ranked broadcast once with its ordered tags
-- [ ] [정상] `broadcasts` — should return each start-ordered broadcast once with its ordered tags
-- [ ] [정상] `StudioBroadcastPage` — should show saved tag chips in registration order when the studio opens
-- [ ] [정상] `StudioBroadcastPage` — should save the appended list with Enter and show the tags returned by the server
-- [ ] [정상] `StudioBroadcastPage` — should save the remaining list when removing a tag
-- [ ] [정상] `ChannelPage` — should show the saved tags in order immediately under the title on an offline channel
-- [ ] [정상] `HomePage` — should show ordered tags only on tagged popular live cards
-- [ ] [정상] `StudioBroadcastPage` — should save a valid tag when the add button is clicked
+- [x] [정상] `updateTags` — should save tags in registration order and return them on the next studio read
+- [x] [정상] `updateTags` — should replace the previous list when new tags are saved
+- [x] [정상] `updateTags` — should replace only the signed-in streamer's tags
+- [x] [정상] `channel` — should return ordered tags for a tagged channel and an empty array for an untagged channel
+- [x] [정상] `broadcasts` — should return each snapshot-ranked broadcast once with its ordered tags
+- [x] [정상] `broadcasts` — should return each start-ordered broadcast once with its ordered tags
+- [x] [정상] `StudioBroadcastPage` — should show saved tag chips in registration order when the studio opens
+- [x] [정상] `StudioBroadcastPage` — should save the appended list with Enter and show the tags returned by the server
+- [x] [정상] `StudioBroadcastPage` — should save the remaining list when removing a tag
+- [x] [정상] `ChannelPage` — should show the saved tags in order immediately under the title on an offline channel
+- [x] [정상] `HomePage` — should show ordered tags only on tagged popular live cards
+- [x] [정상] `StudioBroadcastPage` — should save a valid tag when the add button is clicked
 
 ### 경계
 
-- [ ] [경계] `updateTags` — should return an empty array after saving an empty list
-- [ ] [경계] `updateTags` — should accept and persist five distinct 15-character tags
-- [ ] [경계] `StudioBroadcastPage` — should disable the tag input and add button when there are five tags
-- [ ] [경계] `ChannelPage` — should omit the tag list on an untagged channel
-- [ ] [경계] `updateTags` — should persist four tags including one-character and 14-character tags
-- [ ] [경계] `updateTags` — should persist the later committed list when two updates overlap on a channel without tags
+- [x] [경계] `updateTags` — should return an empty array after saving an empty list
+- [x] [경계] `updateTags` — should accept and persist five distinct 15-character tags
+- [x] [경계] `StudioBroadcastPage` — should disable the tag input and add button when there are five tags
+- [x] [경계] `ChannelPage` — should omit the tag list on an untagged channel
+- [x] [경계] `updateTags` — should persist four tags including one-character and 14-character tags
+- [x] [경계] `updateTags` — should persist the later committed list when two updates overlap on a channel without tags
 
 ### 예외
 
-- [ ] [예외] `updateTags` — should reject a list with six tags
-- [ ] [예외] `updateTags` — should reject a tag with 16 characters
-- [ ] [예외] `updateTags` — should reject a tag with an internal space
-- [ ] [예외] `updateTags` — should reject a tag with a special character
-- [ ] [예외] `updateTags` — should reject a null tag list without clearing stored tags
-- [ ] [예외] `updateTags` — should reject tags that differ only by case
-- [ ] [예외] `updateTags` — should preserve stored tags after rejecting a case-insensitive duplicate
-- [ ] [예외] `updateTags` — should return 401 for an anonymous tag update
-- [ ] [예외] `updateTags` — should return 403 for a regular member tag update
-- [ ] [예외] `StudioBroadcastPage` — should not send a tag update when the input contains a space
-- [ ] [예외] `StudioBroadcastPage` — should show the field error when a tag contains a space
-- [ ] [예외] `StudioBroadcastPage` — should show the duplicate error when a tag differs only by case
-- [ ] [예외] `StudioBroadcastPage` — should keep the previous chips when the tag update is rejected
-- [ ] [예외] `StudioBroadcastPage` — should show the server message under the tag field when an update is rejected
-- [ ] [예외] `updateTags` — should reject a missing tag list without clearing stored tags
-- [ ] [예외] `updateTags` — should reject an empty tag
-- [ ] [예외] `updateTags` — should reject a null tag
-- [ ] [예외] `updateTags` — should reject a tag with only Hangul jamo
-- [ ] [예외] `updateTags` — should reject a JSON number as a tag
-- [ ] [예외] `updateTags` — should reject a tag update from a streamer without studio terms acceptance
+- [x] [예외] `updateTags` — should reject a list with six tags
+- [x] [예외] `updateTags` — should reject a tag with 16 characters
+- [x] [예외] `updateTags` — should reject a tag with an internal space
+- [x] [예외] `updateTags` — should reject a tag with a special character
+- [x] [예외] `updateTags` — should reject a null tag list without clearing stored tags
+- [x] [예외] `updateTags` — should reject tags that differ only by case
+- [x] [예외] `updateTags` — should preserve stored tags after rejecting a case-insensitive duplicate
+- [x] [예외] `updateTags` — should return 401 for an anonymous tag update
+- [x] [예외] `updateTags` — should return 403 for a regular member tag update
+- [x] [예외] `StudioBroadcastPage` — should not send a tag update when the input contains a space
+- [x] [예외] `StudioBroadcastPage` — should show the field error when a tag contains a space
+- [x] [예외] `StudioBroadcastPage` — should show the duplicate error when a tag differs only by case
+- [x] [예외] `StudioBroadcastPage` — should keep the previous chips when the tag update is rejected
+- [x] [예외] `StudioBroadcastPage` — should show the server message under the tag field when an update is rejected
+- [x] [예외] `updateTags` — should reject a missing tag list without clearing stored tags
+- [x] [예외] `updateTags` — should reject an empty tag
+- [x] [예외] `updateTags` — should reject a null tag
+- [x] [예외] `updateTags` — should reject a tag with only Hangul jamo
+- [x] [예외] `updateTags` — should reject a JSON number as a tag
+- [x] [예외] `updateTags` — should reject a tag update from a streamer without studio terms acceptance
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -163,3 +163,17 @@ function validateTag(tag: string, tags: string[]): string | null
 ### Red에서 고친 테스트
 
 없음.
+
+## 수동 확인
+
+2026-12-04 KST. 격리 Compose 프로젝트 `live-tags-115-check`에서 Oracle Free `23.26.4-slim-faststart`와 Redis `8.8.4-alpine`를 사용했다.
+
+1. 기준 앱에서 Flyway V1–V16을 적용하고 SQLPlus로 테스트용 스트리머와 채널 1번을 넣었다. 적용된 최신 버전이 16인 상태에서 `GET /api/channels/1`이 HTTP 200, `name: "V16 Existing Channel"`, `title: "V16 title"`을 반환했다.
+2. 같은 DB에 Green `backend/build/libs/app.jar`를 실행했다. Flyway 로그는 `Current version of schema "APP": 16`과 `Successfully applied 1 migration to schema "APP", now at version v17`을 기록했고 Spring 앱이 시작됐다.
+3. 다시 `GET /api/channels/1`을 호출했다. HTTP 200과 기존 채널 ID·이름·제목, `"tags":[]`를 확인했다.
+
+## Green 기록
+
+- #115 대상 백엔드·응답 픽스처 133개, 프론트 대상 84개와 타입 검사·프로덕션 빌드 통과.
+- 빈 채널에 두 저장이 겹치는 테스트에서 Oracle의 `v$session.blocking_session`으로 두 번째 요청의 실제 잠금 대기를 확인했다. 채널 행 잠금이 없을 때 2개 요청 중 1개가 `ORA-00001 (PK_CHANNEL_TAG)`로 실패했다. 저장 경로에 `FOR UPDATE WAIT 5`를 적용한 뒤 2개 모두 HTTP 200이고, 최종 채널 값은 두 번째 요청의 `["랭크"]`였다.
+- MockMvc는 정확한 JSON 배열을 Hamcrest 목록 동등성으로 단언한다. 기존 테스트에 새로 필요한 태그 필드, 매퍼 위임 시그니처만 추가했다.

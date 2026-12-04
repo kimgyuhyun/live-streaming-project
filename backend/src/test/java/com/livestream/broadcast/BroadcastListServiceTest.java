@@ -45,7 +45,7 @@ class BroadcastListServiceTest {
 
     private static BroadcastListRow row(long broadcastId) {
         return new BroadcastListRow(broadcastId, 100 + broadcastId, "채널" + broadcastId, "제목" + broadcastId,
-                BASE.plusMinutes(broadcastId), null, null);
+                BASE.plusMinutes(broadcastId), null, null, null);
     }
 
     // 방송 from..to를 시청자 수 많은 순으로(앞일수록 많다)
@@ -134,7 +134,7 @@ class BroadcastListServiceTest {
             currentSnapshotIs(7);
             given(viewerSnapshot.rank(7, 0, 21)).willReturn(List.of(new RankedBroadcast(1, 3)));
             given(broadcastMapper.findLiveRows(List.of(1L)))
-                    .willReturn(List.of(new BroadcastListRow(1, 101, "하늘", null, BASE, null, null)));
+                    .willReturn(List.of(new BroadcastListRow(1, 101, "하늘", null, BASE, null, null, null)));
 
             BroadcastListResponse response = service.list(null, 0);
 
@@ -197,8 +197,8 @@ class BroadcastListServiceTest {
             BroadcastListResponse response = service.list(null, 0);
 
             assertThat(response).isEqualTo(new BroadcastListResponse(null, List.of(
-                    new BroadcastListItem(4, 104, "채널4", "제목4", null, BASE.plusMinutes(4), null),
-                    new BroadcastListItem(2, 102, "채널2", "제목2", null, BASE.plusMinutes(2), null)), false));
+                    new BroadcastListItem(4, 104, "채널4", "제목4", null, BASE.plusMinutes(4), null, List.of()),
+                    new BroadcastListItem(2, 102, "채널2", "제목2", null, BASE.plusMinutes(2), null, List.of())), false));
         }
 
         @Test
