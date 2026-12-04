@@ -1,0 +1,12 @@
+mode target
+label target
+commit f34caf7ce24e16326f64ebe8410a364c22bd8397
+dirty_files 11
+script_sha256 0ea09409774f86a139e77e55cfc2e6600acece1566aa0afc82539b8de7f2cdaa
+stack_or_round_start 2026-12-04T02:12:27.080Z
+http_port 18000
+docker_server 28.4.0
+compose 2.39.4-desktop.1
+node v22.17.0
+started 2026-12-04T02:12:27.691Z
+load_start 2026-12-04T02:12:33.996Z

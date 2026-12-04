@@ -1,0 +1,4 @@
+channel	http	cache_control
+2	200	no-cache
+3	200	no-cache
+4	200	no-cache

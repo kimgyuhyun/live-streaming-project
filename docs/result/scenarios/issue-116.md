@@ -65,7 +65,7 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 
 배포 전 구조 확인으로 ADR-C4의 회차당 20개, 동시 4개, 잠금 만료 60초를 확인한다. `templates/pre-deploy-run.sh`를 복사한 `perf/thumbnail-run.sh`에서 `perf-guard preflight --stage pre-deploy --budget-min 30`으로 선언한다. 주기 작업의 프로세스 수와 시간을 읽으므로 k6는 사용하지 않는다. 스모크 다음에 준비 시간 검사(`prep-ratio`, 목표 600초)를 돌린다.
 
-아래 시간은 예산을 잡기 위한 추정이다. #42 기록의 스택 기동부터 판정까지 4분 34초와 관측 181.7초는 참고치다. #116은 nginx 빌드, 데모 채널 생성, 영상 인코딩이 추가되므로 스모크에서 실제 비용을 기록한다. 기동 4분과 채널 23개·영상 준비 1분 30초를 한 번 배정한다. 개발 환경과 충돌하지 않는 측정 프로젝트에서만 실행하고 채널 키와 테스트 영상은 개발 스택의 입력 파일과 분리한다.
+아래 시간은 예산을 잡기 위한 추정이다. #42 기록의 스택 기동부터 판정까지 4분 34초와 관측 181.7초는 참고치다. #116은 nginx 빌드, 데모 채널 생성, 영상 인코딩이 추가되므로 스모크에서 실제 비용을 기록한다. 기동 4분과 채널 23개·영상 준비 1분 30초를 한 번 배정한다. 개발 환경을 유지하면서 호스트 HTTP 포트를 `127.0.0.1:18000`으로 바꾸는 데 동의받았다. 측정 스택은 별도 Compose 프로젝트·네트워크·볼륨을 사용하며 Oracle·Redis·MediaMTX의 호스트 포트를 공개하지 않는다. 채널 키와 테스트 영상은 개발 스택의 입력 파일과 분리한다.
 
 | 회차 | 목적 및 입력 | 횟수 | 고정비 | 회차 준비 | 예열 | 측정 구간 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -89,45 +89,45 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 | 1,000개 환산 한 바퀴가 5분을 넘음 | 환산값과 원인을 기록하고 `ADR 변경: 없음`으로 `backlog` 재측정 이슈 하나를 연다. |
 | 판정 불가 | 원인과 확보하지 못한 값을 기록한다. |
 
-`perf/issue-116/README.md`에 조건, 도구 버전과 대상 커밋, 결과표, 합격 기준 판정, 1,000개 환산(초당 장 수·한 바퀴 시간·CPU), 적용한 조치를 남긴다. 동일 PC에서 송출과 앱이 CPU를 나눠 썼다는 한계도 적는다. 시나리오 승인 뒤 실제 측정에 들어가기 전 이 계획과 합격 기준을 별도로 승인받는다.
+`perf/issue-116/README.md`에 조건, 도구 버전과 대상 커밋, 결과표, 합격 기준 판정, 1,000개 환산(초당 장 수·한 바퀴 시간·CPU), 적용한 조치를 남긴다. 동일 PC에서 측정 송출·앱과 기존 개발 스택이 CPU·메모리를 나눠 쓴다는 한계도 적는다. 시나리오 승인 뒤 실제 측정에 들어가기 전 이 계획과 합격 기준을 별도로 승인받는다.
 
 ## 테스트 시나리오
 
 ### 정상
 
-- [ ] [정상] `selectTargets` — should place missing thumbnails before refreshes and order missing channels by broadcast start
-- [ ] [정상] `selectTargets` — should order refreshes by oldest thumbnail first when all thumbnails are at least five minutes old
-- [ ] [정상] `ffmpegCommand` — should read the RTMP path for channel 21 and request one 640 pixel wide JPEG
-- [ ] [정상] `replace` — should keep the old JPEG readable until the complete new file is published from the same directory
-- [ ] [정상] `run` — should publish both successful thumbnails when one of three captures fails
-- [ ] [정상] `onUnavailable` — should delete the channel thumbnail when the MediaMTX unavailable hook ends a broadcast
-- [ ] [정상] `reconcile` — should delete only the offline channel thumbnail after reconciling live channels
-- [ ] [정상] `HomePage` — should render the thumbnail URL for channel 21 on its popular live card
+- [x] [정상] `selectTargets` — should place missing thumbnails before refreshes and order missing channels by broadcast start
+- [x] [정상] `selectTargets` — should order refreshes by oldest thumbnail first when all thumbnails are at least five minutes old
+- [x] [정상] `ffmpegCommand` — should read the RTMP path for channel 21 and request one 640 pixel wide JPEG
+- [x] [정상] `replace` — should keep the old JPEG readable until the complete new file is published from the same directory
+- [x] [정상] `run` — should publish both successful thumbnails when one of three captures fails
+- [x] [정상] `onUnavailable` — should delete the channel thumbnail when the MediaMTX unavailable hook ends a broadcast
+- [x] [정상] `reconcile` — should delete only the offline channel thumbnail after reconciling live channels
+- [x] [정상] `HomePage` — should render the thumbnail URL for channel 21 on its popular live card
 
 ### 경계
 
-- [ ] [경계] `selectTargets` — should exclude a thumbnail aged four minutes and fifty-nine seconds and one just below five minutes
-- [ ] [경계] `selectTargets` — should include a thumbnail exactly five minutes old
-- [ ] [경계] `selectTargets` — should put a file dated before the current broadcast ahead of a six minute old refresh
-- [ ] [경계] `selectTargets` — should keep a fresh thumbnail when its file time is exactly the broadcast start or just after it
-- [ ] [경계] `run` — should capture all 19 eligible broadcasts when the round is below its limit
-- [ ] [경계] `run` — should capture all 20 eligible broadcasts when the round meets its limit
-- [ ] [경계] `run` — should capture exactly 20 eligible broadcasts when 21 or 25 are eligible
-- [ ] [경계] `run` — should allow four overlapping three-second captures and queue the fifth until one finishes
-- [ ] [경계] `run` — should skip all captures when another server owns the round lock
-- [ ] [경계] `run` — should acquire the owner-token lock for 60 seconds and release it upon completing its own round
-- [ ] [경계] `run` — should preserve the replacement owner's lock when the first owner's lease expires mid-round
-- [ ] [경계] `captureFrame` — should succeed when the process completes within the ten-second wait
-- [ ] [경계] `LiveCard` — should render the default thumbnail when no channel id is supplied
+- [x] [경계] `selectTargets` — should exclude a thumbnail aged four minutes and fifty-nine seconds and one just below five minutes
+- [x] [경계] `selectTargets` — should include a thumbnail exactly five minutes old
+- [x] [경계] `selectTargets` — should put a file dated before the current broadcast ahead of a six minute old refresh
+- [x] [경계] `selectTargets` — should keep a fresh thumbnail when its file time is exactly the broadcast start or just after it
+- [x] [경계] `run` — should capture all 19 eligible broadcasts when the round is below its limit
+- [x] [경계] `run` — should capture all 20 eligible broadcasts when the round meets its limit
+- [x] [경계] `run` — should capture exactly 20 eligible broadcasts when 21 or 25 are eligible
+- [x] [경계] `run` — should allow four overlapping three-second captures and queue the fifth until one finishes
+- [x] [경계] `run` — should skip all captures when another server owns the round lock
+- [x] [경계] `run` — should acquire the owner-token lock for 60 seconds and release it upon completing its own round
+- [x] [경계] `run` — should preserve the replacement owner's lock when the first owner's lease expires mid-round
+- [x] [경계] `captureFrame` — should succeed when the process completes within the ten-second wait
+- [x] [경계] `LiveCard` — should render the default thumbnail when no channel id is supplied
 
 ### 예외
 
-- [ ] [예외] `captureFrame` — should terminate and wait for the process to exit when it is still running after ten seconds
-- [ ] [예외] `run` — should count a timed-out capture as a failure and leave no new thumbnail for that target
-- [ ] [예외] `replace` — should preserve the previous JPEG bytes when the frame writer fails after writing to the temporary file
-- [ ] [예외] `replace` — should remove the temporary file when the frame writer fails
-- [ ] [예외] `reconcile` — should keep thumbnail files when the MediaMTX availability request fails
-- [ ] [예외] `HomePage` — should show the default thumbnail on the popular live card after its image fails to load
+- [x] [예외] `captureFrame` — should terminate and wait for the process to exit when it is still running after ten seconds
+- [x] [예외] `run` — should count a timed-out capture as a failure and leave no new thumbnail for that target
+- [x] [예외] `replace` — should preserve the previous JPEG bytes when the frame writer fails after writing to the temporary file
+- [x] [예외] `replace` — should remove the temporary file when the frame writer fails
+- [x] [예외] `reconcile` — should keep thumbnail files when the MediaMTX availability request fails
+- [x] [예외] `HomePage` — should show the default thumbnail on the popular live card after its image fails to load
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -157,8 +157,8 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 | 16. 앞자리 0·임시 파일·폴더 요청은 모두 404 | 수동 확인 | `nginx 응답과 볼륨 권한`에서 앞자리 0 파일과 임시 파일이 실제 볼륨에 있어도 각 HTTP 요청이 404인지 확인한다. |
 | 17. 메인 카드가 채널 21의 주소를 그림 | 테스트 | `HomePage` — should render the thumbnail URL for channel 21 on its popular live card. 21은 예시값이다. |
 | 18. 이미지 오류가 나면 기본 그림으로 대체 | 테스트 | `HomePage` — should show the default thumbnail on the popular live card after its image fails to load. 실제 렌더된 이미지에 브라우저 오류 이벤트를 발생시킨다. |
-| 19. 데모 3개 모두 송출 시작 30초 뒤 HTTP 200 | 수동 확인 | `데모 송출 시작·종료`의 시작 확인. 측정 스모크의 HTTP 증거를 함께 사용한다. |
-| 20. 데모 하나 종료 후 1분 뒤 해당 썸네일 404 | 수동 확인 | `데모 송출 시작·종료`의 종료 확인. 정해진 입력으로 측정할 수 있게 측정 구간과 분리한다. |
+| 19. 데모 3개 모두 송출 시작 30초 뒤 HTTP 200 | 수동 확인 | `데모 송출 시작·종료`의 시작 확인. 승인된 격리 호스트 포트 18000에서 측정 스모크의 HTTP 증거를 함께 사용한다. |
+| 20. 데모 하나 종료 후 1분 뒤 해당 썸네일 404 | 수동 확인 | `데모 송출 시작·종료`의 종료 확인. 승인된 격리 호스트 포트 18000에서 측정 구간과 분리해 확인한다. |
 | 21. 승인된 23개·10분 측정과 결과별 행동 기록 | 측정 기록 | `측정 설계`의 목표 회차 결과와 합격 기준·해당 조치를 `perf/issue-116/README.md`에 기록한다. |
 
 **커버리지:** AC 21개 / 자동화 시나리오 27개 / 미커버 0개 / 테스트 아닌 확인 6개(AC 6 보조 관측, AC 15·16·19·20 수동, AC 21 측정).
@@ -183,7 +183,7 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 
 ### 데모 송출 시작·종료
 
-1. 격리 스택에서 Compose 데모 프로필로 데모 3개를 띄운다. 송출 시작 시각과 채널 ID를 기록한다. 시작 뒤 30초에 :8000의 각 `/thumbnails/live/{채널ID}.jpg`가 모두 200인지 확인한다. 개발 스택이 :8000을 쓰고 있으면 그 스택을 건드리지 않고 포트 충돌을 보고한다.
+1. 격리 스택에서 Compose 데모 프로필로 데모 3개를 띄운다. 송출 시작 시각과 채널 ID를 기록한다. 시작 뒤 30초에 `127.0.0.1:18000`의 각 `/thumbnails/live/{채널ID}.jpg`가 모두 200인지 확인한다. 이슈의 호스트 포트 8000은 개발 스택이 사용 중이므로 승인된 격리 포트로 대체한다.
 2. 수동 확인용 스택에서 데모 한 채널의 송출만 다시 연결되지 않게 멈추고 종료 시각을 기록한다. 1분 시점에 그 채널은 404이고 다른 두 채널은 200인지 확인한다. 목표 측정은 별도의 측정 구간에서 세 채널을 모두 송출한 상태로 진행한다.
 3. 수동 확인의 HTTP 상태와 시각을 이 문서에 남긴다. 컨테이너를 정리할 때 볼륨은 보존한다.
 
@@ -205,3 +205,22 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 ### Red에서 고친 테스트
 
 의도와 다른 실패나 예상 밖의 통과 없음. 첫 실행 후 Redis 테스트가 대상 조회까지 도달했는지와 교체 소유자의 남은 TTL이 연장되지 않았는지 단언을 추가했다. 수명주기 테스트는 Spring 테스트 빈을 만들 때 임시 경로가 준비됐는지 확인하도록 보강했다. 재실행에서도 세 클래스는 스텁에서, 수명주기 테스트는 파일 단언에서 실패했다.
+
+## Green 기록
+
+- JDK 21 Gradle에서 신규 JUnit 24개와 기존 `BroadcastServiceTest` 21개를 실행해 통과했다. Vitest에서 `HomePage.test.tsx`와 `LiveCard.test.tsx` 17개가 통과했으며 이 중 3개가 #116 시나리오다. 하네스 시나리오 대조 27개, 불일치 0개다. Red 커밋 이후 테스트 파일을 수정하지 않았다. 하네스 커버리지 명령은 미설정이다.
+- Redis 변이 검증에서 잠금 해제 시의 소유자 토큰 비교를 제거하자 만료 뒤 새로 획득한 잠금이 삭제되어 테스트가 실패했다. 토큰 비교를 복구한 뒤 신규·기존 JUnit 45개를 다시 실행해 통과했다.
+- 프론트 TypeScript·Vite 빌드와 린트가 완료됐다. 기존 `OverlayTtsPage.tsx`의 effect 상태 갱신 lint 경고와 Vite 번들 크기 경고가 남았다.
+- `perf/thumbnail-run.sh`의 Git Bash 문법과 perf lint, 실제 Compose CLI의 격리 오버레이 파싱을 확인했다. 가짜 Docker 출력으로 프로세스 집계·표본 누락 처리·회차 로그 파싱·600초 시간 구간 계산을 확인했다. 개발 스택의 8000·1521·6379·1935·8888 포트는 그대로 두고, 격리 프로젝트는 `127.0.0.1:18000`만 호스트에 공개하도록 구성했다. 격리 포트가 비어 있는 것도 확인했다.
+
+### 이미지·볼륨·nginx 독립 검증
+
+- `linux/amd64`에서 같은 현재 백엔드 소스와 Boot JAR 빌드 레이어를 사용했다. 비교한 두 이미지의 런타임 기반은 `eclipse-temurin:21.0.13_9-jre-noble`이다. 기존 Dockerfile과 변경 Dockerfile을 각각 빌드해 Docker `.Size`를 비교했다. **153,701,779 → 317,540,965 bytes**, **+163,839,186 bytes(156.25 MiB)**였다. 설치된 Ubuntu 패키지는 `ffmpeg 7:6.1.1-3ubuntu5`이고 `ffmpeg -version`은 `6.1.1-3ubuntu5`를 표시했다.
+- 격리 Docker 볼륨을 새 API 이미지의 일회용 컨테이너 두 개에 순서대로 `/thumbnails` 읽기·쓰기로 마운트했다. 두 컨테이너 모두 `app`의 UID `10001`·GID `999`로 실행됐다. 첫 컨테이너의 디렉터리는 `10001:999 / 0755`, 시험 JPEG는 `10001:999 / 0644`였다. 두 번째 컨테이너에서 같은 JPEG를 읽고 `10001:999 / 0644`로 새 확인용 파일을 썼다.
+- `nginx:1.30.7-alpine` 독립 컨테이너에 현재 nginx 설정과 같은 시험 볼륨을 읽기 전용으로 마운트했다. `nginx -t`가 통과했고, `live/21.jpg`의 HTTP 응답은 200, `Content-Type: image/jpeg`, `Cache-Control: no-cache`였으며 원본과 응답 바이트가 일치했다. 앞자리 0 파일과 임시 파일을 볼륨에 넣은 상태에서 `/thumbnails/live/021.jpg`, `/thumbnails/live/.21.jpg.tmp`, `/thumbnails/`는 모두 404였다. nginx 컨테이너에서 마운트에 대한 쓰기가 거부됐다.
+- 독립 검증에는 실제 데모 방송과 사용자 개발 스택을 사용하지 않았다.
+
+### 승인 후 수동 확인과 측정
+
+- 유효 스모크에서 데모 3개와 HTTP 200·`Cache-Control: no-cache`를 확인했다. 이어진 23개·600초 목표는 프로세스 표본 489/600만 남아 동시 실행 상한을 판정할 수 없었다. 전체 기록 106회 중 최대는 44,588ms이며, 20개 대상인 그 회차는 20장 성공했다. 별도 장당 CPU 5장과 당시 자원·회차 기록, 실패한 수집기와 수정본의 해시를 `perf/issue-116/README.md`에 남겼다.
+- 목표와 장당 CPU 측정 종료 후 격리 데모를 수동 재시작했다. 세 채널의 실제 발행 후 30.024~30.127초에 HTTP 200을 직접 확인했다. 채널 2만 멈춘 뒤 60.012초에 그 주소는 404였고, 다른 두 채널은 60.036초·60.064초에 각각 200이었다. 두 확인은 18000에서 진행했고 개발 스택과 볼륨은 유지했다.

@@ -21,6 +21,8 @@ x-api: &api
     # 같은 내부망의 다른 컨테이너는 이 값을 모르므로 API를 부를 수 없다(#26). mediamtx에는 넣지 않는다
     MEDIAMTX_API_PASSWORD: ${MEDIAMTX_API_PASSWORD:?.env에 MEDIAMTX_API_PASSWORD가 필요합니다}
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
+  volumes:
+    - thumbnails:/thumbnails
   # MediaMTX가 키 확인을 보낼 내부 이름. api-1·api-2가 같은 이름을 나눠 가져 한 대가 죽어도 다른 대가 받는다(PRD channel)
   networks:
     default:
@@ -107,6 +109,8 @@ services:
     image: live-streaming-nginx:local
     ports:
       - "127.0.0.1:8000:80"
+    volumes:
+      - thumbnails:/thumbnails:ro
     depends_on:
       - api-1
       - api-2
@@ -117,6 +121,7 @@ services:
 
 volumes:
   oracle-data:
+  thumbnails:
 
 networks:
   default:
