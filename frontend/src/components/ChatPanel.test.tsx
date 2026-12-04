@@ -315,4 +315,15 @@ describe('ChatPanel', () => {
     const row = screen.getByText('별빛님이 100P 후원').parentElement!
     expect(row.children).toHaveLength(1)
   })
+
+  it('이모지를 고르면 입력칸에 붙는다', async () => {
+    await openMemberChat()
+    const input = screen.getByRole('textbox', { name: '채팅 입력' }) as HTMLInputElement
+    fireEvent.change(input, { target: { value: '안녕' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '이모티콘' }))
+    fireEvent.click(screen.getByRole('button', { name: '😀' }))
+
+    expect(input.value).toBe('안녕😀')
+  })
 })
