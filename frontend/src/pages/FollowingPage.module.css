@@ -1,0 +1,411 @@
+/*
+ * 팔로잉. 제목 → 탭 칩 → 칸(제목 | 전체보기 + 내용)을 세로로 쌓는다.
+ * 사이드바를 접으면 메인 칸 너비가 바뀌므로 카드 개수는 화면 너비 대신 이 칸 너비로 정한다
+ */
+.page {
+  container: following / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.title {
+  font-size: var(--font-size-xl);
+  font-weight: 800;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tab {
+  height: 2rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tab:hover,
+.tab:focus-visible {
+  outline: none;
+  color: var(--color-text);
+}
+
+.tabActive,
+.tabActive:hover,
+.tabActive:focus-visible {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.sectionTitle {
+  font-size: var(--font-size-lg);
+  font-weight: 800;
+}
+
+/* 라이브 옆 채널 수 */
+.count {
+  color: var(--color-link);
+}
+
+.seeAll {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.seeAll:hover,
+.seeAll:focus-visible {
+  outline: none;
+  color: var(--color-text);
+}
+
+.empty {
+  color: var(--color-text-muted);
+}
+
+/* 라이브·동영상 카드: 칸 너비에 따라 한 줄에 1~5개 */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6) var(--space-4);
+}
+
+@container following (min-width: 36rem) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container following (min-width: 56rem) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container following (min-width: 66rem) {
+  .grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container following (min-width: 80rem) {
+  .grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+/* 전체 탭의 최근 동영상: 한 줄만 보인다. 칸이 좁아 다 못 들어가는 카드는 다음 줄로 넘기고 그 줄을 숨긴다 */
+.oneRow {
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  row-gap: 0;
+  overflow: hidden;
+}
+
+/* 최근 소식: 가로로 한 줄. 넘치는 카드는 화살표나 가로 스크롤로 본다 */
+.postWrap {
+  position: relative;
+}
+
+.posts {
+  display: grid;
+  grid-auto-columns: minmax(16rem, 85%);
+  grid-auto-flow: column;
+  gap: var(--space-4);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.posts > li {
+  scroll-snap-align: start;
+}
+
+@container following (min-width: 36rem) {
+  .posts {
+    grid-auto-columns: calc((100% - var(--space-4)) / 2);
+  }
+}
+
+@container following (min-width: 56rem) {
+  .posts {
+    grid-auto-columns: calc((100% - 2 * var(--space-4)) / 3);
+  }
+}
+
+@container following (min-width: 66rem) {
+  .posts {
+    grid-auto-columns: calc((100% - 3 * var(--space-4)) / 4);
+  }
+}
+
+@container following (min-width: 80rem) {
+  .posts {
+    grid-auto-columns: calc((100% - 4 * var(--space-4)) / 5);
+  }
+}
+
+.post {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.postHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.postAvatar {
+  flex-shrink: 0;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: var(--space-2);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+}
+
+.postWho {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.postChannel {
+  font-weight: 800;
+}
+
+.postDate {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.postBody {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* 본문은 네 줄까지 */
+.postText {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-md);
+  line-height: 1.6;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+
+/* 글에 붙은 그림 자리. 예시 데이터라 그림 대신 아이콘 */
+.postImage {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 6rem;
+  height: 6rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+}
+
+.postImageIcon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.postStats {
+  display: flex;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.postStat {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.postStatIcon {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* 소식 줄 양 끝에 반쯤 걸친 동그란 화살표 */
+.arrow {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.arrow:hover,
+.arrow:focus-visible {
+  outline: none;
+  background: var(--color-overlay-hover);
+}
+
+.arrowPrev {
+  left: calc(var(--space-4) * -0.5);
+}
+
+.arrowNext {
+  right: calc(var(--space-4) * -0.5);
+}
+
+.arrowIcon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* 채널(오프라인·채널 탭): 동그란 프로필 + 이름을 가로로 늘어놓고, 넘치면 다음 줄로 */
+.channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5);
+}
+
+.channel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: 5.5rem;
+}
+
+.channelAvatar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 5.5rem;
+  height: 5.5rem;
+  border: 3px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+}
+
+/* 방송 중: 빨간 테두리 + 아래 LIVE 표시 */
+.channelLive {
+  border-color: var(--color-live);
+}
+
+.channelIcon {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.liveTag {
+  position: absolute;
+  bottom: -0.375rem;
+  left: 50%;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-live);
+  color: var(--color-primary-text);
+  font-size: var(--font-size-xs);
+  font-weight: 800;
+  transform: translateX(-50%);
+}
+
+.channelName {
+  width: 100%;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 방송 중인 채널의 방송 제목(#38). 이름 아래 한 줄, 넘치면 줄임 */
+.channelTitle {
+  width: 100%;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 더 보기(#38): 양옆 가는 선 가운데 버튼 */
+.more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.more::before,
+.more::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+
+.moreButton {
+  height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.moreButton:hover,
+.moreButton:focus-visible {
+  outline: none;
+  background: var(--color-surface-raised);
+}

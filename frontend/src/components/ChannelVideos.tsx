@@ -1,16 +1,15 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { formatCount, formatDate, formatDuration, SAMPLE_VIDEOS } from '../pages/sampleVideos.ts'
-import tip from '../styles/tooltip.module.css'
+import { SAMPLE_VIDEOS } from '../pages/sampleVideos.ts'
 import styles from './ChannelVideos.module.css'
-import { BroadcastIcon, ChevronDownIcon, ChevronRightIcon, RefreshIcon } from './icons.tsx'
+import { ChevronDownIcon, ChevronRightIcon, RefreshIcon } from './icons.tsx'
+import VideoCard from './VideoCard.tsx'
 
 type Sort = 'latest' | 'popular'
 
 // 처음 보이는 수, 더보기를 한 번 누른 뒤 보이는 수. 그다음은 전체보기(내 채널 동영상 탭)로 넘긴다
 const FIRST = 4
 const MORE = 8
-const THUMBS = [styles.thumb0, styles.thumb1, styles.thumb2, styles.thumb3]
 
 // 방송 화면 아래 "이 채널의 동영상". 지금은 예시 데이터(sampleVideos.ts)다. 새로고침은 모양만 있다
 function ChannelVideos() {
@@ -52,29 +51,8 @@ function ChannelVideos() {
 
       <ul className={styles.grid}>
         {shown.map((video) => (
-          <li key={video.id} className={styles.card}>
-            <div className={`${styles.thumb} ${THUMBS[video.id % THUMBS.length]}`}>
-              <BroadcastIcon className={styles.thumbIcon} />
-              <div className={styles.badges}>
-                <span className={`${styles.badge} ${styles.replay}`}>다시보기</span>
-                <span className={styles.badge}>{formatCount(video.liveViewers)} 시청된 라이브</span>
-              </div>
-              <span className={styles.duration}>{formatDuration(video.durationSeconds)}</span>
-            </div>
-            {/* 두 줄을 넘는 제목은 잘리므로 마우스를 올리면 전체 제목을 보인다 */}
-            <div className={`${tip.tooltip} ${tip.wrap} ${tip.alignStart}`} data-tooltip={video.title}>
-              <p className={styles.cardTitle}>{video.title}</p>
-            </div>
-            <p className={styles.meta}>
-              조회수 {video.views}회 · {formatDate(video.publishedAt)}
-            </p>
-            <div className={styles.tags}>
-              {video.tags.map((tag) => (
-                <span key={tag} className={styles.tag}>
-                  {tag}
-                </span>
-              ))}
-            </div>
+          <li key={video.id}>
+            <VideoCard video={video} />
           </li>
         ))}
       </ul>
