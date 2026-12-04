@@ -110,6 +110,7 @@ function FollowingPage() {
                         <LiveCard
                           live={{ title: channel.title, channelName: channel.name }}
                           to={`/channels/${channel.channelId}`}
+                          channelId={channel.channelId}
                         />
                       </li>
                     ))}
