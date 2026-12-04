@@ -1,0 +1,53 @@
+import { formatCount, formatDate, formatDuration, type VideoSummary } from '../pages/sampleVideos.ts'
+import tip from '../styles/tooltip.module.css'
+import { BroadcastIcon, UserIcon } from './icons.tsx'
+import styles from './VideoCard.module.css'
+
+const THUMBS = [styles.thumb0, styles.thumb1, styles.thumb2, styles.thumb3]
+
+// 다시보기 카드(썸네일 · 다시보기·시청된 라이브 · 길이 · 제목 · 조회수·날짜 · 태그).
+// channelName이 있으면 제목 왼쪽에 프로필, 제목 아래에 채널 이름을 그린다(팔로잉 화면)
+function VideoCard({ video, channelName }: { video: VideoSummary; channelName?: string }) {
+  const body = (
+    <>
+      {/* 두 줄을 넘는 제목은 잘리므로 마우스를 올리면 전체 제목을 보인다 */}
+      <div className={`${tip.tooltip} ${tip.wrap} ${tip.alignStart}`} data-tooltip={video.title}>
+        <p className={styles.cardTitle}>{video.title}</p>
+      </div>
+      {channelName && <p className={styles.meta}>{channelName}</p>}
+      <p className={styles.meta}>
+        조회수 {video.views}회 · {formatDate(video.publishedAt)}
+      </p>
+      <div className={styles.tags}>
+        {video.tags.map((tag) => (
+          <span key={tag} className={styles.tag}>
+            {tag}
+          </span>
+        ))}
+      </div>
+    </>
+  )
+
+  return (
+    <article className={styles.card}>
+      <div className={`${styles.thumb} ${THUMBS[video.id % THUMBS.length]}`}>
+        <BroadcastIcon className={styles.thumbIcon} />
+        <div className={styles.badges}>
+          <span className={`${styles.badge} ${styles.replay}`}>다시보기</span>
+          <span className={styles.badge}>{formatCount(video.liveViewers)} 시청된 라이브</span>
+        </div>
+        <span className={styles.duration}>{formatDuration(video.durationSeconds)}</span>
+      </div>
+      {channelName ? (
+        <div className={styles.info}>
+          <UserIcon className={styles.avatar} />
+          <div className={styles.text}>{body}</div>
+        </div>
+      ) : (
+        body
+      )}
+    </article>
+  )
+}
+
+export default VideoCard
