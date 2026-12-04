@@ -129,6 +129,13 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 - [x] [예외] `reconcile` — should keep thumbnail files when the MediaMTX availability request fails
 - [x] [예외] `HomePage` — should show the default thumbnail on the popular live card after its image fails to load
 
+### 리뷰 후 추가
+
+- [ ] [예외] `run` — should reject a previous broadcast frame when its capture pauses before writing and the same channel ends and starts a new broadcast
+- [ ] [예외] `run` — should skip captures when the first owner is released from a blocked live query after its lease expires and the replacement owner has entered four captures
+- [ ] [예외] `reconcile` — should preserve a live thumbnail when reconciliation pauses after reading live channel ids and a new broadcast publishes its thumbnail before the scan resumes
+- [ ] [정상] `main` — should create a fresh smoke run without touching committed evidence when the checkout already contains a completed measurement
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
@@ -224,3 +231,224 @@ Docker 볼륨 `thumbnails`를 `api-1`·`api-2`에 읽기·쓰기로, nginx에 �
 
 - 유효 스모크에서 데모 3개와 HTTP 200·`Cache-Control: no-cache`를 확인했다. 이어진 23개·600초 목표는 프로세스 표본 489/600만 남아 동시 실행 상한을 판정할 수 없었다. 전체 기록 106회 중 최대는 44,588ms이며, 20개 대상인 그 회차는 20장 성공했다. 별도 장당 CPU 5장과 당시 자원·회차 기록, 실패한 수집기와 수정본의 해시를 `perf/issue-116/README.md`에 남겼다.
 - 목표와 장당 CPU 측정 종료 후 격리 데모를 수동 재시작했다. 세 채널의 실제 발행 후 30.024~30.127초에 HTTP 200을 직접 확인했다. 채널 2만 멈춘 뒤 60.012초에 그 주소는 404였고, 다른 두 채널은 60.036초·60.064초에 각각 200이었다. 두 확인은 18000에서 진행했고 개발 스택과 볼륨은 유지했다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-04). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — 파일이 없으면 6분 지난 파일보다 먼저 고른다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:66`에서 6분 지난 채널을 입력의 첫 자리에 넣고, 파일이 없는 두 채널이 각각 더 이른 방송 시작 순으로 그보다 앞서는지 확인한다.
+- 구현 `ThumbnailRound.java:73`에서 파일 유무로 그룹을 나누고 그룹 안에서 시각을 비교한다.
+
+### AC 2 — 4분 59초 지난 파일을 제외한다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:86`에서 4분 59초와 5분 직전 1ms인 파일을 함께 제외한다.
+- 구현 `ThumbnailRound.java:74`와 `:80`의 현재 시각에서 5분을 뺀 기준을 확인했다.
+
+### AC 3 — 정확히 5분 지난 파일을 포함한다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:96`이 정확히 5분을, `:76`이 5분 직후 1ms와 더 오래된 파일의 포함 및 순서를 확인한다. 직전 경계는 `:86`에 있다.
+- 구현 `ThumbnailRound.java:80`에서 기준과 같은 시각까지 포함한다.
+
+### AC 4 — 방송 시작 1분 전 파일은 파일 없음과 같이 우선한다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:105`에서 제시된 1분 전 사례와 시작 직전 사례를 6분 지난 파일 앞에 두고, `:117`에서 시작과 일치하거나 직후인 파일을 유지하는 경계를 확인한다.
+- 구현 `ThumbnailRound.java:76`–`:82`에서 현재 방송 시작 전의 수정 시각을 기존 파일로 인정하지 않는다.
+
+### AC 5 — 대상 25개에서 20개만 뽑는다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:132`, `:138`, `:144`에서 19·20·21·25 대상의 실제 결과 파일 목록과 대상 수를 확인한다(`:232`).
+- 구현 `ThumbnailRound.java:57`과 `:83`에서 선정된 상위 20개만 작업으로 제출된다.
+
+### AC 6 — 3초 가짜 뽑기 대상 20개에서 동시 작업이 4개를 넘지 않는다
+
+⚠️ 부분 충족 — AC 원문의 테스트는 충족, 승인된 대조표의 추가 실측 근거는 미충족.
+- 테스트 `ThumbnailRoundTest.java:156`이 네 작업의 실제 진입, 해제 전 다섯 번째 작업 미진입, 작업별 3초 소요, 20개 완료와 관측 최대 4를 확인한다. 이 테스트의 기존 JUnit XML에서 해당 클래스 6개 전체 실패 0을 확인했다. 구현 `ThumbnailRound.java:29`–`:31`, `:113`–`:128`에서 고정 작업자 네 개를 확인했다. **가짜 뽑기 조건에 한정한 GitHub AC 문장 자체는 충족한다.**
+- 측정 유효 **실패**. `perf/issue-116/target/progress.tsv:3` 종료 2, `salvage-progress.tsv:2`의 수집기 지연 중단. `Import-Csv`로 목표 프로세스 표본을 독립 집계해 489/600, 최대 4임을 확인했다.
+- 제품 합격 기준 **판정 불가**. 누락된 111개 표본에서의 초과 여부는 알 수 없다. `docs/result/scenarios/issue-116.md:147`에 건 테스트와 측정의 두 근거 중 두 API 실측 근거는 미충족이므로 절차상 부분 충족이다. 관측 구간이나 기준은 변경하지 않았다. 이슈의 승인된 판정 불가 분기로 재측정을 요구하지 않는다.
+
+### AC 7 — 다른 서버가 잠금을 보유하면 뽑지 않는다
+
+✅ 충족
+- 테스트 `ThumbnailRoundRedisTest.java:69`에서 실제 Redis에 다른 토큰을 넣은 뒤 결과 없음, DB 조회 없음, 원래 토큰 보존을 함께 확인한다.
+- 구현 `ThumbnailRound.java:50`–`:57`에서 NX 실패는 대상 조회 앞에서 종료된다.
+
+### AC 8 — 만료 뒤 다른 서버가 잡은 잠금을 이전 회차 종료가 지우지 않는다
+
+✅ 충족
+- 테스트 `ThumbnailRoundRedisTest.java:100`에서 첫 회차의 키 소멸, 두 번째 토큰 획득 및 다름을 확인한 다음에만 첫 회차를 끝낸다. 이후 두 번째 토큰과 양의 TTL을 탐색해 실제 만료 순서를 확인한다. `:83`에서 실사용 TTL 60초와 소유자의 정상 해제를 확인한다.
+- 구현 `ThumbnailRound.java:33`–`:38`, `:68`–`:69`에서 Redis 스크립트가 토큰 비교와 삭제를 함께 수행한다. 구현 단계 기록(`docs/result/scenarios/issue-116.md:212`)은 비교 제거 시 실패하고 복구 후 통과했음을 남겼다. 이 단계에서 변이를 다시 실행하지 않았다.
+
+### AC 9 — 채널 21의 입력이 고정된 내부 RTMP 경로다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:252`가 채널 21의 RTMP 입력과 한 장, 가로 640px, 결과 경로를 확인한다.
+- 구현 `ThumbnailRound.java:86`–`:89`에서 `-i`에 내부 RTMP 경로 하나를 전달한다.
+
+### AC 10 — 10초 안에 끝나지 않으면 프로세스를 종료하고 실패로 센다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:269`와 `:284`가 정확히 10초로 제한 대기하는지 확인한다. 그 대기에 성공한 경우와 대기 초과 후 실제 종료 호출·회수 순서에 해당하는 두 반환을 각각 확인한다. `:200`은 캡처 실패가 성공 0·실패 1과 파일 부재로 이어지는지 확인한다.
+- 구현 `ThumbnailRound.java:92`–`:110`에서 최대 10초를 기다리고 초과 시 프로세스를 종료·회수한다. `:62`–`:64`가 실패를 실패 수에 반영한다.
+
+### AC 11 — 실패하면 이전 바이트를 보존하고 임시 파일을 남기지 않는다
+
+✅ 충족
+- 테스트 `ThumbnailFilesTest.java:41`, `:53`이 임시 파일에 부분 바이트를 써 버린 실패로 각각 기존 바이트 보존, 임시 파일 부재를 확인한다. `:24`는 완성 전후 실제 내용도 확인한다.
+- 구현 `ThumbnailFiles.java:42`–`:63`의 같은 폴더 임시 파일, 성공 때만 원자적 이동, 실패 후 임시 파일 삭제를 확인했다.
+
+### AC 12 — 셋 중 한 장이 실패해도 나머지 두 파일을 새 내용으로 바꾼다
+
+✅ 충족
+- 테스트 `ThumbnailRoundTest.java:214`는 세 기존 파일을 만들고 채널 2만 실패시킨 뒤 채널 1·3의 새 바이트를 각각 확인한다.
+- 구현 `ThumbnailRound.java:58`–`:64`, `:113`–`:128`에서 각 파일의 결과가 독립적으로 완료되고 합산된다.
+
+### AC 13 — 종료 알림이 오면 해당 채널 파일을 삭제한다
+
+✅ 충족
+- 테스트 `ThumbnailLifecycleTest.java:54`가 실제 내부 컨트롤러 경로에 POST를 보내고 204 및 실제 파일 삭제를 확인한다.
+- 구현 `BroadcastHookController.java:25`, `BroadcastService.java:115`–`:119`에서 해당 종료 경로가 `ThumbnailFiles.delete`까지 도달한다.
+
+### AC 14 — 1분 대조에서 방송 중이 아닌 채널의 파일만 삭제한다
+
+✅ 충족
+- 테스트 `ThumbnailLifecycleTest.java:70`이 실제 파일 두 개를 만든 뒤 방송 상태 대조를 호출해 종료 채널 파일 삭제와 방송 중 채널 파일 보존을 확인한다. `:84`가 MediaMTX 확인 실패 때의 파일 보존을 확인한다.
+- 구현 `BroadcastReconciler.java:27`–`:30`이 1분마다 호출하며 `BroadcastService.java:76`–`:95`는 대조 후 방송 중 채널을 다시 읽어 삭제 대상을 결정한다. `ThumbnailFiles.java:70`–`:79`는 그 채널 집합에 없는 JPEG를 삭제한다.
+
+### AC 15 — 정상 JPEG 응답은 200이고 Cache-Control은 no-cache다
+
+✅ 충족
+- 수동 근거 `docs/result/scenarios/issue-116.md:220`의 `live/21.jpg` 볼륨 시험에 응답 200, 정해진 헤더, 동일 JPEG 바이트가 기록돼 있다. `perf/issue-116/smoke/http.tsv:2`의 실제 송출 파일도 이를 뒷받침한다.
+- 구현 `compose.yml:113`의 읽기 전용 볼륨 및 `infra/nginx/nginx.conf:71`–`:74`의 정상 경로와 캐시 설정을 확인했다.
+
+### AC 16 — 앞자리 0, 임시 파일, 썸네일 폴더 요청은 모두 404다
+
+✅ 충족
+- 수동 근거 `docs/result/scenarios/issue-116.md:220`에 앞자리 0 파일 및 임시 파일이 실제로 있어도 세 주소 모두 404였다는 결과가 기록돼 있다.
+- 구현 `infra/nginx/nginx.conf:71`–`:81`은 양의 숫자 경로만 정적으로 열고 나머지 썸네일 주소를 404로 처리한다.
+
+### AC 17 — 메인 인기 LIVE 카드에 채널 21의 썸네일 주소를 렌더링한다
+
+✅ 충족
+- 테스트 `HomePage.test.tsx:57`에서 인기 LIVE에 표시된 카드를 찾고 실제 `img`의 `src`를 검사한다. 지정 Vitest 파일 2개를 독립 실행해 테스트 17개 통과를 확인했다.
+- 구현 `HomePage.tsx:71`이 기존 채널 ID를 전달하고 `LiveCard.tsx:21`, `:33`–`:40`이 이미지 주소를 사용한다.
+
+### AC 18 — 썸네일 로드 오류 뒤 기본 그림을 표시한다
+
+✅ 충족
+- 테스트 `HomePage.test.tsx:66`이 메인 카드 이미지에 `error`를 발생시키고 기본 그림이 표시되며 실패한 이미지가 남지 않는지 확인한다.
+- 구현 `LiveCard.tsx:27`–`:40`이 오류 상태에서 실패한 이미지를 제거하고 기본 그림을 표시한다.
+
+### AC 19 — 데모 세 채널은 발행 30초 뒤 모두 200이다
+
+✅ 충족
+- 수동 근거 `perf/issue-116/manual/before-restart.tsv:2`–`:4`에서 기존 파일 404, `demo-start-http.tsv:2`–`:4`에서 실제 발행 후 30.024~30.127초에 모두 200을 확인했다. 30초의 직접 근거는 스모크 재수집이 아닌 별도 수동 시작 검증에서 남겼다.
+- 시나리오 문서 `:186`과 측정 기록 `perf/issue-116/README.md:5`–`:6`에 기존 개발 스택의 8000과 충돌하지 않도록 승인받아 18000으로 확인한 절차가 있다.
+
+### AC 20 — 데모 한 채널의 송출을 멈추고 1분이 지나면 해당 주소는 404다
+
+✅ 충족
+- 수동 근거 `perf/issue-116/manual/before-single-stop.tsv:2`–`:4`와 `demo-stop-http.tsv:2`–`:4`에서 중단 직전 세 채널 200, 채널 2만 중지한 후 60.012초 시점 404, 나머지 두 채널 200을 확인했다. 승인 포트 근거는 AC 19와 같다.
+
+### AC 21 — 승인 조건으로 실행하고 결과와 해당 조치를 측정 문서에 남긴다
+
+✅ 충족 — 실행 및 기록 요건. 제품 기준 판정과는 별개다.
+- 측정 유효 **실패**. `perf/issue-116/target/meta.txt:12`, `target/salvage-progress.tsv:3`–`:4`에 600초 구간과 종료 후 채널 23개가 기록됐다. `target/publish-start.tsv` 20행과 `target/source-video.json`에서 추가 송출과 1080p 정보를 확인했다. 수집기 오류로 `target/progress.tsv:3`의 종료 코드 2와 표본 111개 누락이 남았다.
+- 제품 기준 **판정 불가**. 확보한 489개 표본 최대 4, 종료 회차 106개의 최대 44,588ms를 `Import-Csv`로 독립 확인했다. 확인한 회차의 시간 기준은 통과, 전체 동시성 기준은 판정 불가다.
+- AC 충족 **✅**. 이 항목은 수집기 유효성이나 제품 합격을 조건으로 삼지 않고, 승인된 입력에서 실행하고 실제 결과에 맞는 조치를 남기도록 한다. GitHub 이슈에 사전 명시된 `판정 불가` 분기와 그 원인 및 얻지 못한 값이 `perf/issue-116/README.md:22`–`:35`, `:44`–`:48`에 있다. 누락 표본을 채우거나 유효 회차로 간주하지 않았으므로 기록된 불확실성이 보존됐다.
+
+### 요약
+
+AC 21개 중 ✅ 20 / ⚠️ 1 / ❌ 0. AC 6의 명시된 가짜 작업 테스트는 충족했다. 부분 판정은 대조표에서 추가한 두 API 실측 근거에만 해당한다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+AC 6의 자동화 시나리오는 이미 충족했다. 미확인인 것은 23개 실측 구간의 프로세스 표본이며, 추가 단위 테스트로 그 값을 복원할 수 없다. 승인된 판정 불가 결과 처리를 유지한다. 후속 측정을 별도로 승인하는 경우 요구할 근거는 아래와 같다.
+
+- [ ] [경계] `sample_processes` — should record the two API process counts for all 600 intervals or flag the target measurement as inconclusive
+
+### 가짜 테스트 목록
+
+없음. AC 10의 프로세스 API는 모의 객체로 제어하지만 종료를 먼저 호출했는지와 10초 제한 대기의 실제 전달 인자를 검증한다. AC 7·8은 실제 Redis 상태를 읽는다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/ac-verifier.md -Raw` — 독립 검증 절차를 확인했다.
+2. `gh issue view 116 --json body --jq .body` — AC 21개와 판정 불가 분기 원문을 확인했다.
+3. `Get-Content .claude/harness.json`, `git status --short --branch`, `git diff --name-only main...HEAD`, `git log -3 --oneline` — 설정과 Green 커밋 `6b46133`, 변경 파일을 확인했다.
+4. `rg -n`으로 시나리오 대조표, `ThumbnailRound`, `ThumbnailScheduler`, `ThumbnailFiles`, `BroadcastService`와 테스트·nginx 설정을 확인했다. 테스트와 구현 본문에서 실제 입력, 경계, 단언 및 경로를 읽었다.
+5. `node C:/tdd-harness/scripts/check-scenarios.mjs 116 main` — 시나리오 27, 추가 테스트 27, 양쪽 불일치 0. `git diff --name-only f34caf7..6b46133 -- ':(glob)backend/src/test/**/*.java' ':(glob)frontend/src/**/*.test.*'` — Red 이후 테스트 파일 변경 없음.
+6. `rg -n`으로 목표 메타·진행·복구 기록 및 수동 HTTP TSV를 확인했다. `Import-Csv`와 `Measure-Object`로 목표 프로세스 489개·최대 4, 106회·최대 44,588ms, 측정 송출 시작 이벤트 20개를 집계했다.
+7. `Get-ChildItem backend/build/test-results/test -Filter '*Thumbnail*.xml'`로 기존 JUnit XML을 읽어 신규 24개 실패 0을 확인했다. Gradle이나 Docker는 다시 실행하지 않았다.
+8. `npm.cmd test -- src/pages/HomePage.test.tsx src/components/LiveCard.test.tsx` — Vitest 2파일, 17개 통과.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-04). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 🔴 1 — 이전 방송의 프레임이 새 방송 썸네일로 공개됨
+
+- 위치 `backend/src/main/java/com/livestream/broadcast/ThumbnailRound.java:58`, `ThumbnailRound.java:77`, `backend/src/main/java/com/livestream/broadcast/ThumbnailFiles.java:51`
+- A의 RTMP 프레임을 읽은 뽑기 작업이 JPEG를 쓰기 전에 멈춘다. 채널의 A 종료 처리로 기존 파일을 지우고 같은 채널에서 B가 시작한 뒤 뽑기 작업이 재개되어 A의 프레임을 쓴다. 공개된 파일의 수정 시각은 B의 시작보다 늦다.
+- 뽑기 작업은 대상의 방송 ID를 보존하지만 실제 파일 교체에는 채널 ID만 넘긴다. 대상 선정은 파일이 B 시작 이후에 수정됐다는 이유로 정상 파일로 간주한다. 대조도 채널이 방송 중이므로 보존한다. 잘못된 이미지가 5분 갱신 대상이 될 때까지 보일 수 있다. C4의 재시작 시 이전 썸네일 교체 결정에 어긋난다.
+- 제안 시나리오
+
+- [ ] [예외] `run` — should reject a previous broadcast frame when its capture pauses before writing and the same channel ends and starts a new broadcast
+
+### 🔴 2 — 잠금 만료 뒤 두 서버가 동시에 ffmpeg 작업을 시작함
+
+- 위치 `backend/src/main/java/com/livestream/broadcast/ThumbnailRound.java:53`, `ThumbnailRound.java:57`, `ThumbnailRound.java:69`, `ThumbnailRound.java:115`
+- A가 잠금을 얻은 직후 방송 조회에서 60초 동안 멈춘다. 같은 잠금이 만료되어 B가 획득하고 네 장을 처리하는 도중 A의 조회가 끝나면 A의 풀도 네 장을 시작할 수 있다. 두 서버에서 합계 8개가 동시에 실행된다.
+- 조회, 파일 수정 시각 확인과 프로세스 생성은 장당 10초 대기 안에 포함되지 않는다. 잠금 획득 뒤 회차의 남은 시간이나 소유권을 작업 시작 시 확인하는 경로가 없고, 해제 Lua는 B의 토큰을 지우는 것만 막는다. C4가 정한 두 서버 합계 동시 상한을 지키지 못한다.
+- 제안 시나리오
+
+- [ ] [예외] `run` — should skip captures when the first owner is released from a blocked live query after its lease expires and the replacement owner has entered four captures
+
+### 🔴 3 — 종료 대조의 이전 목록이 새 방송의 썸네일을 지움
+
+- 위치 `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:93`, `backend/src/main/java/com/livestream/broadcast/ThumbnailFiles.java:70`
+- 대조가 채널 C를 포함하지 않는 진행 중 목록을 읽은 직후 멈춘다. 다른 요청으로 C가 방송을 시작하고 별도 썸네일 회차가 JPEG를 공개한 뒤 대조가 디렉터리 순회를 시작하면 C의 새 파일도 탐색된다.
+- 파일 삭제는 앞서 만든 채널 집합만 확인한다. C가 이미 방송 중이어도 C의 새 파일이 삭제되어 정적 주소가 다음 생성까지 404가 된다. C4의 대조는 방송 중이 아닌 파일을 정리한다.
+- 제안 시나리오
+
+- [ ] [예외] `reconcile` — should preserve a live thumbnail when reconciliation pauses after reading live channel ids and a new broadcast publishes its thumbnail before the scan resumes
+
+### 🔴 4 — 커밋된 측정 기록이 새 실행을 막음
+
+- 위치 `perf/thumbnail-run.sh:14`, `perf/thumbnail-run.sh:314`, `perf/thumbnail-run.sh:324`
+- 측정 결과가 들어 있는 `6b46133`을 깨끗하게 체크아웃하고 스크립트 주석의 `bash perf/thumbnail-run.sh smoke`를 사용하면 새 측정 계획을 시작할 수 없다.
+- `ROOT`가 과거 결과인 `perf/issue-116`으로 고정돼 있다. 추적 중인 `plan-start.txt`를 그대로 읽기 때문에 기존 계획의 시간 초과 분기에서 중단된다. 만료 전에 실행하더라도 이미 추적 중인 `smoke/`가 있어 `mkdir`이 실패한다. 독립된 회차 결과와 시작 시각을 만들 수 없어 기존 증거를 직접 옮기거나 지워야만 재현할 수 있다.
+- 제안 시나리오
+
+- [ ] [정상] `main` — should create a fresh smoke run without touching committed evidence when the checkout already contains a completed measurement
+
+### ⚪ 1 — 회차 로그는 잠금 해제 전에 소요 시간을 기록함
+
+- 위치 `backend/src/main/java/com/livestream/broadcast/ThumbnailRound.java:63`
+- 회차 로그의 `elapsedMs`에는 잠금 해제 지연이 포함되지 않는다. 파일 작업 상한을 해석할 때는 참고할 수 있으나, 스케줄러가 다음 10초 대기를 시작하기 전까지 걸린 전체 시간과는 차이가 생긴다.
+
+**요약** `🔴 4 / 🟡 0 / ⚪ 1`
+
+### 판단하지 않은 것
+
+- AC 충족과 목표 측정의 합격 여부는 독립 AC 검증에서 다뤘다.
+- 테스트 파일의 내용은 리뷰 범위에서 제외했다. 새 테스트 실행, 성능 재측정과 기존 개발 스택 변경은 하지 않았다.
+- 비밀값·의존성 취약점은 보안 점검 단계에서 다룬다. 공유 작업 트리의 Sidebar 변경은 리뷰에 포함하지 않았다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw C:/tdd-harness/agents/code-reviewer.md`와 `Get-Content .claude/harness.json -Raw`로 절차와 운영 코드 범위를 확인했다.
+2. `git diff fbcb5c8...6b46133 --stat`와 `git diff fbcb5c8...6b46133 -- backend/src/main/java backend/Dockerfile compose.yml infra/nginx/nginx.conf frontend/src/components/LiveCard.tsx frontend/src/components/LiveCard.module.css frontend/src/pages/HomePage.tsx`로 리뷰 범위와 커밋된 변경을 확인했다.
+3. `git show 6b46133:<경로>`로 스케줄러, 회차, 파일 저장소, 방송 서비스, 매퍼, PRD C4·C5, 시나리오, 이슈 본문, 실행기와 측정 문서를 읽었다. `git grep`으로 기존 스케줄러, 잠금, Compose 마운트와 nginx 라우팅을 대조했다.
+4. `git ls-tree -r --name-only 6b46133 -- perf/issue-116`과 `git show 6b46133:perf/issue-116/plan-start.txt`로 과거 시작 시각과 기존 `smoke/` 파일 8개가 커밋에 포함된 것을 확인했다. `DateTimeOffset.UtcNow`를 사용해 현재 시각에서 `elapsed + 30 >= 1800`이 참임을 계산했다. Docker 또는 측정 실행기는 호출하지 않았다.
+5. `git diff --check fbcb5c8...6b46133`, `git branch --show-current`, `git rev-parse --short HEAD`, `rg -n '^## (AC 검증|코드 리뷰)' docs/result/scenarios/issue-116.md`로 커밋과 리뷰 기록 위치를 확인했다.
