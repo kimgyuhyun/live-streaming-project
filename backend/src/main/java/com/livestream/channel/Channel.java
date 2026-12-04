@@ -1,5 +1,7 @@
 package com.livestream.channel;
 
+import com.livestream.category.Category;
+
 public class Channel {
 
     private Long id;
@@ -20,6 +22,7 @@ public class Channel {
     private long followerCount;
     // 진행 중 방송의 id(#39). 방송 중이 아니면 null. 조회 SQL이 함께 읽는다
     private Long liveBroadcastId;
+    private Category category;
 
     public Channel() {
     }
@@ -116,5 +119,13 @@ public class Channel {
 
     public void setLiveBroadcastId(Long liveBroadcastId) {
         this.liveBroadcastId = liveBroadcastId;
+    }
+
+    public Category getCategory() {
+        return category;
+    }
+
+    public void setCategory(Category category) {
+        this.category = category;
     }
 }

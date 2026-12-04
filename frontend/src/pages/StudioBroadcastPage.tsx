@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
-import { fetchMyChannel, updateTitle } from '../api/channels.ts'
+import { fetchCategories, updateCategory, type Category } from '../api/categories.ts'
+import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
@@ -14,6 +15,7 @@ import {
   ChartIcon,
   ChatIcon,
   ChevronRightIcon,
+  CloseIcon,
   GaugeIcon,
   MoreVerticalIcon,
   PlusIcon,
@@ -33,7 +35,7 @@ const OBS_GUIDE_PATH = '/studio/guide/obs'
 const BROADCAST_REFETCH_INTERVAL = 5000
 
 // 스튜디오 > 방송 관리 > 방송하기. 왼쪽: 미리보기·스트림 상태·방송 정보 / 가운데: 채팅 / 오른쪽: 빠른 설정.
-// 미리보기, 송출 상태·통계, 방송 제목, 채팅을 제공한다.
+// 미리보기, 송출 상태·통계, 방송 제목·카테고리, 채팅을 제공한다.
 function StudioBroadcastPage() {
   // 송출을 켜고 끈 뒤 몇 초 안에 미리보기·상태가 바뀌도록 5초마다 다시 읽는다
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: BROADCAST_REFETCH_INTERVAL })
@@ -52,7 +54,7 @@ function StudioBroadcastPage() {
   if (channel.isPending) return null
   if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
 
-  const { id, live, title, followerCount } = channel.data
+  const { id, live, title, followerCount, category } = channel.data
   const stats = live ? broadcastStats : null
 
   return (
@@ -83,7 +85,7 @@ function StudioBroadcastPage() {
               <StreamStatus channelId={id} live={live} stats={stats} />
               <LiveStats channelId={id} followerCount={followerCount} stats={stats} />
             </div>
-            <BroadcastInfo title={title} />
+            <BroadcastInfo title={title} category={category} />
           </div>
         </div>
 
@@ -247,8 +249,7 @@ function Radios<T extends string>({ name, options, value, onChange }: {
   )
 }
 
-// 방송 제목만 저장한다(1~50자). 나머지 칸은 아직 저장할 API가 없어 모양만 있다
-function BroadcastInfo({ title: savedTitle }: { title: string }) {
+function BroadcastInfo({ title: savedTitle, category }: { title: string; category: Category | null }) {
   const queryClient = useQueryClient()
   // 입력란은 처음 읽은 값으로 채운다. 저장하면 입력한 값이 곧 저장된 값이다
   const [title, setTitle] = useState(savedTitle)
@@ -260,7 +261,6 @@ function BroadcastInfo({ title: savedTitle }: { title: string }) {
         queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
       ]),
   })
-  const [category, setCategory] = useState('')
   const [tag, setTag] = useState('')
   const [replay, setReplay] = useState<'review' | 'auto' | 'none'>('review')
 
@@ -302,18 +302,7 @@ function BroadcastInfo({ title: savedTitle }: { title: string }) {
         </div>
       </form>
 
-      <Row label="카테고리" htmlFor="broadcast-category" help="방송 중인 게임이나 주제를 고르면 시청자가 찾기 쉬워집니다">
-        <div className={styles.searchField}>
-          <SearchIcon className={styles.searchIcon} />
-          <input
-            id="broadcast-category"
-            className={styles.searchInput}
-            placeholder="카테고리 검색"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          />
-        </div>
-      </Row>
+      <BroadcastCategory category={category} />
 
       <Row label="태그 (최대 5개)" htmlFor="broadcast-tag">
         <div className={parts.inline}>
@@ -359,6 +348,87 @@ function BroadcastInfo({ title: savedTitle }: { title: string }) {
         </ul>
       </Row>
     </div>
+  )
+}
+
+function BroadcastCategory({ category }: { category: Category | null }) {
+  const queryClient = useQueryClient()
+  const categories = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: Infinity })
+  const [search, setSearch] = useState('')
+  const [open, setOpen] = useState(false)
+  const mutation = useMutation({
+    mutationFn: (categoryId: number | null) => updateCategory(categoryId),
+    onSuccess: async (channel) => {
+      await queryClient.cancelQueries({ queryKey: ['myChannel'] })
+      queryClient.setQueryData<ChannelResponse>(['myChannel'], (current) =>
+        current && { ...current, category: channel.category },
+      )
+      setSearch('')
+      setOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })
+    },
+  })
+  const term = search.trim().toLowerCase()
+  const choices = categories.data?.filter((item) => item.name.toLowerCase().includes(term)) ?? []
+
+  return (
+    <Row label="카테고리" htmlFor="broadcast-category">
+      <div
+        className={styles.categoryPicker}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false)
+        }}
+      >
+        <div className={styles.searchField}>
+          <SearchIcon className={styles.searchIcon} />
+          <input
+            id="broadcast-category"
+            className={styles.searchInput}
+            placeholder="카테고리 검색"
+            value={category?.name ?? search}
+            readOnly={Boolean(category) || mutation.isPending}
+            onFocus={() => setOpen(true)}
+            onClick={() => setOpen(true)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setOpen(true)
+            }}
+          />
+          {category && (
+            <button
+              className={styles.clearCategory}
+              type="button"
+              aria-label="카테고리 지우기"
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate(null)}
+            >
+              <CloseIcon className={styles.searchIcon} />
+            </button>
+          )}
+        </div>
+        {open && !category && categories.isSuccess && (
+          choices.length > 0 ? (
+            <ul className={styles.categoryChoices} aria-label="카테고리 후보">
+              {choices.map((choice) => (
+                <li key={choice.id}>
+                  <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate(choice.id)}>
+                    {choice.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={parts.notes} role="status">일치하는 카테고리가 없습니다.</p>
+          )
+        )}
+      </div>
+      {(categories.isError || mutation.isError) && (
+        <p className={parts.error} role="alert">{errorMessage(mutation.error ?? categories.error)}</p>
+      )}
+    </Row>
   )
 }
 

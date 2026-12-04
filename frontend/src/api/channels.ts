@@ -1,3 +1,4 @@
+import type { Category } from './categories.ts'
 import { api } from './client.ts'
 
 // live는 방송 중 여부(진행 중 방송이 있으면 true). title은 방송 제목, 정한 적 없으면 "{name}의 방송".
@@ -12,6 +13,7 @@ export interface ChannelResponse {
   demo: boolean
   followerCount: number
   viewerCount: number
+  category: Category | null
 }
 
 export interface UpdateChannelRequest {

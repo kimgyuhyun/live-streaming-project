@@ -16,6 +16,7 @@ function item(broadcastId: number, title = `제목${broadcastId}`, viewerCount: 
     title,
     viewerCount,
     startedAt: '2026-11-29T10:00:00',
+    category: null,
   }
 }
 
@@ -52,6 +53,18 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('HomePage', () => {
+  it('should show the chosen category on its popular live card and omit it from an uncategorized card', async () => {
+    const categorized = { ...item(1, '분류 방송'), category: { id: 1, name: '리그 오브 레전드' } }
+    const uncategorized = { ...item(2, '미분류 방송'), category: null }
+    fetchBroadcastsMock.mockResolvedValue(page(7, [categorized, uncategorized]))
+    renderPage()
+
+    const withCategory = (await screen.findByText('분류 방송')).closest('article') as HTMLElement
+    const withoutCategory = screen.getByText('미분류 방송').closest('article') as HTMLElement
+    expect(within(withCategory).getByText('리그 오브 레전드')).not.toBeNull()
+    expect(within(withoutCategory).queryByText('리그 오브 레전드')).toBeNull()
+  })
+
   it('should request the first batch without snapshot or offset when the page opens', async () => {
     renderPage()
     await screen.findByText('지금 방송 중인 채널이 없습니다')

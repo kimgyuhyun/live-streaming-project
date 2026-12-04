@@ -386,6 +386,11 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public void updateCategory(long id, Long categoryId) {
+                    channelMapper.updateCategory(id, categoryId);
+                }
+
+                @Override
                 public void markDemo(long id) {
                     channelMapper.markDemo(id);
                 }

@@ -10,6 +10,7 @@ function item(broadcastId: number): BroadcastItem {
     title: `제목${broadcastId}`,
     viewerCount: 1000 - broadcastId,
     startedAt: '2026-11-29T10:00:00',
+    category: null,
   }
 }
 

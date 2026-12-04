@@ -2,6 +2,16 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.livestream.channel.ChannelMapper">
 
+    <resultMap id="channel" type="com.livestream.channel.Channel" autoMapping="true">
+        <association property="category" javaType="com.livestream.category.Category"
+                     columnPrefix="category_" notNullColumn="id">
+            <constructor>
+                <idArg column="id" javaType="_long"/>
+                <arg column="name" javaType="String"/>
+            </constructor>
+        </association>
+    </resultMap>
+
     <!-- 빈 소개("")는 Oracle이 NULL로 저장한다 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO channel (member_id, name, description)
@@ -27,21 +37,23 @@
 
     <sql id="columns">
         c.id, c.member_id, c.name, c.description, c.stream_key_hash, c.stream_key_prefix, c.title, c.demo,
-        c.follower_count,
+        c.follower_count, cat.id AS category_id, cat.name AS category_name,
         <include refid="live"/> AS live,
         <!-- 진행 중 방송의 id(#39 시청자 수는 방송 id로 센다). live와 같은 식으로 uk_broadcast_live_channel을 탄다 -->
         (SELECT b.id FROM broadcast b WHERE (CASE WHEN b.ended_at IS NULL THEN b.channel_id END) = c.id) AS live_broadcast_id
     </sql>
 
-    <select id="findById" resultType="com.livestream.channel.Channel">
+    <select id="findById" resultMap="channel">
         SELECT <include refid="columns"/>
         FROM channel c
+        LEFT JOIN category cat ON cat.id = c.category_id
         WHERE c.id = #{id}
     </select>
 
-    <select id="findByMemberId" resultType="com.livestream.channel.Channel">
+    <select id="findByMemberId" resultMap="channel">
         SELECT <include refid="columns"/>
         FROM channel c
+        LEFT JOIN category cat ON cat.id = c.category_id
         WHERE c.member_id = #{memberId}
     </select>
 
@@ -52,6 +64,10 @@
 
     <update id="updateTitle">
         UPDATE channel SET title = #{title} WHERE id = #{id}
+    </update>
+
+    <update id="updateCategory">
+        UPDATE channel SET category_id = #{categoryId,jdbcType=NUMERIC} WHERE id = #{id}
     </update>
 
     <update id="markDemo">

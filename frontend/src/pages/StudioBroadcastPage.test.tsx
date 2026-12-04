@@ -3,12 +3,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBroadcastStats } from '../api/broadcastStats.ts'
+import { fetchCategories, updateCategory } from '../api/categories.ts'
 import { fetchMyChannel, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { fetchMe } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
 vi.mock('../api/broadcastStats.ts', () => ({ fetchBroadcastStats: vi.fn() }))
+vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTitle: vi.fn() }))
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 // jsdom에는 MediaSource가 없다. 미리보기 플레이어는 이름만 남긴다
@@ -27,7 +29,14 @@ const CHANNEL: ChannelResponse = {
   demo: false,
   followerCount: 1234,
   viewerCount: 0,
+  category: null,
 }
+
+const CATEGORIES = [
+  { id: 1, name: '리그 오브 레전드' },
+  { id: 2, name: '배틀그라운드' },
+  { id: 27, name: 'VRChat' },
+]
 
 class ChatSocket extends EventTarget {
   static readonly OPEN = 1
@@ -77,6 +86,8 @@ beforeEach(() => {
   statsMock.mockReset().mockResolvedValue(null)
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
+  vi.mocked(fetchCategories).mockReset().mockResolvedValue(CATEGORIES)
+  vi.mocked(updateCategory).mockReset()
   vi.mocked(fetchMe).mockReset().mockResolvedValue({ id: 12, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER' })
   vi.stubGlobal('WebSocket', ChatSocket)
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(null))))
@@ -90,6 +101,57 @@ afterEach(() => {
 })
 
 describe('StudioBroadcastPage', () => {
+  it('should filter categories by substring, save the chosen category and show it after reload', async () => {
+    let saved = { ...CHANNEL, category: null as (typeof CATEGORIES)[number] | null }
+    fetchMyChannelMock.mockImplementation(async () => saved)
+    vi.mocked(updateCategory).mockImplementation(async (id) => {
+      saved = { ...saved, category: CATEGORIES.find((category) => category.id === id) ?? null }
+      return saved
+    })
+    renderPage()
+    fireEvent.change(await screen.findByLabelText('카테고리'), { target: { value: '리그' } })
+
+    fireEvent.click(await screen.findByRole('button', { name: '리그 오브 레전드' }))
+
+    expect(await screen.findByDisplayValue('리그 오브 레전드')).not.toBeNull()
+    expect(updateCategory).toHaveBeenCalledExactlyOnceWith(1)
+    cleanup()
+    renderPage()
+    expect(await screen.findByDisplayValue('리그 오브 레전드')).not.toBeNull()
+  })
+
+  it('should list all categories in display order for empty input and ignore letter case when filtering', async () => {
+    renderPage()
+    const field = await screen.findByLabelText('카테고리')
+    fireEvent.focus(field)
+    await screen.findByRole('button', { name: 'VRChat' })
+    const names = /^(리그 오브 레전드|배틀그라운드|VRChat)$/
+    expect(screen.getAllByRole('button', { name: names }).map((button) => button.textContent))
+      .toEqual(['리그 오브 레전드', '배틀그라운드', 'VRChat'])
+
+    fireEvent.change(field, { target: { value: 'chat' } })
+
+    expect(screen.getAllByRole('button', { name: names }).map((button) => button.textContent)).toEqual(['VRChat'])
+    expect(fetchCategories).toHaveBeenCalledTimes(1)
+  })
+
+  it('should clear the category on X and show an empty field', async () => {
+    const selected = { ...CHANNEL, category: CATEGORIES[0] }
+    const cleared = { ...CHANNEL, category: null }
+    fetchMyChannelMock.mockResolvedValue(selected)
+    vi.mocked(updateCategory).mockImplementation(async () => {
+      fetchMyChannelMock.mockResolvedValue(cleared)
+      return cleared
+    })
+    renderPage()
+    expect(await screen.findByDisplayValue('리그 오브 레전드')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '카테고리 지우기' }))
+
+    await waitFor(() => expect((screen.getByLabelText('카테고리') as HTMLInputElement).value).toBe(''))
+    expect(updateCategory).toHaveBeenCalledExactlyOnceWith(null)
+  })
+
   it('should guide to the streaming setup when offline', async () => {
     renderPage()
 

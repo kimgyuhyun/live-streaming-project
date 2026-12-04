@@ -18,6 +18,7 @@ const CHANNEL: ChannelResponse = {
   demo: false,
   followerCount: 0,
   viewerCount: 0,
+  category: null,
 }
 
 function renderPage() {
