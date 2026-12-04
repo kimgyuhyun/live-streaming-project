@@ -146,3 +146,32 @@ MediaMTX가 인증 서버로 보내는 요청 (POST, JSON):
 
 - MediaMTX 세션 수로 세면 시청자가 나간 뒤 약 30초 동안 숫자가 남는다. 확정 사양 7절 "최대 10초 늦게"를 넘는다. 이 시간을 설정으로 줄일 수 있는지는 확인하지 않았다.
 - 쿠키를 쓰지 않는 클라이언트는 요청마다 세션을 만든다. 스크립트로 시청자 수를 쉽게 부풀릴 수 있다.
+
+## 5. 썸네일 한 장 뽑기 (2026-12-04, PRD channel C4)
+
+`docs/result/prd/channel.md` C4(썸네일을 누가 만드나)를 정하려고 확인했다.
+
+### 방법
+
+- 고정 이미지 `bluenviron/mediamtx:1.21.4-ffmpeg`(ffmpeg 8.1.3) 안의 기본 설정 파일 `/mediamtx.yml`을 꺼내 썸네일·녹화·훅 설정을 찾았다.
+- 로컬 도커 전체 실행 중인 데모 방송(`live/62`·`live/63`, 1280x720 30fps, 키프레임 2초, 거의 검은 화면)을, 같은 내부망에 띄운 임시 컨테이너(같은 이미지, CPU·메모리 상한 없음)에서 RTMP로 읽었다.
+- 한 장 뽑기: `ffmpeg -i rtmp://mediamtx:1935/live/62 -frames:v 1 -vf scale=640:-2 -q:v 5 out.jpg`를 busybox `time`으로 3번.
+- 계속 띄워 두기: `-skip_frame nokey`(키프레임만 디코딩) + `fps=1/120` + `-update 1`로 약 45초 띄워 두고 `docker stats`를 두 번 읽었다.
+
+### 결과
+
+| # | 확인 | 결과 |
+| --- | --- | --- |
+| AE | 스냅샷·썸네일 설정 | 없다. 관련 장치는 훅(`runOnAvailable`·`runOnOnline` 등 — 방송이 끝나면 SIGINT로 끝나는 명령)과 녹화(`record`, `runOnRecordSegmentCreate`·`runOnRecordSegmentComplete`) |
+| AF | 훅 변수(`runOnAvailable`·`runOnOnline`) | `MTX_PATH`, `MTX_QUERY`, `MTX_SOURCE_TYPE`, `MTX_SOURCE_ID`, `RTSP_PORT`, 정규식 경로의 `G1…` |
+| AG | 다른 컨테이너에서 RTMP로 읽기 | 된다. 시청(`read`)은 인증에서 빠져 Spring에 묻지 않는다 |
+| AH | 한 장 뽑기 (3회) | 걸린 시간 1.9~2.2초, CPU(user+sys) 0.11~0.24초. 640x360 JPEG 약 3KB |
+| AI | `-skip_frame nokey`로 한 장 | 4.7~6.0초로 오히려 느렸다 |
+| AJ | 계속 띄워 두기 | CPU 약 0.8%, 메모리 36~42MB. `fps=1/120`의 첫 장은 15초 안에 나오지 않았다(원인은 확인 안 함) |
+
+### 결론
+
+- 방송마다 ffmpeg를 계속 띄워 두면 방송 1,000개에 메모리만 약 40GB다. 한 장씩 뽑고 끝내는 쪽이 맞다.
+- 걸린 시간 약 2초는 대부분 키프레임을 기다리는 시간이다. OBS 키프레임 간격 안내(1~2초, 2절 5번)를 지키면 비슷하다.
+- 데모 영상은 화면이 단순해 디코딩이 싸다. 실제 1080p 6Mbps 방송의 장당 CPU는 재지 않았다(C4 구현 이슈에서 잰다).
+- HLS로 읽으면 시청 세션이 생겨 시청자 수에 잡히므로(`prd/viewer.md` V1) RTMP로 읽는다.
