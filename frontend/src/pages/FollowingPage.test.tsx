@@ -28,6 +28,17 @@ function renderPage() {
   )
 }
 
+// 이름이 붙은 칸(라이브·최근 동영상·최근 소식·오프라인·채널)
+function section(name: string): HTMLElement {
+  return screen.getByRole('region', { name })
+}
+
+function linksIn(name: string): (string | null)[] {
+  return within(section(name))
+    .getAllByRole('link')
+    .map((link) => link.getAttribute('href'))
+}
+
 // 이름이 든 목록 칸
 function itemOf(name: string): HTMLElement {
   return screen.getByText(name).closest('li') as HTMLElement
@@ -40,16 +51,80 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('FollowingPage', () => {
-  it('should list the channels in the order the server returns', async () => {
+  it('should list live channels under 라이브 and the rest under 오프라인 in the order the server returns', async () => {
     fetchFollowingMock.mockResolvedValue({
-      items: [channel(12, '연필깎이', true), channel(11, '스쿼트왕'), channel(13, '공부하는곰')],
+      items: [channel(12, '연필깎이', true), channel(14, '도레미', true), channel(11, '스쿼트왕'), channel(13, '공부하는곰')],
       hasMore: false,
     })
     renderPage()
     await screen.findByText('연필깎이')
 
-    const links = screen.getAllByRole('listitem').map((item) => within(item).getByRole('link').getAttribute('href'))
-    expect(links).toEqual(['/channels/12', '/channels/11', '/channels/13'])
+    expect([linksIn('라이브'), linksIn('오프라인')]).toEqual([
+      ['/channels/12', '/channels/14'],
+      ['/channels/11', '/channels/13'],
+    ])
+  })
+
+  it('should show 라이브, 최근 동영상, 최근 소식, 오프라인 in this order on the 전체 tab', async () => {
+    fetchFollowingMock.mockResolvedValue({ items: [channel(12, '연필깎이', true), channel(11, '스쿼트왕')], hasMore: false })
+    renderPage()
+    await screen.findByText('연필깎이')
+
+    expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual([
+      '라이브',
+      '최근 동영상',
+      '최근 소식',
+      '오프라인',
+    ])
+  })
+
+  it('should show the number of live channels next to 라이브', async () => {
+    fetchFollowingMock.mockResolvedValue({
+      items: [channel(12, '연필깎이', true), channel(14, '도레미', true), channel(11, '스쿼트왕')],
+      hasMore: false,
+    })
+    renderPage()
+    await screen.findByText('연필깎이')
+
+    expect(within(section('라이브')).getByRole('heading', { level: 2 }).textContent).toBe('라이브 2')
+  })
+
+  it('should not show 라이브 on the 전체 tab when no followed channel is live', async () => {
+    fetchFollowingMock.mockResolvedValue({ items: [channel(11, '스쿼트왕')], hasMore: false })
+    renderPage()
+    await screen.findByText('스쿼트왕')
+
+    expect(screen.queryByRole('region', { name: '라이브' })).toBeNull()
+  })
+
+  it('should show only the 라이브 section when the 라이브 tab is clicked', async () => {
+    fetchFollowingMock.mockResolvedValue({ items: [channel(12, '연필깎이', true), channel(11, '스쿼트왕')], hasMore: false })
+    renderPage()
+    await screen.findByText('연필깎이')
+
+    fireEvent.click(screen.getByRole('button', { name: '라이브' }))
+
+    expect(screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))).toEqual(['라이브'])
+  })
+
+  it('should show live and offline channels together in server order when the 채널 tab is clicked', async () => {
+    fetchFollowingMock.mockResolvedValue({ items: [channel(12, '연필깎이', true), channel(11, '스쿼트왕')], hasMore: false })
+    renderPage()
+    await screen.findByText('연필깎이')
+
+    fireEvent.click(screen.getByRole('button', { name: '채널' }))
+
+    expect(linksIn('채널')).toEqual(['/channels/12', '/channels/11'])
+  })
+
+  it('should open the 채널 tab when 전체보기 of 오프라인 is clicked', async () => {
+    fetchFollowingMock.mockResolvedValue({ items: [channel(11, '스쿼트왕')], hasMore: false })
+    renderPage()
+    await screen.findByText('스쿼트왕')
+
+    fireEvent.click(within(section('오프라인')).getByRole('button', { name: '전체보기' }))
+
+    expect(screen.getByRole('button', { name: '채널' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('should show LIVE and the broadcast title for a live channel', async () => {
@@ -90,7 +165,7 @@ describe('FollowingPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '더 보기' }))
     await screen.findByText('스물한번째')
 
-    expect(screen.getAllByRole('listitem')).toHaveLength(21)
+    expect(within(section('오프라인')).getAllByRole('listitem')).toHaveLength(21)
   })
 
   it('should show 팔로우한 채널이 없습니다 when the member follows no channel', async () => {
