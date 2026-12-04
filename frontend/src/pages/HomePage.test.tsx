@@ -54,6 +54,28 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('HomePage', () => {
+  it('should render the thumbnail URL for channel 21 on its popular live card', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [{ ...item(1, '채널 21 방송'), channelId: 21 }]))
+    renderPage()
+
+    const card = (await screen.findByText('채널 21 방송')).closest('article') as HTMLElement
+
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/thumbnails/live/21.jpg')
+  })
+
+  it('should show the default thumbnail on the popular live card after its image fails to load', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [{ ...item(1, '채널 21 방송'), channelId: 21 }]))
+    renderPage()
+
+    const card = (await screen.findByText('채널 21 방송')).closest('article') as HTMLElement
+    const thumbnail = card.querySelector('img')
+    expect(thumbnail).not.toBeNull()
+    fireEvent.error(thumbnail!)
+
+    expect(within(card).getByRole('img', { name: '기본 썸네일' })).not.toBeNull()
+    expect(thumbnail!.isConnected && !thumbnail!.hidden).toBe(false)
+  })
+
   it('should show ordered tags only on tagged popular live cards', async () => {
     const tagged = { ...item(1, '태그 방송'), tags: ['롤', '랭크'] }
     const untagged = { ...item(2, '일반 방송'), tags: [] }
