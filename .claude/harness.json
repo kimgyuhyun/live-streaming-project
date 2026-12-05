@@ -16,7 +16,7 @@
   "testFiles": "set -f; j=''; v=''; for f in {files}; do case \"$f\" in *.java) j=\"$j --tests $(basename \"$f\" .java)*\" ;; *) v=\"$v $(basename \"$f\")\" ;; esac; done; r=0; if [ -n \"$j\" ]; then (cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test $j) || r=1; fi; if [ -n \"$v\" ]; then (cd frontend && npx vitest run $v) || r=1; fi; [ $r -eq 0 ]",
   "testGlobs": ["backend/src/test/*Test.java", "frontend/src/*.test.ts", "frontend/src/*.test.tsx"],
   "coverage": "",
-  "verify": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew build) && (cd frontend && npm run lint && npm run build && npm test) && node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint",
+  "verify": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew build) && (cd frontend && npm run lint && npm run build && npm test) && node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs lint",
   "typecheck": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew compileJava compileTestJava) && (cd frontend && npx tsc -b)",
   "audit": "(cd frontend && npm audit)",
   "migrate": "",
@@ -35,7 +35,7 @@
     },
     {
       "pattern": "\\bgh\\b.*\\bissue\\s+create\\b",
-      "check": "node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs issue-check",
+      "check": "node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs issue-check",
       "reason": "측정 관련 이슈는 \"## 측정 설계\" 칸(단계·검증할 결정·결과별 행동·시간 상한)이, 측정 뒤 후속 이슈는 본문 첫 줄 \"ADR 변경: ADR-{번호} → {대안}\" 또는 \"ADR 변경: 없음\"+backlog 라벨이 있어야 연다. 같은 도메인(라벨)에 측정 이슈가 이미 있으면 측정 설계를 넣은 기능 이슈도 막는다 (기획 스킬 \"측정 이슈\", #100~#104, #116)"
     },
     {
