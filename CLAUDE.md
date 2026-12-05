@@ -71,7 +71,7 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
 
 | 이런 작업이면 | 이 파일을 읽고 따른다 |
 | --- | --- |
-| 부하 측정(AC 확인 방법이 `측정 기록`인 k6 측정) | C:\dev-standards\skills\load-test\SKILL.md |
+| 부하 측정(AC 확인 방법이 `측정 기록`인 k6 측정) | C:\tdd-harness\skills\load-test\SKILL.md |
 | 동시성·중복 요청 결함 재현(리뷰가 낸 🔴 포함) | C:\dev-standards\skills\defect-repro\SKILL.md |
 
 ## 명령
@@ -84,7 +84,7 @@ OBS로 송출한 방송을 웹에서 실시간으로 보고 채팅하는 1인 �
 | 백엔드 테스트 | `cd backend && ./gradlew test` (Testcontainers가 Oracle·Redis를 띄운다. Docker 필요) |
 | 테스트 클래스 하나 | `cd backend && ./gradlew test --tests "AuthServiceTest"` (`@Nested` 안쪽 테스트까지 돈다) |
 | 프론트 | `cd frontend && npm run dev` / `npm run lint` / `npm run build` / `npm test`(Vitest) |
-| 부하 측정 검사 | `node C:/dev-standards/skills/load-test/scripts/perf-guard.mjs lint` (`harness.json` `verify`에 들어 있다. `perf/` 스크립트와 함께 빌드 순서에 남은 측정 이슈의 "측정 설계"·"ADR 변경:" 줄도 본다. 측정 실행기는 시작할 때 `preflight`, 스모크 뒤 `prep-ratio`를 부른다. 기존 위반은 `perf/.perf-guard-allow`에 이유와 함께) |
+| 부하 측정 검사 | `node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs lint` (`harness.json` `verify`에 들어 있다. `perf/` 스크립트와 함께 빌드 순서에 남은 측정 이슈의 "측정 설계"·"ADR 변경:" 줄도 본다. 측정 실행기는 시작할 때 `preflight`, 스모크 뒤 `prep-ratio`를 부른다. 기존 위반은 `perf/.perf-guard-allow`에 이유와 함께) |
 
 - **k6는 `perf/`의 실행기로만 띄운다.** 손으로 `k6 run`(컨테이너 안 포함)을 치면 하네스 금지 명령 훅이 막는다 — 실행기가 하는 측정 전 점검과 준비 시간 검사를 건너뛰기 때문이다. 스택당 한 번 하는 준비 스크립트(`*prepare.js`)만 손으로 띄운다.
 - **새 PC·새 클론에서 커밋 훅을 켠다:** `git config core.hooksPath .githooks`. `perf/`가 바뀐 커밋이면 `.githooks/pre-commit`이 perf lint를 돌린다. 안 켜면 경고 없이 꺼져 있다(하네스 `verify`의 lint만 남는다).

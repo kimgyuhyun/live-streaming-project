@@ -5,7 +5,7 @@ shopt -s inherit_errexit
 
 PROJECT=live-streaming-perf-viewer
 OUT=perf/issue-42/raw
-GUARD="${PERF_GUARD:-C:/dev-standards/skills/load-test/scripts/perf-guard.mjs}"
+GUARD="${PERF_GUARD:-C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs}"
 export PROJECT OUT GUARD
 
 compose() { docker compose -p "$PROJECT" -f compose.yml -f perf/compose.viewer.yml "$@"; }

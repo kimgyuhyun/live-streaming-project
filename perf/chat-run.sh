@@ -10,12 +10,12 @@
 #   도구 문제 — k6 비정상 종료·보낸 수 ≠ 계획·못 보냄·연결 실패·거절·보내기 타이머 지연(종료 2), 예산 1.5배(종료 3),
 #   스모크 회차 안의 준비가 본 측정 부하의 20%를 넘음(종료 4), 측정 전 사전 점검 실패(perf-guard preflight 종료 코드 30~33 그대로)
 # 필요: 루트 .env, CHANNEL(방송 중 데모 채널 ID), perf/.secrets/chat-sessions.json(chat-prepare.js),
-#   C:/dev-standards(load-test 스킬의 perf-guard.mjs — 다른 위치면 PERF_GUARD로 준다)
+#   C:/tdd-harness(load-test 스킬의 perf-guard.mjs — 다른 위치면 PERF_GUARD로 준다)
 set -euo pipefail
 # bash 5.2는 $( ) 안에서 set -e를 끈다. 값을 못 읽은 채 분기하지 않게 켠다
 shopt -s inherit_errexit
 P="docker compose -p live-streaming-perf -f compose.yml -f perf/compose.perf.yml -f perf/compose.chat.yml"
-GUARD="${PERF_GUARD:-C:/dev-standards/skills/load-test/scripts/perf-guard.mjs}"
+GUARD="${PERF_GUARD:-C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs}"
 # 예산은 측정 계획 하나의 누적이다(스모크·드라이런·재개 포함). 처음 시작 시각을 PLAN_DIR/plan-start에 남기고 이어 읽는다
 PLAN_DIR=docs/perf/issue-70
 BUDGET_START=""
