@@ -301,6 +301,27 @@ class StudioFollowerControllerTest {
             mvc.perform(request(member.id(), Role.STREAMER)).andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("CHANNEL_NOT_FOUND"));
         }
+
+        @Test
+        @DisplayName("should reject a mismatching expected member before lookup and accept a matching expected member")
+        void verifiesExpectedMember() throws Exception {
+            String header = "X-Studio-Member-Id";
+            Streamer current = streamer(true);
+            Member currentFollower = follower(current, "새계정", FOLLOWED);
+            Member previous = member("이전계정", Role.STREAMER);
+            agree(previous.id());
+
+            mvc.perform(request(current.memberId(), Role.STREAMER).header(header, previous.id()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                    .andExpect(jsonPath("$.items").doesNotExist());
+            mvc.perform(request(previous.id(), Role.STREAMER).header(header, current.memberId()))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            mvc.perform(request(current.memberId(), Role.STREAMER).header(header, current.memberId()))
+                    .andExpect(status().isOk())
+                    .andExpect(nicknames(List.of(currentFollower.nickname())));
+        }
     }
 
     private record Streamer(long memberId, long channelId) {

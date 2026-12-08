@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { focusManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel, type ChannelResponse } from '../api/channels.ts'
 import { fetchFollowers, type FollowerItem } from '../api/follows.ts'
-import type { MemberResponse } from '../api/members.ts'
+import { fetchMe, type MemberResponse } from '../api/members.ts'
 import StudioFollowersPage from './StudioFollowersPage.tsx'
 
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn() }))
@@ -35,12 +36,19 @@ function renderPage(followerCount: number, items: FollowerItem[] = [], hasMore =
 }
 
 function renderStudio(client: QueryClient, id: number) {
-  const member: MemberResponse = { id, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER' }
+  return renderStudioRoute(client, <Outlet context={streamer(id)} />)
+}
+
+function streamer(id: number): MemberResponse {
+  return { id, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER' }
+}
+
+function renderStudioRoute(client: QueryClient, layout: ReactElement) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <Routes>
-          <Route element={<Outlet context={member} />}>
+          <Route element={layout}>
             <Route index element={<StudioFollowersPage />} />
           </Route>
         </Routes>
@@ -60,6 +68,7 @@ function nicknameInput() {
 
 afterEach(() => {
   cleanup()
+  focusManager.setFocused(undefined)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
@@ -102,7 +111,7 @@ describe('StudioFollowersPage', () => {
     fireEvent.click(more)
 
     await screen.findByText(YESTERDAY.nickname)
-    expect(fetchFollowersMock).toHaveBeenNthCalledWith(2, 1, '', expect.any(AbortSignal))
+    expect(fetchFollowersMock.mock.calls[1].slice(0, 3)).toEqual([1, '', expect.any(AbortSignal)])
     const table = screen.getByRole('table', { name: '팔로워 목록' })
     expect(within(table).getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[0].textContent))
       .toEqual([TODAY.nickname, YESTERDAY.nickname])
@@ -121,7 +130,7 @@ describe('StudioFollowersPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '검색' }))
 
     expect(await screen.findByText('랭커')).not.toBeNull()
-    expect(fetchFollowersMock).toHaveBeenNthCalledWith(3, 0, '랭', expect.any(AbortSignal))
+    expect(fetchFollowersMock.mock.calls[2].slice(0, 3)).toEqual([0, '랭', expect.any(AbortSignal)])
     expect(screen.queryByText(TODAY.nickname)).toBeNull()
     expect(screen.queryByText(YESTERDAY.nickname)).toBeNull()
   })
@@ -137,7 +146,7 @@ describe('StudioFollowersPage', () => {
     fireEvent.submit(screen.getByRole('search'))
 
     expect(await screen.findByText('다시조회')).not.toBeNull()
-    expect(fetchFollowersMock).toHaveBeenNthCalledWith(3, 0, '', expect.any(AbortSignal))
+    expect(fetchFollowersMock.mock.calls[2].slice(0, 3)).toEqual([0, '', expect.any(AbortSignal)])
     expect(screen.queryByText(YESTERDAY.nickname)).toBeNull()
   })
 
@@ -180,6 +189,54 @@ describe('StudioFollowersPage', () => {
 
     await waitFor(() => expect(fetchFollowersMock).toHaveBeenCalledTimes(2))
     expect(screen.queryByText(TODAY.nickname)).toBeNull()
+  })
+
+  it("should keep the new account's followers out of the previous account's cache when a focus-triggered follower request finishes before the refreshed session identity", async () => {
+    function StudioSession() {
+      const me = useQuery({ queryKey: ['me'], queryFn: fetchMe })
+      return me.data && <Outlet context={me.data} />
+    }
+
+    let account = 17
+    let resolveAccount!: (response: Response) => void
+    const refreshingAccount = new Promise<Response>((resolve) => { resolveAccount = resolve })
+    const followerRequests: { account: number; expected: string | null; status: number }[] = []
+    const client = new QueryClient()
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (path, init) => {
+      const url = new URL(String(path), 'https://example.test')
+      if (url.pathname === '/api/members/me') {
+        return account === 17 ? Response.json(streamer(17)) : refreshingAccount
+      }
+      const expected = new Headers(init?.headers).get('X-Studio-Member-Id')
+      const status = expected !== null && expected !== String(account) ? 403 : 200
+      followerRequests.push({ account, expected, status })
+      return status === 403
+        ? Response.json({ code: 'FORBIDDEN' }, { status })
+        : Response.json({ items: [account === 17 ? TODAY : YESTERDAY], hasMore: false })
+    }))
+    const api = await vi.importActual<typeof import('../api/follows.ts')>('../api/follows.ts')
+    fetchMyChannelMock.mockReset().mockResolvedValue({ ...CHANNEL, followerCount: 1 })
+    fetchFollowersMock.mockReset().mockImplementation(api.fetchFollowers)
+    focusManager.setFocused(false)
+    renderStudioRoute(client, <StudioSession />)
+    await screen.findByText(TODAY.nickname)
+
+    account = 18
+    await act(async () => { focusManager.setFocused(true) })
+
+    try {
+      await waitFor(() => expect(followerRequests).toHaveLength(2))
+      const previousAccountKey = ['studio-followers', 17, '']
+      await waitFor(() => expect(client.isFetching({ queryKey: previousAccountKey, exact: true })).toBe(0))
+      expect(client.isFetching({ queryKey: ['me'], exact: true })).toBe(1)
+      expect(client.getQueryData(previousAccountKey)).toMatchObject({ pages: [{ items: [TODAY] }] })
+      expect(followerRequests[1]).toEqual({ account: 18, expected: '17', status: 403 })
+      expect(screen.queryByText(YESTERDAY.nickname)).toBeNull()
+    } finally {
+      resolveAccount(Response.json(streamer(18)))
+    }
+
+    expect(await screen.findByText(YESTERDAY.nickname)).not.toBeNull()
   })
 })
 
