@@ -29,6 +29,18 @@
   "generatedGlobs": ["**/build/**", "**/dist/**", "**/node_modules/**"],
   "blockedCommands": [
     {
+      "pattern": "(?:^|[\\s\\\\/({])(?:Remove-Item|rm|ri|del|erase|unlink)(?:\\.exe)?(?=\\s).*?[\\s\\\\/:=]\\.env(?=$|[\\s)},])",
+      "reason": "로컬 .env는 Git으로 복구할 수 없으므로 삭제를 막는다"
+    },
+    {
+      "pattern": "(?:^|[\\s\\\\/({])(?:Remove-Item|ri|del|erase|rmdir|rd|rm)(?:\\.exe)?(?=\\s).*?\\s(?:-r(?:e|ec|ecu|ecur|ecurs|ecurse)?|/s)(?=$|[\\s:)},])",
+      "reason": "재귀 삭제가 작업 폴더나 사용자 폴더로 번질 수 있다. 테스트 임시 파일은 경로를 검증하는 기존 정리 스크립트로 처리한다"
+    },
+    {
+      "pattern": "(?:^|[\\s\\\\/({])rm(?:\\.exe)?(?=\\s).*?\\s(?:--recursive|-[a-z]*r[a-z]*)(?=$|[\\s)},])",
+      "reason": "재귀 삭제가 작업 폴더나 사용자 폴더로 번질 수 있다. 테스트 임시 파일은 경로를 검증하는 기존 정리 스크립트로 처리한다"
+    },
+    {
       "pattern": "\\bk6(\\.exe)?\\s+run\\b",
       "unless": "prepare\\.js\\b",
       "reason": "k6 부하를 손으로 띄우면 측정 전 점검(perf-guard preflight: 측정 겹침·이유 없는 새 스택·perf lint)과 스모크 뒤 준비 시간 검사(prep-ratio)를 건너뛴다. perf/의 실행기(예: perf/chat-run.sh)로 돌린다. 스택당 한 번 하는 준비 스크립트(*prepare.js)만 손으로 띄운다 (load-test 스킬 \"재발 방지\")"
