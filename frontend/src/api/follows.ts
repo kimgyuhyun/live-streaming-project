@@ -48,6 +48,7 @@ export interface FollowersResponse {
   hasMore: boolean
 }
 
-export async function fetchFollowers(_offset: number, _nickname: string, _signal?: AbortSignal): Promise<FollowersResponse> {
-  throw new Error('not implemented')
+export function fetchFollowers(offset: number, nickname: string, signal?: AbortSignal): Promise<FollowersResponse> {
+  const params = new URLSearchParams({ offset: String(offset), nickname })
+  return api<FollowersResponse>(`/studio/followers?${params}`, { signal })
 }

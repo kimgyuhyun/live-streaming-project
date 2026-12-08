@@ -19,6 +19,6 @@ class StudioFollowerController {
     FollowersResponse followers(@AuthenticationPrincipal LoginMember member,
                                 @RequestParam(defaultValue = "0") int offset,
                                 @RequestParam(required = false) String nickname) {
-        throw new UnsupportedOperationException("not implemented");
+        return followService.followers(member.id(), offset, nickname);
     }
 }

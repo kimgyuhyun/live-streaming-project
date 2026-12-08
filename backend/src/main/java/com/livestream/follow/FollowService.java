@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class FollowService {
 
     public static final int FOLLOWING_PAGE_SIZE = 20;
+    private static final int FOLLOWER_PAGE_SIZE = 20;
+    private static final int MAX_NICKNAME_LENGTH = 12;
 
     private final FollowMapper followMapper;
     private final ChannelMapper channelMapper;
@@ -59,6 +61,17 @@ public class FollowService {
                 .map(FollowService::withDefaultTitle)
                 .toList();
         return new FollowingResponse(items, rows.size() > FOLLOWING_PAGE_SIZE);
+    }
+
+    FollowersResponse followers(long memberId, int offset, String nickname) {
+        if (offset < 0 || (nickname != null && nickname.length() > MAX_NICKNAME_LENGTH)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        long channelId = channelMapper.findByMemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND))
+                .getId();
+        List<FollowerItem> rows = followMapper.findFollowers(channelId, nickname, offset, FOLLOWER_PAGE_SIZE + 1);
+        return new FollowersResponse(rows.stream().limit(FOLLOWER_PAGE_SIZE).toList(), rows.size() > FOLLOWER_PAGE_SIZE);
     }
 
     // 제목을 정한 적 없으면 "{채널 이름}의 방송"(확정 사양 4절, ChannelService.find와 같은 규칙)

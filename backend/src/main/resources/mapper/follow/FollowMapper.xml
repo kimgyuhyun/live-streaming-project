@@ -35,4 +35,17 @@
         ORDER BY live DESC, f.created_at DESC, f.channel_id DESC
         OFFSET #{offset} ROWS FETCH NEXT #{limit} ROWS ONLY
     </select>
+
+    <!-- 첫 페이지는 21개만 필요하다. FIRST_ROWS로 정렬된 색인 순서에서 멈추는 실행 계획을 고른다. -->
+    <select id="findFollowers" resultType="com.livestream.follow.FollowerItem">
+        SELECT /*+ FIRST_ROWS(21) */ m.nickname, FROM_TZ(f.created_at, '+00:00') AS followed_at
+        FROM follow f
+        JOIN member m ON m.id = f.member_id
+        WHERE f.channel_id = #{channelId}
+        <if test="nickname != null and nickname != ''">
+            AND INSTR(LOWER(m.nickname), LOWER(#{nickname})) &gt; 0
+        </if>
+        ORDER BY f.created_at DESC, f.member_id DESC
+        OFFSET #{offset} ROWS FETCH NEXT #{limit} ROWS ONLY
+    </select>
 </mapper>

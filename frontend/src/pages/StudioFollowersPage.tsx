@@ -1,26 +1,58 @@
-import { useQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { useOutletContext } from 'react-router'
 import { fetchMyChannel } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
+import { fetchFollowers } from '../api/follows.ts'
+import type { MemberResponse } from '../api/members.ts'
 import { SearchIcon, UsersIcon } from '../components/icons.tsx'
+import { toDateInput } from './analyticsRange.ts'
 import { EmptyTable } from './StudioAnalytics.tsx'
 import styles from './StudioViewers.module.css'
 
-const COLUMNS = ['닉네임', '팔로우 등록일', '기간', '액션']
+const COLUMNS = ['닉네임', '팔로우 등록일', '기간']
+const DAY_MS = 24 * 60 * 60 * 1000
 
-// 스튜디오 > 시청자 관리 > 팔로워. 팔로워 수만 실제 값이다(채널 응답의 followerCount).
-// 팔로워 목록·닉네임 검색은 아직 목록 API가 없어 모양만 있다
+function followersKey(memberId: number, nickname: string) {
+  return ['studio-followers', memberId, nickname]
+}
+
 function StudioFollowersPage() {
-  const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel })
+  const { id: memberId } = useOutletContext<MemberResponse>()
+  const queryClient = useQueryClient()
+  const channel = useQuery({ queryKey: ['myChannel', memberId], queryFn: fetchMyChannel })
   const [keyword, setKeyword] = useState('')
+  const [nickname, setNickname] = useState('')
+  const followers = useInfiniteQuery({
+    queryKey: followersKey(memberId, nickname),
+    queryFn: ({ pageParam, signal }) => fetchFollowers(pageParam, nickname, signal),
+    initialPageParam: 0,
+    getNextPageParam: (page, _pages, offset) => page.hasMore ? offset + page.items.length : undefined,
+    enabled: channel.isSuccess,
+    retry: false,
+  })
 
   if (channel.isPending) return null
   if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
 
   const { followerCount } = channel.data
+  // 브라우저의 달력 날짜를 UTC 자정에 놓아 일광 절약 시간제와 관계없이 날짜 차이를 센다.
+  const today = Date.parse(toDateInput(new Date()))
+  const rows = (followers.data?.pages.flatMap((page) => page.items) ?? []).map((item, index) => {
+    const date = toDateInput(new Date(item.followedAt))
+    const days = (today - Date.parse(date)) / DAY_MS + 1
+    return { id: index, cells: [item.nickname, date.replaceAll('-', '.'), `${days}일`] }
+  })
+
+  let emptyText: ReactNode = nickname ? '검색 결과가 없습니다.' : '아직은 고요합니다..'
+  if (followers.isPending) emptyText = <span role="status">팔로워 목록을 불러오는 중입니다.</span>
+  if (followers.isError) emptyText = <span role="alert">{errorMessage(followers.error)}</span>
 
   function handleSearch(e: FormEvent) {
     e.preventDefault()
+    const query = keyword.trim()
+    void queryClient.resetQueries({ queryKey: followersKey(memberId, query), exact: true })
+    setNickname(query)
   }
 
   return (
@@ -48,12 +80,18 @@ function StudioFollowersPage() {
             검색
           </button>
         </form>
-        <EmptyTable
-          label="팔로워 목록"
-          columns={COLUMNS}
-          // 팔로워가 있는데 빈 목록을 "고요하다"고 하면 틀린 말이라 문구를 나눈다
-          emptyText={followerCount === 0 ? '아직은 고요합니다..' : '팔로워 목록은 준비 중입니다.'}
-        />
+        <EmptyTable label="팔로워 목록" columns={COLUMNS} rows={rows} emptyText={emptyText} />
+        {followers.isFetchNextPageError && <p role="alert">{errorMessage(followers.error)}</p>}
+        {followers.hasNextPage && (
+          <button
+            className={styles.secondaryButton}
+            type="button"
+            disabled={followers.isFetching}
+            onClick={() => followers.fetchNextPage({ cancelRefetch: false })}
+          >
+            더 보기
+          </button>
+        )}
       </div>
     </div>
   )
