@@ -6,7 +6,7 @@
   "buildOrder": "docs/result/build-order.md",
   "issuesDoc": "docs/result/issues.md",
   "glossary": "",
-  "conventions": "CLAUDE.md",
+  "conventions": "docs/conventions.md",
   "securityExceptions": "",
   "designTokens": "",
   "baseBranch": "main",
