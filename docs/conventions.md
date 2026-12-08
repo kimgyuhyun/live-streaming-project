@@ -1,0 +1,87 @@
+# 코드 컨벤션
+
+`backend/`·`frontend/` 코드를 만들거나 고치기 전에 읽는다. 하네스 설정(`.claude/harness.json`)의 `conventions`가 이 파일을 가리킨다 — 하네스 스킬이 "`{conventions}`의 절"이라고 하면 이 파일의 절이다.
+
+## 트래픽 경로와 장치
+
+`harness:triage`의 기획 조건 3, 루프 기준, 자율 루프를 멈추는 조건이 이 목록을 읽는다.
+
+- 사용자 수에 비례해 불리는 경로: 채널 조회, 방송 목록, 채팅 전달, 집계 회차
+- PRD 기술 결정이 정한 장치: Redis 키, 잠금, 집계 회차, nginx 캐시, Lua 스크립트
+- 예: 방송 카테고리를 고르고 채널 페이지·목록 행에 보이기는 가벼운 이슈(`자율`)다. 메인 목록을 카테고리로 거르기는 조건 3이라 기획이다 — 방송 목록의 순위 판(PRD viewer V2)이 전역 하나라 카테고리별 판이 필요하고 nginx 캐시 키도 늘어난다.
+
+## 백엔드 컨벤션
+
+Spring Boot 3.5.16, Java 21, MyBatis, Flyway, Oracle Free, Redis.
+
+### 패키지
+
+`com.livestream.{도메인}` 아래에 계층을 둔다. 도메인은 PRD의 도메인 이름을 따른다(예: `member`, `channel`, `stream`, `chat`, `donation`).
+
+```
+com.livestream.member
+├── MemberController      HTTP 입출력만
+├── MemberService         규칙·트랜잭션
+├── MemberMapper          MyBatis 매퍼 인터페이스 (SQL은 resources/mapper/{도메인}/*.xml)
+└── Member, ...           도메인 객체·요청/응답 DTO(record)
+```
+
+첫 이슈에서 실제로 만들어 보고 어긋나면 이 절을 고친다.
+
+### DB 마이그레이션
+
+- Flyway, `backend/src/main/resources/db/migration/V{번호}__{설명}.sql`. 앱이 뜰 때 적용된다.
+- **이미 적용된 마이그레이션 파일은 고치지 않는다.** 바꿀 게 있으면 새 번호로 추가한다.
+- **행이 있는 DB에서도 적용되게 쓴다.** 테스트의 Oracle은 빈 DB로 시작하지만 `docker compose`의 Oracle 볼륨에는 데이터가 쌓여 있다. 기존 테이블에 `NOT NULL` 열이나 제약을 더할 때는 기본값을 주거나, 값을 채운 뒤 제약을 건다.
+- 마이그레이션 "명령"은 따로 없다(`harness.json`의 `migrate`가 비어 있는 이유). SQL 파일을 만드는 것이 곧 마이그레이션이다.
+
+### 테스트
+
+- 위치: `backend/src/test/java/` 아래 **대상과 같은 패키지**. 파일 이름 `{대상}Test.java`.
+- 시나리오 문장을 **테스트 메서드의 `@DisplayName`**에 그대로 넣는다. 하네스의 대조 스크립트가 이것만 읽는다. 메서드 이름은 영어로 짧게.
+- 대상 메서드마다 `@Nested` 클래스로 묶는다. 클래스에 붙인 `@DisplayName`은 테스트 이름으로 세지 않는다.
+
+```java
+class MemberServiceTest {
+    @Nested
+    @DisplayName("login")
+    class Login {
+        @Test
+        @DisplayName("should reject when password does not match")
+        void rejectsWrongPassword() { ... }
+    }
+}
+```
+
+| 계층 | 도구 |
+| --- | --- |
+| 서비스·도메인 규칙 | JUnit 5 + AssertJ. Spring 없이 직접 생성, 의존성은 Mockito 또는 직접 만든 가짜 |
+| 매퍼(SQL) | `@MybatisTest` + Testcontainers Oracle (첫 매퍼 이슈에서 `mybatis-spring-boot-starter-test` 추가) |
+| 컨트롤러 | `@WebMvcTest` + MockMvc |
+| 여러 계층을 잇는 흐름·동시성 | `@SpringBootTest` + `@Import(TestcontainersConfiguration.class)` |
+
+- **예외 단언은 구체적인 타입으로 한다.** `assertThrows(Exception.class, …)`·`assertThrows(RuntimeException.class, …)`·`isInstanceOf(Exception.class)`는 어떤 에러든 통과한다. 이 프로젝트의 예외 클래스를 쓰고, 필요하면 메시지나 에러 코드까지 확인한다.
+- 한 테스트는 한 가지만 검사한다.
+- Oracle 컨테이너는 뜨는 데 오래 걸린다. 같은 설정의 `@SpringBootTest`끼리는 Spring 컨텍스트 캐시로 컨테이너를 같이 쓴다. 테스트에서 Oracle 사용자를 따로 만들 때는 이름에 실행마다 다른 값을 붙인다 — 컨테이너를 Gradle 실행끼리 같이 쓴다(`PointAccountSlotMigrationTest`). 테스트마다 설정을 바꿔 컨텍스트를 새로 띄우지 않는다.
+
+## 프론트 컨벤션
+
+React + Vite + TypeScript. E2E(Playwright)는 `frontend/playwright.config.ts`가 생기면 하네스의 E2E 게이트가 켜진다.
+
+화면을 만들거나 고치기 전에 `docs/design.md`(레이아웃·스타일 규칙)를 읽는다.
+
+### 테스트
+
+Vitest + jsdom + `@testing-library/react`(#12에서 넣음). 설정은 `vite.config.ts`의 `test`.
+
+- 위치: 대상과 **같은 폴더**에 `{대상}.test.ts`(JSX가 있으면 `.test.tsx`). 하네스는 `frontend/src/*.test.ts(x)`를 테스트로 센다.
+- 대상 함수·컴포넌트마다 `describe('{이름}')`로 묶고, 시나리오 문장을 **`it('…')`에 그대로** 넣는다. 하네스의 대조 스크립트가 `it`·`test` 이름을 읽는다.
+- `describe`·`it`·`expect`·`vi`는 `vitest`에서 import한다(전역 설정을 켜지 않았다). 그래서 Testing Library가 자동 정리를 하지 않는다 — 렌더하는 파일은 `afterEach(cleanup)`을 둔다.
+- 화면 상태를 고르는 규칙은 순수 함수나 얇은 훅으로 뽑아 테스트한다(예: `pages/broadcastView.ts`). jsdom에는 MediaSource가 없어 `hls.js`는 `vi.mock`으로 가짜를 쓴다.
+- API는 `vi.mock('../api/{파일}.ts')`로 바꾼다. 폴링은 `vi.useFakeTimers({ shouldAdvanceTime: true })` + `vi.advanceTimersByTimeAsync`로 넘긴다.
+
+## 미디어 (MediaMTX)
+
+- 송출 주소 `rtmp://{서버}/live/{채널ID}?key={스트림키}`. 키 검증은 MediaMTX가 Spring에 HTTP로 묻는다(`publish`만).
+- 키 재발급 순서: DB에서 이전 키 무효화 → MediaMTX API로 송출 연결 끊기.
+- 화질 자동 전환(ABR)은 하지 않는다. 근거와 측정값은 `docs/spikes/infra-validation.md`.
