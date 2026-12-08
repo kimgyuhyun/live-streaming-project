@@ -86,6 +86,7 @@ function StudioFollowersPage(): React.JSX.Element | null
 - [ ] [정상] `StudioFollowersPage` — should restart from offset zero on repeated search submissions
 - [ ] [정상] `StudioFollowersPage` — should keep editing a nickname local until the form is submitted
 - [ ] [경계] `StudioFollowersPage` — should show the search empty state when no nickname matches
+- [ ] [예외] `StudioFollowersPage` — should not show cached followers from a previous studio account
 - [ ] [정상] `fetchFollowers` — should encode the search parameters on the studio followers path
 
 ## 기존 구현으로 이미 동작하는 시나리오
@@ -116,7 +117,7 @@ function StudioFollowersPage(): React.JSX.Element | null
 | 15. 비로그인 401 | 테스트 | unauthorized when no member is logged in |
 | 16. 일반 회원 403 | 테스트 | forbidden for a regular member |
 | 17. 다른 채널 팔로워 제외 | 테스트 | exclude followers belonging to another channel |
-| 18. 데이터가 있는 Oracle에서 V19 기동, 팔로우·취소·팔로워 수 유지 | 수동 확인 | `## V19 검증`에 격리된 Compose Oracle의 V18→V19 앱 기동, 기존 데이터와 팔로워 수 및 팔로우·취소 확인 기록 |
+| 18. 데이터가 있는 Oracle에서 V19 기동, 팔로우·취소·팔로워 수 유지 | 수동 확인 | `## V19 검증`에 Compose와 같은 이미지의 격리 Oracle에서 V18→V19 앱 기동, 기존 데이터와 팔로워 수 및 팔로우·취소 확인 기록 |
 | 19. 표의 닉네임·등록일·기간 및 액션 칸 제외 | 테스트 | show follower names dates and durations without an action column |
 | 20. 오늘 팔로우한 경우 `1일` | 테스트 | one day for a follow earlier today. 직전 달력 날짜의 `2일`은 표 테스트에서 확인 |
 | 21. 더 보기는 받은 개수를 오프셋으로 보내서 행을 붙임 | 테스트 | append the next page using the displayed follower count as offset |
@@ -134,3 +135,22 @@ function StudioFollowersPage(): React.JSX.Element | null
 | 검색어가 URL을 잘못 구성하거나 필터가 페이지 뒤에서 적용됨 | 시나리오 | encode the search parameters on the studio followers path, filter before paginating |
 | 같은 검색어를 다시 제출했을 때 이전 페이지가 붙어 있음 | 시나리오 | restart from offset zero on repeated search submissions |
 | 시간대 변환 때문에 자정 전후의 기간이 날짜 차이와 달라짐 | 시나리오 | 같은 날과 전날의 기간을 브라우저 로컬 날짜 기준으로 비교 |
+| 같은 브라우저에서 계정이 바뀌었을 때 이전 회원의 비공개 목록이 노출됨 | 시나리오 | not show cached followers from a previous studio account |
+
+## Red 기록
+
+- 백엔드 `gradlew test --tests 'StudioFollowerControllerTest*'` 종료 1. 23개 실행, 21개는 새 엔드포인트의 `not implemented`에서 실패했다.
+- 프런트 `npm test -- src/pages/StudioFollowersPage.test.tsx` 종료 1. 11개 실행, 9개는 아직 없는 화면 동작 또는 조회 함수 stub에서 실패했다. 수정하지 않은 기존 팔로워 수·빈 목록 테스트 두 개는 통과했다.
+- `check-scenarios.mjs 121 main`에서 시나리오 32개와 diff의 테스트 이름 32개를 대조했고 불일치가 없었다. 기존 테스트의 승인된 이름·단언 교체 한 건을 포함한다.
+
+### 기존 구현으로 통과
+
+- `should return unauthorized when no member is logged in`, `should return forbidden for a regular member` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:43`, `:63`.
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음.
+
+### Red에서 고친 테스트
+
+- `should require studio terms agreement for a streamer` — 기존 약관 인터셉터만으로 403 조건이 통과했다. 같은 회원이 동의한 뒤 200을 받는 조건을 추가했다. 같은 테스트 트랜잭션에서 JdbcTemplate로 동의 행을 직접 넣으면 MyBatis 세션에 이전 조회가 남아, 실제 `StudioTermsService.agree`를 사용했다. 수정 후 미동의 요청은 403이고 동의한 요청은 엔드포인트 stub에 도달해 실패했다.

@@ -37,3 +37,17 @@ export interface FollowingResponse {
 export function fetchFollowing(offset: number): Promise<FollowingResponse> {
   return api<FollowingResponse>(`/me/following?offset=${offset}`)
 }
+
+export interface FollowerItem {
+  nickname: string
+  followedAt: string
+}
+
+export interface FollowersResponse {
+  items: FollowerItem[]
+  hasMore: boolean
+}
+
+export async function fetchFollowers(_offset: number, _nickname: string, _signal?: AbortSignal): Promise<FollowersResponse> {
+  throw new Error('not implemented')
+}
