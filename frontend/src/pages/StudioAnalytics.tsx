@@ -20,8 +20,13 @@ export function AnalyticsHeader({ title, initialRange, onQuery, onDownload }: An
   const startMin = onQuery ? analyticsStartMin(range.to) : undefined
   const invalidRange = !!startMin && (range.from < startMin || range.from > range.to || range.to > today)
 
+  // 날짜 입력은 다섯 자리 연도도 허용하므로 조회 API의 네 자리 연도 형식으로 제한한다.
+  function acceptsDate(value: string) {
+    return value !== '' && (!onQuery || value.length === today.length)
+  }
+
   function changeEnd(to: string) {
-    if (!to) return
+    if (!acceptsDate(to)) return
     let from = range.from
     if (onQuery) {
       const earliest = analyticsStartMin(to)
@@ -65,7 +70,9 @@ export function AnalyticsHeader({ title, initialRange, onQuery, onDownload }: An
                   value={range.from}
                   min={startMin}
                   max={range.to}
-                  onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })}
+                  onChange={(e) => {
+                    if (acceptsDate(e.target.value)) setRange({ ...range, from: e.target.value })
+                  }}
                 />
               </label>
               <label className={styles.dateField}>

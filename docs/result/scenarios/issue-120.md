@@ -140,8 +140,10 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `StudioLiveAnalyticsPage` — should preserve the last valid period when a five-digit end year is entered
-- [ ] [예외] `StudioLiveAnalyticsPage` — should not request a five-digit start year even when its text sorts inside a cross-year range
+- [x] [예외] `StudioLiveAnalyticsPage` — should preserve the last valid period when a five-digit end year is entered
+- [x] [예외] `StudioLiveAnalyticsPage` — should not request a five-digit start year even when its text sorts inside a cross-year range
+
+Red에서 종료일은 `RangeError: Invalid time value`, 시작일은 5자리 연도를 포함한 조회로 각각 실패했다. 두 입력의 날짜 형식을 검사한 뒤 화면 테스트 16개가 통과했다.
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
