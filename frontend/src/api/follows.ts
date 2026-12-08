@@ -37,3 +37,24 @@ export interface FollowingResponse {
 export function fetchFollowing(offset: number): Promise<FollowingResponse> {
   return api<FollowingResponse>(`/me/following?offset=${offset}`)
 }
+
+export interface FollowerItem {
+  nickname: string
+  followedAt: string
+}
+
+export interface FollowersResponse {
+  items: FollowerItem[]
+  hasMore: boolean
+}
+
+export function fetchFollowers(
+  offset: number,
+  nickname: string,
+  signal?: AbortSignal,
+  expectedMemberId?: number,
+): Promise<FollowersResponse> {
+  const params = new URLSearchParams({ offset: String(offset), nickname })
+  const headers = expectedMemberId === undefined ? undefined : { 'X-Studio-Member-Id': String(expectedMemberId) }
+  return api<FollowersResponse>(`/studio/followers?${params}`, { signal, headers })
+}
