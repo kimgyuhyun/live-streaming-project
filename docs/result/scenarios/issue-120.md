@@ -138,6 +138,11 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 
 두 시나리오 모두 바로 통과했다. Vitest에서 화면 테스트 14개를 실행했고 구현 변경 없이 모두 통과했다.
 
+### 리뷰 후 추가
+
+- [ ] [예외] `StudioLiveAnalyticsPage` — should preserve the last valid period when a five-digit end year is entered
+- [ ] [예외] `StudioLiveAnalyticsPage` — should not request a five-digit start year even when its text sorts inside a cross-year range
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 |
