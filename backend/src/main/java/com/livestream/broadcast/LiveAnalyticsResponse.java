@@ -1,0 +1,7 @@
+package com.livestream.broadcast;
+
+import java.util.List;
+
+record LiveAnalyticsResponse(int broadcastCount, long totalSeconds, long donationCount, long donationPoints,
+                             List<LiveAnalyticsBroadcast> broadcasts) {
+}

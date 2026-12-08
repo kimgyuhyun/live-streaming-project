@@ -183,3 +183,23 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 | 최근 요청보다 늦게 도착한 이전 응답이 표나 다운로드를 덮음 | 시나리오 29 | 요청이 바뀌면 이전 응답을 무시 |
 | 편집 중인 날짜가 다운로드 파일명에 붙음 | 시나리오 21, 24 | 응답을 받은 기간을 사용 |
 
+## Red 기록
+
+- 백엔드 Gradle 종료 코드 1. 17개 실행, 14개 `UnsupportedOperationException: not implemented`, 기존 권한 동작 3개 통과.
+- 프론트 Vitest 종료 코드 1. 12개 실행, 10개가 조회·집계 표시·날짜 상한·CSV 동작 부재로 실패, 기존 자리표시자와 동영상 분석 동작 2개 통과.
+
+### 기존 구현으로 통과
+
+- `should return 401 when no member is logged in`, `should return 403 for a regular member` · `SecurityConfig.java:63`
+- `should return 403 for a streamer who has not agreed to the studio terms` · `StudioTermsInterceptor.java:29`
+- `should retain the viewer metrics labels and placeholder values` · `StudioLiveAnalyticsPage.tsx:8`
+- `should not fetch live analytics when querying video analytics` · `StudioVideoAnalyticsPage.tsx:19`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
+
