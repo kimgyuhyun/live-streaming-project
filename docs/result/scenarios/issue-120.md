@@ -131,6 +131,11 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 - [x] [정상] `StudioVideoAnalyticsPage` — should not fetch live analytics when querying video analytics
 - [x] [예외] `StudioLiveAnalyticsPage` — should retain the latest requested result when an earlier response arrives later
 
+### 검증 후 추가 (자동 메우기)
+
+- [ ] [경계] `StudioLiveAnalyticsPage` — should send no new live analytics request after a period edit settles without submitting
+- [ ] [경계] `StudioLiveAnalyticsPage` — should allow querying with the start date one day after the minimum
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 |
@@ -272,3 +277,4 @@ Flyway는 Oracle 23.26이 자체 지원 검증 범위(21.3)보다 최신이라�
 - 프론트 Vitest 12개 통과.
 - 커버리지 명령은 하네스 설정에 비어 있다.
 
+---
