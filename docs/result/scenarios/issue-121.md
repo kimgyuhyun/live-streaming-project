@@ -89,6 +89,11 @@ function StudioFollowersPage(): React.JSX.Element | null
 - [x] [예외] `StudioFollowersPage` — should not show cached followers from a previous studio account
 - [x] [정상] `fetchFollowers` — should encode the search parameters on the studio followers path
 
+### 리뷰 후 추가
+
+- [ ] [예외] `StudioFollowersPage` — should keep the new account's followers out of the previous account's cache when a focus-triggered follower request finishes before the refreshed session identity
+- [ ] [예외] `followers` — should reject a mismatching expected member before lookup and accept a matching expected member
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 - [예외] `followers` — should return unauthorized when no member is logged in
@@ -358,3 +363,254 @@ Predicate Information (identified by operation id):
 ```
 
 </details>
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-09). 구현자는 이견을 `### 구현자 이견`에 기록한다.
+
+### AC 1 — 첫 페이지가 최근 순으로 3명의 닉네임과 등록일을 반환
+
+✅ 충족
+- **테스트** `should return the default page in newest follow order with offset timestamps` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:61`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/StudioFollowerController.java:18`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:41`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:48`
+- **근거** 오프셋과 닉네임이 없는 실제 HTTP 조회에서 닉네임 세 개의 순서와 각 항목의 정확한 시간대 포함 시각을 검증한다.
+
+### AC 2 — 같은 시각이면 `member_id`가 큰 회원이 먼저
+
+✅ 충족
+- **테스트** `should sort equal follow times by descending member id` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:80`)
+- **구현·기록** `backend/src/main/resources/mapper/follow/FollowMapper.xml:48`
+- **근거** 두 행에 같은 시각을 주고 두 회원 ID의 선후 관계와 반환 닉네임 순서를 확인한다.
+
+### AC 3 — 팔로워 21명과 `offset=0`이면 20명과 `hasMore: true`
+
+✅ 충족
+- **테스트** `should return twenty followers and indicate a next page for twenty-one followers` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:94`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowService.java:73`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:49`
+- **근거** 정확한 첫 20개 닉네임과 `true`를 검증한다. 19명과 20명 반대 경계도 각각 129·118행의 테스트에서 확인한다.
+
+### AC 4 — 팔로워 21명과 `offset=20`이면 겹침 없는 1명과 `hasMore: false`
+
+✅ 충족
+- **테스트** `should return the last follower without repeating the first page` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:105`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/StudioFollowerController.java:20`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:49`, `backend/src/main/java/com/livestream/follow/FollowService.java:74`
+- **근거** 첫 요청에서 앞 20명을 모두 확인하고, 같은 채널의 두 번째 요청에서 마지막 한 명과 `false`를 확인한다.
+
+### AC 5 — 팔로워 20명과 `offset=0`이면 20명과 `hasMore: false`
+
+✅ 충족
+- **테스트** `should return twenty followers and no next page for exactly twenty followers` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:118`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowService.java:73`
+- **근거** 정확히 20명에서 전체 배열과 `false`를 검증한다. 한 명 적은 경우와 한 명 많은 경우도 각각 검증한다.
+
+### AC 6 — 음수 오프셋에 400 `INVALID_INPUT`
+
+✅ 충족
+- **테스트** `should reject a negative offset as invalid input` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:140`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowService.java:67`
+- **근거** `-1`에서 상태 코드와 응답 오류 코드를 함께 확인한다. `0`을 사용하는 첫 페이지와 `Integer.MAX_VALUE` 조회도 있다.
+
+### AC 7 — `랭`으로 검색하면 두 한국어 닉네임만 반환
+
+✅ 충족
+- **테스트** `should find Korean nickname substrings and retain newest follow order` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:156`)
+- **구현·기록** `backend/src/main/resources/mapper/follow/FollowMapper.xml:43`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:45`
+- **근거** 문자열 중간과 처음에 `랭`을 둔 팔로워를 넣는다. 비일치 항목을 제외하고 두 일치 항목의 최근 순서를 확인한다. 179행에는 검색 후의 페이지 경계 검증도 있다.
+
+### AC 8 — `rank`로 `Rank1`을 검색
+
+✅ 충족
+- **테스트** `should match nickname substrings regardless of case` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:168`)
+- **구현·기록** `backend/src/main/resources/mapper/follow/FollowMapper.xml:46`
+- **근거** 대문자가 있는 닉네임과 비일치 항목을 함께 넣고 소문자로 검색해 정확히 한 일치 항목을 검증한다.
+
+### AC 9 — 12자 검색어에 200
+
+✅ 충족
+- **테스트** `should accept a twelve-character nickname query` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:203`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowService.java:20`, `backend/src/main/java/com/livestream/follow/FollowService.java:67`
+- **근거** 정확히 12자에서 빈 검색 결과의 200을 검증한다. 11자와 13자의 양옆 경계도 검증한다.
+
+### AC 10 — 13자 검색어에 400 `INVALID_INPUT`
+
+✅ 충족
+- **테스트** `should reject a thirteen-character nickname query as invalid input` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:209`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowService.java:20`, `backend/src/main/java/com/livestream/follow/FollowService.java:67`
+- **근거** 13자에서 상태 코드와 오류 코드를 함께 검증한다.
+
+### AC 11 — `nickname=`으로 전체 목록 조회
+
+✅ 충족
+- **테스트** `should return all followers when the nickname query is empty` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:216`)
+- **구현·기록** `backend/src/main/resources/mapper/follow/FollowMapper.xml:44`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:45`
+- **근거** 빈 값을 명시한 요청에서 두 팔로워가 최근 순서로 모두 나오며 `hasMore`가 거짓임을 확인한다.
+
+### AC 12 — 팔로워가 없으면 `items: []`, `hasMore: false`
+
+✅ 충족
+- **테스트** `should return an empty page when the channel has no followers` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:228`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowService.java:73`, `backend/src/main/java/com/livestream/follow/FollowService.java:74`
+- **근거** 팔로우 행이 없는 채널의 200과 빈 배열·거짓 플래그를 strict JSON 비교로 확인한다.
+
+### AC 13 — 팔로우 후 바뀐 현재 닉네임 반환
+
+✅ 충족
+- **테스트** `should return the current nickname when a follower changes it` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:234`)
+- **구현·기록** `backend/src/main/resources/mapper/follow/FollowMapper.xml:41`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:43`
+- **근거** 팔로우 행을 만든 뒤 회원 닉네임을 변경하고 새 값만 반환되는지 확인한다.
+
+### AC 14 — 항목은 닉네임과 팔로우 등록일만 포함
+
+✅ 충족
+- **테스트** `should expose only nickname and follow time for each follower` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:246`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/FollowerItem.java:5`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:41`
+- **근거** 실제 JSON 객체의 필드 집합을 두 필드와 정확히 비교해 회원 ID나 이메일이 추가되면 실패한다.
+
+### AC 15 — 비로그인 요청에 401
+
+✅ 충족
+- **테스트** `should return unauthorized when no member is logged in` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:256`)
+- **구현·기록** `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:45`, `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:63`
+- **근거** 인증 principal이 없는 실제 경로에서 상태와 `UNAUTHENTICATED`를 모두 확인한다. Red에서 통과한 기존 필터 동작이다.
+
+### AC 16 — 일반 회원에 403
+
+✅ 충족
+- **테스트** `should return forbidden for a regular member` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:263`)
+- **구현·기록** `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:47`, `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:63`
+- **근거** 일반 회원 권한을 부여하고 새 경로의 `FORBIDDEN`과 상태를 확인한다. Red를 녹색으로 유지한 기존 필터 동작이며 272행의 약관 테스트는 실제 약관 동의 전 403·동의 후 200을 분리해 검증한다.
+
+### AC 17 — 다른 채널을 팔로우한 회원은 내 목록에서 제외
+
+✅ 충족
+- **테스트** `should exclude followers belonging to another channel` (`backend/src/test/java/com/livestream/follow/StudioFollowerControllerTest.java:283`)
+- **구현·기록** `backend/src/main/java/com/livestream/follow/StudioFollowerController.java:22`, `backend/src/main/java/com/livestream/follow/FollowService.java:70`, `backend/src/main/resources/mapper/follow/FollowMapper.xml:44`
+- **근거** 구분되는 두 채널과 팔로워를 만든 뒤 요청에 다른 채널 ID를 함께 넣는다. 응답에는 인증된 채널의 팔로워만 존재한다.
+
+### AC 18 — 기존 팔로우 데이터가 있는 DB에서 V19 기동 후 팔로우·취소·수가 정상
+
+✅ 충족
+- **확인 방법** 수동 확인
+- **구현·기록** `backend/src/main/resources/db/migration/V19__index_follow_channel_created.sql:2`, `docs/result/scenarios/issue-121.md:167`
+- **근거** Compose와 동일한 Oracle·Redis 이미지의 격리 환경에서 데이터가 있는 V18에 앱을 기동했다. V19 적용과 건강 상태 `UP`, 팔로우 100,000행 보존, 양쪽 상태 변경 204와 팔로워 수 `1000 → 1001 → 1000`이 기록되어 있다. Flyway의 Oracle 23.26 지원 미검증 경고와 성공 결과가 모두 남아 있다.
+
+### AC 19 — 표에 닉네임·팔로우 등록일·기간을 표시하고 액션을 제외
+
+✅ 충족
+- **테스트** `should show follower names dates and durations without an action column` (`frontend/src/pages/StudioFollowersPage.test.tsx:80`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:13`, `frontend/src/pages/StudioFollowersPage.tsx:41`, `frontend/src/pages/StudioFollowersPage.tsx:83`
+- **근거** 세 열 이름과 내용이 정확히 일치하고 빈 목록 문구가 없는지 확인한다. 승인된 기존 단언 변경 한 건에서 준비 중 문구 기대를 실제 행 검증으로 교체했다.
+
+### AC 20 — 오늘 팔로우했으면 `1일`
+
+✅ 충족
+- **테스트** `should show one day for a follow earlier today` (`frontend/src/pages/StudioFollowersPage.test.tsx:90`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:40`, `frontend/src/pages/StudioFollowersPage.tsx:43`, `frontend/src/pages/analyticsRange.ts:17`
+- **근거** 브라우저 날짜를 자정 직후로 고정해 당일 등록의 `1일`을 확인한다. 날짜 경계의 직전은 80행에서 전날 23:59를 `2일`로 확인한다.
+
+### AC 21 — 더 보기는 받은 수를 오프셋으로 요청하고 결과를 뒤에 붙임
+
+✅ 충족
+- **테스트** `should append the next page using the displayed follower count as offset` (`frontend/src/pages/StudioFollowersPage.test.tsx:97`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:29`, `frontend/src/pages/StudioFollowersPage.tsx:41`, `frontend/src/pages/StudioFollowersPage.tsx:90`
+- **근거** 첫 페이지가 1행을 주면 더 보기의 요청이 `offset=1`인지 확인한다. 첫 행과 다음 행의 DOM 순서를 비교하고 마지막 페이지에서 버튼이 사라지는 것을 확인한다.
+
+### AC 22 — ` 랭 `을 검색하면 `nickname=랭`, `offset=0`
+
+✅ 충족
+- **테스트** `should submit a trimmed nickname and start again at offset zero` (`frontend/src/pages/StudioFollowersPage.test.tsx:112`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:29`, `frontend/src/pages/StudioFollowersPage.tsx:51`, `frontend/src/api/follows.ts:51`
+- **근거** 두 번째 페이지가 붙은 상태에서 검색한다. `0`, `랭`으로 요청하고 새 결과만 표시하는지 확인한다. 187행은 클라이언트가 실제 URL의 경로와 값으로 옮기는 것을 검증한다.
+
+### AC 23 — 닉네임에 입력하는 동안 검색 요청을 보내지 않음
+
+✅ 충족
+- **테스트** `should keep editing a nickname local until the form is submitted` (`frontend/src/pages/StudioFollowersPage.test.tsx:144`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:24`, `frontend/src/pages/StudioFollowersPage.tsx:27`, `frontend/src/pages/StudioFollowersPage.tsx:76`
+- **근거** 초기 결과가 나온 뒤 입력을 변경하고 호출 수가 1회로 유지되며 초기 행이 계속 표시되는 것을 확인한다.
+
+### AC 24 — 검색 결과가 없으면 지정한 검색 빈 상태
+
+✅ 충족
+- **테스트** `should show the search empty state when no nickname matches` (`frontend/src/pages/StudioFollowersPage.test.tsx:157`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:47`, `frontend/src/pages/StudioFollowersPage.tsx:83`
+- **근거** 검색 전 행이 보이는 상태에서 검색을 제출한다. `검색 결과가 없습니다.`가 표시되고 채널 빈 목록 문구가 없음을 확인한다.
+
+### AC 25 — 팔로워가 0명일 때 기존 빈 목록 문구
+
+✅ 충족
+- **테스트** `should say it is quiet when there are no followers` (`frontend/src/pages/StudioFollowersPage.test.tsx:74`)
+- **구현·기록** `frontend/src/pages/StudioFollowersPage.tsx:47`, `frontend/src/pages/StudioFollowersPage.tsx:83`, `frontend/src/pages/StudioAnalytics.tsx:161`
+- **근거** 채널 팔로워 수 0 및 빈 목록 응답에서 `아직은 고요합니다..`가 표시됨을 기존 단언으로 검증한다.
+
+### 요약
+
+AC 25개 중 ✅ 25 / ⚠️ 0 / ❌ 0.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음. 위 판정에서는 기존 테스트 변경 한 건의 승인 범위와 Red에서 통과하거나 수정한 보안 시나리오의 단언도 대조했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/ac-verifier.md`로 판정 절차를 확인했다.
+2. `gh issue view 121 --json body --jq '.body'`로 원격 AC 25개를 확인했다.
+3. `Get-Content .claude/harness.json`, `git log -4 --oneline`, `git diff --stat main...HEAD`, `node C:/tdd-harness/scripts/check-scenarios.mjs 121 main...HEAD`로 검증 범위와 시나리오 대조를 확인했다. 시나리오와 변경된 테스트 이름이 각각 32개고 불일치는 0개였다.
+4. `rg -n`과 `Get-Content`로 API·화면 테스트의 본문, SQL·서비스·컨트롤러의 동작, 권한·약관 설정과 실제 라우트, V19와 검증 기록을 대조했다. `git diff main...HEAD -- frontend/src/pages/StudioFollowersPage.test.tsx`에서 삭제된 기존 이름과 양의 단언은 승인된 한 건뿐이었다.
+5. `Get-Content -LiteralPath`로 Gradle의 `StudioFollowerControllerTest` 결과 XML을 읽었다. 23개 실행, 실패·오류·건너뜀은 각각 0개였다. 프런트 11개는 Green 단계 실행 기록을 확인했다. 이 검증 단계에서 전체 테스트 스위트는 다시 실행하지 않았다.
+6. `Get-Content -Tail 10 docs/result/scenarios/issue-121.md`와 `git status --short`로 기존 검증 절이 없는 문서 끝과 변경 상태를 확인했다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-09). 구현자의 이견은 아래 `### 구현자 이견`에 기록한다.
+
+### 범위 대조
+
+- ✅ V19 팔로우 색인 교체. 같은 테이블·열에 복합 색인을 먼저 생성한 뒤 기존 색인을 제거한다. — `backend/src/main/resources/db/migration/V19__index_follow_channel_created.sql`
+- ✅ 새 `GET /api/studio/followers`와 닉네임·등록일 응답. 컨트롤러가 인증 주체를 전달하고 서비스가 기존 `ChannelMapper.findByMemberId`를 사용한다. — `StudioFollowerController.java`, `FollowService.java`, `FollowerItem.java`, `FollowersResponse.java`
+- ✅ 채널별 조회 SQL과 정렬·검색·페이지 처리 추가. 기존 팔로우·취소·팔로워 수 경로의 변경은 없다. — `FollowMapper.java`, `FollowMapper.xml`, `FollowService.java`
+- ✅ 스튜디오 페이지·조회 함수 변경. 기존 채널 응답에서 팔로워 수를 읽고 공통 표를 재사용한다. — `frontend/src/pages/StudioFollowersPage.tsx`, `frontend/src/api/follows.ts`
+- ✅ 기존 테스트의 승인된 단언 교체 한 건. 준비 중 문구를 실제 닉네임·등록일·기간 행으로 교체했고 비어 있다는 안내의 부재 단언을 보존했다. 기존 팔로워 수와 0명 문구의 기대값을 유지했다. — `frontend/src/pages/StudioFollowersPage.test.tsx:79`
+
+목록에 있으나 바뀌지 않음
+
+- 공통 표 `StudioAnalytics.tsx`, 기존 채널 조회 쿼리, Redis 키, nginx 설정, `SecurityConfig`.
+
+### 🔴 1 — 계정 변경 직후 자동 재조회에서 새 계정의 목록이 이전 계정 캐시에 들어갈 수 있다
+
+- **위치** `frontend/src/pages/StudioFollowersPage.tsx:21`, `:27`, `:28`. 세션 조회는 `frontend/src/layouts/StudioLayout.tsx:36`과 `:61`, 쿠키 전송은 `frontend/src/api/client.ts:24`에서 확인했다.
+- **상황** A의 스튜디오 팔로워 페이지를 띄운 탭을 두고 다른 탭에서 약관에 동의한 스트리머 B로 계정을 전환한다. 스튜디오 탭이 다시 보일 때 자동 재조회가 시작된다. 회원 정보에서 B를 반환하는 응답이 늦고 팔로워 요청이 먼저 완료되면 B의 목록이 아직 A 컨텍스트인 화면에 나타나고 A의 목록 캐시에 저장된다. 5분 이내에 다시 A의 화면을 열면 A의 새 조회가 완료되기 전에 해당 B 목록이 표시될 수 있다.
+- **근거** 프로젝트는 기본값의 전역 `QueryClient`를 사용한다. 고정 버전 TanStack Query의 `QueryCache.onFocus`는 오래된 활성 목록과 회원 조회를 각각 시작하고, 이 둘 사이의 완료 순서를 보장하지 않는다. 목록 쿼리는 클라이언트의 이전 회원 ID를 키에 쓰면서 HTTP 요청은 그 시점 세션 쿠키를 사용한다. 목록 API는 세션의 회원을 기준으로 자기 채널을 올바르게 반환한다. 키의 회원과 요청의 회원이 같은지 확인하는 지점이 없다. 현재 계정 변경 테스트는 A 컴포넌트를 먼저 내린 뒤 B 컨텍스트로 다시 마운트하므로 이 순서를 다루지 않는다.
+- **제안 시나리오** - [ ] [예외] `StudioFollowersPage` — should keep the new account's followers out of the previous account's cache when a focus-triggered follower request finishes before the refreshed session identity
+- **서버 측 보강 시나리오** - [ ] [예외] `followers` — should reject a mismatching expected member before lookup and accept a matching expected member
+- **검증 기준** 프런트 테스트에서 회원 정보 응답을 보류해 목록 요청의 완료를 먼저 관찰하고, 목록 요청에 이전 컨텍스트의 회원 식별자가 포함됐는지 확인한다. 서버 테스트는 예상 회원이 다르면 조회 성공을 반환할 수 없고, 같으면 자기 채널을 조회할 수 있는지 확인한다.
+
+### ⚪ 1 — 팔로우 관계가 페이지 사이에서 바뀌면 오프셋에 영향을 준다
+
+- **위치** `backend/src/main/resources/mapper/follow/FollowMapper.xml:48`과 `frontend/src/pages/StudioFollowersPage.tsx:30`.
+- **근거** 동일 데이터의 동률 정렬은 두 열로 안정화됐다. 첫 페이지와 다음 페이지 사이에 팔로우가 추가·취소되면 행이 이동할 수 있는 것은 이슈가 선택한 오프셋 방식의 특성이다.
+
+### 요약
+
+🔴 1 / 🟡 0 / ⚪ 1 · 범위 ❌ 0.
+
+### 판단하지 않은 것
+
+- AC 충족 여부와 테스트 실행 결과는 AC 검증 단계에 속한다. 운영 코드와 계정 변경 위험의 재현에 필요한 기존 테스트 구성만 대조했다.
+- 비밀값, 의존성, 로깅에 대한 점검은 보안 단계에 속한다. 코드 리뷰에서는 팔로워 데이터가 어느 계정의 쿼리 키에 저장되는지 추적했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/code-reviewer.md`와 `Get-Content .claude/harness.json`으로 리뷰 절차와 파일 범위를 확인했다.
+2. `git status --short`, `git diff --stat 8971d04...34ec86d`, `git diff --name-status 8971d04...34ec86d`로 변경 범위와 AC 기록 파일 상태를 확인했다.
+3. `git diff 8971d04...34ec86d -- backend/src/main frontend/src/api/follows.ts frontend/src/pages/StudioFollowersPage.tsx`와 `git diff --diff-filter=M 8971d04...34ec86d -- frontend/src/pages/StudioFollowersPage.test.tsx`로 운영 변경과 기존 단언의 교체를 대조했다.
+4. `Get-Content`와 `rg -n`으로 이슈의 변경 항목 및 멈춤 조건, 시나리오 서명 및 위험, viewer PRD와 코드 컨벤션을 읽었다.
+5. `rg -n`과 `Get-Content`로 `StudioLayout.tsx`, `StudioFollowersPage.tsx`, `main.tsx`, `client.ts`, 인증 컨트롤러, 고정 버전 `@tanstack/query-core`의 focus·캐시 구현을 대조했다. 테스트는 실행하지 않았다.
