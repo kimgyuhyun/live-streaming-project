@@ -17,7 +17,7 @@ record FollowersResponse(List<FollowerItem> items, boolean hasMore) {}
 
 class StudioFollowerController {
     // GET /api/studio/followers?offset=0&nickname=
-    FollowersResponse followers(LoginMember member, int offset, String nickname);
+    FollowersResponse followers(LoginMember member, int offset, String nickname, Long expectedMemberId);
 }
 
 class FollowService {
@@ -31,11 +31,13 @@ interface FollowMapper {
 
 `offset`의 기본값은 0이다. 음수 오프셋이나 12자를 넘는 검색어에는 400 `INVALID_INPUT`을 반환한다. 검색어가 없거나 빈 문자열이면 전체를 조회한다. 채널이 없는 인증 회원은 기존 스튜디오 조회와 같이 404 `CHANNEL_NOT_FOUND`를 받는다. 비로그인은 401, 일반 회원 또는 약관 미동의 스트리머는 기존 스튜디오 규칙에 따라 403이다.
 
+스튜디오 화면은 목록을 캐시할 회원 ID를 `X-Studio-Member-Id`로 보낸다. 헤더가 있고 세션 회원과 다르면 채널 조회 전에 403 `FORBIDDEN`을 반환한다. 목록의 주체는 인증 정보에서 고르며, 헤더를 생략한 요청도 기존 호출 형식으로 처리한다.
+
 ```typescript
 // frontend/src/api/follows.ts
 interface FollowerItem { nickname: string; followedAt: string }
 interface FollowersResponse { items: FollowerItem[]; hasMore: boolean }
-function fetchFollowers(offset: number, nickname: string, signal?: AbortSignal): Promise<FollowersResponse>
+function fetchFollowers(offset: number, nickname: string, signal?: AbortSignal, expectedMemberId?: number): Promise<FollowersResponse>
 
 // frontend/src/pages/StudioFollowersPage.tsx
 function StudioFollowersPage(): React.JSX.Element | null
@@ -91,8 +93,8 @@ function StudioFollowersPage(): React.JSX.Element | null
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `StudioFollowersPage` — should keep the new account's followers out of the previous account's cache when a focus-triggered follower request finishes before the refreshed session identity
-- [ ] [예외] `followers` — should reject a mismatching expected member before lookup and accept a matching expected member
+- [x] [예외] `StudioFollowersPage` — should keep the new account's followers out of the previous account's cache when a focus-triggered follower request finishes before the refreshed session identity
+- [x] [예외] `followers` — should reject a mismatching expected member before lookup and accept a matching expected member
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -614,3 +616,11 @@ AC 25개 중 ✅ 25 / ⚠️ 0 / ❌ 0.
 3. `git diff 8971d04...34ec86d -- backend/src/main frontend/src/api/follows.ts frontend/src/pages/StudioFollowersPage.tsx`와 `git diff --diff-filter=M 8971d04...34ec86d -- frontend/src/pages/StudioFollowersPage.test.tsx`로 운영 변경과 기존 단언의 교체를 대조했다.
 4. `Get-Content`와 `rg -n`으로 이슈의 변경 항목 및 멈춤 조건, 시나리오 서명 및 위험, viewer PRD와 코드 컨벤션을 읽었다.
 5. `rg -n`과 `Get-Content`로 `StudioLayout.tsx`, `StudioFollowersPage.tsx`, `main.tsx`, `client.ts`, 인증 컨트롤러, 고정 버전 `@tanstack/query-core`의 focus·캐시 구현을 대조했다. 테스트는 실행하지 않았다.
+
+### 결함 처리
+
+- 🔴 1 고침 — Red에서 지연된 회원 정보 요청보다 목록 요청이 먼저 끝났고, 이전 회원의 캐시에 새 회원의 행이 저장됐다. 실제 API도 불일치 헤더가 있는 요청을 200으로 처리했다. 수정 후 화면은 캐시 키의 회원 ID를 요청 헤더에 포함한다. 서버는 불일치에 403을 반환하고 일치하거나 헤더를 생략하면 세션 회원의 채널을 조회한다. 동일한 순서에서 다른 회원의 캐시를 오염시키지 않음을 확인했다. API 24개 및 화면·클라이언트 12개가 통과했다.
+
+## 리팩토링
+
+이슈 변경 파일에서 중복과 불필요한 추상화, 컨벤션과의 불일치를 확인했다. 별도 리팩토링은 없었다. 오프셋 페이지의 동시 팔로우 변경 특성은 이슈에서 정한 방식의 범위다.

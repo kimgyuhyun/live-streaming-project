@@ -48,7 +48,13 @@ export interface FollowersResponse {
   hasMore: boolean
 }
 
-export function fetchFollowers(offset: number, nickname: string, signal?: AbortSignal): Promise<FollowersResponse> {
+export function fetchFollowers(
+  offset: number,
+  nickname: string,
+  signal?: AbortSignal,
+  expectedMemberId?: number,
+): Promise<FollowersResponse> {
   const params = new URLSearchParams({ offset: String(offset), nickname })
-  return api<FollowersResponse>(`/studio/followers?${params}`, { signal })
+  const headers = expectedMemberId === undefined ? undefined : { 'X-Studio-Member-Id': String(expectedMemberId) }
+  return api<FollowersResponse>(`/studio/followers?${params}`, { signal, headers })
 }

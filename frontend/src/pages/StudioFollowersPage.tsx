@@ -25,7 +25,7 @@ function StudioFollowersPage() {
   const [nickname, setNickname] = useState('')
   const followers = useInfiniteQuery({
     queryKey: followersKey(memberId, nickname),
-    queryFn: ({ pageParam, signal }) => fetchFollowers(pageParam, nickname, signal),
+    queryFn: ({ pageParam, signal }) => fetchFollowers(pageParam, nickname, signal, memberId),
     initialPageParam: 0,
     getNextPageParam: (page, _pages, offset) => page.hasMore ? offset + page.items.length : undefined,
     enabled: channel.isSuccess,
