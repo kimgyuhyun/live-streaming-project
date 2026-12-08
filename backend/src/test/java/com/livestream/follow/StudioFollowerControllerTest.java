@@ -1,6 +1,7 @@
 package com.livestream.follow;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -34,6 +35,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,8 +66,7 @@ class StudioFollowerControllerTest {
             Member middle = follower(streamer, "두번째", FOLLOWED.plusDays(1));
 
             ResultActions result = list(streamer, null, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(
-                            List.of(newest.nickname(), middle.nickname(), oldest.nickname())));
+                    .andExpect(nicknames(List.of(newest.nickname(), middle.nickname(), oldest.nickname())));
             JsonNode items = body(result).get("items");
             assertThat(OffsetDateTime.parse(items.get(0).get("followedAt").asText()))
                     .isEqualTo(OffsetDateTime.parse("2026-05-12T01:00:00Z"));
@@ -86,7 +87,7 @@ class StudioFollowerControllerTest {
             insertFollow(streamer, smaller, FOLLOWED);
 
             list(streamer, null, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(larger.nickname(), smaller.nickname())));
+                    .andExpect(nicknames(List.of(larger.nickname(), smaller.nickname())));
         }
 
         @Test
@@ -96,7 +97,7 @@ class StudioFollowerControllerTest {
             List<String> newest = followers(streamer, 21);
 
             list(streamer, 0, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(newest.subList(0, 20)))
+                    .andExpect(nicknames(newest.subList(0, 20)))
                     .andExpect(jsonPath("$.hasMore").value(true));
         }
 
@@ -107,9 +108,9 @@ class StudioFollowerControllerTest {
             List<String> newest = followers(streamer, 21);
 
             list(streamer, 0, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(newest.subList(0, 20)));
+                    .andExpect(nicknames(newest.subList(0, 20)));
             list(streamer, 20, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(newest.getLast())))
+                    .andExpect(nicknames(List.of(newest.getLast())))
                     .andExpect(jsonPath("$.hasMore").value(false));
         }
 
@@ -120,7 +121,7 @@ class StudioFollowerControllerTest {
             List<String> newest = followers(streamer, 20);
 
             list(streamer, 0, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(newest))
+                    .andExpect(nicknames(newest))
                     .andExpect(jsonPath("$.hasMore").value(false));
         }
 
@@ -131,7 +132,7 @@ class StudioFollowerControllerTest {
             List<String> newest = followers(streamer, 19);
 
             list(streamer, 0, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(newest))
+                    .andExpect(nicknames(newest))
                     .andExpect(jsonPath("$.hasMore").value(false));
         }
 
@@ -160,7 +161,7 @@ class StudioFollowerControllerTest {
             follower(streamer, "Rank1", FOLLOWED.plusDays(2));
 
             list(streamer, 0, "랭").andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(second.nickname(), first.nickname())));
+                    .andExpect(nicknames(List.of(second.nickname(), first.nickname())));
         }
 
         @Test
@@ -171,7 +172,7 @@ class StudioFollowerControllerTest {
             follower(streamer, "Rocket", FOLLOWED.plusDays(1));
 
             list(streamer, 0, "rank").andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(matching.nickname())));
+                    .andExpect(nicknames(List.of(matching.nickname())));
         }
 
         @Test
@@ -185,10 +186,10 @@ class StudioFollowerControllerTest {
             follower(streamer, "제외", FOLLOWED.plusDays(1));
 
             list(streamer, 0, "랭").andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(matches.subList(0, 20)))
+                    .andExpect(nicknames(matches.subList(0, 20)))
                     .andExpect(jsonPath("$.hasMore").value(true));
             list(streamer, 20, "랭").andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(matches.getLast())))
+                    .andExpect(nicknames(List.of(matches.getLast())))
                     .andExpect(jsonPath("$.hasMore").value(false));
         }
 
@@ -219,7 +220,7 @@ class StudioFollowerControllerTest {
             Member later = follower(streamer, "땅", FOLLOWED.plusDays(1));
 
             list(streamer, 0, "").andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(later.nickname(), earlier.nickname())))
+                    .andExpect(nicknames(List.of(later.nickname(), earlier.nickname())))
                     .andExpect(jsonPath("$.hasMore").value(false));
         }
 
@@ -238,7 +239,7 @@ class StudioFollowerControllerTest {
             jdbc.update("UPDATE member SET nickname = ? WHERE id = ?", after, before.id());
 
             list(streamer, 0, null).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(after)));
+                    .andExpect(nicknames(List.of(after)));
         }
 
         @Test
@@ -288,7 +289,7 @@ class StudioFollowerControllerTest {
 
             mvc.perform(request(own.memberId(), Role.STREAMER).param("channelId", String.valueOf(other.channelId())))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].nickname").value(List.of(ownFollower.nickname())));
+                    .andExpect(nicknames(List.of(ownFollower.nickname())));
         }
 
         @Test
@@ -376,6 +377,10 @@ class StudioFollowerControllerTest {
                 .andExpect(content().json("""
                         {"items":[],"hasMore":false}
                         """, JsonCompareMode.STRICT));
+    }
+
+    private static ResultMatcher nicknames(List<String> expected) {
+        return jsonPath("$.items[*].nickname").value(contains(expected.toArray(String[]::new)));
     }
 
     private JsonNode body(ResultActions result) throws Exception {
