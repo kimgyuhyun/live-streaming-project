@@ -133,8 +133,10 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 
 ### 검증 후 추가 (자동 메우기)
 
-- [ ] [경계] `StudioLiveAnalyticsPage` — should send no new live analytics request after a period edit settles without submitting
-- [ ] [경계] `StudioLiveAnalyticsPage` — should allow querying with the start date one day after the minimum
+- [x] [경계] `StudioLiveAnalyticsPage` — should send no new live analytics request after a period edit settles without submitting
+- [x] [경계] `StudioLiveAnalyticsPage` — should allow querying with the start date one day after the minimum
+
+두 시나리오 모두 바로 통과했다. Vitest에서 화면 테스트 14개를 실행했고 구현 변경 없이 모두 통과했다.
 
 ## 기존 구현으로 이미 동작하는 시나리오
 

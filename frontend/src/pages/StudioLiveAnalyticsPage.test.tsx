@@ -237,6 +237,33 @@ describe('StudioLiveAnalyticsPage', () => {
     expect(within(liveTable()).getAllByRole('columnheader').map((column) => column.textContent)).toEqual(HEADERS)
   })
 
+  it('should send no new live analytics request after a period edit settles without submitting', async () => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+
+    await act(async () => {
+      fireEvent.change(startDate(), { target: { value: '2026-05-15' } })
+      await Promise.resolve()
+    })
+
+    expect(startDate().value).toBe('2026-05-15')
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('should allow querying with the start date one day after the minimum', async () => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+
+    fireEvent.change(startDate(), { target: { value: '2026-04-04' } })
+    fireEvent.click(queryButton())
+
+    await waitFor(() => expect(request).toHaveBeenNthCalledWith(
+      2, { from: '2026-04-04', to: '2026-07-01' }, expect.any(AbortSignal),
+    ))
+  })
+
   it('should retain the latest requested result when an earlier response arrives later', async () => {
     const earlier = delayedResponse()
     const latest = delayedResponse()
