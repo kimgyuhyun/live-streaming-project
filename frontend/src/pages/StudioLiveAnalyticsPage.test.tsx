@@ -264,6 +264,53 @@ describe('StudioLiveAnalyticsPage', () => {
     ))
   })
 
+  it('should preserve the last valid period when a five-digit end year is entered', async () => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+    const endDate = screen.getByLabelText('종료일') as HTMLInputElement
+    const errors: unknown[] = []
+    function rememberError(event: ErrorEvent) {
+      errors.push(event.error)
+      event.preventDefault()
+    }
+    window.addEventListener('error', rememberError)
+
+    try {
+      await act(async () => {
+        fireEvent.change(endDate, { target: { value: '10000-01-01' } })
+      })
+    } finally {
+      window.removeEventListener('error', rememberError)
+    }
+
+    expect(errors).toEqual([])
+    expect(endDate.value).toBe('2026-07-01')
+    expect(startDate().min).toBe('2026-04-03')
+    fireEvent.click(queryButton())
+    await waitFor(() => expect(request).toHaveBeenNthCalledWith(2, INITIAL_RANGE, expect.any(AbortSignal)))
+  })
+
+  it('should not request a five-digit start year even when its text sorts inside a cross-year range', async () => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+    fireEvent.change(screen.getByLabelText('종료일'), { target: { value: '2026-01-31' } })
+    fireEvent.change(startDate(), { target: { value: '2025-12-01' } })
+    expect(startDate().min).toBe('2025-11-03')
+    expect(startDate().value).toBe('2025-12-01')
+
+    await act(async () => {
+      fireEvent.change(startDate(), { target: { value: '20250-12-01' } })
+      fireEvent.click(queryButton())
+      await Promise.resolve()
+    })
+
+    expect(request).not.toHaveBeenCalledWith(
+      { from: '20250-12-01', to: '2026-01-31' }, expect.any(AbortSignal),
+    )
+  })
+
   it('should retain the latest requested result when an earlier response arrives later', async () => {
     const earlier = delayedResponse()
     const latest = delayedResponse()
