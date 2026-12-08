@@ -57,4 +57,16 @@
     <select id="findLiveChannelIds" resultType="long">
         SELECT channel_id FROM broadcast WHERE ended_at IS NULL
     </select>
+
+    <select id="findLiveAnalytics" resultType="com.livestream.broadcast.BroadcastMapper$LiveAnalyticsRow">
+        SELECT b.id AS broadcast_id, b.started_at, b.ended_at,
+               COUNT(d.id) AS donation_count, NVL(SUM(d.amount), 0) AS donation_points
+        FROM broadcast b
+        LEFT JOIN donation d ON d.broadcast_id = b.id
+        WHERE b.channel_id = (SELECT c.id FROM channel c WHERE c.member_id = #{memberId})
+          AND b.started_at >= #{startAt}
+          AND b.started_at &lt; #{endAt}
+        GROUP BY b.id, b.started_at, b.ended_at
+        ORDER BY b.started_at DESC, b.id DESC
+    </select>
 </mapper>
