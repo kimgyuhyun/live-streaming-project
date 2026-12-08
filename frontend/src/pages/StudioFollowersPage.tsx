@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react'
 import { useOutletContext } from 'react-router'
 import { fetchMyChannel } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
@@ -17,6 +17,16 @@ function followersKey(memberId: number, nickname: string) {
   return ['studio-followers', memberId, nickname]
 }
 
+function subscribeToBrowserDay(onChange: () => void) {
+  window.addEventListener('focus', onChange)
+  return () => window.removeEventListener('focus', onChange)
+}
+
+// 브라우저의 달력 날짜를 UTC 자정에 놓아 일광 절약 시간제와 관계없이 날짜 차이를 센다.
+function browserDay() {
+  return Date.parse(toDateInput(new Date()))
+}
+
 function StudioFollowersPage() {
   const { id: memberId } = useOutletContext<MemberResponse>()
   const queryClient = useQueryClient()
@@ -31,13 +41,12 @@ function StudioFollowersPage() {
     enabled: channel.isSuccess,
     retry: false,
   })
+  const today = useSyncExternalStore(subscribeToBrowserDay, browserDay)
 
   if (channel.isPending) return null
   if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
 
   const { followerCount } = channel.data
-  // 브라우저의 달력 날짜를 UTC 자정에 놓아 일광 절약 시간제와 관계없이 날짜 차이를 센다.
-  const today = Date.parse(toDateInput(new Date()))
   const rows = (followers.data?.pages.flatMap((page) => page.items) ?? []).map((item, index) => {
     const date = toDateInput(new Date(item.followedAt))
     const days = (today - Date.parse(date)) / DAY_MS + 1
