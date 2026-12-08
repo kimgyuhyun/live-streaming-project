@@ -1,18 +1,35 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ChevronDownIcon, DownloadIcon } from '../components/icons.tsx'
-import { defaultRange, formatRange, toDateInput } from './analyticsRange.ts'
+import { analyticsStartMin, defaultRange, formatRange, type DateRange } from './analyticsRange.ts'
 import styles from './StudioAnalytics.module.css'
 
-// 라이브 분석·동영상 분석이 같이 쓰는 부품.
-// 아직 집계 API가 없어 숫자는 모두 0이고, 조회·다운로드는 모양만 있다
+type AnalyticsHeaderProps = {
+  title: string
+  initialRange?: DateRange
+  onQuery?: (range: DateRange) => void
+  onDownload?: () => void
+}
 
 // 제목 줄: 왼쪽 제목, 오른쪽 기간 고르기·조회·다운로드
-export function AnalyticsHeader({ title }: { title: string }) {
-  const [range, setRange] = useState(() => defaultRange(new Date()))
+export function AnalyticsHeader({ title, initialRange, onQuery, onDownload }: AnalyticsHeaderProps) {
+  const [initial] = useState(() => initialRange ?? defaultRange(new Date()))
+  const [range, setRange] = useState(initial)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
-  // 종료일 상한. 화면을 열 때 한 번 정한다
-  const [today] = useState(() => toDateInput(new Date()))
+  const today = initial.to
+  const startMin = onQuery ? analyticsStartMin(range.to) : undefined
+  const invalidRange = !!startMin && (range.from < startMin || range.from > range.to || range.to > today)
+
+  function changeEnd(to: string) {
+    if (!to) return
+    let from = range.from
+    if (onQuery) {
+      const earliest = analyticsStartMin(to)
+      if (from < earliest) from = earliest
+      if (from > to) from = to
+    }
+    setRange({ from, to })
+  }
 
   useEffect(() => {
     if (!open) return
@@ -46,6 +63,7 @@ export function AnalyticsHeader({ title }: { title: string }) {
                   className={styles.dateInput}
                   type="date"
                   value={range.from}
+                  min={startMin}
                   max={range.to}
                   onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })}
                 />
@@ -56,19 +74,23 @@ export function AnalyticsHeader({ title }: { title: string }) {
                   className={styles.dateInput}
                   type="date"
                   value={range.to}
-                  min={range.from}
+                  min={onQuery ? undefined : range.from}
                   max={today}
-                  onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })}
+                  onChange={(e) => changeEnd(e.target.value)}
                 />
               </label>
             </div>
           )}
         </div>
-        {/* 모양만 있다: 집계 API가 아직 없다 */}
-        <button className={styles.primaryButton} type="button">
+        <button className={styles.primaryButton} type="button" onClick={() => onQuery?.(range)} disabled={invalidRange}>
           조회
         </button>
-        <button className={styles.secondaryButton} type="button">
+        <button
+          className={styles.secondaryButton}
+          type="button"
+          onClick={onDownload}
+          disabled={onQuery !== undefined && onDownload === undefined}
+        >
           <DownloadIcon className={styles.buttonIcon} />
           다운로드
         </button>
@@ -105,8 +127,17 @@ export function StatGrid({ stats }: { stats: Stat[] }) {
   )
 }
 
-// 목록 표. 아직 행 데이터가 없어 빈 안내만 보인다. 첫 칸(영상)이 넓다
-export function EmptyTable({ label, columns, emptyText }: { label: string; columns: string[]; emptyText: string }) {
+export type AnalyticsTableRow = { id: number; cells: ReactNode[] }
+
+type AnalyticsTableProps = {
+  label: string
+  columns: string[]
+  emptyText: ReactNode
+  rows?: AnalyticsTableRow[]
+}
+
+// 첫 칸(영상)이 넓은 목록 표. 동영상 분석의 빈 화면도 공유한다.
+export function EmptyTable({ label, columns, emptyText, rows = [] }: AnalyticsTableProps) {
   return (
     <div className={styles.tableWrap}>
       <table className={styles.table} aria-label={label}>
@@ -120,11 +151,18 @@ export function EmptyTable({ label, columns, emptyText }: { label: string; colum
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td className={styles.emptyCell} colSpan={columns.length}>
-              {emptyText}
-            </td>
-          </tr>
+          {rows.length === 0 && (
+            <tr>
+              <td className={styles.emptyCell} colSpan={columns.length}>
+                {emptyText}
+              </td>
+            </tr>
+          )}
+          {rows.map(({ id, cells }) => (
+            <tr key={id}>
+              {cells.map((cell, index) => <td key={columns[index]}>{cell}</td>)}
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>

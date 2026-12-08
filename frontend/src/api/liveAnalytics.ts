@@ -1,3 +1,4 @@
+import { api } from './client.ts'
 import type { DateRange } from '../pages/analyticsRange.ts'
 
 export interface LiveAnalyticsBroadcast {
@@ -17,6 +18,7 @@ export interface LiveAnalyticsResponse {
   broadcasts: LiveAnalyticsBroadcast[]
 }
 
-export function fetchLiveAnalytics(_range: DateRange, _signal?: AbortSignal): Promise<LiveAnalyticsResponse> {
-  throw new Error('not implemented')
+export function fetchLiveAnalytics({ from, to }: DateRange, signal?: AbortSignal): Promise<LiveAnalyticsResponse> {
+  const params = new URLSearchParams({ from, to })
+  return api<LiveAnalyticsResponse>(`/studio/analytics/live?${params}`, { signal })
 }

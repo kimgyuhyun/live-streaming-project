@@ -1,5 +1,6 @@
 package com.livestream.broadcast;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
@@ -29,4 +30,11 @@ public interface BroadcastMapper {
 
     // 진행 중 방송을 시작 순(같으면 id 순)으로 offset부터 limit개(#41 집계가 멈춘 폴백)
     List<BroadcastListRow> findLiveRowsByStart(@Param("offset") int offset, @Param("limit") int limit);
+
+    record LiveAnalyticsRow(long broadcastId, LocalDateTime startedAt, LocalDateTime endedAt,
+                            long donationCount, long donationPoints) {
+    }
+
+    List<LiveAnalyticsRow> findLiveAnalytics(@Param("memberId") long memberId, @Param("startAt") LocalDateTime startAt,
+                                              @Param("endAt") LocalDateTime endAt);
 }

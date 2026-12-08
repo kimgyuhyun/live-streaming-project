@@ -101,35 +101,35 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 
 ## 테스트 시나리오
 
-- [ ] [정상] `liveAnalytics` — should return totals for two completed broadcasts and two donations
-- [ ] [정상] `liveAnalytics` — should return broadcast rows newest first with their own duration and donations
-- [ ] [정상] `liveAnalytics` — should order broadcasts with the same start by descending id
-- [ ] [정상] `liveAnalytics` — should count elapsed seconds and a null end for an ongoing broadcast
-- [ ] [경계] `liveAnalytics` — should include a broadcast at the start boundary and the second after
-- [ ] [경계] `liveAnalytics` — should exclude a broadcast that starts one second before the start boundary
-- [ ] [경계] `liveAnalytics` — should include a broadcast one second before the end boundary
-- [ ] [경계] `liveAnalytics` — should exclude broadcasts at the end boundary and the second after
-- [ ] [경계] `liveAnalytics` — should return an empty list and zero totals when no broadcasts start within the range
-- [ ] [경계] `liveAnalytics` — should allow same-day ranges and ranges of 89 and 90 inclusive days
-- [ ] [예외] `liveAnalytics` — should reject a range of 91 inclusive days
-- [ ] [예외] `liveAnalytics` — should reject a start date one day after the end date
-- [ ] [예외] `liveAnalytics` — should reject missing or malformed dates on either side
-- [ ] [예외] `liveAnalytics` — should return 401 when no member is logged in
-- [ ] [예외] `liveAnalytics` — should return 403 for a regular member
-- [ ] [예외] `liveAnalytics` — should return 403 for a streamer who has not agreed to the studio terms
-- [ ] [정상] `liveAnalytics` — should only include the signed-in streamer's broadcasts and donations
-- [ ] [정상] `StudioLiveAnalyticsPage` — should load the default 31 Korean dates and render the returned totals
-- [ ] [정상] `StudioLiveAnalyticsPage` — should render each broadcast time and donation while leaving viewer columns as dashes
-- [ ] [정상] `StudioLiveAnalyticsPage` — should show the ongoing label for a broadcast without an end
-- [ ] [정상] `StudioLiveAnalyticsPage` — should keep the loaded request and download range when the draft range changes
-- [ ] [정상] `StudioLiveAnalyticsPage` — should request the edited dates when the query button is clicked
-- [ ] [경계] `StudioLiveAnalyticsPage` — should set the start minimum to 89 days before the end and prevent an earlier query
-- [ ] [정상] `StudioLiveAnalyticsPage` — should download a BOM-prefixed CSV with the response rows and the loaded range in the filename
-- [ ] [경계] `StudioLiveAnalyticsPage` — should show the empty message and download a header-only CSV when no broadcasts are returned
-- [ ] [경계] `StudioLiveAnalyticsPage` — should disable download until a response has arrived
-- [ ] [정상] `StudioLiveAnalyticsPage` — should retain the viewer metrics labels and placeholder values
-- [ ] [정상] `StudioVideoAnalyticsPage` — should not fetch live analytics when querying video analytics
-- [ ] [예외] `StudioLiveAnalyticsPage` — should retain the latest requested result when an earlier response arrives later
+- [x] [정상] `liveAnalytics` — should return totals for two completed broadcasts and two donations
+- [x] [정상] `liveAnalytics` — should return broadcast rows newest first with their own duration and donations
+- [x] [정상] `liveAnalytics` — should order broadcasts with the same start by descending id
+- [x] [정상] `liveAnalytics` — should count elapsed seconds and a null end for an ongoing broadcast
+- [x] [경계] `liveAnalytics` — should include a broadcast at the start boundary and the second after
+- [x] [경계] `liveAnalytics` — should exclude a broadcast that starts one second before the start boundary
+- [x] [경계] `liveAnalytics` — should include a broadcast one second before the end boundary
+- [x] [경계] `liveAnalytics` — should exclude broadcasts at the end boundary and the second after
+- [x] [경계] `liveAnalytics` — should return an empty list and zero totals when no broadcasts start within the range
+- [x] [경계] `liveAnalytics` — should allow same-day ranges and ranges of 89 and 90 inclusive days
+- [x] [예외] `liveAnalytics` — should reject a range of 91 inclusive days
+- [x] [예외] `liveAnalytics` — should reject a start date one day after the end date
+- [x] [예외] `liveAnalytics` — should reject missing or malformed dates on either side
+- [x] [예외] `liveAnalytics` — should return 401 when no member is logged in
+- [x] [예외] `liveAnalytics` — should return 403 for a regular member
+- [x] [예외] `liveAnalytics` — should return 403 for a streamer who has not agreed to the studio terms
+- [x] [정상] `liveAnalytics` — should only include the signed-in streamer's broadcasts and donations
+- [x] [정상] `StudioLiveAnalyticsPage` — should load the default 31 Korean dates and render the returned totals
+- [x] [정상] `StudioLiveAnalyticsPage` — should render each broadcast time and donation while leaving viewer columns as dashes
+- [x] [정상] `StudioLiveAnalyticsPage` — should show the ongoing label for a broadcast without an end
+- [x] [정상] `StudioLiveAnalyticsPage` — should keep the loaded request and download range when the draft range changes
+- [x] [정상] `StudioLiveAnalyticsPage` — should request the edited dates when the query button is clicked
+- [x] [경계] `StudioLiveAnalyticsPage` — should set the start minimum to 89 days before the end and prevent an earlier query
+- [x] [정상] `StudioLiveAnalyticsPage` — should download a BOM-prefixed CSV with the response rows and the loaded range in the filename
+- [x] [경계] `StudioLiveAnalyticsPage` — should show the empty message and download a header-only CSV when no broadcasts are returned
+- [x] [경계] `StudioLiveAnalyticsPage` — should disable download until a response has arrived
+- [x] [정상] `StudioLiveAnalyticsPage` — should retain the viewer metrics labels and placeholder values
+- [x] [정상] `StudioVideoAnalyticsPage` — should not fetch live analytics when querying video analytics
+- [x] [예외] `StudioLiveAnalyticsPage` — should retain the latest requested result when an earlier response arrives later
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -202,4 +202,73 @@ type AnalyticsTableRow = { id: number; cells: ReactNode[] }
 ### Red에서 고친 테스트
 
 없음
+
+## V18 마이그레이션과 실행 계획
+
+운영 설정과 같은 `gvenzl/oracle-free:23.26.4-slim-faststart` 이미지를 별도 Compose 프로젝트에 띄웠다. Flyway 11.7.2로 V17을 적용한 측정 스키마에 채널 500개, 방송 100,000개, 후원 33,333개를 넣고 `DBMS_STATS`를 수집했다. 같은 채널 한 개와 UTC `[2026-05-31 15:00, 2026-07-01 15:00)`를 바인딩하고 애플리케이션과 같은 쿼리를 실행했다. 양쪽 모두 JDBC로 전체 결과를 읽는 워밍업 1회와 실측 5회의 중위값이다. SQL의 계획 수집 힌트 외에는 조건을 바꾸지 않았다.
+
+| 항목 | V17 | V18 |
+| --- | ---: | ---: |
+| 방송 접근 | `TABLE ACCESS FULL` | `IDX_BROADCAST_CHANNEL_STARTED` 범위 스캔 + ROWID 접근 |
+| 방송 테이블 블록 접근 | 475 | 35 |
+| 전체 SELECT 블록 접근 | 517 | 77 |
+| 반환 행 / 포인트 합계 | 31 / 10,000 | 31 / 10,000 |
+| 로컬 JDBC 실측 중위값 | 5.451 ms | 3.757 ms |
+
+<details>
+<summary>DBMS_XPLAN DISPLAY_CURSOR · ALLSTATS LAST</summary>
+
+```text
+V17 SQL_ID 8cdu9k26x6a2g, child 0 · Plan hash 1817036591
+Id   Operation                              Name                   Starts E-Rows A-Rows Buffers
+0    SELECT STATEMENT                                                   1            31     517
+1     SORT GROUP BY                                                     1     32     31     517
+2*     FILTER                                                           1            31     517
+3       NESTED LOOPS OUTER                                              1     32     31     517
+4*       TABLE ACCESS FULL                  BROADCAST                   1     32     31     475
+5         TABLE ACCESS BY INDEX ROWID       CHANNEL                     1      1      1       2
+6*         INDEX UNIQUE SCAN                UK_CHANNEL_MEMBER           1      1      1       1
+7        TABLE ACCESS BY INDEX ROWID BATCHED DONATION                   31      1     10      42
+8*        INDEX RANGE SCAN                  IDX_DONATION_BROADCAST     31      1     10      33
+4 filter STARTED_AT >= :2 AND STARTED_AT < :3 AND CHANNEL_ID = (채널 조회)
+6 access C.MEMBER_ID = :1
+8 access D.BROADCAST_ID = B.ID
+실측 표본 ms: 4.418, 5.269, 5.451, 5.860, 6.415
+
+V18 SQL_ID 8cdu9k26x6a2g, child 0 · Plan hash 3309217226
+Id   Operation                              Name                          Starts E-Rows A-Rows Buffers
+0    SELECT STATEMENT                                                          1            31      77
+1     SORT GROUP BY                                                            1     32     31      77
+2*     FILTER                                                                  1            31      77
+3       NESTED LOOPS OUTER                                                     1     32     31      77
+4        TABLE ACCESS BY INDEX ROWID BATCHED BROADCAST                          1     32     31      35
+5*        INDEX RANGE SCAN                  IDX_BROADCAST_CHANNEL_STARTED      1     32     31       4
+6          TABLE ACCESS BY INDEX ROWID      CHANNEL                            1      1      1       2
+7*          INDEX UNIQUE SCAN               UK_CHANNEL_MEMBER                  1      1      1       1
+8        TABLE ACCESS BY INDEX ROWID BATCHED DONATION                          31      1     10      42
+9*        INDEX RANGE SCAN                  IDX_DONATION_BROADCAST            31      1     10      33
+5 access CHANNEL_ID = (채널 조회) AND STARTED_AT >= :2 AND STARTED_AT < :3
+7 access C.MEMBER_ID = :1
+9 access D.BROADCAST_ID = B.ID
+실측 표본 ms: 3.256, 3.388, 3.757, 3.956, 5.126
+```
+
+</details>
+
+수동 확인은 같은 별도 Compose 프로젝트의 새 스키마를 V17로 올려 방송 1개와 1,200포인트 후원 1개를 먼저 넣었다. 해당 스키마와 별도 Redis를 향하도록 실제 `LiveStreamingApplication`을 시작했다. Spring Boot가 Flyway로 V18을 적용하고 정상 기동했다. 조회한 방송 건수와 후원 포인트는 전후에 같았고 신규 인덱스가 생성됐다.
+
+```text
+MIGRATION_PROOF version=17 broadcasts=1 points=1200 index=0
+Successfully applied 1 migration to schema "ISSUE120_BOOT", now at version v18
+Started Issue120BootProof in 5.701 seconds
+MIGRATION_PROOF version=18 broadcasts=1 points=1200 index=1
+```
+
+Flyway는 Oracle 23.26이 자체 지원 검증 범위(21.3)보다 최신이라는 경고를 출력했다. 이 조합의 마이그레이션 결과는 위 실행으로 확인했다.
+
+## Green 기록
+
+- 백엔드 Oracle 통합 테스트 17개 통과. 실패·건너뜀 0개.
+- 프론트 Vitest 12개 통과.
+- 커버리지 명령은 하네스 설정에 비어 있다.
 
