@@ -103,6 +103,15 @@ describe('ChannelPage', () => {
     expect(screen.queryByRole('list', { name: '소셜 링크' })).toBeNull()
   })
 
+  it('should preserve a visible hostname when removing www would leave the label empty', async () => {
+    const link = 'https://www./'
+    fetchChannelMock.mockResolvedValue({ ...channel(false), links: [link] })
+    renderPage()
+
+    const row = await screen.findByRole('list', { name: '소셜 링크' })
+    expect(within(row).getByRole('link', { name: 'www.' }).getAttribute('href')).toBe(link)
+  })
+
   it('should show the saved tags in order immediately under the title on an offline channel', async () => {
     const tagged = { ...channel(false), tags: ['롤', '랭크'] }
     fetchChannelMock.mockResolvedValue(tagged)
