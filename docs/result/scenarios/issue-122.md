@@ -78,6 +78,10 @@
 - [x] [정상] `ChannelPage` — should show ordered host names below the description with safe new-tab links
 - [x] [경계] `ChannelPage` — should omit the social links row when there are no links
 
+### 검증 후 추가 (자동 메우기)
+
+- [ ] [경계] `ChannelManagePage` — should allow adding a fifth link when four links are saved
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 기존 구현 |
