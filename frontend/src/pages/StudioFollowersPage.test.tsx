@@ -27,6 +27,7 @@ const CHANNEL: ChannelResponse = {
   viewerCount: 0,
   category: null,
   tags: [],
+  links: [],
 }
 
 function renderPage(followerCount: number, items: FollowerItem[] = [], hasMore = false) {

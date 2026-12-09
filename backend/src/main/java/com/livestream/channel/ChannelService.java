@@ -109,7 +109,7 @@ public class ChannelService {
         return new ChannelResponse(channel.getId(), channel.getName(),
                 Objects.requireNonNullElse(channel.getDescription(), ""), channel.isLive(),
                 Objects.requireNonNullElse(channel.getTitle(), channel.getName() + "의 방송"), channel.isDemo(),
-                channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory(), channel.getTags());
+                channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory(), channel.getTags(), List.of());
     }
 
     // 방송 중일 때만 판을 읽는다(#39). 읽는 쪽은 MediaMTX를 부르지 않는다(PRD viewer V1)

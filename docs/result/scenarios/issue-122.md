@@ -130,3 +130,21 @@
 | 링크 추가가 프로필 저장을 유발함 | 저장 중인 이름·소개와 저장 버튼 상태를 직접 검사한다. |
 | 동일 주소의 반복 등록 | 허용을 명시하고 한도 직전 저장 테스트에 포함한다. |
 
+## Red 기록
+
+- 백엔드: 새 테스트 20개 중 18개가 링크 처리의 스텁 HTTP 501에서 실패했다. 기존 권한 규칙 테스트 2개는 통과했다(Gradle 종료 1).
+- 프론트: 새 테스트 9개 중 8개가 주소, 입력란, 삭제 버튼, 비활성 버튼, 공개 목록 단언에서 실패했다. 기존 빈 목록 화면 테스트 1개는 통과했다(Vitest 종료 1).
+
+### 기존 구현으로 통과
+
+- `should reject a missing session`, `should reject a member without the streamer role` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:43`, 63
+- `should omit the social links row when there are no links` — `frontend/src/pages/ChannelPage.tsx:110`
+
+### 선언했지만 실패
+
+없음
+
+### Red에서 고친 테스트
+
+없음
+

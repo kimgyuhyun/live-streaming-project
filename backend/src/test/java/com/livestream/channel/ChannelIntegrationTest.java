@@ -156,6 +156,250 @@ class ChannelIntegrationTest {
     }
 
     @Nested
+    @DisplayName("채널 소셜 링크")
+    class ChannelLinks {
+
+        private Cookie streamer() throws Exception {
+            String email = newEmail();
+            streamerChannel(email);
+            return loggedIn(email);
+        }
+
+        private ResultActions sendLinks(Cookie session, String json) throws Exception {
+            var request = put("/api/studio/links")
+                    .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json);
+            return mockMvc.perform(session == null ? request : request.cookie(session));
+        }
+
+        private ResultActions setLinks(Cookie session, List<String> links) throws Exception {
+            return sendLinks(session, objectMapper.writeValueAsString(Map.of("links", links)));
+        }
+
+        private void myLinks(Cookie session, List<String> links) throws Exception {
+            mockMvc.perform(get("/api/studio/channel").cookie(session)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.links").isArray())
+                    .andExpect(jsonPath("$.links").value(is(links)));
+        }
+
+        private void invalidAddress(String url) throws Exception {
+            setLinks(streamer(), List.of(url)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value("링크는 http:// 또는 https://로 시작하는 300자 이하 주소만 넣을 수 있습니다"));
+        }
+
+        private void missingList(Cookie session, String json) throws Exception {
+            sendLinks(session, json).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value("링크 목록을 보내 주세요"));
+        }
+
+        private String url(int length, char suffix) {
+            String prefix = "https://example.com/";
+            return prefix + String.valueOf(suffix).repeat(length - prefix.length());
+        }
+
+        @Test
+        @DisplayName("should save and read links in registration order")
+        void savesInOrder() throws Exception {
+            Cookie session = streamer();
+            List<String> links = List.of("https://youtube.com/@a", "https://instagram.com/a");
+
+            setLinks(session, links).andExpect(status().isOk()).andExpect(jsonPath("$.links").value(is(links)));
+            myLinks(session, links);
+        }
+
+        @Test
+        @DisplayName("should replace the previous links")
+        void replaces() throws Exception {
+            Cookie session = streamer();
+            setLinks(session, List.of("https://a.com")).andExpect(status().isOk());
+
+            setLinks(session, List.of("https://b.com")).andExpect(status().isOk());
+
+            myLinks(session, List.of("https://b.com"));
+        }
+
+        @Test
+        @DisplayName("should clear the links when the list is empty")
+        void clears() throws Exception {
+            Cookie session = streamer();
+            setLinks(session, List.of("https://a.com")).andExpect(status().isOk());
+
+            setLinks(session, List.of()).andExpect(status().isOk()).andExpect(jsonPath("$.links").isEmpty());
+
+            myLinks(session, List.of());
+        }
+
+        @Test
+        @DisplayName("should preserve a comma inside a single link")
+        void preservesComma() throws Exception {
+            Cookie session = streamer();
+            List<String> links = List.of("https://a.com/?q=1,2");
+
+            setLinks(session, links).andExpect(status().isOk());
+
+            myLinks(session, links);
+        }
+
+        @Test
+        @DisplayName("should save five links of exactly 300 characters")
+        void acceptsMaximum() throws Exception {
+            String email = newEmail();
+            long channelId = streamerChannel(email);
+            List<String> links = List.of(url(300, 'a'), url(300, 'b'), url(300, 'c'), url(300, 'd'), url(300, 'e'));
+
+            setLinks(loggedIn(email), links).andExpect(status().isOk());
+
+            channelPage(channelId).andExpect(status().isOk()).andExpect(jsonPath("$.links").value(is(links)));
+        }
+
+        @Test
+        @DisplayName("should accept four 299-character links and allow duplicates")
+        void acceptsJustBelowMaximum() throws Exception {
+            Cookie session = streamer();
+            List<String> links = List.of(url(299, 'a'), url(299, 'a'), url(299, 'b'), url(299, 'c'));
+
+            setLinks(session, links).andExpect(status().isOk());
+
+            myLinks(session, links);
+        }
+
+        @Test
+        @DisplayName("should reject a sixth link")
+        void rejectsSixLinks() throws Exception {
+            setLinks(streamer(), java.util.Collections.nCopies(6, "https://a.com"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                    .andExpect(jsonPath("$.message").value("링크는 5개까지 넣을 수 있습니다"));
+        }
+
+        @Test
+        @DisplayName("should reject a link of 301 characters")
+        void rejectsLongAddress() throws Exception {
+            invalidAddress(url(301, 'a'));
+        }
+
+        @Test
+        @DisplayName("should reject a script scheme")
+        void rejectsScriptScheme() throws Exception {
+            invalidAddress("javascript:alert(1)");
+        }
+
+        @Test
+        @DisplayName("should reject an FTP scheme")
+        void rejectsFtpScheme() throws Exception {
+            invalidAddress("ftp://a.com");
+        }
+
+        @Test
+        @DisplayName("should reject a link without a host")
+        void rejectsMissingHost() throws Exception {
+            invalidAddress("https://");
+            invalidAddress("https:///a.com");
+        }
+
+        @Test
+        @DisplayName("should reject a link containing an ASCII space")
+        void rejectsSpace() throws Exception {
+            invalidAddress("https://a.com/b c");
+        }
+
+        @Test
+        @DisplayName("should reject unencoded non-ASCII characters")
+        void rejectsNonAscii() throws Exception {
+            invalidAddress("https://a.com/한글");
+        }
+
+        @Test
+        @DisplayName("should preserve saved links when the list is null")
+        void preservesLinksOnNull() throws Exception {
+            Cookie session = streamer();
+            List<String> links = List.of("https://a.com");
+            setLinks(session, links).andExpect(status().isOk());
+
+            missingList(session, "{\"links\":null}");
+
+            myLinks(session, links);
+        }
+
+        @Test
+        @DisplayName("should reject a missing link list")
+        void rejectsMissingList() throws Exception {
+            missingList(streamer(), "{}");
+        }
+
+        @Test
+        @DisplayName("should reject a missing session")
+        void requiresLogin() throws Exception {
+            setLinks(null, List.of("https://a.com")).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("should reject a member without the streamer role")
+        void forbidsMember() throws Exception {
+            String email = newEmail();
+            signUp(email);
+
+            setLinks(loggedIn(email), List.of("https://a.com")).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
+
+        @Test
+        @DisplayName("should only change the authenticated streamer's links")
+        void updatesOnlyOwnChannel() throws Exception {
+            Cookie a = streamer();
+            Cookie b = streamer();
+            List<String> own = List.of("https://a.com");
+            List<String> other = List.of("https://b.com");
+            setLinks(b, other).andExpect(status().isOk());
+
+            setLinks(a, own).andExpect(status().isOk());
+
+            myLinks(a, own);
+            myLinks(b, other);
+        }
+
+        @Test
+        @DisplayName("should return saved and empty links on public reads")
+        void readsPublicLinks() throws Exception {
+            String email = newEmail();
+            long linked = streamerChannel(email);
+            long unlinked = streamerChannel(newEmail());
+            List<String> links = List.of("https://youtube.com/@a", "https://instagram.com/a");
+            setLinks(loggedIn(email), links).andExpect(status().isOk());
+
+            channelPage(linked).andExpect(status().isOk()).andExpect(jsonPath("$.links").value(is(links)));
+            channelPage(unlinked).andExpect(status().isOk()).andExpect(jsonPath("$.links").isArray())
+                    .andExpect(jsonPath("$.links").isEmpty());
+        }
+
+        @Test
+        @DisplayName("should return links with the saved tags and category")
+        void readsWithTagsAndCategory() throws Exception {
+            String email = newEmail();
+            long channelId = streamerChannel(email);
+            Cookie session = loggedIn(email);
+            List<String> links = List.of("https://a.com");
+            List<String> tags = List.of("솔로", "롤");
+            mockMvc.perform(put("/api/studio/tags").header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).cookie(session)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(Map.of("tags", tags))))
+                    .andExpect(status().isOk());
+            mockMvc.perform(put("/api/studio/category").header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).cookie(session)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"categoryId\":1}"))
+                    .andExpect(status().isOk());
+            setLinks(session, links).andExpect(status().isOk());
+
+            channelPage(channelId).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.links").value(is(links)))
+                    .andExpect(jsonPath("$.tags").value(is(tags)))
+                    .andExpect(jsonPath("$.category.id").value(1))
+                    .andExpect(jsonPath("$.category.name").value("리그 오브 레전드"));
+        }
+    }
+
+    @Nested
     @DisplayName("GET /api/categories")
     class Categories {
 

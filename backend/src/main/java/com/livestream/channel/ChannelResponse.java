@@ -8,5 +8,6 @@ import java.util.List;
 // followerCount는 그 채널을 팔로우한 회원 수(#37). 내가 팔로우했는지는 넣지 않는다(nginx가 1초 캐시한다).
 // viewerCount는 지금 시청자 수(#39). 방송 중이 아니거나 판이 없으면 0
 public record ChannelResponse(long id, String name, String description, boolean live, String title, boolean demo,
-                              long followerCount, long viewerCount, Category category, List<String> tags) {
+                              long followerCount, long viewerCount, Category category, List<String> tags,
+                              List<String> links) {
 }
