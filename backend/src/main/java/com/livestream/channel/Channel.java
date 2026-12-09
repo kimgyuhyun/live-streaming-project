@@ -25,6 +25,7 @@ public class Channel {
     private Long liveBroadcastId;
     private Category category;
     private List<String> tags = List.of();
+    private List<String> links = List.of();
 
     public Channel() {
     }
@@ -141,5 +142,17 @@ public class Channel {
 
     public void setTagsCsv(String tagsCsv) {
         this.tags = tagsCsv == null ? List.of() : List.of(tagsCsv.split(","));
+    }
+
+    public List<String> getLinks() {
+        return links;
+    }
+
+    public void setLinks(List<String> links) {
+        this.links = List.copyOf(links);
+    }
+
+    public void setLinksJoined(String linksJoined) {
+        this.links = linksJoined == null ? List.of() : List.of(linksJoined.split(" "));
     }
 }

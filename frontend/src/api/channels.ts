@@ -15,6 +15,7 @@ export interface ChannelResponse {
   viewerCount: number
   category: Category | null
   tags: string[]
+  links: string[]
 }
 
 export interface UpdateChannelRequest {
@@ -44,4 +45,8 @@ export function updateTitle(title: string): Promise<ChannelResponse> {
 
 export function updateTags(tags: string[]): Promise<ChannelResponse> {
   return api<ChannelResponse>('/studio/tags', { method: 'PUT', body: JSON.stringify({ tags }) })
+}
+
+export function updateLinks(links: string[]): Promise<ChannelResponse> {
+  return api<ChannelResponse>('/studio/links', { method: 'PUT', body: JSON.stringify({ links }) })
 }

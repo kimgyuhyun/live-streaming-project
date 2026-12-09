@@ -32,6 +32,7 @@ const CHANNEL: ChannelResponse = {
   viewerCount: 0,
   category: null,
   tags: [],
+  links: [],
 }
 
 const STREAMER: MemberResponse = { id: 12, email: 'studio@example.com', nickname: '하늘', role: 'STREAMER' }

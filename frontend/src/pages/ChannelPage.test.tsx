@@ -39,7 +39,7 @@ function confirmUnfollow() {
 }
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
-  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [] }
+  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [], links: [] }
 }
 
 async function advanceViewerTime(milliseconds: number) {
@@ -78,6 +78,40 @@ afterEach(() => {
 })
 
 describe('ChannelPage', () => {
+  it('should show ordered host names below the description with safe new-tab links', async () => {
+    const links = ['https://www.youtube.com/@a', 'https://instagram.com/a']
+    fetchChannelMock.mockResolvedValue({ ...channel(false), description: '안녕하세요', links })
+    renderPage()
+
+    const about = await screen.findByText('안녕하세요')
+    const row = screen.getByRole('list', { name: '소셜 링크' })
+    expect(about.nextElementSibling).toBe(row)
+    expect(within(row).getAllByRole('link').map((link) => [
+      link.textContent, link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel'),
+    ])).toEqual([
+      ['youtube.com', links[0], '_blank', 'noopener noreferrer'],
+      ['instagram.com', links[1], '_blank', 'noopener noreferrer'],
+    ])
+  })
+
+  it('should omit the social links row when there are no links', async () => {
+    fetchChannelMock.mockResolvedValue({ ...channel(false), description: '안녕하세요' })
+    renderPage()
+
+    await screen.findByText('안녕하세요')
+
+    expect(screen.queryByRole('list', { name: '소셜 링크' })).toBeNull()
+  })
+
+  it('should preserve a visible hostname when removing www would leave the label empty', async () => {
+    const link = 'https://www./'
+    fetchChannelMock.mockResolvedValue({ ...channel(false), links: [link] })
+    renderPage()
+
+    const row = await screen.findByRole('list', { name: '소셜 링크' })
+    expect(within(row).getByRole('link', { name: 'www.' }).getAttribute('href')).toBe(link)
+  })
+
   it('should show the saved tags in order immediately under the title on an offline channel', async () => {
     const tagged = { ...channel(false), tags: ['롤', '랭크'] }
     fetchChannelMock.mockResolvedValue(tagged)

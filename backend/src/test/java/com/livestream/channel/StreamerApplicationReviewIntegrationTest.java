@@ -406,6 +406,16 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public void deleteLinks(long channelId) {
+                    channelMapper.deleteLinks(channelId);
+                }
+
+                @Override
+                public void insertLink(long channelId, int sortOrder, String url) {
+                    channelMapper.insertLink(channelId, sortOrder, url);
+                }
+
+                @Override
                 public void markDemo(long id) {
                     channelMapper.markDemo(id);
                 }

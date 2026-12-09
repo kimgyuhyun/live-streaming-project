@@ -15,6 +15,17 @@ import { ChatOpenButtons, PlayerArea } from './LivePlayer.tsx'
 // 두 집계와 채널 캐시 갱신을 기다렸다가 10초 안에 한 번 더 읽는다.
 const VIEWER_REFRESH_DELAY_MS = 9000
 
+function linkHostname(link: string): string {
+  let hostname: string
+  try {
+    hostname = new URL(link).hostname
+  } catch {
+    // 주소 형식 검사를 통과했어도 브라우저가 호스트를 해석하지 못할 수 있다.
+    hostname = link.split(/[/?#]/, 3)[2]
+  }
+  return hostname.replace(/^www\.(?=.)/, '')
+}
+
 // 더 보기는 아직 기능이 없어 모양만 있다. 팔로우는 FollowButton(#37)
 function ChannelPage() {
   const channelId = Number(useParams().channelId)
@@ -108,6 +119,15 @@ function ChannelPage() {
             </div>
           </div>
           {channel.data.description && <p className={styles.description}>{channel.data.description}</p>}
+          {channel.data.links.length > 0 && (
+            <ul className={styles.socialLinks} aria-label="소셜 링크">
+              {channel.data.links.map((link, index) => (
+                <li key={`${index}:${link}`}>
+                  <a href={link} target="_blank" rel="noopener noreferrer">{linkHostname(link)}</a>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <ChannelVideos />
       </section>

@@ -53,4 +53,10 @@ class ChannelController {
                                @Valid @RequestBody UpdateTagsRequest request) {
         return channelService.updateTags(loginMember.id(), request);
     }
+
+    @PutMapping("/api/studio/links")
+    ChannelResponse updateLinks(@AuthenticationPrincipal LoginMember loginMember,
+                                @Valid @RequestBody UpdateLinksRequest request) {
+        return channelService.updateLinks(loginMember.id(), request);
+    }
 }
