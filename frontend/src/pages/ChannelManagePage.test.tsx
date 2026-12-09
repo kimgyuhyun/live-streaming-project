@@ -134,6 +134,21 @@ describe('ChannelManagePage', () => {
     expect(add.disabled).toBe(true)
   })
 
+  it('should allow adding a fifth link when four links are saved', async () => {
+    const four = [FIRST_LINK, SECOND_LINK, 'http://a.com', 'https://b.com']
+    const fifth = 'https://c.com'
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, links: four })
+    updateLinksMock.mockResolvedValue({ ...CHANNEL, links: [...four, fifth] })
+    renderPage()
+
+    const openEditor = await screen.findByRole<HTMLButtonElement>('button', { name: '링크 추가' })
+    expect(openEditor.disabled).toBe(false)
+    await addLink(fifth)
+
+    await waitFor(() => expect(updateLinksMock).toHaveBeenCalledExactlyOnceWith([...four, fifth]))
+    expect(await screen.findByText(fifth)).not.toBeNull()
+  })
+
   it('should explain an invalid address without saving', async () => {
     renderPage()
 
