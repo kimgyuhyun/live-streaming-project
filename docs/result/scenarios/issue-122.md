@@ -82,6 +82,10 @@
 
 - [ ] [경계] `ChannelManagePage` — should allow adding a fifth link when four links are saved
 
+### 리뷰 후 추가
+
+- [ ] [경계] `ChannelPage` — should preserve a visible hostname when removing www would leave the label empty
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 기존 구현 |
