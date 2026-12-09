@@ -46,6 +46,7 @@ beforeEach(() => {
     viewerCount: 0,
     category: null,
   tags: [],
+    links: [],
   })
 })
 

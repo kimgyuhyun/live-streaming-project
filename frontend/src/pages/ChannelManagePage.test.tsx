@@ -81,7 +81,7 @@ describe('ChannelManagePage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '링크 추가' }))
     const input = screen.getByRole('textbox', { name: '링크 주소' })
     fireEvent.change(input, { target: { value: address } })
-    fireEvent.click(screen.getByRole('button', { name: '추가', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: '추가' }))
     return input
   }
 
