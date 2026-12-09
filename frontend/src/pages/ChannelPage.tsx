@@ -16,12 +16,14 @@ import { ChatOpenButtons, PlayerArea } from './LivePlayer.tsx'
 const VIEWER_REFRESH_DELAY_MS = 9000
 
 function linkHostname(link: string): string {
+  let hostname: string
   try {
-    return new URL(link).hostname.replace(/^www\./, '')
+    hostname = new URL(link).hostname
   } catch {
     // 주소 형식 검사를 통과했어도 브라우저가 호스트를 해석하지 못할 수 있다.
-    return link.split(/[/?#]/, 3)[2].replace(/^www\./, '')
+    hostname = link.split(/[/?#]/, 3)[2]
   }
+  return hostname.replace(/^www\.(?=.)/, '')
 }
 
 // 더 보기는 아직 기능이 없어 모양만 있다. 팔로우는 FollowButton(#37)
