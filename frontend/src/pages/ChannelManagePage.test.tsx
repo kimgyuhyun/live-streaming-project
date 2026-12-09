@@ -106,7 +106,7 @@ describe('ChannelManagePage', () => {
 
     await addLink(`  ${SECOND_LINK}  `)
 
-    expect(updateLinksMock).toHaveBeenCalledExactlyOnceWith([FIRST_LINK, SECOND_LINK])
+    await waitFor(() => expect(updateLinksMock).toHaveBeenCalledExactlyOnceWith([FIRST_LINK, SECOND_LINK]))
     expect(await screen.findByText(responseLink)).not.toBeNull()
     expect(savedLinks().queryByText(SECOND_LINK)).toBeNull()
   })
@@ -118,7 +118,7 @@ describe('ChannelManagePage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: `${FIRST_LINK} 삭제` }))
 
-    expect(updateLinksMock).toHaveBeenCalledExactlyOnceWith([SECOND_LINK])
+    await waitFor(() => expect(updateLinksMock).toHaveBeenCalledExactlyOnceWith([SECOND_LINK]))
     await waitFor(() => expect(savedLinks().queryByText(FIRST_LINK)).toBeNull())
     expect(savedLinks().getByText(SECOND_LINK)).not.toBeNull()
   })
