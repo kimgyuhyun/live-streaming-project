@@ -47,6 +47,6 @@ export function updateTags(tags: string[]): Promise<ChannelResponse> {
   return api<ChannelResponse>('/studio/tags', { method: 'PUT', body: JSON.stringify({ tags }) })
 }
 
-export function updateLinks(_links: string[]): Promise<ChannelResponse> {
-  throw new Error('not implemented')
+export function updateLinks(links: string[]): Promise<ChannelResponse> {
+  return api<ChannelResponse>('/studio/links', { method: 'PUT', body: JSON.stringify({ links }) })
 }

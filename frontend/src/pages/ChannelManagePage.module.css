@@ -63,14 +63,15 @@
 
 .saveButton:hover:not(:disabled),
 .saveButton:focus-visible,
-.addButton:hover,
+.addButton:hover:not(:disabled),
 .addButton:focus-visible {
   outline: none;
   background: var(--color-primary-hover);
 }
 
 .cancelButton:disabled,
-.saveButton:disabled {
+.saveButton:disabled,
+.addButton:disabled {
   background: var(--color-surface);
   color: var(--color-text-muted);
   cursor: default;
@@ -78,6 +79,53 @@
 
 .addButton {
   align-self: flex-start;
+}
+
+.savedLinks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.savedLink {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.deleteLink {
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--control-height);
+  height: var(--control-height);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.deleteLink:hover:not(:disabled),
+.deleteLink:focus-visible {
+  outline: none;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.deleteLink:disabled {
+  cursor: default;
+}
+
+.linkForm {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.linkForm .field {
+  flex: 1;
+  min-width: 0;
 }
 
 .section {

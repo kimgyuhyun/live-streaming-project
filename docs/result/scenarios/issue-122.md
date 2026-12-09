@@ -42,41 +42,41 @@
 
 ### 저장 API와 조회
 
-- [ ] [정상] `updateLinks` — should save and read links in registration order
-- [ ] [정상] `updateLinks` — should replace the previous links
-- [ ] [경계] `updateLinks` — should clear the links when the list is empty
-- [ ] [정상] `updateLinks` — should preserve a comma inside a single link
-- [ ] [경계] `updateLinks` — should save five links of exactly 300 characters
-- [ ] [경계] `updateLinks` — should accept four 299-character links and allow duplicates
-- [ ] [예외] `updateLinks` — should reject a sixth link
-- [ ] [예외] `updateLinks` — should reject a link of 301 characters
-- [ ] [예외] `updateLinks` — should reject a script scheme
-- [ ] [예외] `updateLinks` — should reject an FTP scheme
-- [ ] [예외] `updateLinks` — should reject a link without a host
-- [ ] [예외] `updateLinks` — should reject a link containing an ASCII space
-- [ ] [예외] `updateLinks` — should reject unencoded non-ASCII characters
-- [ ] [예외] `updateLinks` — should preserve saved links when the list is null
-- [ ] [예외] `updateLinks` — should reject a missing link list
-- [ ] [예외] `updateLinks` — should reject a missing session
-- [ ] [예외] `updateLinks` — should reject a member without the streamer role
-- [ ] [정상] `updateLinks` — should only change the authenticated streamer's links
-- [ ] [정상] `channel` — should return saved and empty links on public reads
-- [ ] [정상] `channel` — should return links with the saved tags and category
+- [x] [정상] `updateLinks` — should save and read links in registration order
+- [x] [정상] `updateLinks` — should replace the previous links
+- [x] [경계] `updateLinks` — should clear the links when the list is empty
+- [x] [정상] `updateLinks` — should preserve a comma inside a single link
+- [x] [경계] `updateLinks` — should save five links of exactly 300 characters
+- [x] [경계] `updateLinks` — should accept four 299-character links and allow duplicates
+- [x] [예외] `updateLinks` — should reject a sixth link
+- [x] [예외] `updateLinks` — should reject a link of 301 characters
+- [x] [예외] `updateLinks` — should reject a script scheme
+- [x] [예외] `updateLinks` — should reject an FTP scheme
+- [x] [예외] `updateLinks` — should reject a link without a host
+- [x] [예외] `updateLinks` — should reject a link containing an ASCII space
+- [x] [예외] `updateLinks` — should reject unencoded non-ASCII characters
+- [x] [예외] `updateLinks` — should preserve saved links when the list is null
+- [x] [예외] `updateLinks` — should reject a missing link list
+- [x] [예외] `updateLinks` — should reject a missing session
+- [x] [예외] `updateLinks` — should reject a member without the streamer role
+- [x] [정상] `updateLinks` — should only change the authenticated streamer's links
+- [x] [정상] `channel` — should return saved and empty links on public reads
+- [x] [정상] `channel` — should return links with the saved tags and category
 
 ### 채널 관리
 
-- [ ] [정상] `ChannelManagePage` — should show saved links in registration order
-- [ ] [정상] `ChannelManagePage` — should append the trimmed URL and render the saved response
-- [ ] [정상] `ChannelManagePage` — should save only the remaining URL after removal
-- [ ] [경계] `ChannelManagePage` — should disable adding a link at five saved links
-- [ ] [예외] `ChannelManagePage` — should explain an invalid address without saving
-- [ ] [예외] `ChannelManagePage` — should retain the saved links and show the server message when saving fails
-- [ ] [정상] `ChannelManagePage` — should preserve unsaved profile fields and the save button state when adding a link
+- [x] [정상] `ChannelManagePage` — should show saved links in registration order
+- [x] [정상] `ChannelManagePage` — should append the trimmed URL and render the saved response
+- [x] [정상] `ChannelManagePage` — should save only the remaining URL after removal
+- [x] [경계] `ChannelManagePage` — should disable adding a link at five saved links
+- [x] [예외] `ChannelManagePage` — should explain an invalid address without saving
+- [x] [예외] `ChannelManagePage` — should retain the saved links and show the server message when saving fails
+- [x] [정상] `ChannelManagePage` — should preserve unsaved profile fields and the save button state when adding a link
 
 ### 채널 페이지
 
-- [ ] [정상] `ChannelPage` — should show ordered host names below the description with safe new-tab links
-- [ ] [경계] `ChannelPage` — should omit the social links row when there are no links
+- [x] [정상] `ChannelPage` — should show ordered host names below the description with safe new-tab links
+- [x] [경계] `ChannelPage` — should omit the social links row when there are no links
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -148,3 +148,23 @@
 
 없음
 
+## V20 수동 확인
+
+- 검증용 Compose 프로젝트는 `lsp-issue122-v20`으로 띄웠다. 기존 개발 프로젝트와 다른 네트워크와 Oracle 볼륨을 사용했고, 앱에는 임의의 루프백 포트를 할당했다. Oracle 이미지는 저장소가 고정한 `gvenzl/oracle-free:23.26.4-slim-faststart`였다.
+- Flyway 목표 버전을 19로 두고 앱을 시작했다. 이력의 마지막 버전은 19였고 `CHANNEL_LINK` 테이블은 없었다. 이 상태에서 소개가 있는 채널을 등록하고 커밋했다.
+- 같은 Oracle 볼륨에서 V20을 포함한 앱을 다시 시작했다. Flyway 이력에 V20 성공이 기록되었다. 인증 없이 `GET /api/channels/1`을 요청했을 때 HTTP 200과 `{"name":"V20 Existing Channel","description":"Seeded on V19","links":[]}`를 확인했다(응답에서 관련 필드만 인용).
+- 같은 격리 DB에서 저장 순서의 중복은 ORA-00001, 존재하지 않는 채널은 ORA-02291, NULL URL은 ORA-01400으로 거부됨을 확인했다. 제약 확인에 사용한 행은 롤백했다. 확인 뒤 격리 Compose의 컨테이너와 네트워크를 내렸다.
+
+## 테스트 변이 확인
+
+- 링크를 교체할 때 기존 목록 삭제를 잠시 빼자 `should replace the previous links`가 실패했다(1개 실행, 1개 실패).
+- 관리 화면의 주소 검증 조건을 잠시 반대로 바꾸자 `should explain an invalid address without saving`가 저장 요청 호출 단언에서 실패했다(1개 실행, 1개 실패).
+- 두 변이를 원복한 뒤 원래 코드를 검증했다.
+
+
+## Green 기록
+
+- 백엔드 관련 테스트 136개와 프론트 관련 테스트 112개가 모두 통과했다. 추가 테스트는 백엔드 20개와 프론트 9개다.
+- 프론트 타입 검사에서 누락된 기존 응답 fixture 2곳을 채웠다. 새 테스트의 버튼 조회에 지원되지 않는 옵션을 빼고 비동기 호출을 기다렸다. 기존 테스트 단언과 새 테스트의 요청 내용 단언은 그대로다.
+- TanStack Query가 mutation 함수에 전달하는 실행 컨텍스트를 API 함수에 넘기지 않도록 태그와 같은 호출형을 썼다.
+- 커버리지 수집은 하네스에 설정되어 있지 않다.

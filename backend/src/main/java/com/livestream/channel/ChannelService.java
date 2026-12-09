@@ -90,6 +90,22 @@ public class ChannelService {
         return toResponse(channel);
     }
 
+    @Transactional
+    public ChannelResponse updateLinks(long memberId, UpdateLinksRequest request) {
+        Channel channel = channelMapper.findByMemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND));
+        long channelId = channel.getId();
+        List<String> links = request.links();
+        // 태그 교체와 같은 채널 행 잠금으로 링크 목록이 비어 있어도 교체를 직렬화한다.
+        channelMapper.lockForTagUpdate(channelId);
+        channelMapper.deleteLinks(channelId);
+        for (int index = 0; index < links.size(); index++) {
+            channelMapper.insertLink(channelId, index + 1, links.get(index));
+        }
+        channel.setLinks(links);
+        return toResponse(channel);
+    }
+
     // 운영자가 채널에 데모 표시를 붙인다(PRD channel C3). 이미 데모 채널이어도 같은 응답
     public ChannelResponse markDemo(long channelId) {
         Channel channel = findChannel(channelId);
@@ -109,7 +125,7 @@ public class ChannelService {
         return new ChannelResponse(channel.getId(), channel.getName(),
                 Objects.requireNonNullElse(channel.getDescription(), ""), channel.isLive(),
                 Objects.requireNonNullElse(channel.getTitle(), channel.getName() + "의 방송"), channel.isDemo(),
-                channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory(), channel.getTags(), List.of());
+                channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory(), channel.getTags(), channel.getLinks());
     }
 
     // 방송 중일 때만 판을 읽는다(#39). 읽는 쪽은 MediaMTX를 부르지 않는다(PRD viewer V1)

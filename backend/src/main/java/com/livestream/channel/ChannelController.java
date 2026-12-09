@@ -2,14 +2,12 @@ package com.livestream.channel;
 
 import com.livestream.member.LoginMember;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 // 채널 페이지는 누구나 본다. 고치기는 주인만(ChannelService), 스튜디오는 스트리머만(SecurityConfig)
 @RestController
@@ -59,6 +57,6 @@ class ChannelController {
     @PutMapping("/api/studio/links")
     ChannelResponse updateLinks(@AuthenticationPrincipal LoginMember loginMember,
                                 @Valid @RequestBody UpdateLinksRequest request) {
-        throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "not implemented");
+        return channelService.updateLinks(loginMember.id(), request);
     }
 }
