@@ -227,3 +227,276 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 - 백엔드 Oracle·Redis 통합 및 단위 테스트 129개, 프론트 Vitest 21개가 통과했다. 건너뛴 백엔드 테스트는 0개다. 이 중 #123 시나리오 테스트 24개가 모두 통과했다.
 - 동시 종료에서 UPDATE 진입 2건, 완료 2건, 예외 0건이었다. 첫 커밋과 마지막 행의 종료 시각은 같았고 세 지표는 `12 / 8 / 3`이었다. 늦은 종료 이후 재방송은 진행 중이고 새 채팅 참여자는 1명 유지됐다.
 - Green에서 테스트 파일을 변경하지 않았다. 설정의 `coverage` 명령이 비어 있어 커버리지를 측정하지 않았다.
+
+### AC 5 보완
+
+- Red에서 현재 방송을 끝낸 뒤 다른 방송 ID가 들어 있는 `chat:live` 키가 그대로여서 시나리오 1개가 실패했다.
+- 종료 대상의 참여자 수를 알 수 없으면 채팅 키의 세대를 읽고 채널에 진행 중 방송이 없는지 재조회한다. 진행 중 방송이 없을 때 읽은 세대와 현재 세대가 일치하면 채팅 키와 참여자 집합을 지운다.
+- Green에서 관련 백엔드 테스트 107개가 통과했다. 늦은 종료에 재방송과 새 채팅 참여자가 그대로 남는 테스트를 포함한다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-10). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+경로 약칭은 다음과 같다.
+
+| 약칭 | 저장소 경로 |
+| --- | --- |
+| B | `backend/src/main/java/com/livestream/broadcast/` |
+| T | `backend/src/test/java/com/livestream/broadcast/` |
+| M | `backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml` |
+| F | `frontend/src/pages/` |
+
+### AC 1 — 종료 훅이 최고 12, 평균 8, 참여자 3을 기록
+
+✅ 충족
+
+- 테스트 · `should save peak twelve rounded average eight and three chat participants when the unavailable hook ends a broadcast` (`T/BroadcastIntegrationTest.java:267`). 실제 Redis 해시와 참여자 집합을 채우고 HTTP 종료 훅을 호출한 뒤, 해당 Oracle 행의 종료 시각과 세 열을 직접 검사한다.
+- 구현 · `B/BroadcastService.java:85,131`, `B/ViewerSnapshot.java:178,194`, `M:10`. 최고와 평균의 읽기, 채팅 집합 크기, 조건부 단건 UPDATE가 이어진다. 반올림 경계는 `T/BroadcastIntegrationTest.java:250`이 7.25, 7.5, 7.75를 7, 8, 8로 검사한다.
+
+### AC 2 — 종료 훅 없이 1분 대조가 같은 값을 기록
+
+✅ 충족
+
+- 테스트 · `should save peak twelve rounded average eight and three chat participants when reconcile ends a missing broadcast` (`T/BroadcastIntegrationTest.java:232`). MediaMTX 응답에서 원본 라이브 경로를 제외하고 대조를 호출한 뒤 Oracle의 종료 시각과 세 지표를 확인한다.
+- 구현 · `B/BroadcastService.java:91,101,131`. 대조는 누락된 방송에 훅과 같은 종료 메서드를 호출한다.
+
+### AC 3 — 시청자 지표 해시가 없어도 종료되고 최고·평균은 NULL
+
+✅ 충족
+
+- 테스트 · `should end the broadcast with null peak and average when its viewer hash is absent` (`T/BroadcastIntegrationTest.java:280`). Redis 해시가 없음을 확인한 뒤 종료 시각, 두 NULL, 독립적인 채팅 참여자 1명을 단언한다.
+- 구현 · `B/ViewerSnapshot.java:178,194`, `M:13`. 해시의 빈 필드를 NULL로 바인딩한다.
+
+### AC 4 — 채팅 키의 방송 ID가 다르면 종료되고 참여자는 NULL
+
+✅ 충족
+
+- 테스트 · `should end the broadcast with null chat participants when the chat marker identifies another broadcast` (`T/BroadcastIntegrationTest.java:293`). 다른 방송 ID와 실제 참여자 집합을 준비한 뒤 종료 시각, 시청자 5·3, 채팅 NULL을 검사한다.
+- 구현 · `B/BroadcastService.java:43,139,154`. Lua가 키의 방송 ID와 대상 방송 ID가 같을 때만 집합 크기를 읽는다. 키 없음과 알려진 0명을 구분하는 경계는 `T/BroadcastIntegrationTest.java:426`에서 확인한다.
+
+### AC 5 — 종료 처리 뒤 채팅 참여자 키 삭제
+
+⚠️ 부분 충족
+
+- 테스트 · `should clear chat participants when the broadcast ends` (`T/BroadcastIntegrationTest.java:706`)는 현재 방송 ID가 채팅 키에 있는 정상 경로에서 집합이 지워짐을 확인한다. 불일치 경로의 테스트(`T/BroadcastIntegrationTest.java:293`)는 Oracle 행만 검사한다.
+- 구현 · `B/BroadcastService.java:35,131,139–150,165`. 다른 숫자 방송 ID가 채팅 라이브 키에 남아 있고 그 채널의 실제 진행 중 방송이 종료되면, 스크립트는 종료 대상 ID로만 삭제를 시도한다. 비교가 어긋나면서 라이브 키와 참여자 집합이 모두 남는다. 이전 구현은 종료 전에 읽은 세대 값으로 비교·삭제했다. `backend/src/main/java/com/livestream/chat/ChatService.java:27`의 전송 조건도 채널의 라이브 키가 있는지만 확인한다. 대조가 닫힌 채널을 다시 스캔하는 경로(`B/BroadcastService.java:170,183`)까지 이전 채팅 상태가 남을 수 있다.
+- 근거 확인 · `rg -n 'END_CHAT|return redis.call|CHAT_LIVE_KEY_PREFIX|closeChat' …/BroadcastService.java`에서 삭제 시 비교와 현재 호출 값을 확인했다. `git show main:backend/src/main/java/com/livestream/broadcast/BroadcastService.java`의 `end`는 읽은 세대를 비교에 전달했다. 다른 방송의 실제 재방송이 진행 중일 때 그 키를 지우지 않아야 하는 별도 테스트는 `T/BroadcastIntegrationTest.java:388`이다.
+
+### AC 6 — 같은 종료 훅을 두 번 받아도 첫 저장값 유지
+
+✅ 충족
+
+- 테스트 · `should keep the first end time and metric values when the same unavailable hook runs again` (`T/BroadcastIntegrationTest.java:308)). 첫 저장이 12/8/3임을 확인하고 Redis 값을 바꿔 호출을 반복한 뒤, 시각과 값으로 구성된 레코드 전체가 처음과 같은지 검사한다.
+- 구현 · `B/BroadcastService.java:131`, `M:16,51`. 진행 중 행을 찾지 못한 중복 훅은 반환한다. 이미 ID를 확보한 중첩 호출도 UPDATE 조건이 막는다.
+
+### AC 7 — 동시 종료에서 시각과 지표 한 번 저장, 예외 없음
+
+✅ 충족
+
+- 테스트 · `should commit one end time and one set of metrics without errors when two instances end the same broadcast together` (`T/BroadcastIntegrationTest.java:325`). 두 서비스가 서로 다른 Redis 값을 읽고 둘 다 UPDATE 진입 래치에 도달했음을 확인한다. 첫 실제 커밋과 두 번째 처리 뒤 Oracle 행을 비교하고, 두 작업 완료 결과를 각각 기다려 예외를 확인한다.
+- 구현 · `M:10–16`. 동일 방송의 아직 종료되지 않은 단일 행에 종료 시각과 지표를 쓴다.
+- 변이 검사 · 임시 Gradle 초기화 스크립트로 빌드된 매퍼에서만 종료 여부 조건을 제거했다. 테스트 1개가 예상대로 실패했다. 도달 2건, 완료 2건, 예외 0건에서 첫값 12/8/3이 25/20/4로 덮였고 종료 시각도 변했다. 빌드 리소스를 복구해 저장소 원본과 해시가 같은 것을 확인했고, 같은 테스트를 다시 실행하자 종료 시각과 12/8/3이 유지되어 1개가 통과했다.
+
+### AC 8 — 같은 채널의 재방송을 종료해도 첫 방송 값 유지
+
+✅ 충족
+
+- 테스트 · `should retain the earlier broadcast metrics when a later broadcast of the same channel ends` (`T/BroadcastIntegrationTest.java:368`). 서로 다른 두 방송과 지표를 기록하고 첫 방송의 전체 레코드, 두 번째 방송의 시각과 자체 지표를 검사한다.
+- 구현 · `B/BroadcastService.java:131`, `M:10–16`. 채널로 진행 중 방송 ID를 찾되, 쓰기는 그 ID로 한정한다.
+
+### AC 9 — 방송 행이 있는 Compose DB에 V21을 적용해도 기존 세 열은 NULL
+
+✅ 충족
+
+- 수동 확인 · 이 문서 `## V21 마이그레이션 확인`(178행). 격리된 Compose Oracle에서 V20 적용 후 종료 방송을 넣고 V21로 올렸다. Flyway 성공과 검증 기록, 같은 ID·종료 시각의 기존 행 1개의 NULL 세 값을 확인했다.
+- 구현 · `backend/src/main/resources/db/migration/V21__add_broadcast_metrics.sql:1`. 기존 행에 값을 채울 기본값이나 갱신문 없이 nullable NUMBER 열 세 개를 추가한다.
+
+### AC 10 — 두 방송의 합계가 최고 15, 시청시간 43,200초, 평균 8, 채팅 6
+
+✅ 충족
+
+- 테스트 · `should return peak fifteen weighted average eight watch time 43200 and six chat participants when two completed broadcasts have metrics` (`T/StudioLiveAnalyticsControllerTest.java:71,383`). 3600초·1800초 방송을 Oracle에 넣고 네 기대값을 리터럴로 검증한다.
+- 구현 · `B/StudioLiveAnalyticsService.java:42–67`. 방송별 시청시간을 합산한 뒤 해당 방송 길이 합으로 나누고 반올림한다. 최고는 최댓값이며 채팅은 방송별 합이다.
+
+### AC 11 — 각 방송 행의 네 지표
+
+✅ 충족
+
+- 테스트 · `should return each broadcast's own four metrics when two completed broadcasts have metrics` (`T/StudioLiveAnalyticsControllerTest.java:80`). 방송 ID에 따라 지표 6/4/7200/2와 15/10/36000/4를 각각 확인한다.
+- 구현 · `M:65–74`, `B/StudioLiveAnalyticsService.java:42–49`. 조회 행의 값을 각 응답 행에 매핑하고 그 방송의 길이로 시청시간을 산출한다.
+
+### AC 12 — NULL 방송과 지표가 있는 방송을 함께 조회
+
+✅ 충족
+
+- 테스트 · `should aggregate each metric only from broadcasts with that value when saved metrics are partially missing` (`T/StudioLiveAnalyticsControllerTest.java:94`). 모두 NULL인 행과 일부씩 NULL인 두 행, 네 합계를 확인한다. 헬퍼는 누락된 JSON 필드와 명시적 null을 구분한다(`T/StudioLiveAnalyticsControllerTest.java:407`).
+- 구현 · `B/StudioLiveAnalyticsService.java:42–67). 각 지표별로 NULL을 제외하며 평균의 분모에는 평균을 알 수 있는 방송의 길이만 더한다.
+
+### AC 13 — 전부 NULL이거나 진행 중이면 합계 네 지표는 null
+
+✅ 충족
+
+- 테스트 · `should return explicit nulls for all four metrics when broadcasts are legacy or still live` (`T/StudioLiveAnalyticsControllerTest.java:115`). 기존 종료 방송과 지표가 심어진 진행 중 방송에서 두 행과 합계의 네 JSON null을 검증한다.
+- 구현 · `B/StudioLiveAnalyticsService.java:34–67`. 진행 중 방송의 지표를 null로 두고, 유효한 지표를 하나도 합치지 않은 상태를 null로 반환한다. 길이 합 0초 경계는 `T/StudioLiveAnalyticsControllerTest.java:132`에서 검사한다.
+
+### AC 14 — 스트리머 A의 합계에 B 방송 지표가 안 섞임
+
+✅ 충족
+
+- 테스트 · `should exclude the other streamer's metrics when two streamers have completed broadcasts in the period` (`T/StudioLiveAnalyticsControllerTest.java:144`). B에 더 큰 값과 다른 길이를 심고 A의 네 합계, 행 수, 방송 ID를 검사한다.
+- 구현 · `B/StudioLiveAnalyticsController.java:19–22`, `M:65–74`. 인증 주체의 회원 ID에 연결된 채널만 조회한다.
+
+### AC 15 — 비로그인 401, 일반 회원 403
+
+✅ 충족
+
+- 테스트 · `should return 401 when no member is logged in`, `should return 403 for a regular member` (`T/StudioLiveAnalyticsControllerTest.java:59,65`). 실제 보안 필터가 적용된 MockMvc에서 상태를 확인한다.
+- 구현 · `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:44–47,63`. 인증 진입점과 거부 처리, 스튜디오 역할 제한을 그대로 사용한다.
+
+### AC 16 — 네 합계의 표시와 채팅 참여 비율 대시
+
+✅ 충족
+
+- 테스트 · `should show all four total metrics and an unavailable chat percentage when the response has metrics` (`F/StudioLiveAnalyticsPage.test.tsx:125`). 조회가 완료된 뒤 00:24:00, 12명, 8명, 0명 (-)을 각 칸에서 확인한다.
+- 구현 · `F/StudioLiveAnalyticsPage.tsx:21–31,45–50`, `F/liveAnalyticsCsv.ts:6`. 시청시간 형식 지정 및 사람 수, 채팅 비율의 대시를 적용한다.
+
+### AC 17 — 네 합계가 null이면 대시
+
+✅ 충족
+
+- 테스트 · `should show dashes for all four total metrics when the response metrics are null` (`F/StudioLiveAnalyticsPage.test.tsx:136`). 응답을 기다린 뒤 각 요약 칸이 대시인지 확인한다.
+- 구현 · `F/StudioLiveAnalyticsPage.tsx:27–31,45–50`. 받은 null에 대시를 쓰고 실제 0은 포맷을 거친다.
+
+### AC 18 — 표에서 지표 행은 값, null 행은 대시
+
+✅ 충족
+
+- 테스트 · `should show four values or four dashes for each broadcast when rows have metrics and nulls` (`F/StudioLiveAnalyticsPage.test.tsx:146`). 완료·진행 중 두 행의 대응 칸 네 개를 검사하며 0명과 대시를 구분한다.
+- 구현 · `F/StudioLiveAnalyticsPage.tsx:10–18,57–73`. 표 머리글과 같은 순서로 지표 값을 포맷한다.
+
+### AC 19 — CSV 네 열 추가 및 null 빈 칸
+
+✅ 충족
+
+- 테스트 · `should download all four metric columns and empty null cells when CSV download is clicked` (`F/StudioLiveAnalyticsPage.test.tsx:157`). 버튼을 누른 뒤 URL에 사용되는 Blob의 헤더와 값 행·빈 칸 행 전체를 비교한다.
+- 구현 · `F/StudioLiveAnalyticsPage.tsx:78,126`, `F/liveAnalyticsCsv.ts:3,12–24`. 새 열 네 개를 붙이며 null은 빈 칸, 0은 0으로 내보낸다.
+
+### AC 20 — #120의 재생수·시청자수·시청 지속 자리표시자 유지
+
+✅ 충족
+
+- 테스트 · `should keep playback unique viewers and retention placeholders when the live analytics response is displayed` (`F/StudioLiveAnalyticsPage.test.tsx:174`). 지표가 있는 응답에서 요약 자리표시자, 표 헤더, 각 행의 해당 세 칸을 함께 검증한다.
+- 구현 · `F/StudioLiveAnalyticsPage.tsx:10–18,25–31,66–73`. 대상 카드 세 개는 기존 고정 숫자를, 해당 표 세 칸은 대시를 사용한다.
+
+### 요약
+
+AC 20개 중 ✅ 19 / ⚠️ 1 / ❌ 0. AC 5는 채팅 키의 방송 ID가 종료 대상과 다르고 종료 이후 그 채널에 진행 중 방송이 없을 때 정리 동작이 빠진다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `onUnavailable` — should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast
+
+### 가짜 테스트 목록
+
+- 없음. (선택) 분석 API 합계 예시의 가중 평균은 정확히 8이므로 내림 구현도 이 예시에서는 통과한다. 합산 평균이 7.5인 입력에서 8을 반환하는 시나리오는 API의 반올림을 추가로 구분할 수 있다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/ac-verifier.md`, `Get-Content .claude/harness.json`, `git status --short --branch`, `git log -4 --oneline`으로 검증 절차·설정과 Green 커밋을 확인했다.
+2. `gh issue view 123 --json body,title,number`로 GitHub의 AC 20개와 변경 범위를 확인했다.
+3. JDK 21에서 `gradlew.bat --init-script <임시 스크립트> test --console=plain --tests '*BroadcastIntegrationTest*onlyFirstConcurrentEndCommits'`를 실행했다. 빌드 리소스의 종료 조건을 제거했을 때 1개 실패, 종료 코드 1이었다. 리소스를 원본 파일과 같은 해시로 복구했으며 `git diff --exit-code -- backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml`은 종료 코드 0이었다.
+4. 방송 종료·분석 컨트롤러·화면의 테스트 이름과 대응 구현을 `rg -n`으로 찾고 `git diff --name-only main...HEAD`에서 변경 파일을 대조했다.
+5. 복구 뒤 `gradlew.bat test --console=plain --tests '*BroadcastIntegrationTest*onlyFirstConcurrentEndCommits'`를 다시 실행했다. 1개 통과, 종료 코드 0이었다.
+6. `Get-Content`로 방송 종료 테스트, MockMvc 응답 검사, V21, 분석 서비스, 화면, CSV, 수동 마이그레이션 절을 읽었다. `git diff -U3 main...HEAD`로 기존 매퍼·CSV 테스트에서 수정한 단언을 대조했다.
+7. `git show main:backend/src/main/java/com/livestream/broadcast/BroadcastService.java`와 `rg -n 'END_CHAT|return redis.call|CHAT_LIVE_KEY_PREFIX|closeChat' …/BroadcastService.java`로 이전과 현재의 종료 정리 조건을 확인했다. `rg -n 'CHAT_NOT_LIVE|chat:live|participantsKey|redis.call\\(' …/ChatService.java`에서 라이브 키 존재 검사와 참여자 추가를 확인했다.
+
+### AC 5 재검증
+
+> `harness:ac-verifier` 재검증 원문 (2026-12-10). 기존 판정은 위에 보존한다.
+
+✅ 충족
+
+- Red `febaa97`에서 추가한 `clearsStaleChatAfterEnd`는 같은 채널의 이전 방송 ID가 라이브 키에 남아 있고 집합에 참여자 1명이 있는 전제를 확인한다. 현재 방송 종료 후 Oracle에 진행 중 방송이 없으며, Redis의 라이브 키와 참여자 집합이 모두 삭제됐는지 단언한다. 정상 세대의 키 삭제 테스트도 유지됐다. `T/BroadcastIntegrationTest.java:308,728`.
+- Green `de5627d`은 정상 세대에서는 기존의 세대 비교 삭제를 수행한다. 채팅 세대가 일치하지 않거나 진행 중 행을 처음부터 찾지 못한 경우에는 라이브 키를 읽은 뒤 Oracle에 현재 진행 중 방송이 없을 때만 읽었던 세대로 삭제한다. DB 확인 뒤 새 방송 채팅이 열리더라도 Lua의 현재 세대 비교에서 삭제가 건너뛰어진다. `B/BroadcastService.java:35,131,170`.
+- 늦은 이전 종료 후 재방송의 현재 ID와 참여자 집합을 검사하는 두 기존 경합 테스트가 통과했다. 새 보완 분기의 채팅 세대 읽기와 DB 확인 사이 순서만 고정한 테스트는 없으며, 그 경계의 보호는 구현을 읽어 확인했다. `T/BroadcastIntegrationTest.java:410`, `T/ViewerCountIntegrationTest.java:617`.
+- 기존과 같은 경계로, 라이브 키만 외부에서 제거되고 집합만 남은 경우에는 집합이 다음 방송 시작 시까지 남을 수 있다. 라이브 키가 없어 전송은 차단되며 다음 세대 시작이 집합을 초기화한다. 이에 해당하는 기존 지표 테스트는 NULL 저장만 확인한다. `B/BroadcastService.java:22,170`, `T/BroadcastIntegrationTest.java:448`, `backend/src/main/java/com/livestream/chat/ChatService.java:27`.
+- 실행 근거 · `git show de5627d -- …/BroadcastService.java`, `rg -n`, `Get-Content`로 제어 흐름과 단언을 확인했다. `backend/build/test-results/test/TEST-*.xml`을 읽어 총 107개, 건너뜀·실패·오류 0, 새 삭제 테스트와 정상 삭제 및 두 재방송 테스트 실행을 확인했다. 이 재검증에서 테스트를 다시 실행하지 않았다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-10). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ V21의 nullable NUMBER 열 3개 — `backend/src/main/resources/db/migration/V21__add_broadcast_metrics.sql`
+- ✅ 방송 ID별 조건부 종료와 기존 분석 SELECT의 지표 열 추가 — `backend/src/main/java/com/livestream/broadcast/BroadcastMapper.java`, `backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml`
+- ✅ 종료 시 기존 Redis 지표·채팅 키 읽기와 기존 채팅 세대 정리 — `backend/src/main/java/com/livestream/broadcast/BroadcastService.java`, `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java`. `PUBLISH`·`READ_STATS` 본문, 키 이름과 TTL은 기존과 같다.
+- ✅ 기존 분석 응답과 계산 — `backend/src/main/java/com/livestream/broadcast/StudioLiveAnalyticsService.java`, `backend/src/main/java/com/livestream/broadcast/LiveAnalyticsBroadcast.java`, `backend/src/main/java/com/livestream/broadcast/LiveAnalyticsResponse.java`
+- ✅ 기존 화면·CSV·API 응답 타입 — `frontend/src/pages/StudioLiveAnalyticsPage.tsx`, `frontend/src/pages/liveAnalyticsCsv.ts`, `frontend/src/api/liveAnalytics.ts`
+- ✅ 종료 매퍼 시그니처 및 기존 단언 유지 — `backend/src/test/java/com/livestream/broadcast/BroadcastServiceTest.java`, `backend/src/test/java/com/livestream/broadcast/ThumbnailRoundTest.java`, `backend/src/test/java/com/livestream/broadcast/ViewerCountIntegrationTest.java`. 종료 대상의 기대값을 채널 ID에서 해당 방송 ID와 지표로 바꿨고 호출 여부, 프레임 거부, 채팅 보존의 기존 단언을 유지했다.
+- ✅ 기존 종료 시 키 삭제·401·403 단언 보존 — `backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java`, `backend/src/test/java/com/livestream/broadcast/StudioLiveAnalyticsControllerTest.java`. 이동한 테스트의 Redis 키 삭제와 HTTP 상태 기대값이 유지됐다.
+- ✅ 시그니처 게이트에서 사용자가 승인한 기존 CSV 기대값 갱신 — `frontend/src/pages/StudioLiveAnalyticsPage.test.tsx:51`, `frontend/src/pages/StudioLiveAnalyticsPage.test.tsx:272`. 승인한 네 열을 추가했고 UTF-8 BOM, 파일명, 기존 다섯 열, 로딩 중 표시를 계속 단언한다.
+
+목록에 있으나 바뀌지 않음:
+
+- API 경로·권한, 채팅 보내기 스크립트, 채널 조회·방송 목록 쿼리, 시청자 집계 회차·TTL, `ViewerCounter`, 방송하기 화면, nginx. Viewer PRD와 채널 PRD의 지난 방송 지표 범위는 기준 브랜치에 이미 기록돼 있다.
+
+### 🔴 1 — 늦은 종료가 현재 방송의 썸네일을 지운다
+
+- 위치 · `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:131`, `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:145`, `backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml:16`, `backend/src/main/java/com/livestream/broadcast/ThumbnailFiles.java:89`
+- 상황 · 서버 1의 A 방송 종료 처리가 A의 ID를 읽은 뒤 파일 잠금 전에 멈춘다. 서버 2가 A를 종료하고 같은 채널에서 B가 시작돼 새 JPEG를 공개한다. 서버 1을 재개하면 B는 진행 중 상태를 유지하지만 B의 JPEG가 지워져 시청 화면에서 썸네일을 잃는다.
+- 근거 · DB는 A의 `ended_at` 때문에 0행을 수정한다. `endLive`의 반환형이 `void`인 상태에서 `ThumbnailFiles.end`는 갱신 결과와 무관하게 잠금 아래 채널 JPEG를 지운다. `ThumbnailRound.java:69`의 파일 공개 역시 같은 잠금을 쓰지만 A의 늦은 파일 작업이 먼저 완료되어야 할 이유는 없다. C4의 파일 경계를 보존하려면 종료 UPDATE가 실제로 반영된 경우에만 그 잠금 아래 파일을 지워야 한다. 이 순서의 재현은 아직 실행하지 않았다.
+- 제안 시나리오: - [ ] [경계] `onUnavailable` — should preserve the next broadcast thumbnail when a latch pauses the old end after reading its broadcast id until a second server ends it and the next broadcast thumbnail has been published
+
+### 🟡 1 — 오프라인 채팅 정리의 경합 방어가 두 구현에 중복된다
+
+- 위치 · `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:170`, `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:191`
+- 근거 · 종료 훅에서 쓰는 `closeChatIfOffline`와 1분 대조의 남은 키 정리가 각각 Redis에서 세대를 읽고 DB에서 오프라인을 확인한 뒤 동일한 Lua 비교·삭제를 호출한다. 이 읽기 순서가 재방송의 새 세대를 보호한다. 기존 종료·대조 테스트가 가리키는 동일 동작을 한 경로에서 유지할 수 있다. 대조가 스캔한 키를 그대로 확인하는 동작을 보존한다.
+
+### 요약
+
+🔴 1 / 🟡 1 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- Redis 접속 실패 때 DB 종료를 계속할지는 이번 시나리오에서 별도 가용성 정책으로 분류했다.
+- 다른 버전의 API와 웹 정적 파일을 섞는 배포는 이번 이슈 범위에서 정하지 않았다. 운영 Compose의 두 API와 nginx는 같은 `IMAGE_TAG`를 사용한다.
+- 검증자가 확정한 AC 충족 여부 및 보안 점검의 의존성·비밀값 분류는 각각 해당 검증 단계에서 다룬다.
+
+### 실행한 명령 목록
+
+1. `Get-Content C:/tdd-harness/agents/code-reviewer.md`, `Get-Content .claude/harness.json`으로 운영 소스·테스트 범위와 리뷰 절차를 확인했다.
+2. `git status --short --branch`, `git rev-parse main HEAD`, `git diff main...HEAD --stat`, 운영 파일 경로로 제한한 `git diff main...HEAD`로 `de5627d`와 전체 diff를 확인했다. 시작 시 시나리오 문서에 AC 검증 결과만 미커밋 상태였다.
+3. `gh issue view 123 --json body,url,title`로 변경 허용 목록과 멈춤 조건 원문을 대조했다. `rg -n '^#{1,4} '`, `Get-Content`로 시나리오의 시그니처·위험, 채널 C2·C4, Viewer V1, 컨벤션의 관련 절을 읽었다.
+4. `rg -n 'class ThumbnailFiles|end\(|deleteOffline|replaceIfLive|stillLive|getLive|ThumbnailFiles|reconcile\(' …/broadcast`, `Get-Content …/ThumbnailFiles.java`, `Get-Content …/ThumbnailRound.java`로 DB 종료와 JPEG 삭제가 같은 잠금 안에서 실행되지만 갱신 행 수로 연결되지 않는 점을 확인했다.
+5. `git diff --diff-filter=M main...HEAD -U0 -- backend/src/test frontend/src/pages/StudioLiveAnalyticsPage.test.tsx`로 기존 단언 변경을 확인했다. `rg -n 'endLive|READ_CHAT_PARTICIPANTS|closeChatIfOffline|END_CHAT|readViewerTotals|b\.peak_viewers|formatMetric|countStat|CSV_HEADER|watchSeconds' …`로 새 경로의 위치를 확인했다.
+6. `rg -n`, `Get-Content compose.yml`, `Get-Content compose.prod.yml`로 두 API·nginx의 변경 범위와 이미지 태그를 확인했다. `git diff --name-only main...HEAD -- backend/src/main frontend/src perf infra`로 금지된 운영 파일 경로가 diff에 없음을 확인했다.
+
+### 결함 처리
+
+- 🔴 1 고침. 처음 실행은 `FrameWriter` 구현의 `IOException` 컴파일 오류로 테스트가 실행되지 않았다. 임시 JPEG 쓰기 성공을 단언하도록 정리한 뒤 3개를 실행했다. 래치 도달, 두 번째 서버의 기존 방송 종료, 재방송 파일 공개를 관찰한 뒤 늦은 종료를 재개했고 새 방송은 진행 중인데 JPEG가 없어 1개가 실패했다. 현 종료가 반영된 경우에만 기존 파일 잠금 안에서 JPEG를 지우도록 바꾼 뒤, 같은 순서에서 새 방송과 JPEG가 모두 유지됐다. 방송 종료·채팅·썸네일 관련 108개가 통과했다.
+
+## Refactor 기록
+
+- 리팩토링 대상 0건. 🟡 1의 Redis 세대 확인은 두 곳에 반복된다. 종료 훅은 채널 ID로 키를 만들고, 대조는 스캔한 키를 사용한다. 두 호출의 짧은 흐름을 유지했다.
+
+## 보안 점검
+
+- 즉시 수정 🔴 0건, 권장 수정 🟡 0건, 무시 가능 ⚪ 0건. `gradlew.bat compileJava compileTestJava`와 `tsc -b`가 통과했다.
+- 프론트 `npm audit --json`은 종료 코드 0이고 보고된 취약점이 0건이다. npm의 오프라인 설정은 `false`였다.
+- 변경된 운영 코드에서 자격증명 패턴, 클라이언트 공개 환경변수, 개인정보를 출력하는 로그 및 직접 HTML 삽입을 찾지 못했다. 환경 파일과 의존성 매니페스트·잠금 파일은 diff에 없다.
+- 라이브 분석은 기존 스트리머·운영자 권한 조건과 인증 주체로 회원을 좁히는 매퍼를 사용한다. 조회와 종료 SQL은 MyBatis 바인드 변수를 사용한다. CSV 새 열은 수치·빈 값·정해진 시간 형식이다.
+
+### 전체 검증 결과
+
+- 첫 전체 검증의 백엔드 테스트 1,015개 중 `ThumbnailLifecycleTest` 4개가 Spring 테스트 설정의 `ViewerSnapshot` 미등록으로 실패했다. 프론트 린트·빌드와 Vitest 393개, perf lint는 통과했다.
+- 기존 썸네일 단언을 유지하고 테스트 설정에 `ViewerSnapshot` 목을 등록했다. 종료 훅 테스트가 진행 중 방송 ID와 종료 UPDATE 영향 행 수 `1`을 받도록 설정했다. 관련 백엔드 테스트 135개가 통과했고 건너뜀은 0개였다.
+- 수정 후 전체 검증이 종료 코드 0으로 끝났다. 백엔드 빌드와 테스트 1,015개, 프론트 린트·빌드와 Vitest 393개, perf lint가 통과했다. 백엔드 건너뜀 0개, perf lint 위반 0건이다.
+- 프론트의 `OverlayTtsPage.tsx` 린트 경고와 번들 크기 경고는 기존과 같았다. Playwright 설정 파일이 없어 브라우저 E2E는 미실행이다.
+
+전체 검증: `{verify}` 통과, 코드 지문 76e3fe2bb1be99bb63b68e0fb8ae945316ccddc3
