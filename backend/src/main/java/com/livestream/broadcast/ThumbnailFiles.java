@@ -86,14 +86,15 @@ class ThumbnailFiles {
         }
     }
 
-    void end(long channelId, Runnable endBroadcast) {
+    void end(long channelId, BooleanSupplier endBroadcast) {
         if (!updateFiles(() -> {
-            endBroadcast.run();
-            deleteFile(thumbnail(channelId));
+            if (endBroadcast.getAsBoolean()) {
+                deleteFile(thumbnail(channelId));
+            }
             return true;
         })) {
             // 볼륨을 쓸 수 없어도 종료는 DB에 반영한다. 남은 파일은 다음 대조에서 정리한다.
-            endBroadcast.run();
+            endBroadcast.getAsBoolean();
         }
     }
 

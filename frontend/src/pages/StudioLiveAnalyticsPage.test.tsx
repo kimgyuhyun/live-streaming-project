@@ -9,11 +9,14 @@ vi.mock('../api/liveAnalytics.ts', () => ({ fetchLiveAnalytics: vi.fn() }))
 
 const request = vi.mocked(fetchLiveAnalytics)
 const INITIAL_RANGE = { from: '2026-06-01', to: '2026-07-01' }
+const NO_METRICS = { peakViewers: null, averageViewers: null, watchSeconds: null, chatParticipants: null }
+const SAVED_METRICS = { peakViewers: 12, averageViewers: 8, watchSeconds: 1440, chatParticipants: 0 }
 const RESPONSE: LiveAnalyticsResponse = {
   broadcastCount: 2,
   totalSeconds: 360180,
   donationCount: 3,
   donationPoints: 3000,
+  ...NO_METRICS,
   broadcasts: [
     {
       broadcastId: 29,
@@ -22,6 +25,7 @@ const RESPONSE: LiveAnalyticsResponse = {
       durationSeconds: 180,
       donationCount: 3,
       donationPoints: 3000,
+      ...NO_METRICS,
     },
     {
       broadcastId: 28,
@@ -30,15 +34,21 @@ const RESPONSE: LiveAnalyticsResponse = {
       durationSeconds: 360000,
       donationCount: 0,
       donationPoints: 0,
+      ...NO_METRICS,
     },
   ],
+}
+const MEASURED_RESPONSE: LiveAnalyticsResponse = {
+  ...RESPONSE,
+  ...SAVED_METRICS,
+  broadcasts: [{ ...RESPONSE.broadcasts[0], ...SAVED_METRICS }, RESPONSE.broadcasts[1]],
 }
 const HEADERS = [
   '영상', '재생수', '총 시청자', '최대 동시 시청자', '평균 동시 시청자',
   '총 시청 시간', '평균 시청 지속 시간', '채팅 참여', '후원',
 ]
 const DASHES = ['-', '-', '-', '-', '-', '-', '-']
-const CSV_HEADER = '시작,종료,길이,후원 건수,후원 합계(포인트)'
+const CSV_HEADER = '시작,종료,길이,후원 건수,후원 합계(포인트),최대 동시 시청자,평균 동시 시청자,시청 시간,채팅 참여자'
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -72,6 +82,10 @@ function startDate() {
 
 function liveTable() {
   return screen.getByRole('table', { name: '라이브 방송 목록' })
+}
+
+function statValue(label: string) {
+  return screen.getByText(label, { selector: 'dt' }).parentElement?.querySelector('dd')?.textContent
 }
 
 function localTime(value: string) {
@@ -108,6 +122,73 @@ function delayedResponse() {
 }
 
 describe('StudioLiveAnalyticsPage', () => {
+  it('should show all four total metrics and an unavailable chat percentage when the response has metrics', async () => {
+    request.mockResolvedValue(MEASURED_RESPONSE)
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('총 3건')
+    expect(statValue('시청 시간')).toBe('00:24:00')
+    expect(statValue('최대 동시 시청자')).toBe('12명')
+    expect(statValue('평균 동시 시청자')).toBe('8명')
+    expect(statValue('채팅 참여자')).toBe('0명 (-)')
+  })
+
+  it('should show dashes for all four total metrics when the response metrics are null', async () => {
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('총 3건')
+    expect(statValue('시청 시간')).toBe('-')
+    expect(statValue('최대 동시 시청자')).toBe('-')
+    expect(statValue('평균 동시 시청자')).toBe('-')
+    expect(statValue('채팅 참여자')).toBe('-')
+  })
+
+  it('should show four values or four dashes for each broadcast when rows have metrics and nulls', async () => {
+    request.mockResolvedValue(MEASURED_RESPONSE)
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('총 3건')
+    const [, ended, ongoing] = within(liveTable()).getAllByRole('row')
+    const cells = (row: HTMLElement) => within(row).getAllByRole('cell')
+    expect([3, 4, 5, 7].map((column) => cells(ended)[column].textContent)).toEqual(['12', '8', '00:24:00', '0'])
+    expect([3, 4, 5, 7].map((column) => cells(ongoing)[column].textContent)).toEqual(['-', '-', '-', '-'])
+  })
+
+  it('should download all four metric columns and empty null cells when CSV download is clicked', async () => {
+    request.mockResolvedValue(MEASURED_RESPONSE)
+    const download = watchDownload()
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('총 3건')
+    fireEvent.click(downloadButton())
+
+    expect(download.click).toHaveBeenCalledTimes(1)
+    const blob = download.create.mock.calls[0][0]
+    expect(new TextDecoder().decode(await readBytes(blob))).toBe([
+      CSV_HEADER,
+      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000,12,8,00:24:00,0',
+      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0,,,,',
+    ].join('\r\n'))
+  })
+
+  it('should keep playback unique viewers and retention placeholders when the live analytics response is displayed', async () => {
+    request.mockResolvedValue(MEASURED_RESPONSE)
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('총 3건')
+    expect(statValue('재생수')).toBe('0회')
+    expect(statValue('시청자수')).toBe('0명')
+    expect(statValue('평균 시청 지속률')).toBe('0%')
+    const [header, ...rows] = within(liveTable()).getAllByRole('row')
+    const columns = [1, 2, 6]
+    const headings = within(header).getAllByRole('columnheader')
+    expect(columns.map((column) => headings[column].textContent)).toEqual(['재생수', '총 시청자', '평균 시청 지속 시간'])
+    for (const row of rows) {
+      const cells = within(row).getAllByRole('cell')
+      expect(columns.map((column) => cells[column].textContent)).toEqual(['-', '-', '-'])
+    }
+  })
+
   it('should load the default 31 Korean dates and render the returned totals', async () => {
     render(<StrictMode><StudioLiveAnalyticsPage /></StrictMode>)
 
@@ -189,14 +270,16 @@ describe('StudioLiveAnalyticsPage', () => {
     expect(Array.from((await readBytes(blob)).slice(0, 3))).toEqual([0xef, 0xbb, 0xbf])
     expect(new TextDecoder().decode(await readBytes(blob))).toBe([
       CSV_HEADER,
-      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000',
-      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0',
+      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000,,,,',
+      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0,,,,',
     ].join('\r\n'))
   })
 
   it('should show the empty message and download a header-only CSV when no broadcasts are returned', async () => {
     const download = watchDownload()
-    request.mockResolvedValue({ broadcastCount: 0, totalSeconds: 0, donationCount: 0, donationPoints: 0, broadcasts: [] })
+    request.mockResolvedValue({
+      broadcastCount: 0, totalSeconds: 0, donationCount: 0, donationPoints: 0, broadcasts: [], ...NO_METRICS,
+    })
     render(<StudioLiveAnalyticsPage />)
 
     await waitFor(() => expect(downloadButton().disabled).toBe(false))

@@ -6,16 +6,6 @@ import { formatDuration, liveAnalyticsCsv, ONGOING } from './liveAnalyticsCsv.ts
 import { AnalyticsHeader, EmptyTable, StatGrid, type AnalyticsTableRow, type Stat } from './StudioAnalytics.tsx'
 import styles from './StudioAnalytics.module.css'
 
-const VIEWER_STATS: Stat[] = [
-  { label: '재생수', value: '0', unit: '회' },
-  { label: '시청자수', value: '0', unit: '명' },
-  { label: '시청 시간', value: '00:00:00' },
-  { label: '최대 동시 시청자', value: '0', unit: '명' },
-  { label: '평균 동시 시청자', value: '0', unit: '명' },
-  { label: '평균 시청 지속률', value: '0', unit: '%' },
-  { label: '채팅 참여자', value: '0', unit: '명 (0%)' },
-]
-
 const COLUMNS = [
   '영상',
   '재생수',
@@ -32,7 +22,13 @@ function stats(data: LiveAnalyticsResponse | undefined): Stat[] {
   return [
     { label: '진행한 라이브', value: formatNumber(data?.broadcastCount ?? 0), unit: '개' },
     { label: '라이브 시간', value: formatDuration(data?.totalSeconds ?? 0) },
-    ...VIEWER_STATS,
+    { label: '재생수', value: '0', unit: '회' },
+    { label: '시청자수', value: '0', unit: '명' },
+    { label: '시청 시간', value: formatMetric(data ? data.watchSeconds : 0, formatDuration) },
+    countStat('최대 동시 시청자', data ? data.peakViewers : 0),
+    countStat('평균 동시 시청자', data ? data.averageViewers : 0),
+    { label: '평균 시청 지속률', value: '0', unit: '%' },
+    countStat('채팅 참여자', data ? data.chatParticipants : 0, data ? '명 (-)' : '명 (0%)'),
     {
       label: '후원',
       sub: `총 ${formatNumber(data?.donationCount ?? 0)}건`,
@@ -44,6 +40,14 @@ function stats(data: LiveAnalyticsResponse | undefined): Stat[] {
 
 function formatNumber(value: number): string {
   return value.toLocaleString('ko-KR')
+}
+
+function formatMetric(value: number | null, format = formatNumber): string {
+  return value === null ? '-' : format(value)
+}
+
+function countStat(label: string, value: number | null, unit = '명'): Stat {
+  return { label, value: formatMetric(value), unit: value === null ? undefined : unit }
 }
 
 function broadcastTime(value: string) {
@@ -59,7 +63,13 @@ function broadcastRow(row: LiveAnalyticsBroadcast): AnalyticsTableRow {
         <br />
         {formatDuration(row.durationSeconds)}
       </>,
-      ...COLUMNS.slice(1, -1).map(() => '-'),
+      '-',
+      '-',
+      formatMetric(row.peakViewers),
+      formatMetric(row.averageViewers),
+      formatMetric(row.watchSeconds, formatDuration),
+      '-',
+      formatMetric(row.chatParticipants),
       `${formatNumber(row.donationCount)}건 · ${formatNumber(row.donationPoints)}포인트`,
     ],
   }

@@ -46,10 +46,12 @@ class ThumbnailLifecycleTest {
     private BroadcastMapper mapper;
     @Autowired
     private MediaMtxClient mediaMtxClient;
+    @Autowired
+    private ViewerSnapshot viewerSnapshot;
 
     @BeforeEach
     void resetState() {
-        reset(mapper, mediaMtxClient);
+        reset(mapper, mediaMtxClient, viewerSnapshot);
     }
 
     @Nested
@@ -59,6 +61,9 @@ class ThumbnailLifecycleTest {
         @Test
         @DisplayName("should delete the channel thumbnail when the MediaMTX unavailable hook ends a broadcast")
         void deletesThumbnailOnHook() throws Exception {
+            when(mapper.findLiveIdByChannelId(21L)).thenReturn(Optional.of(1021L));
+            when(viewerSnapshot.readViewerTotals(1021L)).thenReturn(new ViewerSnapshot.ViewerTotals(null, null));
+            when(mapper.endLive(1021L, new BroadcastMapper.EndMetrics(null, null, null))).thenReturn(1);
             Path thumbnail = Files.writeString(directory.resolve("21.jpg"), "previous JPEG");
             var mvc = standaloneSetup(new BroadcastHookController(service)).build();
 
@@ -157,6 +162,11 @@ class ThumbnailLifecycleTest {
         @Bean
         StringRedisTemplate stringRedisTemplate() {
             return mock(StringRedisTemplate.class, RETURNS_DEEP_STUBS);
+        }
+
+        @Bean
+        ViewerSnapshot viewerSnapshot() {
+            return mock(ViewerSnapshot.class);
         }
 
         @Bean

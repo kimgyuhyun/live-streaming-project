@@ -2,6 +2,7 @@ package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -74,9 +76,10 @@ class BroadcastServiceTest {
         @Test
         @DisplayName("should end the live broadcast of the channel when live and the channel id becomes unavailable")
         void endsBroadcast() {
+            given(broadcastMapper.findLiveIdByChannelId(7L)).willReturn(Optional.of(71L));
             service.onUnavailable("live/7");
 
-            verify(broadcastMapper).endLive(7L);
+            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));
         }
 
         @ParameterizedTest
@@ -110,10 +113,11 @@ class BroadcastServiceTest {
         void endsStaleBroadcasts() {
             given(mediaMtxClient.findAvailablePaths()).willReturn(List.of());
             given(broadcastMapper.findLiveChannelIds()).willReturn(List.of(8L));
+            given(broadcastMapper.findLiveIdByChannelId(8L)).willReturn(Optional.of(81L));
 
             service.reconcile();
 
-            verify(broadcastMapper).endLive(8L);
+            verify(broadcastMapper).endLive(81L, new BroadcastMapper.EndMetrics(null, null, null));
         }
 
         @Test
@@ -125,7 +129,7 @@ class BroadcastServiceTest {
             service.reconcile();
 
             verify(broadcastMapper, never()).insertLive(anyLong());
-            verify(broadcastMapper, never()).endLive(anyLong());
+            verify(broadcastMapper, never()).endLive(anyLong(), any());
         }
 
         @Test
@@ -162,7 +166,7 @@ class BroadcastServiceTest {
 
             catchThrowable(() -> service.reconcile());
 
-            verify(broadcastMapper, never()).endLive(anyLong());
+            verify(broadcastMapper, never()).endLive(anyLong(), any());
         }
     }
 }

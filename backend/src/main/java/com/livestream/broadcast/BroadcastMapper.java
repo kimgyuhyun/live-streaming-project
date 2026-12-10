@@ -13,8 +13,11 @@ public interface BroadcastMapper {
     // 진행 중 방송을 하나 만든다. 이미 진행 중이면 uk_broadcast_live_channel 위반(DuplicateKeyException)
     void insertLive(long channelId);
 
-    // 그 채널의 진행 중 방송에 종료 시각을 찍는다. 없으면 0행
-    void endLive(long channelId);
+    record EndMetrics(Long peakViewers, Long averageViewers, Long chatParticipants) {
+    }
+
+    // 같은 방송이 아직 진행 중일 때만 종료 시각과 지표를 함께 기록한다.
+    int endLive(@Param("broadcastId") long broadcastId, @Param("metrics") EndMetrics metrics);
 
     Optional<Long> findLiveIdByChannelId(long channelId);
 
@@ -32,7 +35,8 @@ public interface BroadcastMapper {
     List<BroadcastListRow> findLiveRowsByStart(@Param("offset") int offset, @Param("limit") int limit);
 
     record LiveAnalyticsRow(long broadcastId, LocalDateTime startedAt, LocalDateTime endedAt,
-                            long donationCount, long donationPoints) {
+                            long donationCount, long donationPoints, Long peakViewers, Long averageViewers,
+                            Long chatParticipants) {
     }
 
     List<LiveAnalyticsRow> findLiveAnalytics(@Param("memberId") long memberId, @Param("startAt") LocalDateTime startAt,

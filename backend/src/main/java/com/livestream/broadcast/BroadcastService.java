@@ -39,18 +39,33 @@ public class BroadcastService {
             return 0
             """, Long.class);
 
+    // 채널의 채팅방은 재사용된다. 방송 ID 확인과 참여자 수 조회를 묶어 재방송의 참여자를 섞지 않는다.
+    private static final RedisScript<Long> READ_CHAT_PARTICIPANTS = RedisScript.of("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then
+                return redis.call('SCARD', KEYS[2])
+            end
+            return nil
+            """, Long.class);
+
     private final BroadcastMapper broadcastMapper;
     private final MediaMtxClient mediaMtxClient;
     private final StringRedisTemplate redis;
     private final ThumbnailFiles thumbnailFiles;
+    private final ViewerSnapshot viewerSnapshot;
 
     @Autowired
     BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis,
-                     ThumbnailFiles thumbnailFiles) {
+                     ThumbnailFiles thumbnailFiles, ViewerSnapshot viewerSnapshot) {
         this.broadcastMapper = broadcastMapper;
         this.mediaMtxClient = mediaMtxClient;
         this.redis = redis;
         this.thumbnailFiles = thumbnailFiles;
+        this.viewerSnapshot = viewerSnapshot;
+    }
+
+    BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis,
+                     ThumbnailFiles thumbnailFiles) {
+        this(broadcastMapper, mediaMtxClient, redis, thumbnailFiles, redis == null ? null : new ViewerSnapshot(redis));
     }
 
     BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis) {
@@ -114,15 +129,32 @@ public class BroadcastService {
     }
 
     private void end(long channelId) {
-        String generation = redis == null ? null : redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId);
+        var liveId = broadcastMapper.findLiveIdByChannelId(channelId);
+        if (liveId.isEmpty()) {
+            closeChatIfOffline(channelId);
+            return;
+        }
+        long broadcastId = liveId.get();
+        ViewerSnapshot.ViewerTotals totals = viewerSnapshot == null
+                ? new ViewerSnapshot.ViewerTotals(null, null) : viewerSnapshot.readViewerTotals(broadcastId);
+        Long chatParticipants = readChatParticipants(channelId, broadcastId);
+        var metrics = new BroadcastMapper.EndMetrics(totals.peakViewers(), totals.averageViewers(), chatParticipants);
         if (thumbnailFiles == null) {
-            broadcastMapper.endLive(channelId);
+            broadcastMapper.endLive(broadcastId, metrics);
         } else {
-            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(channelId));
+            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(broadcastId, metrics) == 1);
         }
-        if (generation != null) {
-            closeChat(channelId, generation);
+        if (chatParticipants == null) {
+            closeChatIfOffline(channelId);
+        } else {
+            closeChat(channelId, Long.toString(broadcastId));
         }
+    }
+
+    private Long readChatParticipants(long channelId, long broadcastId) {
+        return redis == null ? null : redis.execute(READ_CHAT_PARTICIPANTS,
+                List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
+                Long.toString(broadcastId));
     }
 
     private void openChat(long channelId, long broadcastId, boolean started) {
@@ -133,6 +165,17 @@ public class BroadcastService {
     private void closeChat(long channelId, String generation) {
         redis.execute(END_CHAT, List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
                 generation);
+    }
+
+    private void closeChatIfOffline(long channelId) {
+        if (redis == null) {
+            return;
+        }
+        // 이전 세대를 읽은 뒤 DB에서도 확인한다. 그사이에 새 세대가 열리면 END_CHAT의 비교가 보호한다.
+        String generation = redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId);
+        if (generation != null && broadcastMapper.findLiveIdByChannelId(channelId).isEmpty()) {
+            closeChat(channelId, generation);
+        }
     }
 
     private void reconcileChatLiveKeys() {
