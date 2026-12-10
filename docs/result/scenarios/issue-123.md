@@ -123,6 +123,10 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 - [x] [예외] `liveAnalytics` — should return 401 when no member is logged in
 - [x] [예외] `liveAnalytics` — should return 403 for a regular member
 
+### 검증 후 추가
+
+- [ ] [경계] `onUnavailable` — should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -140,7 +144,7 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 | 2. 훅 없이 1분 대조 시 같은 값 저장 | 테스트 | `should save peak twelve rounded average eight and three chat participants when reconcile ends a missing broadcast`. MediaMTX 대조에서 해당 경로가 빠진 상태로 실행한 뒤 같은 세 열을 확인한다. |
 | 3. 지표 해시가 없을 때 종료되고 최고·평균 NULL | 테스트 | `should end the broadcast with null peak and average when its viewer hash is absent`. 종료 시각과 두 열을 함께 확인한다. |
 | 4. 채팅 키가 다른 방송이면 종료되고 참여자 NULL | 테스트 | `should end the broadcast with null chat participants when the chat marker identifies another broadcast`. 다른 방송 ID와 참여자가 있는 집합을 넣고 종료 시각과 NULL을 확인한다. |
-| 5. 종료 후 채팅 참여자 키 삭제 | 테스트 | `should clear chat participants when the broadcast ends`. 기존 종료 훅 테스트가 Redis 키 삭제를 확인한다. |
+| 5. 종료 후 채팅 참여자 키 삭제 | 테스트 | `should clear chat participants when the broadcast ends`와 `should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast`. 현재 방송의 키와 다른 방송 ID가 남은 키에서 각각 삭제를 확인한다. |
 | 6. 같은 방송의 두 번째 훅이 첫 저장값 유지 | 테스트 | `should keep the first end time and metric values when the same unavailable hook runs again`. 첫 저장의 네 열이 기대값임을 확인하고 Redis 지표를 바꾼 뒤, 두 번째 종료 후 네 열이 그대로인지 비교한다. |
 | 7. 서버 2대 동시 종료에서 한 번만 저장되고 예외 없음 | 테스트 | `should commit one end time and one set of metrics without errors when two instances end the same broadcast together`. 두 서비스가 같은 방송 ID를 읽은 뒤 두 종료 시도가 모두 UPDATE 진입 지점에 도달하도록 래치(스레드 실행 순서를 맞추는 동기화 도구)를 사용한다. 서로 다른 지표를 읽히고 첫 커밋을 관찰한 뒤 두 번째를 통과시켜 종료 시각과 세 열이 그대로인지 확인한다. 두 결과를 모두 확인해 예외를 놓치지 않는다. 실제 Oracle과 Redis에서 실행한다. |
 | 8. 같은 채널의 다음 방송 종료 후 첫 방송 지표 유지 | 테스트 | `should retain the earlier broadcast metrics when a later broadcast of the same channel ends`. 두 방송에 다른 지표를 넣은 뒤 첫 스냅샷이 그대로이고 두 번째도 자기 지표로 끝났는지 본다. |
@@ -157,7 +161,7 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 | 19. CSV에 네 열과 NULL의 빈 칸 | 테스트 | `should download all four metric columns and empty null cells when CSV download is clicked`. 다운로드 파일의 헤더와 값 있는 행·없는 행을 확인한다. |
 | 20. 지원하지 않는 화면 카드와 열 유지 | 테스트 | `should keep playback unique viewers and retention placeholders when the live analytics response is displayed`. 기존 재생수·시청자수·평균 시청 지속률 카드와 재생수·총 시청자·평균 시청 지속 시간 표 칸을 확인한다. |
 
-**커버리지:** AC 20개 / 자동 테스트 시나리오 24개(기존 동작 4개 포함) / 미커버 0개 / 수동 확인 1개
+**커버리지:** AC 20개 / 자동 테스트 시나리오 25개(기존 동작 4개 포함) / 미커버 0개 / 수동 확인 1개
 
 ### AC에 없는데 추가한 시나리오
 
