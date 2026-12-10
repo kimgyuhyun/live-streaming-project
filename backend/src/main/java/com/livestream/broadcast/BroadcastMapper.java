@@ -17,7 +17,7 @@ public interface BroadcastMapper {
     }
 
     // 같은 방송이 아직 진행 중일 때만 종료 시각과 지표를 함께 기록한다.
-    void endLive(@Param("broadcastId") long broadcastId, @Param("metrics") EndMetrics metrics);
+    int endLive(@Param("broadcastId") long broadcastId, @Param("metrics") EndMetrics metrics);
 
     Optional<Long> findLiveIdByChannelId(long channelId);
 

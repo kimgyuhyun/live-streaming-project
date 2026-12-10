@@ -142,7 +142,7 @@ public class BroadcastService {
         if (thumbnailFiles == null) {
             broadcastMapper.endLive(broadcastId, metrics);
         } else {
-            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(broadcastId, metrics));
+            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(broadcastId, metrics) == 1);
         }
         if (chatParticipants == null) {
             closeChatIfOffline(channelId);

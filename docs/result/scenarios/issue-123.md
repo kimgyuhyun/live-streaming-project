@@ -135,7 +135,7 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `onUnavailable` — should preserve the next broadcast thumbnail when a latch pauses the old end after reading its broadcast id until a second server ends it and the next broadcast thumbnail has been published
+- [x] [경계] `onUnavailable` — should preserve the next broadcast thumbnail when a latch pauses the old end after reading its broadcast id until a second server ends it and the next broadcast thumbnail has been published
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
