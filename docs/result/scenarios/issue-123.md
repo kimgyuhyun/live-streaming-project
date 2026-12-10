@@ -125,7 +125,7 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 
 ### 검증 후 추가
 
-- [ ] [경계] `onUnavailable` — should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast
+- [x] [경계] `onUnavailable` — should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast
 
 ## 기존 구현으로 이미 동작하는 시나리오
 

@@ -131,23 +131,23 @@ public class BroadcastService {
     private void end(long channelId) {
         var liveId = broadcastMapper.findLiveIdByChannelId(channelId);
         if (liveId.isEmpty()) {
+            closeChatIfOffline(channelId);
             return;
         }
         long broadcastId = liveId.get();
         ViewerSnapshot.ViewerTotals totals = viewerSnapshot == null
                 ? new ViewerSnapshot.ViewerTotals(null, null) : viewerSnapshot.readViewerTotals(broadcastId);
         Long chatParticipants = readChatParticipants(channelId, broadcastId);
-        // 예전 라이브 키의 값은 방송 ID 대신 'true'였다. 참여자 집계에는 쓰지 않고 종료 시 정리만 한다.
-        boolean legacyChat = chatParticipants == null && redis != null
-                && "true".equals(redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId));
         var metrics = new BroadcastMapper.EndMetrics(totals.peakViewers(), totals.averageViewers(), chatParticipants);
         if (thumbnailFiles == null) {
             broadcastMapper.endLive(broadcastId, metrics);
         } else {
             thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(broadcastId, metrics));
         }
-        if (redis != null) {
-            closeChat(channelId, legacyChat ? "true" : Long.toString(broadcastId));
+        if (chatParticipants == null) {
+            closeChatIfOffline(channelId);
+        } else {
+            closeChat(channelId, Long.toString(broadcastId));
         }
     }
 
@@ -165,6 +165,17 @@ public class BroadcastService {
     private void closeChat(long channelId, String generation) {
         redis.execute(END_CHAT, List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
                 generation);
+    }
+
+    private void closeChatIfOffline(long channelId) {
+        if (redis == null) {
+            return;
+        }
+        // 이전 세대를 읽은 뒤 DB에서도 확인한다. 그사이에 새 세대가 열리면 END_CHAT의 비교가 보호한다.
+        String generation = redis.opsForValue().get(CHAT_LIVE_KEY_PREFIX + channelId);
+        if (generation != null && broadcastMapper.findLiveIdByChannelId(channelId).isEmpty()) {
+            closeChat(channelId, generation);
+        }
     }
 
     private void reconcileChatLiveKeys() {
