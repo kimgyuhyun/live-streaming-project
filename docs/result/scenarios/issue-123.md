@@ -92,36 +92,36 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 
 ### 정상
 
-- [ ] [정상] `onUnavailable` — should save peak twelve rounded average eight and three chat participants when the unavailable hook ends a broadcast
-- [ ] [정상] `reconcile` — should save peak twelve rounded average eight and three chat participants when reconcile ends a missing broadcast
-- [ ] [정상] `liveAnalytics` — should return peak fifteen weighted average eight watch time 43200 and six chat participants when two completed broadcasts have metrics
-- [ ] [정상] `liveAnalytics` — should return each broadcast's own four metrics when two completed broadcasts have metrics
-- [ ] [정상] `StudioLiveAnalyticsPage` — should show all four total metrics and an unavailable chat percentage when the response has metrics
-- [ ] [정상] `StudioLiveAnalyticsPage` — should show four values or four dashes for each broadcast when rows have metrics and nulls
-- [ ] [정상] `StudioLiveAnalyticsPage` — should download all four metric columns and empty null cells when CSV download is clicked
-- [ ] [정상] `StudioLiveAnalyticsPage` — should keep playback unique viewers and retention placeholders when the live analytics response is displayed
+- [x] [정상] `onUnavailable` — should save peak twelve rounded average eight and three chat participants when the unavailable hook ends a broadcast
+- [x] [정상] `reconcile` — should save peak twelve rounded average eight and three chat participants when reconcile ends a missing broadcast
+- [x] [정상] `liveAnalytics` — should return peak fifteen weighted average eight watch time 43200 and six chat participants when two completed broadcasts have metrics
+- [x] [정상] `liveAnalytics` — should return each broadcast's own four metrics when two completed broadcasts have metrics
+- [x] [정상] `StudioLiveAnalyticsPage` — should show all four total metrics and an unavailable chat percentage when the response has metrics
+- [x] [정상] `StudioLiveAnalyticsPage` — should show four values or four dashes for each broadcast when rows have metrics and nulls
+- [x] [정상] `StudioLiveAnalyticsPage` — should download all four metric columns and empty null cells when CSV download is clicked
+- [x] [정상] `StudioLiveAnalyticsPage` — should keep playback unique viewers and retention placeholders when the live analytics response is displayed
 
 ### 경계
 
-- [ ] [경계] `onUnavailable` — should end the broadcast with null peak and average when its viewer hash is absent
-- [ ] [경계] `onUnavailable` — should end the broadcast with null chat participants when the chat marker identifies another broadcast
-- [ ] [경계] `onUnavailable` — should clear chat participants when the broadcast ends
-- [ ] [경계] `onUnavailable` — should keep the first end time and metric values when the same unavailable hook runs again
-- [ ] [경계] `onUnavailable` — should commit one end time and one set of metrics without errors when two instances end the same broadcast together
-- [ ] [경계] `onUnavailable` — should retain the earlier broadcast metrics when a later broadcast of the same channel ends
-- [ ] [경계] `onUnavailable` — should leave the next broadcast live with its own chat participants when an overlapping old end finishes late
-- [ ] [경계] `onUnavailable` — should distinguish an empty participant set from an absent chat marker when ending broadcasts
-- [ ] [경계] `readViewerTotals` — should round the average down below half and up at and above half when four samples are present
-- [ ] [경계] `liveAnalytics` — should aggregate each metric only from broadcasts with that value when saved metrics are partially missing
-- [ ] [경계] `liveAnalytics` — should return explicit nulls for all four metrics when broadcasts are legacy or still live
-- [ ] [경계] `liveAnalytics` — should return zero watch time and a null weighted average when the only completed broadcast with metrics is zero seconds long
-- [ ] [경계] `liveAnalytics` — should exclude the other streamer's metrics when two streamers have completed broadcasts in the period
-- [ ] [경계] `StudioLiveAnalyticsPage` — should show dashes for all four total metrics when the response metrics are null
+- [x] [경계] `onUnavailable` — should end the broadcast with null peak and average when its viewer hash is absent
+- [x] [경계] `onUnavailable` — should end the broadcast with null chat participants when the chat marker identifies another broadcast
+- [x] [경계] `onUnavailable` — should clear chat participants when the broadcast ends
+- [x] [경계] `onUnavailable` — should keep the first end time and metric values when the same unavailable hook runs again
+- [x] [경계] `onUnavailable` — should commit one end time and one set of metrics without errors when two instances end the same broadcast together
+- [x] [경계] `onUnavailable` — should retain the earlier broadcast metrics when a later broadcast of the same channel ends
+- [x] [경계] `onUnavailable` — should leave the next broadcast live with its own chat participants when an overlapping old end finishes late
+- [x] [경계] `onUnavailable` — should distinguish an empty participant set from an absent chat marker when ending broadcasts
+- [x] [경계] `readViewerTotals` — should round the average down below half and up at and above half when four samples are present
+- [x] [경계] `liveAnalytics` — should aggregate each metric only from broadcasts with that value when saved metrics are partially missing
+- [x] [경계] `liveAnalytics` — should return explicit nulls for all four metrics when broadcasts are legacy or still live
+- [x] [경계] `liveAnalytics` — should return zero watch time and a null weighted average when the only completed broadcast with metrics is zero seconds long
+- [x] [경계] `liveAnalytics` — should exclude the other streamer's metrics when two streamers have completed broadcasts in the period
+- [x] [경계] `StudioLiveAnalyticsPage` — should show dashes for all four total metrics when the response metrics are null
 
 ### 예외
 
-- [ ] [예외] `liveAnalytics` — should return 401 when no member is logged in
-- [ ] [예외] `liveAnalytics` — should return 403 for a regular member
+- [x] [예외] `liveAnalytics` — should return 401 when no member is logged in
+- [x] [예외] `liveAnalytics` — should return 403 for a regular member
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -181,7 +181,10 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 2. Flyway를 V20까지 적용한 뒤 채널 및 종료된 방송 행을 넣고 방송 ID와 종료 시각을 읽는다.
 3. 같은 스키마에서 V21만 추가 적용한다. Flyway 성공 버전과 기존 행의 ID·종료 시각을 확인하고, 세 열 모두 `IS NULL`인 해당 행의 개수가 1인지 확인한다.
 
-실행 결과는 V21 작성 뒤 이 절에 기록한다.
+- Compose 프로젝트 `lsp-issue123-v21-41876`의 Oracle `23.26.4-slim-faststart`에 앱과 같은 Flyway·드라이버를 사용했다. 루프백 임의 포트와 격리 볼륨을 사용했다.
+- V20에서 지표 열 3개가 아직 없는 것을 확인하고 기존 종료 방송 ID `1`을 등록했다. 종료 시각은 `2026-06-01T01:00`이었다.
+- Flyway가 V21 마이그레이션 1개를 성공적으로 적용했고 `validate`에서 전체 21개를 확인했다. 같은 방송 ID와 종료 시각의 행 1개가 남았고 `peak_viewers`, `average_viewers`, `chat_participants`는 모두 `NULL`이었다.
+- Flyway가 Oracle 23.26에 대해 지원 검증 경고를 출력했다. 이 검증 실행은 종료 코드 0이었다. 확인 뒤 격리 프로젝트의 컨테이너와 네트워크를 내렸다.
 
 ## Red 기록
 
@@ -204,3 +207,9 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 ### Red에서 고친 테스트
 
 없음
+
+## Green 기록
+
+- 백엔드 Oracle·Redis 통합 및 단위 테스트 129개, 프론트 Vitest 21개가 통과했다. 건너뛴 백엔드 테스트는 0개다. 이 중 #123 시나리오 테스트 24개가 모두 통과했다.
+- 동시 종료에서 UPDATE 진입 2건, 완료 2건, 예외 0건이었다. 첫 커밋과 마지막 행의 종료 시각은 같았고 세 지표는 `12 / 8 / 3`이었다. 늦은 종료 이후 재방송은 진행 중이고 새 채팅 참여자는 1명 유지됐다.
+- Green에서 테스트 파일을 변경하지 않았다. 설정의 `coverage` 명령이 비어 있어 커버리지를 측정하지 않았다.

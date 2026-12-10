@@ -176,7 +176,9 @@ class ViewerSnapshot implements ViewerCountReader {
     }
 
     ViewerTotals readViewerTotals(long broadcastId) {
-        throw new UnsupportedOperationException("not implemented");
+        List<String> values = redis.<String, String>opsForHash().multiGet(
+                statsKey(broadcastId), List.of("peak", "sum", "samples"));
+        return new ViewerTotals(longValue(values.get(0)), average(values.get(1), values.get(2)));
     }
 
     Stats readStats(LiveBroadcast broadcast) {
@@ -186,8 +188,11 @@ class ViewerSnapshot implements ViewerCountReader {
         Long viewers = longValue((String) values.get(6));
         return new Stats(integer((String) values.get(0)), integer((String) values.get(1)),
                 longValue((String) values.get(2)), viewers == null && samples != null ? Long.valueOf(0) : viewers,
-                longValue((String) values.get(3)), samples == null ? null
-                : Math.round(Long.parseLong((String) values.get(4)) / (double) Long.parseLong(samples)));
+                longValue((String) values.get(3)), average((String) values.get(4), samples));
+    }
+
+    private static Long average(String sum, String samples) {
+        return samples == null ? null : Math.round(Long.parseLong(sum) / (double) Long.parseLong(samples));
     }
 
     private static Integer integer(String value) {

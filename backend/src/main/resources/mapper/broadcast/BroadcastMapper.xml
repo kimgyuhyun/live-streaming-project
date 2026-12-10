@@ -8,8 +8,12 @@
     </insert>
 
     <update id="endLive">
-        UPDATE broadcast SET ended_at = SYSTIMESTAMP
-        WHERE channel_id = #{channelId} AND ended_at IS NULL
+        UPDATE broadcast
+        SET ended_at = SYSTIMESTAMP,
+            peak_viewers = #{metrics.peakViewers,jdbcType=NUMERIC},
+            average_viewers = #{metrics.averageViewers,jdbcType=NUMERIC},
+            chat_participants = #{metrics.chatParticipants,jdbcType=NUMERIC}
+        WHERE id = #{broadcastId} AND ended_at IS NULL
     </update>
 
     <!-- 시청자 수 집계(#39). 판은 방송 id로 센다 -->
@@ -60,13 +64,14 @@
 
     <select id="findLiveAnalytics" resultType="com.livestream.broadcast.BroadcastMapper$LiveAnalyticsRow">
         SELECT b.id AS broadcast_id, b.started_at, b.ended_at,
-               COUNT(d.id) AS donation_count, NVL(SUM(d.amount), 0) AS donation_points
+               COUNT(d.id) AS donation_count, NVL(SUM(d.amount), 0) AS donation_points,
+               b.peak_viewers, b.average_viewers, b.chat_participants
         FROM broadcast b
         LEFT JOIN donation d ON d.broadcast_id = b.id
         WHERE b.channel_id = (SELECT c.id FROM channel c WHERE c.member_id = #{memberId})
           AND b.started_at >= #{startAt}
           AND b.started_at &lt; #{endAt}
-        GROUP BY b.id, b.started_at, b.ended_at
+        GROUP BY b.id, b.started_at, b.ended_at, b.peak_viewers, b.average_viewers, b.chat_participants
         ORDER BY b.started_at DESC, b.id DESC
     </select>
 </mapper>
