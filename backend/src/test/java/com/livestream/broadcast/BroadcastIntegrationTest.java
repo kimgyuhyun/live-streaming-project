@@ -305,6 +305,28 @@ class BroadcastIntegrationTest {
         }
 
         @Test
+        @DisplayName("should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast")
+        void clearsStaleChatAfterEnd() throws Exception {
+            long channelId = newChannel();
+            long previousId = startBroadcast(channelId);
+            endBroadcast(channelId);
+            long currentId = startBroadcast(channelId);
+            String marker = "chat:live:" + channelId;
+            String participants = "chat:participants:" + channelId;
+            redis.opsForValue().set(marker, Long.toString(previousId));
+            seedParticipants(channelId, "old-member");
+            assertThat(currentId).isNotEqualTo(previousId);
+            assertThat(redis.opsForValue().get(marker)).isEqualTo(Long.toString(previousId));
+            assertThat(redis.opsForSet().members(participants)).containsExactly("old-member");
+
+            endBroadcast(channelId);
+
+            assertThat(broadcastMapper.findLiveIdByChannelId(channelId)).isEmpty();
+            assertThat(redis.hasKey(marker)).as("stale live marker").isFalse();
+            assertThat(redis.hasKey(participants)).as("stale participant set").isFalse();
+        }
+
+        @Test
         @DisplayName("should keep the first end time and metric values when the same unavailable hook runs again")
         void preservesStatsOnDuplicateHook() throws Exception {
             long channelId = newChannel();
