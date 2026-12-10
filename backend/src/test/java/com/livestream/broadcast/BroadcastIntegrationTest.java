@@ -1,8 +1,11 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -17,6 +20,8 @@ import com.livestream.member.SignUpRequest;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.util.Base64;
 import java.util.HashSet;
@@ -33,6 +38,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -440,6 +446,57 @@ class BroadcastIntegrationTest {
                     assertThat(endedBroadcast(firstId)).isEqualTo(firstCommit);
                 } finally {
                     releaseLate.countDown();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("should preserve the next broadcast thumbnail when a latch pauses the old end after reading its broadcast id until a second server ends it and the next broadcast thumbnail has been published")
+        void lateEndPreservesNextThumbnail(@TempDir Path directory) throws Exception {
+            long channelId = newChannel();
+            long firstId = startBroadcast(channelId);
+            String path = "live/" + channelId;
+            ThumbnailFiles thumbnails = new ThumbnailFiles(directory);
+            ViewerSnapshot delayedSnapshot = spy(viewerSnapshot);
+            CountDownLatch readOldStats = new CountDownLatch(1);
+            CountDownLatch finishOldEnd = new CountDownLatch(1);
+            doAnswer(invocation -> {
+                Object stats = invocation.callRealMethod();
+                readOldStats.countDown();
+                assertThat(finishOldEnd.await(10, TimeUnit.SECONDS)).isTrue();
+                return stats;
+            }).when(delayedSnapshot).readViewerTotals(firstId);
+            BroadcastService delayedServer = new BroadcastService(broadcastMapper, mediaMtxClient, redis,
+                    thumbnails, delayedSnapshot);
+            BroadcastService secondServer = new BroadcastService(broadcastMapper, mediaMtxClient, redis,
+                    thumbnails, viewerSnapshot);
+            Path published = directory.resolve(channelId + ".jpg");
+
+            try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+                try {
+                    var pendingEnd = requests.submit(() -> delayedServer.onUnavailable(path));
+                    assertThat(readOldStats.await(10, TimeUnit.SECONDS)).isTrue();
+                    secondServer.onUnavailable(path);
+                    assertThat(endedBroadcast(firstId).endedAt()).isNotNull();
+                    long nextId = startBroadcast(channelId);
+                    assertThat(nextId).isNotEqualTo(firstId);
+                    assertThat(thumbnails.replace(channelId, temporary -> {
+                        assertThatCode(() -> Files.writeString(temporary, "next broadcast frame"))
+                                .doesNotThrowAnyException();
+                        return true;
+                    }, () -> broadcastMapper.findLiveIdByChannelId(channelId).orElseThrow() == nextId)).isTrue();
+                    assertThat(published).hasContent("next broadcast frame");
+
+                    finishOldEnd.countDown();
+                    pendingEnd.get(10, TimeUnit.SECONDS);
+
+                    var nextLive = broadcastMapper.findLiveIdByChannelId(channelId);
+                    System.out.printf("Delayed old end: second broadcast live=%b published thumbnail present=%b%n",
+                            nextLive.orElse(0L) == nextId, Files.exists(published));
+                    assertThat(nextLive).contains(nextId);
+                    assertThat(published).hasContent("next broadcast frame");
+                } finally {
+                    finishOldEnd.countDown();
                 }
             }
         }

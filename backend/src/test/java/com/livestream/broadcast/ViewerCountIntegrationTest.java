@@ -621,12 +621,13 @@ class ViewerCountIntegrationTest {
             long firstBroadcast = goLive(channelId);
             CountDownLatch committed = new CountDownLatch(1);
             CountDownLatch finishEnd = new CountDownLatch(1);
-            BroadcastMapper delayedMapper = mock(BroadcastMapper.class, delegatesTo(broadcastMapper));
+            var delegate = delegatesTo(broadcastMapper);
+            BroadcastMapper delayedMapper = mock(BroadcastMapper.class, delegate);
             doAnswer(call -> {
-                broadcastMapper.endLive(firstBroadcast, call.getArgument(1));
+                Object result = delegate.answer(call);
                 committed.countDown();
                 waitForSignal(finishEnd);
-                return null;
+                return result;
             }).when(delayedMapper).endLive(org.mockito.ArgumentMatchers.eq(firstBroadcast),
                     org.mockito.ArgumentMatchers.any(BroadcastMapper.EndMetrics.class));
             BroadcastService delayedEnd = new BroadcastService(delayedMapper, mediaMtxClient, redis);
