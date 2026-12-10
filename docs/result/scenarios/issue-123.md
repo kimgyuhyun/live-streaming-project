@@ -27,10 +27,15 @@ ViewerTotals readViewerTotals(long broadcastId);
 
 // BroadcastMapper
 record EndMetrics(Long peakViewers, Long averageViewers, Long chatParticipants) {}
-void endLive(@Param("broadcastId") long broadcastId, @Param("metrics") EndMetrics metrics);
+int endLive(@Param("broadcastId") long broadcastId, @Param("metrics") EndMetrics metrics);
+
+// ThumbnailFiles
+void end(long channelId, BooleanSupplier endBroadcast);
 ```
 
 `readViewerTotals`는 `HMGET`(한 Redis 해시의 여러 필드를 함께 읽는 명령)을 쓴다. 채팅 참여자 수는 종료 경로의 읽기 전용 Redis 스크립트에서 `chat:live:{채널ID}`가 그 방송 ID일 때 `SCARD`(집합의 멤버 수를 읽는 명령)로 구한다. 확인과 읽기를 한 번에 처리해 늦게 도착한 이전 종료 처리에 재방송의 참여자 수가 들어가지 않게 한다. 같은 방송에서 빈 집합은 `0`, 키가 없거나 다른 방송 ID이면 `null`이다. UPDATE 이후 종료된 방송의 ID를 기준으로 채팅을 정리한다. V21은 기본값 없는 nullable `NUMBER` 열 `peak_viewers`, `average_viewers`, `chat_participants`를 추가한다.
+
+종료 UPDATE의 영향 행 수가 1이면 기존 썸네일 파일 잠금 안에서 채널 JPEG를 삭제한다. 이미 종료된 방송은 영향 행 수가 0이므로 재방송에서 공개한 JPEG를 유지한다.
 
 ### 분석 응답·화면
 
@@ -81,6 +86,7 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 | DB | V21의 `broadcast` 세 열, `BroadcastMapper` 종료 UPDATE와 기존 라이브 분석 SELECT |
 | Redis | 기존 방송 지표 해시, 채팅 라이브 키, 참여자 집합의 종료 시점 읽기. 집계와 채팅 전송 스크립트·만료 규칙 유지 |
 | API | 기존 `GET /api/studio/analytics/live`의 응답 record 두 개와 분석 서비스 |
+| 썸네일 | 리뷰 결함 🔴 1 보완. `ThumbnailFiles.end`가 종료 UPDATE의 반영 여부를 받아 기존 파일 잠금 안에서 파일을 정리한다. |
 | 화면 | `StudioLiveAnalyticsPage`, `liveAnalyticsCsv`, `api/liveAnalytics` |
 | 테스트 | 종료 매퍼 호출부는 새 방송 ID 인자에 맞추고 기존 동작을 계속 단언한다. 기존 CSV 테스트의 전체 문자열은 네 열을 포함하도록 갱신한다. BOM, 이름, 기존 열과 로딩 중 표시의 단언은 유지한다. |
 
@@ -127,6 +133,10 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 
 - [x] [경계] `onUnavailable` — should clear a stale chat marker and participants when the current broadcast ends without a new live broadcast
 
+### 리뷰 후 추가
+
+- [ ] [경계] `onUnavailable` — should preserve the next broadcast thumbnail when a latch pauses the old end after reading its broadcast id until a second server ends it and the next broadcast thumbnail has been published
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -161,7 +171,7 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 | 19. CSV에 네 열과 NULL의 빈 칸 | 테스트 | `should download all four metric columns and empty null cells when CSV download is clicked`. 다운로드 파일의 헤더와 값 있는 행·없는 행을 확인한다. |
 | 20. 지원하지 않는 화면 카드와 열 유지 | 테스트 | `should keep playback unique viewers and retention placeholders when the live analytics response is displayed`. 기존 재생수·시청자수·평균 시청 지속률 카드와 재생수·총 시청자·평균 시청 지속 시간 표 칸을 확인한다. |
 
-**커버리지:** AC 20개 / 자동 테스트 시나리오 25개(기존 동작 4개 포함) / 미커버 0개 / 수동 확인 1개
+**커버리지:** AC 20개 / 자동 테스트 시나리오 26개(기존 동작 4개 포함) / 미커버 0개 / 수동 확인 1개
 
 ### AC에 없는데 추가한 시나리오
 
