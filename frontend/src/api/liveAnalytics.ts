@@ -8,6 +8,10 @@ export interface LiveAnalyticsBroadcast {
   durationSeconds: number
   donationCount: number
   donationPoints: number
+  peakViewers: number | null
+  averageViewers: number | null
+  watchSeconds: number | null
+  chatParticipants: number | null
 }
 
 export interface LiveAnalyticsResponse {
@@ -16,6 +20,10 @@ export interface LiveAnalyticsResponse {
   donationCount: number
   donationPoints: number
   broadcasts: LiveAnalyticsBroadcast[]
+  peakViewers: number | null
+  averageViewers: number | null
+  watchSeconds: number | null
+  chatParticipants: number | null
 }
 
 export function fetchLiveAnalytics({ from, to }: DateRange, signal?: AbortSignal): Promise<LiveAnalyticsResponse> {

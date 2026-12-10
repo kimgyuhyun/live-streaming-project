@@ -182,3 +182,25 @@ function liveAnalyticsCsv(broadcasts: LiveAnalyticsBroadcast[]): string
 3. 같은 스키마에서 V21만 추가 적용한다. Flyway 성공 버전과 기존 행의 ID·종료 시각을 확인하고, 세 열 모두 `IS NULL`인 해당 행의 개수가 1인지 확인한다.
 
 실행 결과는 V21 작성 뒤 이 절에 기록한다.
+
+## Red 기록
+
+- 백엔드 종료 코드 1. 129개 실행, 19개 실패. 이번 이슈의 백엔드 시나리오 19개 중 16개가 실패했다. 10개는 저장 지표·재방송 상태의 단언과 `readViewerTotals`의 `not implemented`로 실패했고, 분석 6개는 응답에 지표 필드가 없어 실패했다. 기존 종료 매퍼 호출을 새 시그니처로 옮긴 테스트 3개는 기존 종료 경로가 아직 이전 시그니처를 호출해 실패했다.
+- 프론트 종료 코드 1. 21개 실행, 6개 실패. 새 시나리오 5개 중 4개가 초기 표시·대시·CSV 열 차이로 실패했다. 함께 갱신한 기존 CSV 테스트 2개도 새 열이 없어 실패했다.
+- 두 종료 요청이 모두 UPDATE에 도달했고 완료 2건, 예외 0건이었다. 첫 커밋과 최종 행의 `ended_at`은 같았지만 지표 세 열은 모두 `null`이었다. 늦은 종료가 다음 방송을 닫아 `next live=false`였고 새 채팅 참여자는 1명이 남았다.
+- V21은 Red 통합 테스트가 Oracle에서 값을 심고 읽을 수 있게 세 열의 형태만 제공한다. 새 종료 매퍼와 시청자 합계 조회는 동작을 제공하지 않는 stub이다.
+- `check-scenarios.mjs 123 main`이 시나리오 24개와 테스트 24개를 대조했고 불일치는 0개였다.
+
+### 기존 구현으로 통과
+
+- `should clear chat participants when the broadcast ends` — `BroadcastService.java:37`
+- `should keep playback unique viewers and retention placeholders when the live analytics response is displayed` — `StudioLiveAnalyticsPage.tsx:10`, `:53`
+- `should return 401 when no member is logged in`, `should return 403 for a regular member` — `SecurityConfig.java:63`
+
+### 선언했지만 실패
+
+없음
+
+### Red에서 고친 테스트
+
+없음

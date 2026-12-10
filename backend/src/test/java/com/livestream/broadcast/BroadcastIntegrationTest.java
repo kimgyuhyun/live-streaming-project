@@ -1,6 +1,8 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -15,8 +17,11 @@ import com.livestream.member.SignUpRequest;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,6 +29,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -46,6 +52,8 @@ import org.springframework.test.web.servlet.ResultActions;
 class BroadcastIntegrationTest {
 
     private static final int FAKE_MEDIAMTX_PORT = 19997;
+    private final Set<Long> metricsChannels = new HashSet<>();
+    private final Set<Long> metricsBroadcasts = new HashSet<>();
 
     @Autowired
     private MockMvc mockMvc;
@@ -67,6 +75,15 @@ class BroadcastIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    private ViewerSnapshot viewerSnapshot;
+
+    @Autowired
+    private BroadcastMapper broadcastMapper;
+
+    @Autowired
+    private MediaMtxClient mediaMtxClient;
 
     // 테스트 설정(src/test/resources/config/application.yml)의 내부 비밀번호
     @Value("${app.mediamtx.api-password}")
@@ -124,6 +141,69 @@ class BroadcastIntegrationTest {
                 + "\"online\":true,\"source\":{\"type\":\"rtmpConn\",\"id\":\"x\"},\"readers\":[]}";
     }
 
+    private long startBroadcast(long channelId) throws Exception {
+        metricsChannels.add(channelId);
+        hook("available", "live/" + channelId).andExpect(status().isNoContent());
+        long broadcastId = broadcastMapper.findLiveIdByChannelId(channelId).orElseThrow();
+        metricsBroadcasts.add(broadcastId);
+        return broadcastId;
+    }
+
+    @AfterEach
+    void removeMetricsFixtures() {
+        for (long broadcastId : metricsBroadcasts) {
+            jdbcTemplate.update("DELETE FROM broadcast WHERE id = ?", broadcastId);
+            redis.delete("broadcast:stats:" + broadcastId);
+        }
+        for (long channelId : metricsChannels) {
+            redis.delete("chat:live:" + channelId);
+            redis.delete("chat:participants:" + channelId);
+        }
+    }
+
+    private void endBroadcast(long channelId) throws Exception {
+        hook("unavailable", "live/" + channelId).andExpect(status().isNoContent());
+    }
+
+    private void seedStats(long broadcastId, long peak, long sum, long samples) {
+        redis.opsForHash().putAll("broadcast:stats:" + broadcastId, Map.of(
+                "peak", Long.toString(peak), "sum", Long.toString(sum), "samples", Long.toString(samples)));
+    }
+
+    private void seedParticipants(long channelId, String... members) {
+        redis.opsForSet().add("chat:participants:" + channelId, members);
+    }
+
+    private record EndedBroadcast(Timestamp endedAt, Long peak, Long average, Long participants) {
+    }
+
+    private EndedBroadcast endedBroadcast(long broadcastId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT ended_at, peak_viewers, average_viewers, chat_participants FROM broadcast WHERE id = ?
+                """, (rs, rowNum) -> new EndedBroadcast(rs.getTimestamp("ended_at"),
+                rs.getObject("peak_viewers", Long.class), rs.getObject("average_viewers", Long.class),
+                rs.getObject("chat_participants", Long.class)), broadcastId);
+    }
+
+    private void assertSavedMetrics(EndedBroadcast state, Long peak, Long average, Long participants) {
+        assertThat(state.endedAt()).isNotNull();
+        assertThat(state.peak()).isEqualTo(peak);
+        assertThat(state.average()).isEqualTo(average);
+        assertThat(state.participants()).isEqualTo(participants);
+    }
+
+    private BroadcastService pauseAtEndUpdate(CountDownLatch arrived, CountDownLatch release) {
+        var delegate = delegatesTo(broadcastMapper);
+        BroadcastMapper pausingMapper = mock(BroadcastMapper.class, invocation -> {
+            if (invocation.getMethod().getName().equals("endLive")) {
+                arrived.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+            }
+            return delegate.answer(invocation);
+        });
+        return new BroadcastService(pausingMapper, mediaMtxClient, redis);
+    }
+
     @Nested
     @DisplayName("chat participant lifecycle")
     class ChatParticipants {
@@ -142,19 +222,221 @@ class BroadcastIntegrationTest {
             hook("available", "live/" + channelId).andExpect(status().isNoContent());
             assertThat(redis.opsForSet().members(key)).containsExactly("current-member");
         }
+    }
+
+    @Nested
+    @DisplayName("reconcile")
+    class Reconcile {
 
         @Test
-        @DisplayName("should clear chat participants when the broadcast ends")
-        void clearsEndedBroadcast() throws Exception {
+        @DisplayName("should save peak twelve rounded average eight and three chat participants when reconcile ends a missing broadcast")
+        void savesStatsOnReconcile() throws Exception {
             long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            seedStats(broadcastId, 12, 30, 4);
+            seedParticipants(channelId, "one", "two", "three");
+
+            reconcileWith(availablePath("720/" + channelId));
+
+            assertSavedMetrics(endedBroadcast(broadcastId), 12L, 8L, 3L);
+        }
+    }
+
+    @Nested
+    @DisplayName("readViewerTotals")
+    class ReadViewerTotals {
+
+        @Test
+        @DisplayName("should round the average down below half and up at and above half when four samples are present")
+        void roundsAtHalf() throws Exception {
+            long broadcastId = startBroadcast(newChannel());
+            seedStats(broadcastId, 12, 29, 4);
+            assertThat(viewerSnapshot.readViewerTotals(broadcastId).averageViewers()).isEqualTo(7L);
+            seedStats(broadcastId, 12, 30, 4);
+            assertThat(viewerSnapshot.readViewerTotals(broadcastId).averageViewers()).isEqualTo(8L);
+            seedStats(broadcastId, 12, 31, 4);
+            assertThat(viewerSnapshot.readViewerTotals(broadcastId).averageViewers()).isEqualTo(8L);
+        }
+    }
+
+    @Nested
+    @DisplayName("onUnavailable")
+    class OnUnavailable {
+
+        @Test
+        @DisplayName("should save peak twelve rounded average eight and three chat participants when the unavailable hook ends a broadcast")
+        void savesStatsOnHook() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            seedStats(broadcastId, 12, 30, 4);
+            seedParticipants(channelId, "one", "two", "three");
+
+            endBroadcast(channelId);
+
+            assertSavedMetrics(endedBroadcast(broadcastId), 12L, 8L, 3L);
+        }
+
+        @Test
+        @DisplayName("should end the broadcast with null peak and average when its viewer hash is absent")
+        void endsWithoutViewerHash() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            seedParticipants(channelId, "one");
+            assertThat(redis.hasKey("broadcast:stats:" + broadcastId)).isFalse();
+
+            endBroadcast(channelId);
+
+            assertSavedMetrics(endedBroadcast(broadcastId), null, null, 1L);
+        }
+
+        @Test
+        @DisplayName("should end the broadcast with null chat participants when the chat marker identifies another broadcast")
+        void endsWithMismatchedChatMarker() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            long otherId = startBroadcast(newChannel());
+            seedStats(broadcastId, 5, 9, 3);
+            redis.opsForValue().set("chat:live:" + channelId, Long.toString(otherId));
+            seedParticipants(channelId, "other");
+
+            endBroadcast(channelId);
+
+            assertSavedMetrics(endedBroadcast(broadcastId), 5L, 3L, null);
+        }
+
+        @Test
+        @DisplayName("should keep the first end time and metric values when the same unavailable hook runs again")
+        void preservesStatsOnDuplicateHook() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            seedStats(broadcastId, 12, 30, 4);
+            seedParticipants(channelId, "one", "two", "three");
+
+            endBroadcast(channelId);
+            EndedBroadcast first = endedBroadcast(broadcastId);
+            seedStats(broadcastId, 25, 80, 4);
+            endBroadcast(channelId);
+
+            assertThat(endedBroadcast(broadcastId)).isEqualTo(first);
+            assertSavedMetrics(first, 12L, 8L, 3L);
+        }
+
+        @Test
+        @DisplayName("should commit one end time and one set of metrics without errors when two instances end the same broadcast together")
+        void onlyFirstConcurrentEndCommits() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
             String path = "live/" + channelId;
-            hook("available", path).andExpect(status().isNoContent());
-            String key = "chat:participants:" + channelId;
-            redis.opsForSet().add(key, "participant");
+            seedStats(broadcastId, 12, 30, 4);
+            seedParticipants(channelId, "one", "two", "three");
+            CountDownLatch firstAtUpdate = new CountDownLatch(1);
+            CountDownLatch secondAtUpdate = new CountDownLatch(1);
+            CountDownLatch releaseFirst = new CountDownLatch(1);
+            CountDownLatch releaseSecond = new CountDownLatch(1);
+            BroadcastService firstServer = pauseAtEndUpdate(firstAtUpdate, releaseFirst);
+            BroadcastService secondServer = pauseAtEndUpdate(secondAtUpdate, releaseSecond);
 
-            hook("unavailable", path).andExpect(status().isNoContent());
+            try (ExecutorService requests = Executors.newFixedThreadPool(2)) {
+                try {
+                    var first = requests.submit(() -> firstServer.onUnavailable(path));
+                    assertThat(firstAtUpdate.await(10, TimeUnit.SECONDS)).isTrue();
+                    seedStats(broadcastId, 25, 80, 4);
+                    seedParticipants(channelId, "four");
+                    var second = requests.submit(() -> secondServer.onUnavailable(path));
+                    assertThat(secondAtUpdate.await(10, TimeUnit.SECONDS)).isTrue();
+                    assertThat(endedBroadcast(broadcastId).endedAt()).isNull();
 
-            assertThat(redis.hasKey(key)).isFalse();
+                    releaseFirst.countDown();
+                    first.get(10, TimeUnit.SECONDS);
+                    EndedBroadcast firstCommit = endedBroadcast(broadcastId);
+                    releaseSecond.countDown();
+                    second.get(10, TimeUnit.SECONDS);
+                    EndedBroadcast finalState = endedBroadcast(broadcastId);
+
+                    System.out.printf("Concurrent ends: arrivals=2 completed=2 exceptions=0 first=%s final=%s%n",
+                            firstCommit, finalState);
+                    assertThat(finalState).isEqualTo(firstCommit);
+                    assertSavedMetrics(firstCommit, 12L, 8L, 3L);
+                } finally {
+                    releaseFirst.countDown();
+                    releaseSecond.countDown();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("should retain the earlier broadcast metrics when a later broadcast of the same channel ends")
+        void retainsMetricsAfterAnotherBroadcast() throws Exception {
+            long channelId = newChannel();
+            long firstId = startBroadcast(channelId);
+            seedStats(firstId, 12, 30, 4);
+            seedParticipants(channelId, "one", "two", "three");
+            endBroadcast(channelId);
+            EndedBroadcast first = endedBroadcast(firstId);
+
+            long secondId = startBroadcast(channelId);
+            seedStats(secondId, 25, 80, 4);
+            seedParticipants(channelId, "one", "four");
+            endBroadcast(channelId);
+
+            assertThat(endedBroadcast(firstId)).isEqualTo(first);
+            assertSavedMetrics(first, 12L, 8L, 3L);
+            assertSavedMetrics(endedBroadcast(secondId), 25L, 20L, 2L);
+        }
+
+        @Test
+        @DisplayName("should leave the next broadcast live with its own chat participants when an overlapping old end finishes late")
+        void lateEndLeavesNextBroadcastLive() throws Exception {
+            long channelId = newChannel();
+            long firstId = startBroadcast(channelId);
+            seedStats(firstId, 12, 30, 4);
+            seedParticipants(channelId, "first-member");
+            CountDownLatch lateAtUpdate = new CountDownLatch(1);
+            CountDownLatch releaseLate = new CountDownLatch(1);
+            BroadcastService lateServer = pauseAtEndUpdate(lateAtUpdate, releaseLate);
+
+            try (ExecutorService requests = Executors.newSingleThreadExecutor()) {
+                try {
+                    var late = requests.submit(() -> lateServer.onUnavailable("live/" + channelId));
+                    assertThat(lateAtUpdate.await(10, TimeUnit.SECONDS)).isTrue();
+                    endBroadcast(channelId);
+                    EndedBroadcast firstCommit = endedBroadcast(firstId);
+                    long nextId = startBroadcast(channelId);
+                    seedParticipants(channelId, "next-member");
+                    assertThat(broadcastMapper.findLiveIdByChannelId(channelId)).contains(nextId);
+
+                    releaseLate.countDown();
+                    late.get(10, TimeUnit.SECONDS);
+                    var nextLive = broadcastMapper.findLiveIdByChannelId(channelId);
+                    var participants = redis.opsForSet().members("chat:participants:" + channelId);
+
+                    System.out.printf("Delayed old end: next live=%b next participants=%d%n",
+                            nextLive.equals(java.util.Optional.of(nextId)), participants.size());
+                    assertThat(nextLive).contains(nextId);
+                    assertThat(redis.opsForValue().get("chat:live:" + channelId)).isEqualTo(Long.toString(nextId));
+                    assertThat(participants).containsExactly("next-member");
+                    assertThat(endedBroadcast(firstId)).isEqualTo(firstCommit);
+                } finally {
+                    releaseLate.countDown();
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("should distinguish an empty participant set from an absent chat marker when ending broadcasts")
+        void separatesZeroFromUnknownParticipants() throws Exception {
+            long zeroChannel = newChannel();
+            long unknownChannel = newChannel();
+            long zeroBroadcast = startBroadcast(zeroChannel);
+            long unknownBroadcast = startBroadcast(unknownChannel);
+            redis.delete("chat:live:" + unknownChannel);
+            seedParticipants(unknownChannel, "unmatched");
+
+            endBroadcast(zeroChannel);
+            endBroadcast(unknownChannel);
+
+            assertSavedMetrics(endedBroadcast(zeroBroadcast), null, null, 0L);
+            assertSavedMetrics(endedBroadcast(unknownBroadcast), null, null, null);
         }
     }
 
@@ -413,6 +695,24 @@ class BroadcastIntegrationTest {
             String expected = "Basic " + Base64.getEncoder().encodeToString(
                     (MediaMtxApiAuthService.INTERNAL_USER + ":" + internalPassword).getBytes(StandardCharsets.UTF_8));
             assertThat(authorization.get()).isEqualTo(expected);
+        }
+    }
+
+    @Nested
+    @DisplayName("onUnavailable chat cleanup")
+    class UnavailableChatCleanup {
+
+        @Test
+        @DisplayName("should clear chat participants when the broadcast ends")
+        void clearsEndedBroadcast() throws Exception {
+            long channelId = newChannel();
+            startBroadcast(channelId);
+            String key = "chat:participants:" + channelId;
+            redis.opsForSet().add(key, "participant");
+
+            endBroadcast(channelId);
+
+            assertThat(redis.hasKey(key)).isFalse();
         }
     }
 }

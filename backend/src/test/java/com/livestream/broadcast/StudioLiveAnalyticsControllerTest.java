@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.channel.StudioTerms;
@@ -53,6 +54,108 @@ class StudioLiveAnalyticsControllerTest {
     @Nested
     @DisplayName("liveAnalytics")
     class LiveAnalytics {
+
+        @Test
+        @DisplayName("should return 401 when no member is logged in")
+        void rejectsAnonymous() throws Exception {
+            mvc.perform(get(PATH).param("from", DAY).param("to", DAY)).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("should return 403 for a regular member")
+        void rejectsRegularMember() throws Exception {
+            request(1L, Role.MEMBER, DAY, DAY).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("should return peak fifteen weighted average eight watch time 43200 and six chat participants when two completed broadcasts have metrics")
+        void combinesCompletedMetrics() throws Exception {
+            Streamer streamer = newStreamer(true);
+            addTwoBroadcastsWithMetrics(streamer);
+
+            assertMetrics(analyticsJson(streamer), 15L, 8L, 43200L, 6L);
+        }
+
+        @Test
+        @DisplayName("should return each broadcast's own four metrics when two completed broadcasts have metrics")
+        void returnsMetricsByBroadcast() throws Exception {
+            Streamer streamer = newStreamer(true);
+            List<Long> ids = addTwoBroadcastsWithMetrics(streamer);
+
+            JsonNode rows = analyticsJson(streamer).path("broadcasts");
+            assertThat(rows.size()).isEqualTo(2);
+            assertThat(rows.get(0).path("broadcastId").asLong()).isEqualTo(ids.get(1));
+            assertMetrics(rows.get(0), 6L, 4L, 7200L, 2L);
+            assertThat(rows.get(1).path("broadcastId").asLong()).isEqualTo(ids.get(0));
+            assertMetrics(rows.get(1), 15L, 10L, 36000L, 4L);
+        }
+
+        @Test
+        @DisplayName("should aggregate each metric only from broadcasts with that value when saved metrics are partially missing")
+        void totalsEvaluateMissingMetricsIndependently() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long knownAverage = broadcast(streamer, FROM, FROM.plusHours(1));
+            setMetrics(knownAverage, 15L, 10L, null);
+            long knownChat = broadcast(streamer, FROM.plusHours(2), FROM.plusHours(2).plusMinutes(30));
+            setMetrics(knownChat, 20L, null, 7L);
+            long legacy = broadcast(streamer, FROM.plusHours(3), FROM.plusHours(4));
+
+            JsonNode response = analyticsJson(streamer);
+            assertMetrics(response, 20L, 10L, 36000L, 7L);
+            JsonNode rows = response.path("broadcasts");
+            assertThat(rows.get(0).path("broadcastId").asLong()).isEqualTo(legacy);
+            assertMetrics(rows.get(0), null, null, null, null);
+            assertThat(rows.get(1).path("broadcastId").asLong()).isEqualTo(knownChat);
+            assertMetrics(rows.get(1), 20L, null, null, 7L);
+            assertThat(rows.get(2).path("broadcastId").asLong()).isEqualTo(knownAverage);
+            assertMetrics(rows.get(2), 15L, 10L, 36000L, null);
+        }
+
+        @Test
+        @DisplayName("should return explicit nulls for all four metrics when broadcasts are legacy or still live")
+        void returnsNullForLegacyAndOngoing() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long legacy = broadcast(streamer, FROM, FROM.plusHours(1));
+            long ongoing = broadcast(streamer, FROM.plusHours(2), null);
+            setMetrics(ongoing, 25L, 20L, 7L);
+
+            JsonNode response = analyticsJson(streamer);
+            assertMetrics(response, null, null, null, null);
+            JsonNode rows = response.path("broadcasts");
+            assertThat(rows.get(0).path("broadcastId").asLong()).isEqualTo(ongoing);
+            assertMetrics(rows.get(0), null, null, null, null);
+            assertThat(rows.get(1).path("broadcastId").asLong()).isEqualTo(legacy);
+            assertMetrics(rows.get(1), null, null, null, null);
+        }
+
+        @Test
+        @DisplayName("should return zero watch time and a null weighted average when the only completed broadcast with metrics is zero seconds long")
+        void handlesZeroDuration() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long broadcastId = broadcast(streamer, FROM, FROM);
+            setMetrics(broadcastId, 5L, 3L, 0L);
+
+            JsonNode response = analyticsJson(streamer);
+            assertMetrics(response, 5L, null, 0L, 0L);
+            assertMetrics(response.path("broadcasts").get(0), 5L, 3L, 0L, 0L);
+        }
+
+        @Test
+        @DisplayName("should exclude the other streamer's metrics when two streamers have completed broadcasts in the period")
+        void excludesOtherChannelMetrics() throws Exception {
+            Streamer own = newStreamer(true);
+            Streamer other = newStreamer(true);
+            long ownBroadcast = broadcast(own, FROM, FROM.plusHours(1));
+            setMetrics(ownBroadcast, 15L, 10L, 4L);
+            long otherBroadcast = broadcast(other, FROM, FROM.plusHours(2));
+            setMetrics(otherBroadcast, 60L, 50L, 30L);
+
+            JsonNode response = analyticsJson(own);
+            assertMetrics(response, 15L, 10L, 36000L, 4L);
+            JsonNode rows = response.path("broadcasts");
+            assertThat(rows.size()).isEqualTo(1);
+            assertThat(rows.get(0).path("broadcastId").asLong()).isEqualTo(ownBroadcast);
+        }
 
         @Test
         @DisplayName("should return totals for two completed broadcasts and two donations")
@@ -214,18 +317,6 @@ class StudioLiveAnalyticsControllerTest {
         }
 
         @Test
-        @DisplayName("should return 401 when no member is logged in")
-        void rejectsAnonymous() throws Exception {
-            mvc.perform(get(PATH).param("from", DAY).param("to", DAY)).andExpect(status().isUnauthorized());
-        }
-
-        @Test
-        @DisplayName("should return 403 for a regular member")
-        void rejectsRegularMember() throws Exception {
-            request(1L, Role.MEMBER, DAY, DAY).andExpect(status().isForbidden());
-        }
-
-        @Test
         @DisplayName("should return 403 for a streamer who has not agreed to the studio terms")
         void rejectsMissingTerms() throws Exception {
             Streamer streamer = newStreamer(false);
@@ -287,6 +378,41 @@ class StudioLiveAnalyticsControllerTest {
         donate(streamer, id, 1000, 0);
         donate(streamer, id, 2000, 1);
         return id;
+    }
+
+    private List<Long> addTwoBroadcastsWithMetrics(Streamer streamer) {
+        long first = broadcast(streamer, FROM, FROM.plusHours(1));
+        setMetrics(first, 15L, 10L, 4L);
+        long second = broadcast(streamer, FROM.plusHours(2), FROM.plusHours(2).plusMinutes(30));
+        setMetrics(second, 6L, 4L, 2L);
+        return List.of(first, second);
+    }
+
+    private void setMetrics(long broadcastId, Long peak, Long average, Long participants) {
+        jdbc.update("UPDATE broadcast SET peak_viewers = ?, average_viewers = ?, chat_participants = ? WHERE id = ?",
+                peak, average, participants, broadcastId);
+    }
+
+    private JsonNode analyticsJson(Streamer streamer) throws Exception {
+        return json.readTree(getDay(streamer).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private void assertMetrics(JsonNode row, Long peak, Long average, Long watch, Long participants) {
+        assertMetric(row, "peakViewers", peak);
+        assertMetric(row, "averageViewers", average);
+        assertMetric(row, "watchSeconds", watch);
+        assertMetric(row, "chatParticipants", participants);
+    }
+
+    private void assertMetric(JsonNode row, String name, Long expected) {
+        JsonNode metric = row.get(name);
+        assertThat(metric).as(name).isNotNull();
+        if (expected == null) {
+            assertThat(metric.isNull()).as(name).isTrue();
+        } else {
+            assertThat(metric.isIntegralNumber()).as(name).isTrue();
+            assertThat(metric.longValue()).as(name).isEqualTo(expected);
+        }
     }
 
     private void donate(Streamer streamer, long broadcastId, long amount, int sequence) {

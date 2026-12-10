@@ -16,6 +16,13 @@ public interface BroadcastMapper {
     // 그 채널의 진행 중 방송에 종료 시각을 찍는다. 없으면 0행
     void endLive(long channelId);
 
+    record EndMetrics(Long peakViewers, Long averageViewers, Long chatParticipants) {
+    }
+
+    default void endLive(@Param("broadcastId") long broadcastId, @Param("metrics") EndMetrics metrics) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     Optional<Long> findLiveIdByChannelId(long channelId);
 
     Optional<LiveBroadcast> findLiveByMemberId(long memberId);

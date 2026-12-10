@@ -172,6 +172,13 @@ class ViewerSnapshot implements ViewerCountReader {
     record Stats(Integer width, Integer height, Long bitrateKbps, Long viewers, Long peakViewers, Long averageViewers) {
     }
 
+    record ViewerTotals(Long peakViewers, Long averageViewers) {
+    }
+
+    ViewerTotals readViewerTotals(long broadcastId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     Stats readStats(LiveBroadcast broadcast) {
         List<?> values = redis.execute(READ_STATS, List.of(CURRENT_KEY, statsKey(broadcast.id())),
                 String.valueOf(broadcast.id()));
