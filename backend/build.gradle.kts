@@ -17,6 +17,13 @@ repositories {
     mavenCentral()
 }
 
+// Remove once Spring Boot manages Tomcat 10.1.59 or later in 10.1.x (CVE-2026-55276, CVE-2026-65182, CVE-2026-65637, CVE-2026-65905, CVE-2026-68525, CVE-2026-53404, CVE-2026-55956).
+extra["tomcat.version"] = "10.1.59"
+// Remove once Spring Boot manages Netty 4.1.137.Final or later in 4.1.x (CVE-2026-75595, CVE-2026-75596, CVE-2026-59901).
+extra["netty.version"] = "4.1.137.Final"
+// Remove once Spring Boot manages Jackson 2.21.7 or later in 2.21.x (CVE-2026-19032, CVE-2026-54515, CVE-2026-59889, CVE-2026-68497, CVE-2026-77310, CVE-2026-83557, CVE-2026-89407, CVE-2026-89425, CVE-2026-91776, CVE-2026-91777, GHSA-mhm7-754m-9p8w).
+extra["jackson-bom.version"] = "2.21.7"
+
 dependencyLocking {
     lockAllConfigurations()
 }
