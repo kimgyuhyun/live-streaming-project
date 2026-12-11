@@ -14,6 +14,12 @@
 
 Spring Boot 3.5.16, Java 21, MyBatis, Flyway, Oracle Free, Redis.
 
+### 의존성 잠금과 감사
+
+- 의존성을 추가하거나 버전을 바꿀 때는 JDK 21로 `backend/`에서 `./gradlew dependencies --write-locks`를 실행하고 `gradle.lockfile`을 같은 커밋에 넣는다. 잠금 상태가 어긋나면 하네스의 `verify`에서 `./gradlew build`가 실패한다.
+- 감사 결과는 `gradle.lockfile`의 패키지 줄에서 `=` 뒤 설정 목록을 확인한다. `runtimeClasspath`가 없고 테스트나 애노테이션 프로세서 설정에만 있으면 빌드·테스트 전용이다. 운영 의존성의 유입 경로는 `./gradlew dependencyInsight --configuration runtimeClasspath --dependency <이름>`으로 확인한다.
+- 감사는 기존 Trivy 0.70.0 이미지로 실행한다. OWASP dependency-check는 NVD API 키 관리와 수십 분의 초기 DB 다운로드가 필요하고, osv-scanner는 별도 설치가 필요해 제외했다.
+
 ### 패키지
 
 `com.livestream.{도메인}` 아래에 계층을 둔다. 도메인은 PRD의 도메인 이름을 따른다(예: `member`, `channel`, `stream`, `chat`, `donation`).

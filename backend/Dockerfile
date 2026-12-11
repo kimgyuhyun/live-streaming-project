@@ -1,6 +1,6 @@
 FROM eclipse-temurin:21.0.13_9-jdk-noble AS build
 WORKDIR /src
-COPY gradlew settings.gradle.kts build.gradle.kts ./
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.lockfile ./
 COPY gradle gradle
 RUN ./gradlew dependencies --no-daemon > /dev/null
 COPY src src
