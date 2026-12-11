@@ -19,6 +19,8 @@ Spring Boot 3.5.16, Java 21, MyBatis, Flyway, Oracle Free, Redis.
 - 의존성을 추가하거나 버전을 바꿀 때는 JDK 21로 `backend/`에서 `./gradlew dependencies --write-locks`를 실행하고 `gradle.lockfile`을 같은 커밋에 넣는다. 잠금 상태가 어긋나면 하네스의 `verify`에서 `./gradlew build`가 실패한다.
 - 감사 결과는 `gradle.lockfile`의 패키지 줄에서 `=` 뒤 설정 목록을 확인한다. `runtimeClasspath`가 없고 테스트나 애노테이션 프로세서 설정에만 있으면 빌드·테스트 전용이다. 운영 의존성의 유입 경로는 `./gradlew dependencyInsight --configuration runtimeClasspath --dependency <이름>`으로 확인한다.
 - 감사는 기존 Trivy 0.70.0 이미지로 실행한다. OWASP dependency-check는 NVD API 키 관리와 수십 분의 초기 DB 다운로드가 필요하고, osv-scanner는 별도 설치가 필요해 제외했다.
+- Spring Boot가 관리하는 버전을 덮어쓸 때는 같은 마이너 안에서 패치 버전만 올린다. 속성 바로 위 주석에 CVE와 덮어쓰기를 지울 조건을 적는다.
+- 감사 예외는 `backend/.trivyignore.yaml`에 기록한다. 패키지 범위와 만료일(`expired_at`)을 지정하고, 만료 후 다시 보고된 항목은 도달 경로를 재판단한다.
 
 ### 패키지
 
