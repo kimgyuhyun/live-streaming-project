@@ -8,6 +8,7 @@
   "glossary": "",
   "conventions": "docs/conventions.md",
   "securityExceptions": "",
+  "yellowLedger": "docs/result/yellow-ledger.md",
   "designTokens": "",
   "baseBranch": "main",
   "branch": "feat/{domain}/issue-{N}",
