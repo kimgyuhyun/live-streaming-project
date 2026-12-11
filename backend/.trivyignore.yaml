@@ -1,0 +1,52 @@
+vulnerabilities:
+  - id: CVE-2026-47884
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web → spring-webmvc (runtimeClasspath).
+      StudioTermsController.java:13은 REST 응답을 반환하며, StudioTermsWebConfig.java:22의 와일드카드는 인터셉터 등록이다.
+      운영 코드에 XsltView 또는 와일드카드 뷰 렌더링이 없어 예외를 수용한다.
+      2027-03-10 재검토. XSLT 뷰 도입 전 재판단하고, 패치가 포함된 Spring을 사용하면 예외를 제거한다.
+  - id: CVE-2026-47890
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web → spring-webmvc (runtimeClasspath).
+      ChatWebSocketConfig.java:27은 /ws/chat을 WebSocket으로 등록한다.
+      운영 코드가 뷰 프래그먼트를 SSE로 전송하지 않아 예외를 수용한다.
+      2027-03-10 재검토. SSE 뷰 프래그먼트 도입 전 재판단하고, 패치가 포함된 Spring을 사용하면 예외를 제거한다.
+  - id: CVE-2026-59281
+    purls:
+      - "pkg:maven/org.springframework/spring-web@6.2.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web → spring-web (runtimeClasspath).
+      GlobalExceptionHandler.java:32에서 바인딩 오류를 읽어 JSON ErrorResponse를 반환한다.
+      EscapedErrors를 사용하는 HTML 필드 오류 렌더링 경로가 없어 예외를 수용한다.
+      2027-03-10 재검토. HTML 바인딩 오류 렌더링 도입 전 재판단하고, 패치가 포함된 Spring을 사용하면 예외를 제거한다.
+  - id: CVE-2026-49844
+    purls:
+      - "pkg:maven/org.apache.logging.log4j/log4j-api@2.24.3"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-logging → log4j-to-slf4j → log4j-api (runtimeClasspath, gradle.lockfile:46).
+      운영 로깅에 Logback을 사용하며 MapMessage의 Log4j JSON 직렬화 경로가 없어 예외를 수용한다.
+      2027-03-10 재검토. 해당 직렬화 도입 전 재판단하고, Log4j API 패치 적용 후 예외를 제거한다.
+  - id: CVE-2024-25710
+    purls:
+      - "pkg:maven/org.apache.commons/commons-compress@1.24.0"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 Testcontainers → commons-compress (gradle.lockfile:45).
+      testCompileClasspath와 testRuntimeClasspath에만 있어 예외를 수용한다.
+      2027-03-10 재검토. 운영 의존성 유입 시 재판단하고, 1.26.0 이상의 수정 버전 적용 후 예외를 제거한다.
+  - id: CVE-2024-26308
+    purls:
+      - "pkg:maven/org.apache.commons/commons-compress@1.24.0"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 Testcontainers → commons-compress (gradle.lockfile:45).
+      testCompileClasspath와 testRuntimeClasspath에만 있어 예외를 수용한다.
+      2027-03-10 재검토. 운영 의존성 유입 시 재판단하고, 1.26.0 이상의 수정 버전 적용 후 예외를 제거한다.
