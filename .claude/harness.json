@@ -19,7 +19,7 @@
   "coverage": "",
   "verify": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew build) && (cd frontend && npm run lint && npm run build && npm test) && node C:/tdd-harness/skills/load-test/scripts/perf-guard.mjs lint",
   "typecheck": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew compileJava compileTestJava) && (cd frontend && npx tsc -b)",
-  "audit": "(cd frontend && npm audit)",
+  "audit": "(cd frontend && npm audit); f=$?; MSYS_NO_PATHCONV=1 docker run --rm --pull=never --mount \"type=bind,source=$(pwd -W 2>/dev/null || pwd)/backend,target=/scan,readonly\" --mount type=volume,source=livestream-trivy-cache,target=/cache aquasec/trivy:0.70.0 fs --cache-dir /cache --scanners vuln --include-dev-deps --exit-code 1 /scan/gradle.lockfile; b=$?; [ $f -eq 0 ] && [ $b -eq 0 ]",
   "migrate": "",
   "e2e": "(cd frontend && npx playwright test)",
   "e2eInstall": "(cd frontend && npm install -D @playwright/test && npx playwright install chromium)",
