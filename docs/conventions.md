@@ -40,6 +40,7 @@ com.livestream.member
 - 위치: `backend/src/test/java/` 아래 **대상과 같은 패키지**. 파일 이름 `{대상}Test.java`.
 - 시나리오 문장을 **테스트 메서드의 `@DisplayName`**에 그대로 넣는다. 하네스의 대조 스크립트가 이것만 읽는다. 메서드 이름은 영어로 짧게.
 - 대상 메서드마다 `@Nested` 클래스로 묶는다. 클래스에 붙인 `@DisplayName`은 테스트 이름으로 세지 않는다.
+- Red의 stub은 시그니처대로 만들고 본문은 `throw new UnsupportedOperationException("not implemented");` 한 줄이다. null이나 기본값을 돌려주지 않는다 — 그러면 Red의 실패가 "미구현"이 아닌 다른 이유로 난다.
 
 ```java
 class MemberServiceTest {
@@ -76,6 +77,7 @@ Vitest + jsdom + `@testing-library/react`(#12에서 넣음). 설정은 `vite.con
 
 - 위치: 대상과 **같은 폴더**에 `{대상}.test.ts`(JSX가 있으면 `.test.tsx`). 하네스는 `frontend/src/*.test.ts(x)`를 테스트로 센다.
 - 대상 함수·컴포넌트마다 `describe('{이름}')`로 묶고, 시나리오 문장을 **`it('…')`에 그대로** 넣는다. 하네스의 대조 스크립트가 `it`·`test` 이름을 읽는다.
+- Red의 stub 본문은 `throw new Error('not implemented')` 한 줄이다.
 - `describe`·`it`·`expect`·`vi`는 `vitest`에서 import한다(전역 설정을 켜지 않았다). 그래서 Testing Library가 자동 정리를 하지 않는다 — 렌더하는 파일은 `afterEach(cleanup)`을 둔다.
 - 화면 상태를 고르는 규칙은 순수 함수나 얇은 훅으로 뽑아 테스트한다(예: `pages/broadcastView.ts`). jsdom에는 MediaSource가 없어 `hls.js`는 `vi.mock`으로 가짜를 쓴다.
 - API는 `vi.mock('../api/{파일}.ts')`로 바꾼다. 폴링은 `vi.useFakeTimers({ shouldAdvanceTime: true })` + `vi.advanceTimersByTimeAsync`로 넘긴다.
