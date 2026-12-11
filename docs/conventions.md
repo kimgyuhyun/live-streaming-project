@@ -84,6 +84,7 @@ React + Vite + TypeScript. E2E(Playwright)는 `frontend/playwright.config.ts`가
 Vitest + jsdom + `@testing-library/react`(#12에서 넣음). 설정은 `vite.config.ts`의 `test`.
 
 - 위치: 대상과 **같은 폴더**에 `{대상}.test.ts`(JSX가 있으면 `.test.tsx`). 하네스는 `frontend/src/*.test.ts(x)`를 테스트로 센다.
+- E2E는 `frontend/e2e/{도메인}.spec.ts`에 둔다. Vitest의 단위 테스트 수집 범위에서 E2E를 분리할 수 있도록 단위 테스트는 `.test.ts(x)`로 이름을 구분한다. Vitest 기본 수집 범위는 `.spec.ts`도 가져가므로, E2E를 처음 만들 때 `frontend/vite.config.ts`의 `test.exclude`에 `e2e/**`를 더한다.
 - 대상 함수·컴포넌트마다 `describe('{이름}')`로 묶고, 시나리오 문장을 **`it('…')`에 그대로** 넣는다. 하네스의 대조 스크립트가 `it`·`test` 이름을 읽는다.
 - Red의 stub 본문은 `throw new Error('not implemented')` 한 줄이다.
 - `describe`·`it`·`expect`·`vi`는 `vitest`에서 import한다(전역 설정을 켜지 않았다). 그래서 Testing Library가 자동 정리를 하지 않는다 — 렌더하는 파일은 `afterEach(cleanup)`을 둔다.
