@@ -135,8 +135,8 @@ class PointIntegrationTest {
         }
     }
 
-    private ResultActions charge(Cookie session, String amount) throws Exception {
-        return mockMvc.perform(post(CHARGE_PATH)
+    private ResultActions charge(MockMvc mvc, Cookie session, String amount) throws Exception {
+        return mvc.perform(post(CHARGE_PATH)
                 .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
                 .cookie(session)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -243,7 +243,7 @@ class PointIntegrationTest {
         void rejectsChargeBeforeAnyWrite() throws Exception {
             Member member = newMember();
 
-            charge(member.session(), "5000")
+            charge(mockMvc, member.session(), "5000")
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.code").value("FREE_CHARGE_DISABLED"));
 
@@ -258,6 +258,13 @@ class PointIntegrationTest {
     @TestPropertySource(properties = "app.charge.free-enabled=true")
     @DisplayName("PointIntegration")
     class Points {
+
+        @Autowired
+        private MockMvc enabledMockMvc;
+
+        private ResultActions charge(Cookie session, String amount) throws Exception {
+            return PointIntegrationTest.this.charge(enabledMockMvc, session, amount);
+        }
 
         @Test
         @DisplayName("should return 201 and increase the balance by 5,000 when free charging is enabled")
