@@ -2139,3 +2139,276 @@ perf-guard(load-test 스킬의 재발 방지 검사)가 이 위반들을 찾았�
 - 프론트: jsdom에는 `speechSynthesis`·`SpeechSynthesisUtterance`·`AudioContext`가 없으니 `vi.stubGlobal`로 가짜를 넣는다. 가짜 `speak`는 받은 문장·음성·볼륨·속도를 기록하고, 테스트가 `onend`·`onerror`를 직접 부른다. 30초 넘김은 `vi.useFakeTimers`로 넘긴다. 채팅은 `useChat`을, 설정 API는 `vi.mock('../api/{파일}.ts')`로 바꾼다. 음성 고르기·문장 만들기는 순수 함수 테스트
 
 PRD: docs/result/prd/donation.md (작은 결정 "후원 알림 설정", 2026-12-03)
+
+---
+
+# 결제 충전·충전 취소 (#129~#135)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-12) — 라벨 `donation`, 큰 이슈 #136의 서브 이슈
+> 근거: `docs/result/spec-fixed.md` 8절, `docs/result/prd/donation.md` D5~D8과 "결제 충전의 작은 결정"
+> 번호는 GitHub 번호와 같다.
+
+| # | 제목 | 선행 | 크기 | 루프 |
+| --- | --- | --- | --- | --- |
+| 129 | 무료 충전은 설정으로 켰을 때만 쓴다 | 없음 | 반나절 | 자율 |
+| 130 | 카카오페이·토스페이먼츠·나이스페이먼츠로 결제하면 포인트가 들어온다 | #129 | 1일 넘음 | 승인 |
+| 131 | 결제하고 창을 닫아도 포인트가 들어온다 | #130 | 1일 | 승인 |
+| 132 | 포인트를 줄 수 없는 결제는 자동으로 전액 취소된다 | #131 | 1일 | 승인 |
+| 133 | 충전 내역에서 결제수단과 상태를 본다 | #132 | 반나절 | 자율 |
+| 134 | 쓰지 않은 충전을 7일 안에 취소한다 | #133 | 1일 | 승인 |
+| 135 | 결제 기록과 원장이 어긋나면 경보가 남는다 | #134 | 반나절 | 승인 |
+
+**이슈 전에 사람이 할 일 (이슈가 아님)**
+
+- [ ] 포트원 계정을 만들고 V2 테스트 채널 3개(카카오페이·토스페이먼츠·나이스페이먼츠)를 추가한다 — #130 전에. 안 되는 결제사는 채널 키를 비워 둔다
+- [ ] 루트 `.env`에 `PORTONE_API_SECRET`·`PORTONE_STORE_ID`와 채널 키를 직접 넣는다 — #130 전에
+- [ ] 콘솔의 V2 테스트 웹훅 주소와 `PORTONE_WEBHOOK_SECRET`을 넣는다(ngrok) — #131 수동 확인 전에
+
+---
+
+## #129 무료 충전은 설정으로 켰을 때만 쓴다
+
+지금의 결제 없는 충전을 "무료 충전"으로 이름 붙이고, 설정으로 켰을 때만 화면에 보이고 요청을 받는다. 설정이 없으면 꺼진 것이다. 반나절. **자율 루프** — 새 잔액 규칙이 없고 이미 있는 충전을 켜고 끄는 것뿐이다.
+
+**선행**: 없음
+
+## 건드리는 것
+- 저장 구조: 없음
+- API: `GET /api/me/points/charge-options` → `{methods: [], freeCharge}`(새로 만듦, `methods`는 #130에서 채운다). `POST /api/me/points/charges`가 꺼져 있으면 404 `FREE_CHARGE_DISABLED`
+- 고칠 기존 파일: `PointController`, `ErrorCode`, `application.yml`, `compose.yml`, `.env.example`, `perf/compose.donation.yml`, `api/points.ts`, `PointChargeModal.tsx`와 그 테스트, `api/points.ts`를 가짜로 바꾸는 `MyPointsPage.test.tsx`·`MyPointsHistory.test.tsx`·`DonationModal.test.tsx`(가짜에 충전 방법 조회를 더한다), `PointControllerTest`·`PointIntegrationTest`·`PointRequestIntegrationTest`(설정을 켠다)
+
+## 이 이슈에서 정한 것
+- 설정 `app.charge.free-enabled: ${APP_FREE_CHARGE_ENABLED:false}`. `.env.example`에는 `APP_FREE_CHARGE_ENABLED=true`로 둔다(개발용 예시). 로컬 `.env`는 사람이 직접 고친다
+- 꺼짐 판정은 요청 기록을 남기기 전에 한다. 꺼진 동안 온 키는 쓴 것으로 치지 않는다
+- 충전 팝업은 열 때 `charge-options`를 읽는다. 무료 충전만 켜져 있으면 지금과 같은 모양에 버튼 글자가 "무료 충전하기"다. 쓸 수 있는 방법이 없으면 "지금은 충전할 수 없습니다"를 보이고 버튼을 막는다
+
+## 자율 루프를 멈추는 조건
+- 위 "건드리는 것"에 없는 저장 구조·API·기존 파일이 필요해진다
+- `PointRequestGuard`나 `PointMapper.xml`을 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다(버튼 이름 "포인트 충전하기" → "무료 충전하기"는 예외)
+
+## Acceptance Criteria
+- [ ] Given 설정이 없음, When 충전 방법을 조회하면, Then 200 `{methods: [], freeCharge: false}`다
+- [ ] Given 설정이 켜짐, When 충전 방법을 조회하면, Then `freeCharge`가 `true`다. 비로그인이면 401이다
+- [ ] Given 설정이 없음, When 5,000을 무료 충전하면, Then 404 `FREE_CHARGE_DISABLED`이고 보유 포인트·원장·`point_request`에 아무것도 생기지 않는다
+- [ ] Given 설정이 켜짐, When 5,000을 무료 충전하면, Then 지금과 같이 201이고 보유 포인트가 5,000 늘어난다
+- [ ] Given 무료 충전만 켜짐, When 충전 팝업을 열면, Then 버튼이 "무료 충전하기"이고 눌러서 충전된다
+- [ ] Given 쓸 수 있는 충전 방법이 없음, When 충전 팝업을 열면, Then "지금은 충전할 수 없습니다"가 보이고 버튼이 눌리지 않는다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #130 카카오페이·토스페이먼츠·나이스페이먼츠로 결제하면 포인트가 들어온다
+
+충전 팝업에서 금액과 결제수단을 고르고 결제하면, 서버가 포트원에서 결제를 확인한 뒤 포인트를 넣는다. 화면의 완료 요청만 잇는다(웹훅·재확인은 #131). 하루를 넘는다 — 결제 시작·결제창·확정 중 하나라도 빠지면 포인트가 들어오는 동작이 없고, "한 건은 한 번만" 재현이 핵심이라 나누지 않는다. **승인 루프.**
+
+**선행**: #129
+
+## 건드리는 것
+- 저장 구조: 새 마이그레이션 — `charge_payment`(PRD D5), `point_ledger.charge_payment_id`, `point_request.kind`에 `PAYMENT`·`CANCEL` 허용. 유니크 함수 색인은 재현을 마친 뒤 다음 번호로 따로 넣는다
+- API: `POST /api/me/points/payments`, `POST /api/me/points/payments/{paymentId}/complete`, `charge-options`의 `methods`
+- 고칠 기존 파일: `build.gradle.kts`·`gradle.lockfile`(`io.portone:server-sdk:0.24.2`), `package.json`(`@portone/browser-sdk`), `PointController`, `PointRequestKind`, `PointMapper`, `ErrorCode`, `application.yml`, `compose.yml`, `.env.example`, `api/points.ts`, `PointChargeModal.tsx`, `MyPointsPage.tsx`, `DonationModal.tsx`
+
+## 이 이슈에서 정한 것
+- 포트원 호출은 `PaymentGateway` 인터페이스 뒤에 둔다. 이 이슈에서 만드는 것은 사전 등록과 조회 둘이다. 테스트는 가짜 구현을 쓴다
+- 결제 시작 순서와 503 뒤 재시도는 PRD "결제 시작"을 따른다
+- 확정은 `confirm(paymentId)` 하나다. #131이 그대로 부른다
+- 상한에 걸리거나 금액·통화·채널이 다르면 `REJECTING`으로 두고 ERROR 로그를 남긴다. 실제 취소는 #132가 한다. 이 이슈만 머지된 동안 그 결제는 `REJECTING`에 머물고, 화면은 PRD D6의 `REJECTING` 문구를 보인다
+- 화면: 결제수단을 고르는 칸을 더한다. 무료 충전이 켜져 있으면 그 칸에 "무료 충전"도 보인다. 모바일에서 돌아오는 `/me/points?paymentId=...`를 처리한다
+- `defect-repro`: 방어 전("상태를 읽고 READY면 충전")으로 사양 재현 기준 5를 먼저 돌려 원장 줄 수를 PR 본문 표에 남긴다
+- 구현 전에 확인해 이슈에 적는다: 결제사별 `payMethod` 값, 결제 번호 길이 제한(32자가 되는지), SDK의 시간 초과 동작. 문서나 실행으로 확인하지 못하면 "확인 안 함"으로 적는다
+
+## Acceptance Criteria
+AC가 12개다. 시작·확정·화면이 한 동작이라 나누면 보여 줄 것이 없다.
+- [ ] Given 카카오페이 채널 키만 있는 설정, When 충전 방법을 조회하면, Then `methods`가 `["KAKAOPAY"]`다. `PORTONE_API_SECRET`이 비어 있으면 `[]`다
+- [ ] Given 회원, When 5,000·`KAKAOPAY`로 결제를 시작하면, Then 201에 32자 `paymentId`와 금액 5,000이 있고, 결제 행이 `READY`이며, 포트원에 5,000이 사전 등록된다. 보유 포인트는 그대로다
+- [ ] Given 회원, When 999·1,500·100,001로 시작하면 400 `INVALID_INPUT`, 키가 없는 결제수단이면 400 `PAYMENT_METHOD_UNAVAILABLE`, 보유 995,000에서 10,000이면 409 `POINT_BALANCE_LIMIT`, Then 결제 행이 생기지 않는다
+- [ ] Given 사전 등록이 실패해 503을 받음, When 같은 키로 다시 보내면, Then 같은 `paymentId`로 201이고 결제 행은 하나다
+- [ ] Given 포트원에서 5,000이 `PAID`, When 완료를 부르면, Then 200 `CREDITED`, 보유 +5,000, 결제 행과 이어진 원장 `CHARGE` 한 줄이 생긴다. 다시 불러도 200이고 원장은 한 줄이다
+- [ ] Given 방어 전 코드, When 같은 결제의 완료 100건을 동시에 보내면, Then 원장 줄 수와 보유 포인트가 PR 본문 "방어 전" 칸에 남는다
+- [ ] Given 방어 후 코드, 같은 조건, Then 100건 모두 200, 원장 `CHARGE` 1줄, 보유 +5,000이다. 유니크 색인 뒤에는 SQL로 같은 결제의 `CHARGE`를 하나 더 넣어도 DB가 거부하고, 무료 충전 줄은 여러 개 들어간다
+- [ ] Given 포트원 금액이 100이거나 채널이 `LIVE`이거나, 확정하면 보유가 1,000,000을 넘음, When 완료를 부르면, Then 포인트가 들어오지 않고 `REJECTING`이며 이유가 `MISMATCH` 또는 `LIMIT`로 남고 `credited_at`은 비어 있다
+- [ ] Given 포트원이 `READY`이거나 404이거나 조회에 실패함, When 완료를 부르면, Then 200 `READY`이고 아무것도 바뀌지 않는다
+- [ ] Given 다른 회원의 결제 번호, When 완료를 부르면, Then 404 `PAYMENT_NOT_FOUND`이고 포트원을 부르지 않는다
+- [ ] Given 충전 팝업에서 결제를 마침, Then 팝업이 닫히고 보유 포인트가 늘어 보인다. 결제창이 오류 코드로 끝나면 "결제가 완료되지 않았습니다. 다시 시도해 주세요"가 보이고, 확인이 늦으면 "결제를 확인하고 있습니다. 확인되면 포인트가 들어옵니다"를 보이며 3초 간격으로 5번까지 다시 확인한다
+- [ ] Given `/me/points?paymentId=...`로 돌아옴, Then 주소에서 `paymentId`가 사라지고 팝업과 같은 규칙으로 완료를 부르며, 결과가 보유 포인트 칸 위에 보인다. `code`가 함께 오면 "결제가 완료되지 않았습니다. 다시 시도해 주세요"가 보인다
+
+수동 확인(결과를 기록한다)
+- [ ] Given 로컬 도커와 포트원 테스트 채널, When 결제수단마다 1,000을 결제하면, Then 보유 포인트가 1,000씩 늘고 포트원 콘솔에 같은 결제 번호가 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #131 결제하고 창을 닫아도 포인트가 들어온다
+
+포트원의 결제 알림(웹훅)을 받아 확정하고, 알림까지 놓친 결제는 1분마다 도는 재확인이 찾아 확정한다. 1일. **승인 루프** — 로그인 없이 열리는 경로를 처음 서명으로 막고, 서버 2개에서 한 대만 도는 확정 작업이 생긴다.
+
+**선행**: #130
+
+## 건드리는 것
+- 저장 구조: Redis 잠금 키 `charge-payment:recheck:lock`. 재확인 대상을 찾는 `charge_payment(status, last_checked_at)` 색인
+- API: `POST /api/webhooks/portone`
+- 고칠 기존 파일: `SecurityConfig`, `OriginValidationFilter`, `infra/nginx/nginx.conf`, `NginxRateLimitTest`, `application.yml`, `compose.yml`, `.env.example`
+
+## 이 이슈에서 정한 것
+- 서명 검증은 SDK의 `WebhookVerifier`. 본문을 문자열 그대로 검증한다
+- `OriginValidationFilter`에서 빼는 것은 이 경로의 POST 하나다
+- 재확인의 순서·건수·시간은 PRD D6. 이 이슈에서는 `READY`·`EXPIRED`·`FAILED`만 다룬다(`REJECTING`은 #132, `CANCELLING`과 풀어 준 `CREDITED`는 #134)
+- AC가 11개다. 알림과 재확인은 같은 확정 함수를 부르는 두 길이고, 나누면 재확인만으로는 "창을 닫아도 바로"가 성립하지 않아 한 이슈로 둔다
+- 결제 알림을 잃은 경우는 가짜 게이트웨이로 만든다
+
+## Acceptance Criteria
+- [ ] Given `READY`인 결제가 포트원에서 `PAID`, When 바르게 서명한 `Transaction.Paid` 알림이 오면, Then 200이고 포인트가 들어온다. 완료 API는 부르지 않았다
+- [ ] Given 서명이 틀리거나 헤더가 없거나 5분이 지난 시각인 알림, Then 400 `WEBHOOK_SIGNATURE_INVALID`이고 포트원을 조회하지 않는다
+- [ ] Given 본문에는 `PAID`라고 적혔지만 포트원 조회는 `READY`, When 알림이 오면, Then 200이고 포인트가 들어오지 않는다
+- [ ] Given 모르는 결제 번호나 결제가 아닌 이벤트, Then 200이고 아무것도 바뀌지 않는다. 포트원 조회가 실패하면 503이다
+- [ ] Given 같은 결제의 완료 요청 50건과 결제 알림 50건을 동시에 보냄, Then 원장 `CHARGE` 1줄이다
+- [ ] Given 만든 지 2분이 지난 `READY` 결제가 포트원에서 `PAID`, When 재확인이 한 번 돌면, Then 포인트가 들어온다. 1분 된 결제는 조회하지 않는다
+- [ ] Given 만든 지 30분이 지난 `READY`, When 조회 결과가 404이거나 `READY`면, Then `EXPIRED`가 된다. 조회가 실패하거나 `PENDING`이면 `READY` 그대로이고, 24시간이 지나면 `EXPIRED`가 되며 ERROR 로그가 남는다
+- [ ] Given 포인트를 주기 전에 포트원에서 취소된 `READY` 결제, When 재확인이 두 번 돌면, Then `FAILED`가 되고 ERROR 로그는 한 번만 남는다
+- [ ] Given `EXPIRED`인 결제가 뒤늦게 `PAID`, When 결제 알림이 오거나 1시간 뒤 재확인이 돌면, Then 포인트가 들어온다
+- [ ] Given 서버 2대, When 재확인이 같은 때 돌면, Then 잠금을 잡은 한 대만 포트원을 조회한다
+- [ ] Given nginx, When 한 IP에서 결제 알림을 1초에 50건 보내면, Then 429가 없다. 일반 `/api/`의 제한은 그대로다
+
+수동 확인(결과를 기록한다)
+- [ ] Given ngrok 주소를 넣은 포트원 테스트 웹훅, When 결제 직후 창을 닫으면, Then 결제 알림으로 포인트가 들어온다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #132 포인트를 줄 수 없는 결제는 자동으로 전액 취소된다
+
+결제하는 사이 상한이 찼거나 금액이 다른 결제(`REJECTING`)를 포트원에서 전액 취소하고 이유를 알린다. 1일. **승인 루프** — 외부에 돈을 되돌리는 호출을 처음 만든다.
+
+**선행**: #131
+
+## 건드리는 것
+- 저장 구조: 없음(#130의 `charge_payment` 컬럼을 쓴다)
+- API: 완료 응답에 `rejectReason`을 더한다
+- 고칠 기존 파일: #130의 `PaymentGateway`와 확정 서비스, #131의 재확인 작업, `api/points.ts`, `PointChargeModal.tsx`
+
+## 이 이슈에서 정한 것
+- `PaymentGateway`에 전액 취소를 더하고, 응답을 성공·거절·결과 모름·우리 잘못 넷으로 나눈다(PRD D7 표). #134가 그대로 쓴다
+- 취소는 확정 트랜잭션이 커밋된 뒤, 확정을 부른 요청 안에서 한 번 시도한다. 안 되면 재확인이 잇는다
+- 취소를 요청하기 전에 `cancel_requested_at`·`last_cancel_at`·`cancel_attempts`를 먼저 커밋한다
+- 거절이어도 포기하지 않는다. 5번을 넘으면 ERROR 로그를 남기고 1시간에 한 번 계속한다
+
+## Acceptance Criteria
+- [ ] Given 보유 990,000인 회원의 10,000 결제 2건이 모두 `PAID`, When 동시에 확정하면, Then 1건은 `CREDITED`, 1건은 `REJECTED`, 보유 1,000,000, 원장 `CHARGE` 1줄, 포트원 취소 1번이다
+- [ ] Given 5,000으로 시작한 결제가 포트원에서 100으로 `PAID`, When 확정하면, Then 포인트 없이 전액 취소되어 `REJECTED`이고 ERROR 로그가 남는다
+- [ ] Given 취소가 시간 초과·502·`REQUESTED`로 끝남, Then `REJECTING` 그대로다. 1분 뒤 재확인에서 포트원이 `CANCELLED`면 다시 취소하지 않고 `REJECTED`가 된다
+- [ ] Given 재확인에서 아직 `PAID`이고 진행 중인 취소가 없음, Then 다시 취소하고 `cancel_attempts`가 1 늘어난다. 진행 중인 취소가 있으면 요청하지 않는다
+- [ ] Given 409 `PaymentAlreadyCancelledError`, Then 성공으로 보고 `REJECTED`가 된다
+- [ ] Given 5번 요청해도 취소되지 않음, Then `REJECTING` 그대로이고 ERROR 로그가 남으며, 그 뒤로는 1시간에 한 번만 시도한다
+- [ ] Given `REJECTING`·`REJECTED`인 결제, When 완료 요청이나 결제 알림이 다시 오면, Then 포인트가 들어오지 않고 지금 상태를 답한다
+- [ ] Given 충전 팝업에서 완료 응답이 `REJECTING`, Then "포인트를 넣을 수 없어 결제를 취소하고 있습니다. 결과는 충전 내역에서 볼 수 있습니다"가 보인다. 상한 초과로 `REJECTED`면 "보유 포인트가 1,000,000포인트를 넘게 되어 결제를 취소했습니다"가 보인다. 금액이 다르면 "결제 금액이 달라 결제를 취소했습니다"가 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #133 충전 내역에서 결제수단과 상태를 본다
+
+내 포인트의 충전 내역에 구분(결제수단·무료)과 상태를 보이고, 원장에 줄이 없는 자동 취소 결제도 함께 보인다. 반나절. **자율 루프** — 조회와 표시뿐이다.
+
+**선행**: #132
+
+## 건드리는 것
+- 저장 구조: `charge_payment(member_id, created_at, id)` 색인
+- API: `GET /api/me/points/charges` — `beforeId` 대신 `cursor`(문자열), 항목에 `paymentId`·`method`·`status`. `id`는 `L-{원장 ID}`·`P-{결제 행 ID}` 문자열
+- 고칠 기존 파일: `PointHistoryController`, `PointHistoryService`, `ChargeHistoryItem`, `HistoryPeriod`, `HistoryPage`, `PointMapper.java`와 `PointMapper.xml`의 `findCharges`, `api/pointHistory.ts`, `MyPointsPage.tsx`, 충전 내역 테스트(`MyPointsHistory.test.tsx`와 백엔드 내역 테스트)
+
+## 이 이슈에서 정한 것
+- `method`: `KAKAOPAY`·`TOSSPAYMENTS`·`NICEPAYMENTS`·`FREE`. 이 이슈 전에 쌓인 충전 줄은 모두 `FREE`다
+- `status`: `CREDITED`(충전 완료) · `CANCELLING`(취소 중) · `CANCELLED`(취소됨) · `REJECTING`(취소 중) · `REJECTED`(취소됨). 무료 충전은 언제나 `CREDITED`다
+- `READY`·`EXPIRED`·`FAILED`는 내역에 넣지 않는다
+- 시각·정렬·"충전 후 보유 포인트"는 PRD "충전 내역"을 따른다. 시각이 같으면 `L`이 `P`보다 먼저고, 그 안에서는 ID가 큰 것부터다
+- 취소 버튼과 `cancellable`·`cancelFailed`는 #134에서 더한다
+- 사용 내역(후원)의 `beforeId`는 그대로 둔다
+
+## 자율 루프를 멈추는 조건
+- 위 "건드리는 것"에 없는 저장 구조·API·기존 파일이 필요해진다
+- `charge_payment`의 상태를 바꾸는 코드나 `addToHold`·`subtractFromHold`를 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다(충전 내역의 `id`·`beforeId` → `cursor`와 새 열은 예외)
+
+## Acceptance Criteria
+- [ ] Given 카카오페이 충전 5,000과 무료 충전 1,000이 있는 회원, When 그 달 충전 내역을 읽으면, Then 최근순으로 2건이고 `method`가 각각 `KAKAOPAY`·`FREE`, `status`가 `CREDITED`다
+- [ ] Given 상한 초과로 `REJECTED`된 결제, When 읽으면, Then 내역에 `REJECTED`로 있고 "충전 후 보유 포인트"는 비어 있다(화면은 "-")
+- [ ] Given `READY`·`EXPIRED`·`FAILED` 결제만 있는 회원, Then 내역이 비어 있다
+- [ ] Given 원장 충전 15건과 자동 취소 6건이 섞인 달, When `cursor`로 이어 읽으면, Then 첫 묶음 20건, 다음 1건이고 겹치거나 빠지는 건이 없다
+- [ ] Given 11월 30일 23:59와 12월 1일 00:00(한국 시간)의 충전, When 12월을 읽으면, Then 뒤의 것만 있다
+- [ ] Given 다른 회원의 `cursor`나 형식이 틀린 `cursor`, When 읽으면, Then 남의 내역이 보이지 않는다. 형식이 틀리면 400 `INVALID_INPUT`이다
+- [ ] Given 충전 내역 화면, Then 열이 충전일시·구분·충전 포인트·충전 후 보유 포인트·상태이고, 구분이 카카오페이·토스페이먼츠·나이스페이먼츠·무료로 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #134 쓰지 않은 충전을 7일 안에 취소한다
+
+충전 내역의 취소 버튼으로 결제를 전액 취소하고 보유 포인트를 줄인다. 취소하는 동안 그 포인트는 묶어 둔다. 1일 — 묶기·포트원 취소·마무리 중 하나라도 빠지면 포인트나 돈이 틀어진 채 남는다. **승인 루프.**
+
+**선행**: #133
+
+## 건드리는 것
+- 저장 구조: 새 마이그레이션 — `point_account.held`와 `CHECK`, `point_ledger.kind`를 `VARCHAR2(20)`으로 넓히고 `CHARGE_CANCEL` 추가
+- API: `POST /api/me/points/payments/{paymentId}/cancel`. 충전 내역 항목에 `cancellable`·`cancelFailed`. 보유 포인트를 돌려주는 모든 응답이 `balance - held`가 된다
+- 고칠 기존 파일: `PointMapper.xml`(`findHoldBalance`·`subtractFromHold`·`addToHold`의 돌려주는 값), `DonationService`·`PointService`의 응답, `PointRequestGuard`(취소는 횟수 제한을 건너뜀), `PointRequestCompleter`(성공 코드 200), #131의 재확인 작업, `ChargeHistoryItem`, `api/points.ts`, `MyPointsPage.tsx`
+
+## 이 이슈에서 정한 것
+- 순서, 0행일 때의 답, 응답 분류, 거절 알림, 재시도는 PRD D7을 그대로 따른다
+- 원장의 `balance_after`는 `held`를 빼지 않은 `balance`다
+- 취소 전에 "5,000포인트 충전을 취소할까요?" 확인 창을 보인다
+- `defect-repro`: 방어 전(포트원을 먼저 취소하고 포인트를 뺌)으로 사양 재현 기준 7을 먼저 돌려 결과를 PR 본문 표에 남긴다
+- 기존 후원 동시성 테스트(사양 재현 기준 1~4)는 고치지 않고 통과해야 한다
+
+## Acceptance Criteria
+AC가 12개다. 묶기부터 마무리까지가 한 동작이고, 재시도·거절을 떼면 포인트가 묶인 채 남는다.
+- [ ] Given 카카오페이로 5,000을 충전해 보유 5,000, When 취소하면, Then 200 `CANCELLED`, 보유 0, 원장 `CHARGE_CANCEL` −5,000 한 줄, 포트원 전액 취소 1번이다
+- [ ] Given 5,000 충전 뒤 1,000을 후원해 보유 4,000, When 취소하면, Then 409 `CHARGE_CANCEL_POINTS_USED`이고 포트원을 부르지 않는다
+- [ ] Given 포인트가 들어온 지 168시간이 지남, When 취소하면, Then 409 `CHARGE_CANCEL_EXPIRED`다. 1초 전이면 취소된다
+- [ ] Given 다른 회원의 결제면 404 `PAYMENT_NOT_FOUND`, `REJECTED`인 결제면 409 `CHARGE_CANCEL_NOT_ALLOWED`, Then 아무것도 바뀌지 않는다
+- [ ] Given 방어 전 코드, 보유 10,000, When 10,000 충전 취소와 10,000 후원을 동시에 보내기를 100번 되풀이하면, Then 둘 다 성공한 횟수가 PR 본문 "방어 전" 칸에 남는다
+- [ ] Given 방어 후 코드, 같은 조건, Then 100번 모두 하나만 성공하고 보유 0, 원장 합 = `balance`, `held` 0이다
+- [ ] Given 같은 충전의 취소 100건을 서로 다른 키로 동시에 보냄, Then 모두 200이고 원장 `CHARGE_CANCEL` 1줄, 포트원 취소 1번이다
+- [ ] Given 포트원이 취소를 거절함, When 취소하면, Then 409 `CHARGE_CANCEL_REJECTED`이고(같은 키로 다시 보내도 409) 보유 포인트가 돌아오며 상태는 `CREDITED`다. 그사이 보유가 1,000,000까지 차 있었어도 돌아온다
+- [ ] Given 취소 응답이 시간 초과, Then 200 `CANCELLING`이고 그 포인트로 후원할 수 없다. 재확인에서 포트원이 `CANCELLED`면 마무리되고, 조회가 계속 실패하면 풀지 않고 1시간 뒤 ERROR 로그가 남는다
+- [ ] Given 5번 요청해도 `PAID`이고 진행 중인 취소가 없음, Then 포인트가 풀리고 내역에 "취소하지 못했습니다"가 보인다. 그 뒤 24시간 안에 결제 알림이나 1시간마다 재확인에서 포트원이 취소된 것이 확인되면 보유가 충분할 때 빼고 `CANCELLED`가 된다
+- [ ] Given 우리가 취소를 요청한 적 없는 `CREDITED` 결제, When 포트원이 `CANCELLED`라고 알려 오면, Then 포인트와 상태가 그대로이고 ERROR 로그가 남는다
+- [ ] Given 충전 내역, Then 취소 조건(7일 안, 쓸 수 있는 포인트가 충전 금액 이상, 충전 완료)을 모두 만족하는 건에만 취소 버튼이 있고 무료 충전에는 없다. 취소하면 확인 창 뒤에 상태가 "취소됨"으로 바뀌고 보유 포인트가 줄어 보인다. "취소 중"인 건이 있는 동안 5초마다 다시 읽는다
+
+수동 확인(결과를 기록한다)
+- [ ] Given 로컬 도커와 포트원 테스트 채널, When 결제수단마다 충전을 취소하면, Then 포트원 콘솔에서도 취소됨으로 보인다
+
+PRD: docs/result/prd/donation.md
+
+---
+
+## #135 결제 기록과 원장이 어긋나면 경보가 남는다
+
+1시간마다 도는 원장 대조에 결제 기록 대조를 더한다. 화면이 없어 통합 테스트 결과와 로그가 데모다. 반나절. **승인 루프** — PRD가 정한 대조 장치 안에 더한다.
+
+**선행**: #134
+
+## 건드리는 것
+- 저장 구조: 없음
+- API: 없음
+- 고칠 기존 파일: `PointLedgerReconciler`, `LedgerReconcileResult`, `PointMapper.xml`, 그 테스트
+
+## 이 이슈에서 정한 것
+- 검사 규칙은 PRD D8의 네 가지다. 한 문장의 SQL로 읽어 진행 중인 거래를 어긋남으로 보지 않는다
+- 1시간 회차는 `created_at`·`credited_at`·`cancel_requested_at`·`cancel_failed_at`·`cancelled_at` 중 하나라도 최근 70분 안인 결제와 그 회원 계정의 `held`를 보고, 새벽 4시 회차는 전부 본다
+- 어긋나면 `CHARGE_PAYMENT_MISMATCH paymentId=… status=… ledgerSum=…`, `held`가 다르면 `POINT_HELD_MISMATCH accountId=…`를 ERROR로 남기고 고치지 않는다
+
+## Acceptance Criteria
+- [ ] Given 결제 충전·충전 취소·자동 취소·무료 충전이 섞인 정상 데이터, When 전체 대조가 돌면, Then 어긋남 0건이고 ERROR 로그가 없다
+- [ ] Given `CREDITED` 결제의 원장 줄을 SQL로 지움, When 대조가 돌면, Then 그 결제 번호로 ERROR 로그가 한 번 남고 데이터는 그대로다
+- [ ] Given `CANCELLED` 결제에 `CHARGE_CANCEL`이 없음, `REJECTED` 결제에 `CHARGE`가 있음, Then 각각 ERROR 로그가 남는다
+- [ ] Given 최근 70분 안에 결제가 있는 회원의 `held`를 SQL로 1,000 늘림, When 1시간 회차가 돌면 잡고, 결제가 없는 회원이면 새벽 회차가 잡아, Then 그 계정으로 ERROR 로그가 남는다
+- [ ] Given 취소 중인 결제가 있는 회원, When 대조가 돌면, Then 어긋남으로 보지 않는다
+- [ ] Given 71분 전에 충전되어 어긋난 결제, When 1시간 회차가 돌면 잡지 않고, When 새벽 회차가 돌면, Then 잡는다
+
+PRD: docs/result/prd/donation.md
