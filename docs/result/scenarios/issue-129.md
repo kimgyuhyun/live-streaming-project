@@ -97,3 +97,20 @@ function fetchChargeOptions(): Promise<ChargeOptionsResponse>
 | --- | --- | --- |
 | 꺼진 동안 요청 기록이 생겨 같은 키를 다음에 쓰지 못한다 | 시나리오 | [예외] `charge` — should return 404 FREE_CHARGE_DISABLED and leave points, ledger and request records unchanged when free charging is not configured |
 | 활성화된 상태에서 요청을 반복하면 포인트가 두 번 쌓인다 | 이미 막힘 | `backend/src/main/java/com/livestream/donation/PointController.java:32`에서 기존 D2 요청 기록을 사용한다. |
+
+## Red 기록
+
+백엔드 종료 코드 1. 충전 방법 조회 두 건은 미구현 예외, 꺼진 무료 충전은 404 대신 201로 실패했다. 프런트 종료 코드 1. 팝업의 충전 방법 조회 호출과 이용 불가 문구가 없어 새 테스트 두 건이 실패했고 관련 기존 테스트 39건은 통과했다.
+
+### 기존 구현으로 통과
+
+- `should return 201 and increase the balance by 5,000 when free charging is enabled` — `backend/src/main/java/com/livestream/donation/PointController.java:29`
+- `should return 401 when a visitor who is not logged in reads charge options` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:64`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+기존 충전 내역 새로고침 테스트에 조회 완료를 기다리는 `waitFor` import를 추가했다. 재실행에서 기존 충전 내역 기대값은 통과했고 새 팝업 테스트 두 건만 위 이유로 실패했다.

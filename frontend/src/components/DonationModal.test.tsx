@@ -3,11 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
 import { donate } from '../api/donations.ts'
-import { fetchPointBalance } from '../api/points.ts'
+import { fetchChargeOptions, fetchPointBalance } from '../api/points.ts'
 import DonationModal from './DonationModal.tsx'
 
 vi.mock('../api/donations.ts', () => ({ donate: vi.fn() }))
-vi.mock('../api/points.ts', () => ({ chargePoints: vi.fn(), fetchPointBalance: vi.fn() }))
+vi.mock('../api/points.ts', () => ({ chargePoints: vi.fn(), fetchChargeOptions: vi.fn(), fetchPointBalance: vi.fn() }))
 
 const donateMock = vi.mocked(donate)
 const fetchPointBalanceMock = vi.mocked(fetchPointBalance)
@@ -19,6 +19,7 @@ afterEach(() => {
 
 // balance가 null이면 보유 포인트 읽기가 실패한다
 function renderModal({ balance = 1_000, onClose = () => {} }: { balance?: number | null; onClose?: () => void } = {}) {
+  vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: [], freeCharge: true })
   if (balance === null) fetchPointBalanceMock.mockRejectedValue(new ApiError(500, null))
   else fetchPointBalanceMock.mockResolvedValue({ balance })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

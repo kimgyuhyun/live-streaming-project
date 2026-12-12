@@ -12,6 +12,15 @@ export interface ChargeResponse {
   balance: number
 }
 
+export interface ChargeOptionsResponse {
+  methods: string[]
+  freeCharge: boolean
+}
+
+export function fetchChargeOptions(): Promise<ChargeOptionsResponse> {
+  throw new Error('not implemented')
+}
+
 // 내 보유 포인트. 계정이 없으면 0. 비로그인이면 401(ApiError)
 export function fetchPointBalance(): Promise<PointBalanceResponse> {
   return api<PointBalanceResponse>('/me/points')

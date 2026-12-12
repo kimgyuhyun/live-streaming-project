@@ -15,6 +15,7 @@ import com.livestream.member.LoginRequest;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
 import jakarta.servlet.http.Cookie;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -30,11 +31,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContextInitializer;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -45,13 +52,32 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@ContextConfiguration(initializers = PointIntegrationTest.WithoutExternalFreeChargeSetting.class)
 class PointIntegrationTest {
+
+    // 기본값을 검사하는 컨텍스트에서 개발용 .env나 시스템 환경의 설정 하나만 제외한다.
+    static class WithoutExternalFreeChargeSetting implements ApplicationContextInitializer<ConfigurableApplicationContext> {
+        @Override
+        public void initialize(ConfigurableApplicationContext context) {
+            var sources = context.getEnvironment().getPropertySources();
+            for (var source : sources) {
+                if (source instanceof MapPropertySource map && map.getSource().containsKey("APP_FREE_CHARGE_ENABLED")) {
+                    var settings = new HashMap<>(map.getSource());
+                    settings.remove("APP_FREE_CHARGE_ENABLED");
+                    sources.replace(source.getName(), source instanceof SystemEnvironmentPropertySource
+                            ? new SystemEnvironmentPropertySource(source.getName(), settings)
+                            : new MapPropertySource(source.getName(), settings));
+                }
+            }
+        }
+    }
 
     private static final String ALLOWED_ORIGIN = "http://localhost:8000";
     private static final String PASSWORD = "abcd1234";
     private static final String SESSION_COOKIE = "SESSION";
     private static final String POINTS_PATH = "/api/me/points";
     private static final String CHARGE_PATH = "/api/me/points/charges";
+    private static final String CHARGE_OPTIONS_PATH = "/api/me/points/charge-options";
 
     @Autowired
     private MockMvc mockMvc;
@@ -188,8 +214,62 @@ class PointIntegrationTest {
     }
 
     @Nested
+    @DisplayName("chargeOptions")
+    class ChargeOptions {
+
+        @Test
+        @DisplayName("should return 200 with empty methods and freeCharge false when free charging is not configured")
+        void showsDefaultOptions() throws Exception {
+            Member member = newMember();
+
+            mockMvc.perform(get(CHARGE_OPTIONS_PATH).cookie(member.session()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().json("{\"methods\":[],\"freeCharge\":false}", JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should return 401 when a visitor who is not logged in reads charge options")
+        void rejectsAnonymousOptions() throws Exception {
+            mockMvc.perform(get(CHARGE_OPTIONS_PATH)).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Nested
+    @DisplayName("charge without free charging configured")
+    class DisabledCharge {
+
+        @Test
+        @DisplayName("should return 404 FREE_CHARGE_DISABLED and leave points, ledger and request records unchanged when free charging is not configured")
+        void rejectsChargeBeforeAnyWrite() throws Exception {
+            Member member = newMember();
+
+            charge(member.session(), "5000")
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("FREE_CHARGE_DISABLED"));
+
+            assertThat(holdBalanceOf(member.id())).isZero();
+            assertThat(ledgerLinesOf(member.id())).isZero();
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM point_request WHERE member_id = ?", Long.class, member.id())).isZero();
+        }
+    }
+
+    @Nested
+    @TestPropertySource(properties = "app.charge.free-enabled=true")
     @DisplayName("PointIntegration")
     class Points {
+
+        @Test
+        @DisplayName("should return 201 and increase the balance by 5,000 when free charging is enabled")
+        void chargesFiveThousandWhenEnabled() throws Exception {
+            Member member = newMember();
+
+            charge(member.session(), "5000")
+                    .andExpect(status().isCreated())
+                    .andExpect(content().json("{\"amount\":5000,\"balance\":5000}", JsonCompareMode.STRICT));
+
+            assertThat(holdBalanceOf(member.id())).isEqualTo(5_000);
+        }
 
         @Test
         @DisplayName("should return 201 with amount 1000 and balance 1000 when a member with 0 points charges 1,000")

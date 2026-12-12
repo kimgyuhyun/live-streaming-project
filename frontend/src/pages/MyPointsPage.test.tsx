@@ -4,11 +4,11 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
-import { chargePoints, fetchPointBalance } from '../api/points.ts'
+import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/points.ts'
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
-vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), chargePoints: vi.fn() }))
+vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn() }))
 vi.mock('../api/pointHistory.ts', () => ({
   fetchChargeHistory: vi.fn(async () => ({ items: [], hasMore: false })),
   fetchDonationHistory: vi.fn(async () => ({ items: [], hasMore: false })),
@@ -33,14 +33,17 @@ function balanceCard() {
 }
 
 // 팝업은 1,000에서 시작하므로 +1천을 네 번 누르면 5,000
-function chargeFiveThousand() {
+async function chargeFiveThousand() {
   for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: '+1천' }))
-  fireEvent.click(screen.getByRole('button', { name: '포인트 충전하기' }))
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: /^(무료|포인트) 충전하기$/ })
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
 }
 
 beforeEach(() => {
   fetchMeMock.mockResolvedValue({ id: 1, email: 'v@example.test', nickname: '시청자', role: 'MEMBER' })
   fetchPointBalanceMock.mockResolvedValue({ balance: 12_000 })
+  vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: [], freeCharge: true })
 })
 
 afterEach(() => {
@@ -92,7 +95,7 @@ describe('MyPointsPage', () => {
     await screen.findByText('12,000P')
     fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
 
-    chargeFiveThousand()
+    await chargeFiveThousand()
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '포인트 충전하기' })).toBeNull())
     expect(balanceCard().textContent).toContain('17,000P')
@@ -106,7 +109,7 @@ describe('MyPointsPage', () => {
     await screen.findByText('12,000P')
     fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
 
-    chargeFiveThousand()
+    await chargeFiveThousand()
 
     const dialog = screen.getByRole('dialog', { name: '포인트 충전하기' })
     await waitFor(() => expect(dialog.textContent).toContain('보유 포인트는 1,000,000포인트를 넘을 수 없습니다'))
