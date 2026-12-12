@@ -73,7 +73,7 @@ function fetchChargeOptions(): Promise<ChargeOptionsResponse>
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `PointChargeModal` — should keep the disabled button labeled 포인트 충전하기 and hide 무료 충전하기 while options are pending and when free charging is unavailable
+- [x] [예외] `PointChargeModal` — should keep the disabled button labeled 포인트 충전하기 and hide 무료 충전하기 while options are pending and when free charging is unavailable
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -236,4 +236,12 @@ AC 6개 중 — ✅ 6 / ⚠️ 0 / ❌ 0
 4. `git diff main...HEAD -- .env.example backend/src/main compose.yml perf/compose.donation.yml`, `git diff main...HEAD -- frontend/src`, `rg -n`으로 설정, HTTP 경로, 가드 호출 순서 및 팝업 렌더링을 확인했다.
 5. `git diff main...HEAD --diff-filter=M --unified=0`의 기존 테스트 변경과 `git diff main...HEAD --name-status`를 대조했다. 기존 동작 단언은 유지되며 이름 변경은 허용 범위다.
 6. 마이그레이션, `PointRequestGuard.java`, `PointMapper.xml`을 지정한 `git diff main...HEAD` 출력은 비어 있었다. `git diff --check main...HEAD`도 출력 없이 통과했다.
+
+### 결함 처리
+
+- 🔴 1 고침. Red에서 일반 충전 버튼을 찾지 못해 실패했다. 조회 대기와 무료 충전 꺼짐에는 일반 충전 버튼을 잠그고, 무료 충전을 쓸 수 있을 때만 버튼 이름을 바꾼다. 수정 후 관련 프런트 테스트 42건이 통과했다.
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
 

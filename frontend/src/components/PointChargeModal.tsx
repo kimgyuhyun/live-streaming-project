@@ -155,7 +155,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
             </p>
           )}
           <button className={styles.submit} type="submit" disabled={submitDisabled}>
-            무료 충전하기
+            {canCharge ? '무료 충전하기' : '포인트 충전하기'}
           </button>
         </form>
 
