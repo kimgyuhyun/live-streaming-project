@@ -58,7 +58,7 @@ describe('PointChargeModal', () => {
     renderModal({ balance: 2_000, onCharged })
 
     await waitFor(() => expect(fetchChargeOptionsMock).toHaveBeenCalledTimes(1))
-    const button = screen.getByRole<HTMLButtonElement>('button', { name: '무료 충전하기' })
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: '무료 충전하기' })
     await waitFor(() => expect(button.disabled).toBe(false))
     fireEvent.click(button)
 
@@ -76,6 +76,23 @@ describe('PointChargeModal', () => {
       fireEvent.submit(submit.closest('form')!)
     })
     expect(chargePointsMock).not.toHaveBeenCalled()
+  })
+
+  it('should keep the disabled button labeled 포인트 충전하기 and hide 무료 충전하기 while options are pending and when free charging is unavailable', async () => {
+    let finishOptions = () => {}
+    fetchChargeOptionsMock.mockReturnValue(new Promise((resolve) => {
+      finishOptions = () => resolve({ methods: [], freeCharge: false })
+    }))
+    renderModal()
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '포인트 충전하기' }).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: '무료 충전하기' })).toBeNull()
+
+    finishOptions()
+    await screen.findByText('지금은 충전할 수 없습니다')
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '포인트 충전하기' }).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: '무료 충전하기' })).toBeNull()
   })
 
   it('should start with 1,000 points', () => {
