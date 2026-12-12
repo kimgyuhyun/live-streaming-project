@@ -57,19 +57,19 @@ function fetchChargeOptions(): Promise<ChargeOptionsResponse>
 
 ### 정상
 
-- [ ] [정상] `chargeOptions` — should return freeCharge true when free charging is enabled
-- [ ] [정상] `charge` — should return 201 and increase the balance by 5,000 when free charging is enabled
-- [ ] [정상] `PointChargeModal` — should offer 무료 충전하기 and charge when free charging is available
+- [x] [정상] `chargeOptions` — should return freeCharge true when free charging is enabled
+- [x] [정상] `charge` — should return 201 and increase the balance by 5,000 when free charging is enabled
+- [x] [정상] `PointChargeModal` — should offer 무료 충전하기 and charge when free charging is available
 
 ### 경계
 
-- [ ] [경계] `chargeOptions` — should return 200 with empty methods and freeCharge false when free charging is not configured
-- [ ] [경계] `PointChargeModal` — should show 지금은 충전할 수 없습니다 and disable submission when no charging method is available
+- [x] [경계] `chargeOptions` — should return 200 with empty methods and freeCharge false when free charging is not configured
+- [x] [경계] `PointChargeModal` — should show 지금은 충전할 수 없습니다 and disable submission when no charging method is available
 
 ### 예외
 
-- [ ] [예외] `chargeOptions` — should return 401 when a visitor who is not logged in reads charge options
-- [ ] [예외] `charge` — should return 404 FREE_CHARGE_DISABLED and leave points, ledger and request records unchanged when free charging is not configured
+- [x] [예외] `chargeOptions` — should return 401 when a visitor who is not logged in reads charge options
+- [x] [예외] `charge` — should return 404 FREE_CHARGE_DISABLED and leave points, ledger and request records unchanged when free charging is not configured
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -114,3 +114,9 @@ function fetchChargeOptions(): Promise<ChargeOptionsResponse>
 ### Red에서 고친 테스트
 
 기존 충전 내역 새로고침 테스트에 조회 완료를 기다리는 `waitFor` import를 추가했다. 재실행에서 기존 충전 내역 기대값은 통과했고 새 팝업 테스트 두 건만 위 이유로 실패했다.
+
+## Green 기록
+
+- 프런트 관련 파일 4개, 테스트 41건 통과.
+- 백엔드 첫 실행에서 활성화 테스트가 바깥 컨텍스트의 MockMvc를 써 9건에 404가 돌아왔다. 활성화된 테스트 컨텍스트의 MockMvc로 요청을 보내도록 테스트 준비만 고쳐 `PointIntegrationTest`를 다시 실행했고 21건 모두 통과했다. 기본값 검사는 개발 환경에 활성화 설정이 있더라도 그 설정을 제외한 컨텍스트에서 실행했다.
+- Docker Compose 2.39.4의 `config`로 일반 API의 환경변수 전달과 비활성 설정에서 후원 측정 구성의 API 두 대가 모두 활성화되는 것을 확인했다. 커버리지 명령은 구성되어 있지 않다.
