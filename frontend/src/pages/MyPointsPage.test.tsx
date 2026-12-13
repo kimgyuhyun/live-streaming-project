@@ -135,6 +135,32 @@ describe('MyPointsPage KakaoPay return', () => {
     await waitFor(() => expect(fetchPointBalanceMock).toHaveBeenCalledTimes(2))
   })
 
+  it('should keep the new dialog open and preserve the latest balance when a dismissed dialog completes late', async () => {
+    let finishPayment = (_result: typeof credited) => {}
+    let finishCharge = (_result: { amount: number; balance: number }) => {}
+    completePayment.mockReturnValueOnce(new Promise<typeof credited>((resolve) => { finishPayment = resolve }))
+    chargePointsMock.mockReturnValueOnce(new Promise((resolve) => { finishCharge = resolve }))
+    fetchPointBalanceMock.mockResolvedValueOnce({ balance: 12_000 }).mockResolvedValue({ balance: 22_000 })
+    renderPage('/me/points?paymentId=' + paymentId)
+    expect(await screen.findByText('12,000P')).not.toBeNull()
+    await waitFor(() => expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId))
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+    await chargeFiveThousand()
+    await waitFor(() => expect(chargePointsMock).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: '닫기', exact: true }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await act(async () => finishPayment({ ...credited, balance: 22_000 }))
+    expect(await screen.findByText('22,000P')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+    const newDialog = screen.getByRole('dialog')
+
+    await act(async () => finishCharge({ amount: 5_000, balance: 17_000 }))
+
+    expect.soft(screen.queryByRole('dialog')).toBe(newDialog)
+    expect.soft(balanceCard().textContent).toContain('22,000P')
+    await waitFor(() => expect(fetchPointBalanceMock).toHaveBeenCalledTimes(2))
+  })
+
   it('should remove payment query parameters and show the failure message without retrying when the mobile return contains an error code', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     completePayment.mockResolvedValue(ready)
