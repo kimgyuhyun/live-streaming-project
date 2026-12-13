@@ -159,6 +159,9 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 - [x] [예외] `PointChargeModal` — should keep the successful checkout locked when the confirmation HTTP response is lost
 - [x] [경계] `MyPointsPage` — should keep the new dialog open and preserve the latest balance when a dismissed dialog completes late
+- [ ] [예외] `completePayment` — should retain the newer external cancellation when an older paid response reaches an already failed payment late
+- [ ] [경계] `completePayment` — should credit the newer paid result when the older failed result commits before the paid response resumes
+- [ ] [경계] `completePayment` — should require a strictly newer gateway timestamp when paid and failed observations have the same timestamp
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -174,7 +177,7 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 | 2. 5,000 카카오페이 시작 → 201, 32자 ID, 금액 5,000, READY 행, 5,000 사전 등록, 보유 유지 | 테스트 | 정상 `startPayment`에서 응답·저장 행·가짜 게이트웨이 호출·잔액 및 원장 불변을 확인한다. 5,000은 예시값이다. |
 | 3. 999·1,500·100,001 → 400, 키 없는 수단 → 400, 995,000 + 10,000 → 409. 결제 행 없음 | 테스트 | `startPayment`의 금액 경계 999/1,000/1,001 및 99,999/100,000/100,001, 1,500 단위 오류, 사용 불가 수단, 시작 잔액 경계. 유효 금액 5,000에 대해 보유 994,900/995,000/995,100을 검사한다. 합계 경계에는 기존 충전·후원으로 도달 가능한 최소 변화 단위 100을 쓴다. |
 | 4. 사전 등록 실패 503 → 같은 키 재전송 시 동일 ID로 201, 결제 행 하나 | 테스트 | `startPayment`의 실패 후 재등록 시나리오에서 503 코드와 첫 호출·재호출의 ID·등록 시각·행 수를 확인한다. 등록 성공 이후 재생의 호출 수는 별도 시나리오다. |
-| 5. 포트원에서 5,000 PAID → 완료 200 CREDITED, 잔액 +5,000, 연결된 CHARGE 한 줄. 재호출해도 그대로 | 테스트 | `completePayment`의 정상 지급과 동일 결제 재호출. 5,000은 예시값이다. 뒤늦은 이전 조회가 취소를 덮지 않고 새 PAID 조회로 FAILED를 확정할 수 있는지도 검사한다. |
+| 5. 포트원에서 5,000 PAID → 완료 200 CREDITED, 잔액 +5,000, 연결된 CHARGE 한 줄. 재호출해도 그대로 | 테스트 | `completePayment`의 정상 지급과 동일 결제 재호출. 5,000은 예시값이다. 뒤늦은 이전 조회가 취소를 덮지 않고 새 PAID 조회로 FAILED를 확정할 수 있는지, 포트원 시각이 같거나 1ns 더 최근일 때의 경계를 검사한다. |
 | 6. 방어 전 동일 결제 완료 100건 동시 → 원장 줄 수·보유 포인트를 PR 본문에 기록 | PR 본문 | 아래 `## 방어 전후 재현`에 방어 전 코드와 실행 명령, 응답별 수, 원장 수·잔액을 기록한다. PR이 만들어질 때 본문 방어 전 칸으로 옮긴다. |
 | 7. 방어 후 동일 결제 완료 100건 → 전부 200, 원장 한 줄, 잔액 +5,000. DB가 지급 중복 거절, 무료 충전 여러 줄 허용 | 테스트 | `completePayment`의 두 앱 100건 시나리오, `chargePaymentLedger`의 중복 INSERT 거절 및 결제 참조가 NULL인 무료 충전 복수 허용 시나리오. |
 | 8. 금액 100·LIVE 채널·확정 시 한도 초과 → 지급 없음, REJECTING, MISMATCH/LIMIT, credited_at 없음 | 테스트 | `completePayment`의 불일치와 상한 시나리오에서 응답·DB 사유·시각·원장·잔액·ERROR 로그를 확인한다. 금액 일치의 양쪽 4,999/5,001과 이슈 예시 100을 확인한다. 5,000 일치는 AC5다. 보유 상한은 5,000 확정 전 보유 994,900/995,000/995,100을 검사한다. |
@@ -184,7 +187,7 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 | 12. 모바일 복귀 → 주소 정리, 같은 완료 규칙, 보유 포인트 위 결과. code → 실패 문구 | 테스트 | `MyPointsPage`의 모바일 즉시 성공·대기 후 성공·오류 복귀와 늦은 응답이 최신 잔액을 덮지 않는 시나리오. |
 | 수동. 카카오페이 테스트 채널로 1,000 결제 → 잔액 +1,000, 포트원 콘솔의 같은 결제 번호 | 수동 확인 | 아래 `## 실제 카카오페이 테스트 결제`. 화면 자동 테스트는 결제창 SDK 응답을 목(테스트에서 사용하는 가짜 대체물)으로, 서버 자동 테스트는 `PaymentGateway`를 가짜로 바꾼다. |
 
-**커버리지:** AC 12개 + 수동 1개 / 시나리오 42개 / 검증 방법이 없는 AC 0개 / 테스트 아닌 확인 2개
+**커버리지:** AC 12개 + 수동 1개 / 시나리오 45개 / 검증 방법이 없는 AC 0개 / 테스트 아닌 확인 2개
 
 ## 놓치기 쉬운 위험
 
@@ -582,6 +585,10 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0. 검증 HEAD `0acb794`의 프런트 테
 - 충전 팝업을 열 당시의 잔액 갱신 번호를 팝업별로 저장한다. 닫힌 팝업의 늦은 응답이 새 팝업을 닫지 않고, 더 최근 충전과 겹치면 서버 잔액을 다시 읽는다. 수정 전 늦은 응답이 새 팝업을 닫고 22,000P를 17,000P로 바꿨으며, 수정 후 팝업과 22,000P가 유지됐다.
 - 해당 두 테스트만 실행한 수정 전 Vitest에서 두 개가 실패했다. 수정 후 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts MyPointsHistory.test.tsx DonationModal.test.tsx`에서 57개가 통과했다.
 - 결제 상태 순서의 재리뷰 🔴 1·2는 남아 있다. 이미 FAILED인 결제에 외부 취소 관측이 추가된 뒤 늦은 PAID가 지급할 수 있고, 더 오래된 FAILED 관측의 저장이 더 최근 PAID 처리를 막을 수 있다. 포트원 상태 변경 시각을 저장하고 관측 순서를 비교하는 스키마 변경은 승인 대기다. `last_checked_at`은 #131 재확인 전용으로 유지한다.
+
+### 관측 시각 결정
+
+PRD D5·D6에 포트원 상태 변경 시각을 기준으로 상태 순서를 판별하는 규칙을 추가한다. `charge_payment.gateway_status_changed_at`은 새 마이그레이션에서 추가한다. 미기록 행은 첫 관측을 받고, 같은 시각은 이미 기록한 상태를 유지한다. 더 최근에 확인된 외부 취소가 FAILED를 유지하더라도 그 시각을 저장해 오래된 PAID를 막는다. 기존 `last_checked_at`은 재확인에 쓰인다.
 
 ## 🟡 처리
 
