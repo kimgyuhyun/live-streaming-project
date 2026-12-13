@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import {
   fetchChargeHistory,
@@ -16,6 +17,7 @@ import PointChargeModal from '../components/PointChargeModal.tsx'
 import HistoryMonthPicker from './HistoryMonthPicker.tsx'
 import styles from './MyPointsPage.module.css'
 import { currentHistoryMonth, HISTORY_DATE } from './historyDates.ts'
+import { confirmPointPayment, PAYMENT_FAILED, PAYMENT_PENDING, paymentResultMessage } from './confirmPointPayment.ts'
 
 type Tab = 'use' | 'charge'
 
@@ -53,6 +55,7 @@ const CHARGE_NOTES = [
 ]
 
 const POINTS_KEY = ['points']
+type ChargeDialog = { balanceRevision: number }
 const HISTORY_KEY = 'point-history'
 
 function historyKey(memberId: number | undefined, tab: Tab, { year, month }: HistoryMonth) {
@@ -64,8 +67,12 @@ function MyPointsPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const points = useQuery({ queryKey: POINTS_KEY, queryFn: fetchPointBalance, enabled: me.isSuccess })
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [returnedPayment, setReturnedPayment] = useState<{ paymentId: string; hadSdkError: boolean }>()
+  const [paymentNotice, setPaymentNotice] = useState<string>()
+  const balanceRevision = useRef(0)
   const [tab, setTab] = useState<Tab>('use')
-  const [chargeOpen, setChargeOpen] = useState(false)
+  const [chargeDialog, setChargeDialog] = useState<ChargeDialog>()
   const [{ year: initialYear, month: initialMonth }] = useState(currentHistoryMonth)
   const [period, setPeriod] = useState({ year: initialYear, month: initialMonth })
   const memberId = me.data?.id
@@ -81,6 +88,50 @@ function MyPointsPage() {
     retry: false,
   })
 
+  const applyChargeBalance = useCallback(async (balance: number, startedAtRevision: number, signal?: AbortSignal) => {
+    if (signal?.aborted) return
+    const current = balanceRevision.current
+    balanceRevision.current += 1
+    if (startedAtRevision !== current) {
+      void queryClient.invalidateQueries({ queryKey: POINTS_KEY })
+      return
+    }
+    await queryClient.cancelQueries({ queryKey: POINTS_KEY })
+    if (!signal?.aborted && balanceRevision.current === current + 1) {
+      queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance })
+    }
+  }, [queryClient])
+
+  useEffect(() => {
+    const paymentId = searchParams.get('paymentId')
+    if (!paymentId) return
+    setReturnedPayment({ paymentId, hadSdkError: searchParams.has('code') })
+    const next = new URLSearchParams(searchParams)
+    for (const key of ['paymentId', 'code', 'message', 'txId', 'transactionType', 'pgCode', 'pgMessage']) next.delete(key)
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  useEffect(() => {
+    if (!returnedPayment || memberId === undefined) return
+    const controller = new AbortController()
+    const { paymentId, hadSdkError } = returnedPayment
+    const startedAtRevision = balanceRevision.current
+    setPaymentNotice(undefined)
+    void confirmPointPayment(paymentId, hadSdkError, () => setPaymentNotice(PAYMENT_PENDING), controller.signal)
+      .then(async (result) => {
+        if (result.status === 'CREDITED') {
+          await applyChargeBalance(result.balance, startedAtRevision, controller.signal)
+          if (controller.signal.aborted) return
+          void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
+        }
+        setPaymentNotice(paymentResultMessage(result, hadSdkError))
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setPaymentNotice(hadSdkError ? PAYMENT_FAILED : errorMessage(error))
+      })
+    return () => controller.abort()
+  }, [returnedPayment, memberId, queryClient, applyChargeBalance])
+
   if (me.isPending) return null
   if (me.isError) {
     return (
@@ -93,10 +144,14 @@ function MyPointsPage() {
   // 읽기 전·읽지 못했으면 undefined. 0으로 보이면 팝업의 상한 미리 검사가 틀린 잔액으로 돈다
   const balance = points.data?.balance
 
-  function handleCharged(next: number) {
-    queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance: next })
+  function closeChargeDialog(dialog: ChargeDialog) {
+    setChargeDialog((current) => current === dialog ? undefined : current)
+  }
+
+  function handleCharged(next: number, dialog: ChargeDialog) {
+    void applyChargeBalance(next, dialog.balanceRevision)
     void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
-    setChargeOpen(false)
+    closeChargeDialog(dialog)
   }
 
   function selectHistory(nextTab: Tab, nextPeriod: HistoryMonth) {
@@ -112,6 +167,7 @@ function MyPointsPage() {
     <div className={styles.page}>
       <h1 className={styles.title}>내 포인트</h1>
       <div className={styles.panel}>
+        {paymentNotice && <p role="status">{paymentNotice}</p>}
         <section className={styles.card} aria-label="보유 포인트">
           <div className={styles.balanceRow}>
             <span className={styles.coin} aria-hidden="true">
@@ -126,14 +182,18 @@ function MyPointsPage() {
               className={styles.primaryButton}
               type="button"
               disabled={balance === undefined}
-              onClick={() => setChargeOpen(true)}
+              onClick={() => setChargeDialog({ balanceRevision: balanceRevision.current })}
             >
               충전하기
             </button>
           </div>
         </section>
-        {chargeOpen && balance !== undefined && (
-          <PointChargeModal balance={balance} onClose={() => setChargeOpen(false)} onCharged={handleCharged} />
+        {chargeDialog && balance !== undefined && (
+          <PointChargeModal
+            balance={balance}
+            onClose={() => closeChargeDialog(chargeDialog)}
+            onCharged={(next) => handleCharged(next, chargeDialog)}
+          />
         )}
 
         <div className={styles.tabs} role="tablist" aria-label="포인트 내역">

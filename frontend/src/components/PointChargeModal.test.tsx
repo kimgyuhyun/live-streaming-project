@@ -4,13 +4,151 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { chargePoints, fetchChargeOptions } from '../api/points.ts'
 import PointChargeModal from './PointChargeModal.tsx'
 
-vi.mock('../api/points.ts', () => ({ chargePoints: vi.fn(), fetchChargeOptions: vi.fn(), fetchPointBalance: vi.fn() }))
+const { startPayment, completePayment, requestPayment } = vi.hoisted(() => ({
+  startPayment: vi.fn(), completePayment: vi.fn(), requestPayment: vi.fn(),
+}))
+vi.mock('../api/points.ts', () => ({
+  chargePoints: vi.fn(), fetchChargeOptions: vi.fn(), fetchPointBalance: vi.fn(), startPayment, completePayment,
+}))
+vi.mock('@portone/browser-sdk/v2', () => ({ default: { requestPayment }, requestPayment }))
 
 const chargePointsMock = vi.mocked(chargePoints)
 const fetchChargeOptionsMock = vi.mocked(fetchChargeOptions)
 
 beforeEach(() => {
   fetchChargeOptionsMock.mockResolvedValue({ methods: [], freeCharge: true })
+})
+
+describe('PointChargeModal KakaoPay', () => {
+  const paymentId = '5077e64341b842e893afb00441551066'
+  const pendingMessage = '결제를 확인하고 있습니다. 확인되면 포인트가 들어옵니다'
+  const failureMessage = '결제가 완료되지 않았습니다. 다시 시도해 주세요'
+  const rejectingMessage = '포인트를 넣을 수 없어 결제를 취소하고 있습니다. 결과는 충전 내역에서 볼 수 있습니다'
+  const ready = { paymentId, status: 'READY', amount: 5_000, balance: 12_000 }
+
+  beforeEach(() => {
+    fetchChargeOptionsMock.mockResolvedValue({ methods: ['KAKAOPAY'], freeCharge: false })
+    startPayment.mockResolvedValue({ paymentId, amount: 5_000, orderName: '포인트 충전', storeId: 'store-x', channelKey: 'channel-x' })
+    completePayment.mockResolvedValue(ready)
+    requestPayment.mockResolvedValue({ paymentId })
+  })
+
+  afterEach(() => vi.useRealTimers())
+
+  async function payWithKakao() {
+    fireEvent.click(await screen.findByLabelText('카카오페이'))
+    chooseFiveThousand()
+    fireEvent.click(await readyChargeButton())
+  }
+
+  it('should open KakaoPay with the started payment and close with the updated balance when confirmation credits the payment', async () => {
+    completePayment.mockResolvedValue({ ...ready, status: 'CREDITED', balance: 17_000 })
+    const onCharged = vi.fn(() => cleanup())
+    renderModal({ balance: 12_000, onCharged })
+
+    await payWithKakao()
+
+    await waitFor(() => expect(onCharged).toHaveBeenCalledWith(17_000))
+    expect(startPayment).toHaveBeenCalledWith(5_000, 'KAKAOPAY', expect.stringMatching(/^[\da-f-]{36}$/))
+    expect(requestPayment).toHaveBeenCalledWith(expect.objectContaining({
+      storeId: 'store-x',
+      channelKey: 'channel-x',
+      paymentId,
+      orderName: '포인트 충전',
+      totalAmount: 5_000,
+      currency: 'KRW',
+      payMethod: 'EASY_PAY',
+      windowType: { pc: 'IFRAME', mobile: 'REDIRECTION' },
+      redirectUrl: new URL('/me/points', window.location.origin).href,
+    }))
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('should offer free charging alongside KakaoPay when both are enabled', async () => {
+    fetchChargeOptionsMock.mockResolvedValue({ methods: ['KAKAOPAY'], freeCharge: true })
+    renderModal()
+
+    expect(await screen.findByLabelText('카카오페이')).not.toBeNull()
+    expect(screen.getByLabelText('무료 충전')).not.toBeNull()
+  })
+
+  it('should show the pending message and keep the dialog open when the first confirmation is READY', async () => {
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+
+    await payWithKakao()
+
+    expect(await screen.findByText(pendingMessage)).not.toBeNull()
+    expect(screen.getByRole('dialog')).not.toBeNull()
+    expect(onCharged).not.toHaveBeenCalled()
+  })
+
+  it('should keep checkout disabled when a successful payment is still unconfirmed after all five retries', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+    await payWithKakao()
+    expect(await screen.findByText(pendingMessage)).not.toBeNull()
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_020))
+    expect(completePayment).toHaveBeenCalledTimes(6)
+    expect(screen.getByRole('dialog')).not.toBeNull()
+    expect(screen.getByText(pendingMessage)).not.toBeNull()
+    const submit = chargeButton()
+    expect.soft(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    await act(async () => vi.advanceTimersByTimeAsync(100))
+    expect(startPayment).toHaveBeenCalledTimes(1)
+    expect(requestPayment).toHaveBeenCalledTimes(1)
+    expect(onCharged).not.toHaveBeenCalled()
+  })
+
+  it('should keep the successful checkout locked when the confirmation HTTP response is lost', async () => {
+    completePayment.mockRejectedValueOnce(new TypeError('connection lost'))
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+    await payWithKakao()
+
+    await waitFor(() => expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId))
+    expect(await screen.findByText(pendingMessage)).not.toBeNull()
+    const submit = chargeButton()
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(startPayment).toHaveBeenCalledTimes(1)
+    expect(requestPayment).toHaveBeenCalledTimes(1)
+    expect(onCharged).not.toHaveBeenCalled()
+  })
+
+  it('should show the failure message without retrying when the SDK returns an error code and confirmation is READY', async () => {
+    requestPayment.mockResolvedValue({ paymentId, code: 'FAIL' })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+
+    await payWithKakao()
+
+    expect(await screen.findByText(failureMessage)).not.toBeNull()
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+    expect(onCharged).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).not.toBeNull()
+  })
+
+  it('should show the cancellation-in-progress message without retrying when confirmation returns REJECTING', async () => {
+    completePayment.mockResolvedValue({ ...ready, status: 'REJECTING' })
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+
+    await payWithKakao()
+
+    expect(await screen.findByText(rejectingMessage)).not.toBeNull()
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+    expect(onCharged).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).not.toBeNull()
+  })
 })
 
 afterEach(() => {

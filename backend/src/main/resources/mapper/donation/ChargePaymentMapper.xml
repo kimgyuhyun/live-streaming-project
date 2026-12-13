@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.donation.ChargePaymentMapper">
+    <insert id="insert">
+        INSERT INTO charge_payment (member_id, payment_id, method, amount, status)
+        VALUES (#{memberId}, #{paymentId}, #{request.method}, #{request.amount}, 'READY')
+    </insert>
+
+    <select id="find" resultType="com.livestream.donation.ChargePayment">
+        SELECT id, payment_id, member_id, amount, status, registered_at, cancel_requested_at
+        FROM charge_payment
+        WHERE payment_id = #{paymentId}
+    </select>
+
+    <update id="markRegistered" timeout="3">
+        UPDATE charge_payment SET registered_at = SYSTIMESTAMP
+        WHERE id = #{id} AND status = 'READY' AND registered_at IS NULL
+    </update>
+
+    <sql id="confirmableStatus">
+        AND status IN
+        <foreach collection="confirmable" item="state" open="(" separator="," close=")">
+            #{state}
+        </foreach>
+    </sql>
+
+    <sql id="newerGatewayStatus">
+        AND (gateway_status_changed_at IS NULL OR gateway_status_changed_at &lt; #{changedAt})
+    </sql>
+
+    <!-- 외부 조회·응답 도착 순서와 무관하게 포트원의 상태 변경 시각으로 판정한다. -->
+    <update id="claimCredit" timeout="3">
+        UPDATE charge_payment
+        SET status = 'CREDITED', credited_at = SYSTIMESTAMP, gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id}
+        <include refid="confirmableStatus"/>
+        <include refid="newerGatewayStatus"/>
+    </update>
+
+    <update id="rejectMismatch" timeout="3">
+        UPDATE charge_payment
+        SET status = 'REJECTING', reject_reason = 'MISMATCH', credited_at = NULL, gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id}
+        <include refid="confirmableStatus"/>
+        <include refid="newerGatewayStatus"/>
+    </update>
+
+    <update id="rejectLimit" timeout="3">
+        UPDATE charge_payment SET status = 'REJECTING', reject_reason = 'LIMIT', credited_at = NULL
+        WHERE id = #{id} AND status = 'CREDITED'
+    </update>
+
+    <update id="markFailed" timeout="3">
+        UPDATE charge_payment SET status = 'FAILED', gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id} AND status &lt;&gt; 'FAILED'
+        <include refid="confirmableStatus"/>
+        <include refid="newerGatewayStatus"/>
+    </update>
+
+    <update id="recordFailedObservation" timeout="3">
+        UPDATE charge_payment SET gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id} AND status = 'FAILED'
+        <include refid="newerGatewayStatus"/>
+    </update>
+</mapper>

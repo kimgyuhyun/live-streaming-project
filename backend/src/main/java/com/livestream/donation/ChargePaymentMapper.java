@@ -1,0 +1,31 @@
+package com.livestream.donation;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+@Mapper
+interface ChargePaymentMapper {
+
+    void insert(@Param("memberId") long memberId, @Param("paymentId") String paymentId,
+                @Param("request") StartPaymentRequest request);
+
+    Optional<ChargePayment> find(@Param("paymentId") String paymentId);
+
+    void markRegistered(@Param("id") long id);
+
+    int claimCredit(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt,
+                    @Param("confirmable") List<PaymentStatus> confirmable);
+
+    int rejectMismatch(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt,
+                       @Param("confirmable") List<PaymentStatus> confirmable);
+
+    void rejectLimit(@Param("id") long id);
+
+    int markFailed(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt,
+                   @Param("confirmable") List<PaymentStatus> confirmable);
+
+    void recordFailedObservation(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt);
+}

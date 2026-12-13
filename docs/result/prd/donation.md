@@ -143,6 +143,7 @@
 | `REJECTED` | 자동 취소 끝. 포인트를 준 적 없음 | 없음 |
 
 - 상태 변경은 모두 `UPDATE charge_payment SET status = :to WHERE payment_id = :id AND status IN (:from...)`이다. 0행이면 다른 길이 먼저 처리한 것이므로 지금 상태를 읽어 그대로 답한다(충전 취소의 0행은 D7 표를 따른다).
+- 결제 확정이 포트원에서 받은 `PAID`·`FAILED`·`CANCELLED`·`PARTIAL_CANCELLED`의 순서는 SDK 응답의 `statusChangedAt`(포트원의 결제 상태 변경 시각)으로 판별한다. `charge_payment.gateway_status_changed_at`은 나노초 정밀도의 시간대 포함 시각이다. 위 조건부 UPDATE에서 기록이 비어 있거나 새 관측 시각이 더 최근일 때만 상태와 시각을 함께 갱신한다. 같은 시각은 순서를 정할 수 없어 현재 기록을 유지한다. FAILED 상태를 유지할 때도 더 최근의 실패·외부 취소 관측 시각을 남겨 이전 PAID가 다시 지급하지 못하게 한다. `last_checked_at`은 재확인 작업의 마지막 조회 시각이다.
 - 충전 확정(트랜잭션 하나): 결제 행을 `CREDITED`로 → 1행이면 `HOLD`에 더하고 → 원장 `CHARGE` 한 줄. 상한에 걸려 `HOLD`가 0행이면 롤백하지 않고 같은 트랜잭션에서 결제 행을 `REJECTING`(`LIMIT`)으로 두고 `credited_at`을 비운다. 지금의 `PointService.charge`는 상한에서 예외를 던져 롤백하므로 이 길에서는 쓰지 않고, `addToHold`·원장 쓰기만 같이 쓴다.
 - 잠그는 순서는 언제나 결제 행 → `HOLD`. 후원은 `HOLD` → 적립 슬롯이라 순환이 생기지 않는다.
 - 마지막 방어선: `point_ledger.charge_payment_id`(무료 충전과 후원은 NULL)를 더하고, 값이 있는 줄만 `(charge_payment_id, kind)` 유니크로 막는다. Oracle의 복합 유니크는 한 컬럼만 NULL이면 나머지 컬럼으로 중복을 따지므로, 두 컬럼 모두 `CASE WHEN charge_payment_id IS NOT NULL THEN ... END`로 감싼 함수 기반 색인으로 만든다.
@@ -162,7 +163,7 @@
 **Context** — 결제가 끝났다는 소식은 세 곳에서 오고, 어느 하나는 놓칠 수 있다. 웹훅은 화면보다 먼저 올 수 있고 최대 5번 다시 온다. OTT 프로젝트도 화면 확정·웹훅·재조정 배치가 확정 처리 하나로 모이는 구조이고, 사용자가 그 방식을 골랐다.
 
 **Decision**
-- 세 길 모두 `confirm(paymentId)`를 부른다: 포트원에서 결제를 조회(트랜잭션 밖, 제한 5초) → 결과를 분류 → D5의 상태 변경(짧은 트랜잭션).
+- 세 길 모두 `confirm(paymentId)`를 부른다: 포트원에서 결제를 조회(트랜잭션 밖, 제한 5초) → 상태와 상태 변경 시각을 읽어 결과를 분류 → D5의 상태 변경(짧은 트랜잭션). 응답 도착이나 DB 저장 순서가 엇갈려도 더 최근에 발생한 상태가 효력을 갖는다.
 - 조회 결과 분류:
 
 | 포트원 상태 | 조건 | 처리 |
@@ -174,7 +175,7 @@
 | `CANCELLED` | 우리가 `CANCELLING`·`REJECTING`으로 둔 것 | 취소를 마무리한다(D7) |
 | `CANCELLED` | `CREDITED`이고 `cancel_requested_at`이 있음 | 늦게 확인된 우리 취소다(D7 재확인) |
 | `CANCELLED`·`PARTIAL_CANCELLED` | `CREDITED`인데 우리가 요청한 적 없는 것 | 상태와 포인트를 그대로 두고 ERROR 로그(사양 "충전 취소") |
-| `CANCELLED`·`PARTIAL_CANCELLED` | 아직 포인트를 주지 않은 것(`READY`·`EXPIRED`) | `FAILED`로 바꾸고 ERROR 로그를 한 번 남긴다. 이미 `FAILED`면 그대로 둔다 |
+| `CANCELLED`·`PARTIAL_CANCELLED` | 아직 포인트를 주지 않은 것(`READY`·`EXPIRED`·`FAILED`) | 더 최근 관측을 기록한다. `READY`·`EXPIRED`는 `FAILED`로 바꾸고 ERROR 로그를 한 번 남긴다. 이미 `FAILED`면 상태를 유지한다 |
 | 조회 실패·시간 초과·모르는 상태 | | 그대로 둔다. 웹훅이면 503으로 답해 다시 받는다 |
 
 - 화면: 결제창이 끝나면 결과와 상관없이 완료 API를 부른다. 완료 API는 포트원 조회가 실패해도 200과 지금 상태(`READY`)를 답한다.
