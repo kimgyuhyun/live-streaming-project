@@ -30,6 +30,7 @@ const NOTICES = [
 ]
 
 type ChargeMethod = 'FREE' | 'KAKAOPAY'
+type PaymentNotice = { message: string; awaitingConfirmation: boolean }
 
 async function openKakaoPay(payment: StartPaymentResponse, signal: AbortSignal): Promise<boolean | null> {
   try {
@@ -67,7 +68,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
   const [amount, setAmount] = useState(CHARGE_MIN)
   const [noticeOpen, setNoticeOpen] = useState(false)
   const [selectedMethod, setSelectedMethod] = useState<ChargeMethod>()
-  const [paymentNotice, setPaymentNotice] = useState<string>()
+  const [paymentNotice, setPaymentNotice] = useState<PaymentNotice>()
   const paymentCheck = useRef<AbortController>(null)
   useEffect(() => () => paymentCheck.current?.abort(), [])
   const requestKey = usePointRequestKey()
@@ -93,8 +94,11 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
         const hadSdkError = await openKakaoPay(payment, controller.signal)
         if (hadSdkError === null) return null
         const confirmed = await confirmPointPayment(payment.paymentId, hadSdkError,
-          () => setPaymentNotice(PAYMENT_PENDING), controller.signal)
-        setPaymentNotice(paymentResultMessage(confirmed, hadSdkError))
+          () => setPaymentNotice({ message: PAYMENT_PENDING, awaitingConfirmation: true }), controller.signal)
+        setPaymentNotice({
+          message: paymentResultMessage(confirmed, hadSdkError),
+          awaitingConfirmation: confirmed.status === 'READY' && !hadSdkError,
+        })
         return confirmed.status === 'CREDITED' ? confirmed : null
       } finally {
         paymentCheck.current = null
@@ -110,7 +114,8 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
     },
   })
   const error = chargeError(amount, balance)
-  const submitDisabled = !canCharge || error !== null || mutation.isPending
+  const checkoutLocked = mutation.isPending || paymentNotice?.awaitingConfirmation === true
+  const submitDisabled = !canCharge || error !== null || checkoutLocked
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -160,7 +165,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
                   className={styles.amountInput}
                   inputMode="numeric"
                   placeholder="0"
-                  disabled={mutation.isPending}
+                  disabled={checkoutLocked}
                   value={amount === 0 ? '' : amount.toLocaleString('ko-KR')}
                   onChange={(e) => changeAmount(parseAmount(e.target.value))}
                 />
@@ -168,7 +173,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
                   <button
                     className={styles.clear}
                     type="button"
-                    disabled={mutation.isPending}
+                    disabled={checkoutLocked}
                     aria-label="충전할 포인트 지우기"
                     onClick={() => changeAmount(0)}
                   >
@@ -183,7 +188,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
                   key={label}
                   className={styles.quickAdd}
                   type="button"
-                  disabled={mutation.isPending}
+                  disabled={checkoutLocked}
                   onClick={() => changeAmount(amount + add)}
                 >
                   {label}
@@ -198,7 +203,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
           </div>
 
           {(kakaoAvailable || freeAvailable) && (
-            <fieldset className={styles.box} disabled={mutation.isPending}>
+            <fieldset className={styles.box} disabled={checkoutLocked}>
               <legend className={styles.amountLabel}>충전 방법</legend>
               {kakaoAvailable && (
                 <label>
@@ -237,7 +242,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
               {errorMessage(mutation.error)}
             </p>
           )}
-          {paymentNotice && <p role="status">{paymentNotice}</p>}
+          {paymentNotice && <p role="status">{paymentNotice.message}</p>}
           <button className={styles.submit} type="submit" disabled={submitDisabled}>
             {canCharge && method === 'FREE' ? '무료 충전하기' : '포인트 충전하기'}
           </button>

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
@@ -69,6 +69,8 @@ function MyPointsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [returnedPayment, setReturnedPayment] = useState<{ paymentId: string; hadSdkError: boolean }>()
   const [paymentNotice, setPaymentNotice] = useState<string>()
+  const balanceRevision = useRef(0)
+  const dialogRevision = useRef(0)
   const [tab, setTab] = useState<Tab>('use')
   const [chargeOpen, setChargeOpen] = useState(false)
   const [{ year: initialYear, month: initialMonth }] = useState(currentHistoryMonth)
@@ -86,6 +88,20 @@ function MyPointsPage() {
     retry: false,
   })
 
+  const applyChargeBalance = useCallback(async (balance: number, startedAtRevision: number, signal?: AbortSignal) => {
+    if (signal?.aborted) return
+    const current = balanceRevision.current
+    balanceRevision.current += 1
+    if (startedAtRevision !== current) {
+      void queryClient.invalidateQueries({ queryKey: POINTS_KEY })
+      return
+    }
+    await queryClient.cancelQueries({ queryKey: POINTS_KEY })
+    if (!signal?.aborted && balanceRevision.current === current + 1) {
+      queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance })
+    }
+  }, [queryClient])
+
   useEffect(() => {
     const paymentId = searchParams.get('paymentId')
     if (!paymentId) return
@@ -99,13 +115,13 @@ function MyPointsPage() {
     if (!returnedPayment || memberId === undefined) return
     const controller = new AbortController()
     const { paymentId, hadSdkError } = returnedPayment
+    const startedAtRevision = balanceRevision.current
     setPaymentNotice(undefined)
     void confirmPointPayment(paymentId, hadSdkError, () => setPaymentNotice(PAYMENT_PENDING), controller.signal)
       .then(async (result) => {
         if (result.status === 'CREDITED') {
-          await queryClient.cancelQueries({ queryKey: POINTS_KEY })
+          await applyChargeBalance(result.balance, startedAtRevision, controller.signal)
           if (controller.signal.aborted) return
-          queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance: result.balance })
           void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
         }
         setPaymentNotice(paymentResultMessage(result, hadSdkError))
@@ -114,7 +130,7 @@ function MyPointsPage() {
         if (!controller.signal.aborted) setPaymentNotice(hadSdkError ? PAYMENT_FAILED : errorMessage(error))
       })
     return () => controller.abort()
-  }, [returnedPayment, memberId, queryClient])
+  }, [returnedPayment, memberId, queryClient, applyChargeBalance])
 
   if (me.isPending) return null
   if (me.isError) {
@@ -129,7 +145,7 @@ function MyPointsPage() {
   const balance = points.data?.balance
 
   function handleCharged(next: number) {
-    queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance: next })
+    void applyChargeBalance(next, dialogRevision.current)
     void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
     setChargeOpen(false)
   }
@@ -162,7 +178,10 @@ function MyPointsPage() {
               className={styles.primaryButton}
               type="button"
               disabled={balance === undefined}
-              onClick={() => setChargeOpen(true)}
+              onClick={() => {
+                dialogRevision.current = balanceRevision.current
+                setChargeOpen(true)
+              }}
             >
               충전하기
             </button>

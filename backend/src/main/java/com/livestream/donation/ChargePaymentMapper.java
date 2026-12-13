@@ -14,9 +14,9 @@ interface ChargePaymentMapper {
 
     void markRegistered(@Param("id") long id);
 
-    int claimCredit(@Param("id") long id);
+    int claimCredit(@Param("id") long id, @Param("status") PaymentStatus status);
 
-    int rejectMismatch(@Param("id") long id);
+    int rejectMismatch(@Param("id") long id, @Param("status") PaymentStatus status);
 
     void rejectLimit(@Param("id") long id);
 

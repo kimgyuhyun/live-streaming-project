@@ -150,10 +150,10 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 ### 코드 리뷰 후 추가
 
-- [ ] [예외] `completePayment` — should leave the payment failed without crediting when an older paid lookup returns after a cancellation is confirmed
-- [ ] [정상] `completePayment` — should credit a failed payment when a new lookup reports a matching paid transaction
-- [ ] [경계] `PointChargeModal` — should keep checkout disabled when a successful payment is still unconfirmed after all five retries
-- [ ] [경계] `MyPointsPage` — should preserve the latest balance when an older mobile payment response arrives after another charge completes
+- [x] [예외] `completePayment` — should leave the payment failed without crediting when an older paid lookup returns after a cancellation is confirmed
+- [x] [정상] `completePayment` — should credit a failed payment when a new lookup reports a matching paid transaction
+- [x] [경계] `PointChargeModal` — should keep checkout disabled when a successful payment is still unconfirmed after all five retries
+- [x] [경계] `MyPointsPage` — should preserve the latest balance when an older mobile payment response arrives after another charge completes
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -478,3 +478,14 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0. 검증 HEAD `0acb794`의 프런트 테
 7. 웹 검색으로 공식 카카오페이 문서의 `EASY_PAY`와 창 유형, 결제 API의 사전 등록 응답 정의를 확인했다. `rg --files`, `Get-Content`, JDK 21의 `jar tf`와 `javap`으로 로컬 브라우저 SDK 선언, PortOne 0.24.2의 Future 응답 타입 및 KRW·TEST 매핑을 확인했다.
 8. `git diff --unified=0 d003eaf...HEAD -- frontend/package-lock.json backend/gradle.lockfile`과 `Get-Content`로 잠금 버전과 SDK POM을 대조했다. JDK 21 `jdeps --multi-release 21 --missing-deps`에서 누락 클래스 출력은 없었다. Python으로 바이트코드를 읽으려 했으나 WindowsApps의 실행 별칭 오류로 시작되지 않았다. `node -`에 읽기 전용 스크립트를 전달해 잠긴 JAR의 메서드 참조를 대조하고 `javap -c -p`로 Ktor의 미해결 호출과 OkHttp 엔진의 디스패처를 확인했다.
 9. `git log --oneline --no-decorate d003eaf..HEAD`, `git rev-parse --short HEAD`, `Get-Content -Tail 12`, `rg -n '^## 코드 리뷰'`로 리뷰 기준이 유지됐고 새 코드 리뷰 절을 붙일 수 있음을 확인했다.
+
+## 코드 리뷰 수정 및 재현
+
+| 결함 | 수정 전 | 수정 후 |
+| --- | --- | --- |
+| 취소 확인보다 먼저 시작한 PAID 조회가 늦게 도착 | READY를 읽은 첫 요청을 가짜 게이트웨이에서 멈추고, 두 번째 요청이 CANCELLED를 확인해 FAILED를 커밋한 뒤 첫 요청을 이어 갔다. 첫 요청이 CREDITED를 반환했고 보유 5,000P와 원장 한 줄을 남겨 실패했다. | 지급과 불일치 상태 갱신은 포트원 조회 전에 확인한 로컬 상태를 SQL의 조건으로 사용한다. 같은 요청 순서에서 FAILED, 보유 0P, 원장 0줄이었다. FAILED를 본 뒤 새 조회에서 PAID를 받으면 5,000P를 지급한다. |
+| 확인 중 같은 팝업에서 충전 다시 제출 | SDK 성공과 READY 응답 6회 뒤 버튼이 다시 활성화되어 결제 시작 API가 두 번 호출됐다. | 상태가 READY로 남은 팝업은 금액·수단 수정과 충전 제출을 막는다. 같은 입력 순서에서 시작 API와 SDK 호출 각 한 번만 확인했다. |
+| 늦은 모바일 복귀가 최신 잔액을 덮음 | 오래된 17,000P 응답을 새로운 22,000P 충전 뒤에 풀자 화면이 17,000P로 되돌아갔다. | 새 충전 결과가 적용됐으면 이전 요청의 잔액 응답을 쓰지 않고 서버에서 잔액을 다시 읽는다. 같은 테스트에서 22,000P를 유지했다. |
+
+- 수정 전 Oracle 명령 `gradlew.bat test --tests '*PointPaymentIntegrationTest*olderPaidLookupDoesNotOverwriteCancellation' --tests '*PointPaymentIntegrationTest*freshPaidLookupCanCreditFailedPayment'`에서 이전 조회 테스트만 실패했다. 팝업과 모바일 회귀는 각각 `npx vitest run PointChargeModal.test.tsx --testNamePattern 'should keep checkout disabled'`, `npx vitest run MyPointsPage.test.tsx --testNamePattern 'should preserve the latest balance'`에서 실패했다.
+- 수정 후 백엔드 `gradlew.bat test --tests '*PointPaymentIntegrationTest*'` 27개와 프런트 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts MyPointsHistory.test.tsx DonationModal.test.tsx` 55개가 통과했다. 두 앱의 동일 결제 완료 100건도 200이 100개, 원장 1줄, 보유 5,000P였다.

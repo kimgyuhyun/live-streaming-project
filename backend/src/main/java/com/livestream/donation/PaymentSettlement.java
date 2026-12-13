@@ -26,12 +26,12 @@ class PaymentSettlement {
         }
         if (payment.amount() != remote.amount() || !"KRW".equals(remote.currency())
                 || !"TEST".equals(remote.channelType())) {
-            if (payments.rejectMismatch(payment.id()) > 0) {
+            if (payments.rejectMismatch(payment.id(), payment.status()) > 0) {
                 log.error("Payment {} rejected: MISMATCH", payment.paymentId());
             }
             return;
         }
-        if (payments.claimCredit(payment.id()) == 0) {
+        if (payments.claimCredit(payment.id(), payment.status()) == 0) {
             return;
         }
         try {
