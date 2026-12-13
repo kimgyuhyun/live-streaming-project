@@ -41,6 +41,10 @@ public interface PointMapper {
                       @Param("kind") String kind, @Param("amount") long amount,
                       @Param("balanceAfter") long balanceAfter);
 
+    void insertPaymentCharge(@Param("accountId") long accountId, @Param("transferId") long transferId,
+                             @Param("amount") long amount, @Param("balanceAfter") long balanceAfter,
+                             @Param("chargePaymentId") long chargePaymentId);
+
     // 원장 대조 대상 계정 수(#80). recentOnly면 최근 70분 안에 원장이 움직인 계정만
     long countLedgerAccounts(@Param("recentOnly") boolean recentOnly);
 

@@ -105,47 +105,47 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 ### 정상
 
-- [ ] [정상] `chargeOptions` — should offer only KAKAOPAY and preserve free charge when only the KakaoPay channel is configured
-- [ ] [정상] `startPayment` — should return a 32-character payment ID after registering 5000 won when a member starts a valid KakaoPay payment
-- [ ] [정상] `completePayment` — should credit the balance and link exactly one CHARGE entry when the gateway reports a matching paid transaction
-- [ ] [정상] `PointChargeModal` — should open KakaoPay with the started payment and close with the updated balance when confirmation credits the payment
-- [ ] [정상] `MyPointsPage` — should remove payment query parameters and show the credited result above the balance when returning from mobile payment
+- [x] [정상] `chargeOptions` — should offer only KAKAOPAY and preserve free charge when only the KakaoPay channel is configured
+- [x] [정상] `startPayment` — should return a 32-character payment ID after registering 5000 won when a member starts a valid KakaoPay payment
+- [x] [정상] `completePayment` — should credit the balance and link exactly one CHARGE entry when the gateway reports a matching paid transaction
+- [x] [정상] `PointChargeModal` — should open KakaoPay with the started payment and close with the updated balance when confirmation credits the payment
+- [x] [정상] `MyPointsPage` — should remove payment query parameters and show the credited result above the balance when returning from mobile payment
 
 ### 경계
 
-- [ ] [경계] `chargeOptions` — should offer no payment methods when the PortOne API secret is absent despite a configured channel
-- [ ] [경계] `startPayment` — should start a payment when the charge amount is exactly the minimum or maximum
-- [ ] [경계] `startPayment` — should reject without creating a payment when the amount is adjacent to a limit but is not a valid charge
-- [ ] [경계] `startPayment` — should allow checkout when the projected balance is just below or equal to the hold limit
-- [ ] [경계] `startPayment` — should reject without creating a payment when the projected balance is just above the hold limit or 10000 is added to 995000
-- [ ] [경계] `startPayment` — should replay the same payment ID and register it after a retry when the first pre-registration fails with 503
-- [ ] [경계] `startPayment` — should replay the stored 201 without registering again when the payment is already registered
-- [ ] [경계] `completePayment` — should return CREDITED without a second ledger entry when the same member completes the payment again
-- [ ] [경계] `completePayment` — should return 200 to all 100 requests and credit 5000 exactly once when completion for one payment races across two app instances
-- [ ] [경계] `completePayment` — should credit the payment when the resulting balance is just below or equal to the hold limit
-- [ ] [경계] `completePayment` — should credit exactly one payment when two payments race for the remaining balance allowance
-- [ ] [경계] `chargePaymentLedger` — should reject a second paid CHARGE for the same payment when it is inserted directly in Oracle
-- [ ] [경계] `chargePaymentLedger` — should allow multiple free CHARGE entries when the payment reference is null
-- [ ] [경계] `PointChargeModal` — should offer free charging alongside KakaoPay when both are enabled
-- [ ] [경계] `PointChargeModal` — should show the pending message and keep the dialog open when the first confirmation is READY
-- [ ] [경계] `confirmPointPayment` — should show pending and retry at three-second intervals up to five more times when confirmation stays READY
-- [ ] [경계] `confirmPointPayment` — should finish without further requests when the fifth retry credits the payment
-- [ ] [경계] `MyPointsPage` — should show pending above the balance and refresh the balance when a mobile return is credited on retry
+- [x] [경계] `chargeOptions` — should offer no payment methods when the PortOne API secret is absent despite a configured channel
+- [x] [경계] `startPayment` — should start a payment when the charge amount is exactly the minimum or maximum
+- [x] [경계] `startPayment` — should reject without creating a payment when the amount is adjacent to a limit but is not a valid charge
+- [x] [경계] `startPayment` — should allow checkout when the projected balance is just below or equal to the hold limit
+- [x] [경계] `startPayment` — should reject without creating a payment when the projected balance is just above the hold limit or 10000 is added to 995000
+- [x] [경계] `startPayment` — should replay the same payment ID and register it after a retry when the first pre-registration fails with 503
+- [x] [경계] `startPayment` — should replay the stored 201 without registering again when the payment is already registered
+- [x] [경계] `completePayment` — should return CREDITED without a second ledger entry when the same member completes the payment again
+- [x] [경계] `completePayment` — should return 200 to all 100 requests and credit 5000 exactly once when completion for one payment races across two app instances
+- [x] [경계] `completePayment` — should credit the payment when the resulting balance is just below or equal to the hold limit
+- [x] [경계] `completePayment` — should credit exactly one payment when two payments race for the remaining balance allowance
+- [x] [경계] `chargePaymentLedger` — should reject a second paid CHARGE for the same payment when it is inserted directly in Oracle
+- [x] [경계] `chargePaymentLedger` — should allow multiple free CHARGE entries when the payment reference is null
+- [x] [경계] `PointChargeModal` — should offer free charging alongside KakaoPay when both are enabled
+- [x] [경계] `PointChargeModal` — should show the pending message and keep the dialog open when the first confirmation is READY
+- [x] [경계] `confirmPointPayment` — should show pending and retry at three-second intervals up to five more times when confirmation stays READY
+- [x] [경계] `confirmPointPayment` — should finish without further requests when the fifth retry credits the payment
+- [x] [경계] `MyPointsPage` — should show pending above the balance and refresh the balance when a mobile return is credited on retry
 
 ### 예외
 
-- [ ] [예외] `startPayment` — should reject without creating a payment when the amount is not a multiple of 1000
-- [ ] [예외] `startPayment` — should reject without creating a payment when the requested gateway method or required store configuration is unavailable
-- [ ] [예외] `startPayment` — should reject without creating a payment when the idempotency key is absent or not a UUID
-- [ ] [예외] `startPayment` — should reject without creating a second payment when a used key is sent with a different amount or method
-- [ ] [예외] `completePayment` — should record MISMATCH without crediting when the paid amount differs or the currency or channel mode does not match
-- [ ] [예외] `completePayment` — should record LIMIT without crediting when the balance rises above the allowance after payment starts
-- [ ] [예외] `completePayment` — should return READY without changing payment or points when the gateway reports READY or PENDING or returns no payment or fails
-- [ ] [예외] `completePayment` — should record FAILED without crediting when the gateway reports a failed or externally cancelled uncredited payment
-- [ ] [예외] `completePayment` — should return 404 without consulting the gateway when the payment belongs to a different member or is unknown
-- [ ] [예외] `PointChargeModal` — should show the failure message without retrying when the SDK returns an error code and confirmation is READY
-- [ ] [예외] `PointChargeModal` — should show the cancellation-in-progress message without retrying when confirmation returns REJECTING
-- [ ] [예외] `MyPointsPage` — should remove payment query parameters and show the failure message without retrying when the mobile return contains an error code
+- [x] [예외] `startPayment` — should reject without creating a payment when the amount is not a multiple of 1000
+- [x] [예외] `startPayment` — should reject without creating a payment when the requested gateway method or required store configuration is unavailable
+- [x] [예외] `startPayment` — should reject without creating a payment when the idempotency key is absent or not a UUID
+- [x] [예외] `startPayment` — should reject without creating a second payment when a used key is sent with a different amount or method
+- [x] [예외] `completePayment` — should record MISMATCH without crediting when the paid amount differs or the currency or channel mode does not match
+- [x] [예외] `completePayment` — should record LIMIT without crediting when the balance rises above the allowance after payment starts
+- [x] [예외] `completePayment` — should return READY without changing payment or points when the gateway reports READY or PENDING or returns no payment or fails
+- [x] [예외] `completePayment` — should record FAILED without crediting when the gateway reports a failed or externally cancelled uncredited payment
+- [x] [예외] `completePayment` — should return 404 without consulting the gateway when the payment belongs to a different member or is unknown
+- [x] [예외] `PointChargeModal` — should show the failure message without retrying when the SDK returns an error code and confirmation is READY
+- [x] [예외] `PointChargeModal` — should show the cancellation-in-progress message without retrying when confirmation returns REJECTING
+- [x] [예외] `MyPointsPage` — should remove payment query parameters and show the failure message without retrying when the mobile return contains an error code
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -187,6 +187,16 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 같은 Oracle 테스트 데이터베이스를 쓰는 두 Spring 앱에 동일 결제의 완료 요청을 50건씩 동시에 보낸다. 결제 게이트웨이 가짜는 5,000 KRW TEST PAID를 돌려준다. 같은 자동 테스트를 상태를 읽어 READY면 충전하는 방어 전 코드와 조건부 상태 UPDATE를 적용한 코드에서 각각 돌린다. 방어 전 실행에는 결제 원장 유니크 색인을 적용하지 않는다. 응답 상태별 수, 연결된 CHARGE 줄 수, 최종 잔액·원장 합, 실행 명령을 이 절에 기록하고 PR 작성 단계에서 본문의 방어 전후 표로 옮긴다.
 
+| 항목 | 방어 전 | 방어 후 |
+| --- | --- | --- |
+| 동시 완료 요청 수 | 100 | 100 |
+| HTTP 200 및 CREDITED 응답 | 100 | 100 |
+| 같은 결제에 연결된 원장 CHARGE | 61 | 1 |
+| 보유 포인트 | 305,000 | 5,000 |
+| 결제에 연결된 원장 합 | 305,000 | 5,000 |
+
+실행 명령은 `backend/gradlew.bat test --tests '*PointPaymentIntegrationTest*twoServersCreditOnce'`다. READY를 읽고 지급 가능하면 결제 행을 상태 조건 없이 UPDATE했다. V22까지만 적용하고, 테스트가 보유 포인트 5,000을 기대했으나 305,000으로 실패했음을 확인했다.
+
 ## 실제 카카오페이 테스트 결제
 
 확인 절차는 로컬 환경에 포트원 V2 카카오페이 테스트 채널을 설정하고, 회원으로 1,000원을 결제한 뒤 보유 포인트 증가와 포트원 콘솔의 결제 번호를 대조하는 것이다. 채널 설정과 테스트 결제는 보류되어 수동 AC와 32자 결제 번호 수용 여부는 미검증이다.
@@ -209,3 +219,10 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 - 두 번째 테스트 앱의 MockMvc에 Redis 세션 필터를 넣어 기존 인증 쿠키를 복원했다. 비밀 값이 비어 있는 경우의 기존 동작이 401 대신 200과 빈 목록을 반환함을 확인했다.
 - 재조회 테스트는 스텁이 돌려준 Promise에 테스트 시작 시점부터 거절 처리기를 달고, 타이머를 전진한 뒤 같은 Promise의 결과를 단언했다. 러너가 처리되지 않은 예외 없이 `not implemented`를 보고했다.
+
+## Green 기록
+
+- 백엔드 `gradlew.bat test --tests '*PointPaymentIntegrationTest*'` 25개 통과. 조건부 상태 갱신과 V23 원장 색인을 적용한 재현 수치는 위 표에 기록했다.
+- 프런트 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts` 30개 통과. 신규 10개와 기존 20개를 실행했다. `npx tsc -b`도 통과했다.
+- 서버 SDK 0.24.2의 Future 메서드는 `@JvmName` 설정으로 Java에서 `preRegisterPayment`와 `getPayment`로 호출한다. 첫 Java 컴파일에서 Kotlin 소스 이름을 사용한 오류를 고정 소스로 확인하고 바로잡았다.
+- `check-scenarios.mjs 130 --collected 35`와 `check-green-tests.mjs` 통과. 프로젝트의 별도 코드 커버리지 명령은 비어 있다.

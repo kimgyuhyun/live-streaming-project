@@ -39,6 +39,7 @@ dependencies {
     implementation("org.mybatis.spring.boot:mybatis-spring-boot-starter:3.0.5")
     implementation("org.flywaydb:flyway-core")
     implementation("org.flywaydb:flyway-database-oracle")
+    implementation("io.portone:server-sdk:0.24.2")
     runtimeOnly("com.oracle.database.jdbc:ojdbc11")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")

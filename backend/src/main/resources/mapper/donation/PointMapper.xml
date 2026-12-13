@@ -126,6 +126,11 @@
         VALUES (#{accountId}, #{transferId}, #{kind}, #{amount}, #{balanceAfter})
     </insert>
 
+    <insert id="insertPaymentCharge">
+        INSERT INTO point_ledger (account_id, transfer_id, kind, amount, balance_after, charge_payment_id)
+        VALUES (#{accountId}, #{transferId}, 'CHARGE', #{amount}, #{balanceAfter}, #{chargePaymentId})
+    </insert>
+
     <!-- 원장 대조(#80, PRD 작은 결정 "정합성 대조"). recentOnly면 최근 70분 안에 원장이 움직인 계정만.
          created_at은 시간대 없는 TIMESTAMP라 SYSTIMESTAMP를 같은 형으로 바꿔 비교한다(세션 시간대에 흔들리지 않게) -->
     <sql id="ledgerTargets">

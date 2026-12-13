@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import {
   fetchChargeHistory,
@@ -16,6 +17,7 @@ import PointChargeModal from '../components/PointChargeModal.tsx'
 import HistoryMonthPicker from './HistoryMonthPicker.tsx'
 import styles from './MyPointsPage.module.css'
 import { currentHistoryMonth, HISTORY_DATE } from './historyDates.ts'
+import { confirmPointPayment, PAYMENT_FAILED, PAYMENT_PENDING, paymentResultMessage } from './confirmPointPayment.ts'
 
 type Tab = 'use' | 'charge'
 
@@ -64,6 +66,9 @@ function MyPointsPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const points = useQuery({ queryKey: POINTS_KEY, queryFn: fetchPointBalance, enabled: me.isSuccess })
   const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [returnedPayment, setReturnedPayment] = useState<{ paymentId: string; hadSdkError: boolean }>()
+  const [paymentNotice, setPaymentNotice] = useState<string>()
   const [tab, setTab] = useState<Tab>('use')
   const [chargeOpen, setChargeOpen] = useState(false)
   const [{ year: initialYear, month: initialMonth }] = useState(currentHistoryMonth)
@@ -80,6 +85,36 @@ function MyPointsPage() {
     getNextPageParam: (page) => page.hasMore ? page.items.at(-1)?.id : undefined,
     retry: false,
   })
+
+  useEffect(() => {
+    const paymentId = searchParams.get('paymentId')
+    if (!paymentId) return
+    setReturnedPayment({ paymentId, hadSdkError: searchParams.has('code') })
+    const next = new URLSearchParams(searchParams)
+    for (const key of ['paymentId', 'code', 'message', 'txId', 'transactionType', 'pgCode', 'pgMessage']) next.delete(key)
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  useEffect(() => {
+    if (!returnedPayment || memberId === undefined) return
+    const controller = new AbortController()
+    const { paymentId, hadSdkError } = returnedPayment
+    setPaymentNotice(undefined)
+    void confirmPointPayment(paymentId, hadSdkError, () => setPaymentNotice(PAYMENT_PENDING), controller.signal)
+      .then(async (result) => {
+        if (result.status === 'CREDITED') {
+          await queryClient.cancelQueries({ queryKey: POINTS_KEY })
+          if (controller.signal.aborted) return
+          queryClient.setQueryData<PointBalanceResponse>(POINTS_KEY, { balance: result.balance })
+          void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
+        }
+        setPaymentNotice(paymentResultMessage(result, hadSdkError))
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setPaymentNotice(hadSdkError ? PAYMENT_FAILED : errorMessage(error))
+      })
+    return () => controller.abort()
+  }, [returnedPayment, memberId, queryClient])
 
   if (me.isPending) return null
   if (me.isError) {
@@ -112,6 +147,7 @@ function MyPointsPage() {
     <div className={styles.page}>
       <h1 className={styles.title}>내 포인트</h1>
       <div className={styles.panel}>
+        {paymentNotice && <p role="status">{paymentNotice}</p>}
         <section className={styles.card} aria-label="보유 포인트">
           <div className={styles.balanceRow}>
             <span className={styles.coin} aria-hidden="true">

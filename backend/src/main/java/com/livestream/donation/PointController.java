@@ -22,12 +22,16 @@ class PointController {
     private final PointService pointService;
     private final PointRequestGuard pointRequestGuard;
     private final boolean freeChargeEnabled;
+    private final List<PaymentMethod> paymentMethods;
 
     PointController(PointService pointService, PointRequestGuard pointRequestGuard,
-                    @Value("${app.charge.free-enabled}") boolean freeChargeEnabled) {
+                    @Value("${app.charge.free-enabled}") boolean freeChargeEnabled,
+                    @Value("${app.portone.api-secret}") String portoneSecret,
+                    @Value("${app.portone.kakaopay-channel-key}") String kakaoChannelKey) {
         this.pointService = pointService;
         this.pointRequestGuard = pointRequestGuard;
         this.freeChargeEnabled = freeChargeEnabled;
+        this.paymentMethods = PaymentMethod.available(portoneSecret, kakaoChannelKey);
     }
 
     @GetMapping("/api/me/points")
@@ -37,10 +41,10 @@ class PointController {
 
     @GetMapping("/api/me/points/charge-options")
     ChargeOptionsResponse chargeOptions() {
-        return new ChargeOptionsResponse(List.of(), freeChargeEnabled);
+        return new ChargeOptionsResponse(paymentMethods, freeChargeEnabled);
     }
 
-    record ChargeOptionsResponse(List<String> methods, boolean freeCharge) {
+    record ChargeOptionsResponse(List<PaymentMethod> methods, boolean freeCharge) {
     }
 
     // 켜진 무료 충전은 같은 Idempotency-Key로 다시 오면 처음 결과를 돌려준다(#74, PRD D2)
