@@ -1,6 +1,9 @@
 package com.livestream.donation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -13,6 +16,7 @@ import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -76,6 +80,7 @@ class PortOneRecoveryIntegrationTest {
     @Autowired private FakeGateway gateway;
     @Autowired private ChargePaymentMapper payments;
     @Autowired private PaymentService confirmation;
+    @Autowired private PaymentSettlement settlement;
     @Autowired private ChargePaymentRechecker rechecker;
     @Autowired private StringRedisTemplate redis;
 
@@ -472,6 +477,82 @@ class PortOneRecoveryIntegrationTest {
             assertThat(gateway.lookups).hasSizeBetween(1, 10).allMatch(firstGroup::contains);
             assertThat(gateway.lookups).doesNotContain(next);
             assertThat(checkedAt(next)).isNull();
+        }
+
+        @Test
+        @DisplayName("should skip the gateway lookup when a latch holds the local payment read until the round clock reaches forty-five seconds")
+        void skipsGatewayAfterSlowLocalRead() throws Exception {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            remote(id, GatewayPayment.Status.PAID);
+            var nanoseconds = new AtomicLong();
+            var read = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            ChargePaymentMapper delayed = mock(ChargePaymentMapper.class, delegatesTo(payments));
+            doAnswer(call -> {
+                var payment = payments.find(id);
+                read.countDown();
+                await(release);
+                return payment;
+            }).when(delayed).find(id);
+            var delayedConfirmation = new PaymentService(delayed, points, gateway, settlement, "", "", "");
+            var job = new ChargePaymentRechecker(delayed, delayedConfirmation, redis);
+
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var running = pool.submit(() -> job.recheck(NOW, nanoseconds::get));
+                try {
+                    await(read);
+                    nanoseconds.set(TimeUnit.SECONDS.toNanos(45));
+                } finally {
+                    release.countDown();
+                }
+                running.get(10, TimeUnit.SECONDS);
+            }
+
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(checkedAt(id)).isNull();
+            assertThat(state(id)).isEqualTo("READY");
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should keep the payment ready when a latch pauses the older READY recheck after marking it until its Redis lock expires and another recheck records PENDING")
+        void preservesNewerPendingAcrossExpiredLock() throws Exception {
+            String id = seeded("READY", NOW.minusMinutes(31), null);
+            remote(id, GatewayPayment.Status.READY);
+            var marked = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            ChargePaymentMapper delayed = mock(ChargePaymentMapper.class, delegatesTo(payments));
+            doAnswer(call -> {
+                payments.markRechecked(id, NOW);
+                marked.countDown();
+                await(release);
+                return null;
+            }).when(delayed).markRechecked(id, NOW);
+            var older = new ChargePaymentRechecker(delayed, confirmation, redis);
+            var newerRedis = new StringRedisTemplate(redis.getRequiredConnectionFactory());
+            var newer = new ChargePaymentRechecker(payments, confirmation, newerRedis);
+            LocalDateTime nextRound = NOW.plusMinutes(1);
+
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var first = pool.submit(() -> older.recheck(NOW));
+                try {
+                    await(marked);
+                    assertThat(checkedAt(id)).isEqualTo(NOW);
+                    assertThat(redis.expire(LOCK, Duration.ZERO)).isTrue();
+                    remote(id, GatewayPayment.Status.PENDING);
+                    newer.recheck(nextRound);
+                    assertThat(checkedAt(id)).isEqualTo(nextRound);
+                    assertThat(state(id)).isEqualTo("READY");
+                } finally {
+                    release.countDown();
+                }
+                first.get(10, TimeUnit.SECONDS);
+            }
+
+            assertThat(gateway.lookups).containsExactly(id, id);
+            assertThat(checkedAt(id)).isEqualTo(nextRound);
+            assertThat(state(id)).isEqualTo("READY");
+            assertThat(chargeRows(id)).isZero();
         }
     }
 
