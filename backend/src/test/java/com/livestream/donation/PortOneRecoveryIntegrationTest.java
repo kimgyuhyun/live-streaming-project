@@ -15,7 +15,6 @@ import com.livestream.TestcontainersConfiguration;
 import com.livestream.donation.PointPaymentIntegrationTest.FakeGateway;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
-import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -76,7 +75,6 @@ class PortOneRecoveryIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private HikariDataSource dataSource;
     @Autowired private MemberService members;
     @Autowired private PointService points;
     @Autowired private FakeGateway gateway;
@@ -195,9 +193,6 @@ class PortOneRecoveryIntegrationTest {
                     statuses.add(request.get(45, TimeUnit.SECONDS));
                 }
                 assertThat(statuses).hasSize(100).containsOnly(200);
-            } finally {
-                // 경합에서 늘어난 연결을 공유 Oracle의 다음 테스트 전에 반납한다.
-                dataSource.getHikariPoolMXBean().softEvictConnections();
             }
 
             assertThat(gateway.lookups).hasSize(100).containsOnly(id);
