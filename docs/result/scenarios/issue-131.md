@@ -17,7 +17,7 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 | `ChargePaymentRechecker.recheck(LocalDateTime now)` | 반환값 없음. Oracle의 결제 시간 기준으로 대상을 고르고 Redis의 55초 잠금을 얻은 인스턴스가 조회한다. `recheck(LocalDateTime, LongSupplier)`는 회차 제한 시간을 단조 시계로 받는다. |
 | `ChargePaymentMapper.findRecheckCandidates(LocalDateTime now)` | `List<RecheckCandidate>`. `RecheckCandidate`는 결제 번호와 생성 시각을 갖는다. |
 | `ChargePaymentMapper.markRechecked(String paymentId, LocalDateTime checkedAt)` | 반환값 없음. 재확인 작업이 남긴 마지막 조회 시각을 갱신한다. |
-| `ChargePaymentMapper.expireReady(String paymentId)` | `int`. 현재 상태가 READY인 행만 EXPIRED로 변경한다. |
+| `ChargePaymentMapper.expireReady(String paymentId, LocalDateTime checkedAt)` | `int`. 현재 상태가 READY이고 마지막 조회 시각이 이 회차와 일치하는 행을 EXPIRED로 변경한다. |
 
 | 상황 | 에러 코드 | HTTP |
 | --- | --- | --- |
@@ -53,8 +53,8 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 - [x] [경계] `recheck` — should let only one of two instances holding the same Redis lock round query the gateway
 - [x] [경계] `recheck` — should query at most one hundred candidates in groups of ten with ready and least recently checked payments first
 - [x] [경계] `recheck` — should stop starting new lookups when the round reaches forty-five seconds
-- [ ] [경계] `recheck` — should skip the gateway lookup when a latch holds the local payment read until the round clock reaches forty-five seconds
-- [ ] [경계] `recheck` — should keep the payment ready when a latch pauses the older READY recheck after marking it until its Redis lock expires and another recheck records PENDING
+- [x] [경계] `recheck` — should skip the gateway lookup when a latch holds the local payment read until the round clock reaches forty-five seconds
+- [x] [경계] `recheck` — should keep the payment ready when a latch pauses the older READY recheck after marking it until its Redis lock expires and another recheck records PENDING
 - [x] [경계] `nginx` — should accept fifty webhook posts within one second and still rate limit the general API from that IP
 
 ### 예외
@@ -299,3 +299,9 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 5. `rg -n`으로 `PaymentService`, `PaymentSettlement`, `PortOnePaymentGateway`, `PaymentStatus`, `ChargePaymentMapper.xml`의 결제 순서와 트랜잭션, Origin·보안 설정과 nginx 입구를 확인했다. V22/V24 와일드카드를 경로에 직접 넘긴 검색은 Windows에서 오류였으며 V22는 명시적 경로로, V24는 마이그레이션 폴더 검색으로 확인했다.
 6. `rg -n`으로 스케줄러와 고정 버전, 매퍼의 만료 조건과 `confirm` 호출자, #130의 기존 결제 경계, 오류 매핑과 시나리오 기록을 읽었다. 일부 정규식은 해당 파일에서 일치 없음으로 종료했다. `git diff --check cfd76195...HEAD`는 오류 없이 끝났다.
 7. `rg -n`과 `git status --short --branch`로 주요 근거 줄과 AC 검증 절을 재확인했다. 기존 문서 바이트를 보존한 채 코드 리뷰 절을 붙이고 이전 바이트가 같은지 확인했다.
+
+## 코드 리뷰 결함 수정
+
+- 조회 시한. Oracle 행을 읽은 뒤 45초 경계를 다시 검사한다. Red에서는 그 경계를 넘긴 뒤에도 조회가 1회 발생했고 Green에서는 0회였다.
+- 만료 경합. Oracle의 만료 UPDATE가 대상 행의 상태와 마지막 조회 시각을 한 번에 확인한다. 두 회차 사이 Redis TTL을 테스트에서 즉시 만료시켰다. Red에서는 더 최근 PENDING 관측 뒤 이전 회차의 갱신으로 EXPIRED가 됐고 Green에서는 최신 조회 시각, READY와 빈 원장을 확인했다.
+- `gradlew.bat test --tests '*PortOneRecoveryIntegrationTest*' --tests '*NginxRateLimitTest*'` 종료 0. 리뷰 재현 2개를 포함해 37개 통과.

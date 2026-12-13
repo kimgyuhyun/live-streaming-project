@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,15 +44,16 @@ class ChargePaymentRechecker {
         }
         // 잠금을 풀면 같은 분의 다른 인스턴스가 시작할 수 있으므로 TTL까지 둔다.
         List<RecheckCandidate> candidates = payments.findRecheckCandidates(now);
+        BooleanSupplier withinDeadline = () -> nanoTime.getAsLong() - started < ROUND_NANOS;
         try (var executor = Executors.newFixedThreadPool(GROUP_SIZE)) {
-            for (int start = 0; start < candidates.size() && nanoTime.getAsLong() - started < ROUND_NANOS;
+            for (int start = 0; start < candidates.size() && withinDeadline.getAsBoolean();
                     start += GROUP_SIZE) {
                 int end = Math.min(start + GROUP_SIZE, candidates.size());
                 List<CompletableFuture<Void>> group = new ArrayList<>(end - start);
                 for (RecheckCandidate candidate : candidates.subList(start, end)) {
                     group.add(CompletableFuture.runAsync(() -> {
-                        if (nanoTime.getAsLong() - started < ROUND_NANOS) {
-                            recheckPayment(candidate, now);
+                        if (withinDeadline.getAsBoolean()) {
+                            recheckPayment(candidate, now, withinDeadline);
                         }
                     }, executor));
                 }
@@ -60,12 +62,16 @@ class ChargePaymentRechecker {
         }
     }
 
-    private void recheckPayment(RecheckCandidate candidate, LocalDateTime now) {
+    private void recheckPayment(RecheckCandidate candidate, LocalDateTime now, BooleanSupplier withinDeadline) {
         String id = candidate.paymentId();
         try {
+            var payment = payments.find(id);
+            if (payment.isEmpty() || !withinDeadline.getAsBoolean()) {
+                return;
+            }
             GatewayPayment.Status observed;
             try {
-                observed = confirmation.confirm(id).orElse(GatewayPayment.Status.READY);
+                observed = confirmation.confirm(payment.get()).orElse(GatewayPayment.Status.READY);
             } catch (PaymentGatewayException unavailable) {
                 observed = GatewayPayment.Status.UNKNOWN;
             }
@@ -75,7 +81,7 @@ class ChargePaymentRechecker {
                     && !candidate.createdAt().isAfter(now.minusMinutes(30));
             boolean unresolved = (observed == GatewayPayment.Status.PENDING || observed == GatewayPayment.Status.UNKNOWN)
                     && !candidate.createdAt().isAfter(now.minusDays(1));
-            if ((unstarted || unresolved) && payments.expireReady(id) > 0 && unresolved) {
+            if ((unstarted || unresolved) && payments.expireReady(id, now) > 0 && unresolved) {
                 log.error("Payment {} expired after 24 hours without a definitive gateway status", id);
             }
         } catch (RuntimeException e) {

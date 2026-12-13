@@ -86,6 +86,6 @@
 
     <update id="expireReady" timeout="3">
         UPDATE charge_payment SET status = 'EXPIRED'
-        WHERE payment_id = #{paymentId} AND status = 'READY'
+        WHERE payment_id = #{paymentId} AND status = 'READY' AND last_checked_at = #{checkedAt}
     </update>
 </mapper>

@@ -36,5 +36,5 @@ interface ChargePaymentMapper {
 
     void markRechecked(@Param("paymentId") String paymentId, @Param("checkedAt") LocalDateTime checkedAt);
 
-    int expireReady(@Param("paymentId") String paymentId);
+    int expireReady(@Param("paymentId") String paymentId, @Param("checkedAt") LocalDateTime checkedAt);
 }

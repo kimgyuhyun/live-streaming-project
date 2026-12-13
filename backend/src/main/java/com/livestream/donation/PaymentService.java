@@ -79,7 +79,7 @@ class PaymentService {
         return confirm(requirePayment(paymentId));
     }
 
-    private Optional<GatewayPayment.Status> confirm(ChargePayment payment) {
+    Optional<GatewayPayment.Status> confirm(ChargePayment payment) {
         return gateway.findPayment(payment.paymentId()).map(remote -> {
             switch (remote.status()) {
                 case PAID -> settlement.confirmPaid(payment, remote);
