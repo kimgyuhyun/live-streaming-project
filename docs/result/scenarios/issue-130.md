@@ -109,7 +109,7 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 - [x] [정상] `startPayment` — should return a 32-character payment ID after registering 5000 won when a member starts a valid KakaoPay payment
 - [x] [정상] `completePayment` — should credit the balance and link exactly one CHARGE entry when the gateway reports a matching paid transaction
 - [x] [정상] `PointChargeModal` — should open KakaoPay with the started payment and close with the updated balance when confirmation credits the payment
-- [ ] [정상] `MyPointsPage` — should close the charge dialog and render the credited balance when KakaoPay completes within the popup
+- [x] [정상] `MyPointsPage` — should close the charge dialog and render the credited balance when KakaoPay completes within the popup
 - [x] [정상] `MyPointsPage` — should remove payment query parameters and show the credited result above the balance when returning from mobile payment
 
 ### 경계

@@ -8,10 +8,13 @@ import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/poin
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
-const { completePayment } = vi.hoisted(() => ({ completePayment: vi.fn() }))
-vi.mock('../api/points.ts', () => ({
-  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment,
+const { completePayment, startPayment, requestPayment } = vi.hoisted(() => ({
+  completePayment: vi.fn(), startPayment: vi.fn(), requestPayment: vi.fn(),
 }))
+vi.mock('../api/points.ts', () => ({
+  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment, startPayment,
+}))
+vi.mock('@portone/browser-sdk/v2', () => ({ requestPayment }))
 vi.mock('../api/pointHistory.ts', () => ({
   fetchChargeHistory: vi.fn(async () => ({ items: [], hasMore: false })),
   fetchDonationHistory: vi.fn(async () => ({ items: [], hasMore: false })),
@@ -67,6 +70,28 @@ describe('MyPointsPage KakaoPay return', () => {
   function showsAboveBalance(message: HTMLElement) {
     expect(message.compareDocumentPosition(balanceCard()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   }
+
+  it('should close the charge dialog and render the credited balance when KakaoPay completes within the popup', async () => {
+    vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: ['KAKAOPAY'], freeCharge: false })
+    startPayment.mockResolvedValue({
+      paymentId, amount: 5_000, orderName: '포인트 충전', storeId: 'store-x', channelKey: 'channel-x',
+    })
+    requestPayment.mockResolvedValue({ paymentId })
+    completePayment.mockResolvedValue(credited)
+    renderPage()
+    expect(await screen.findByText('12,000P')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+    expect(screen.getByRole('dialog')).not.toBeNull()
+    fireEvent.click(await screen.findByLabelText('카카오페이'))
+
+    await chargeFiveThousand()
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(balanceCard().textContent).toContain('17,000P')
+    expect(startPayment).toHaveBeenCalledWith(5_000, 'KAKAOPAY', expect.any(String))
+    expect(requestPayment).toHaveBeenCalledTimes(1)
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+  })
 
   it('should remove payment query parameters and show the credited result above the balance when returning from mobile payment', async () => {
     completePayment.mockResolvedValue(credited)
