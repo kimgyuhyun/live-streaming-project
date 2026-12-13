@@ -305,3 +305,8 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 - 조회 시한. Oracle 행을 읽은 뒤 45초 경계를 다시 검사한다. Red에서는 그 경계를 넘긴 뒤에도 조회가 1회 발생했고 Green에서는 0회였다.
 - 만료 경합. Oracle의 만료 UPDATE가 대상 행의 상태와 마지막 조회 시각을 한 번에 확인한다. 두 회차 사이 Redis TTL을 테스트에서 즉시 만료시켰다. Red에서는 더 최근 PENDING 관측 뒤 이전 회차의 갱신으로 EXPIRED가 됐고 Green에서는 최신 조회 시각, READY와 빈 원장을 확인했다.
 - `gradlew.bat test --tests '*PortOneRecoveryIntegrationTest*' --tests '*NginxRateLimitTest*'` 종료 0. 리뷰 재현 2개를 포함해 37개 통과.
+
+## 리팩터
+
+- `ChargePaymentRechecker.java`의 만료 처리에서 UPDATE 여부와 ERROR 경보 여부를 각각 읽을 수 있게 정리했다. 기준선과 정리 후 Oracle·Redis·nginx 관련 테스트는 각각 37개 통과했다.
+- 조회 시각 ⚪ 의견은 회차 시각으로 시간 경계를 계산하는 현재 구현과 검증 기록을 유지한다.

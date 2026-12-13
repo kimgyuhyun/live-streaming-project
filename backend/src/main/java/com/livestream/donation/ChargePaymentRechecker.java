@@ -81,7 +81,11 @@ class ChargePaymentRechecker {
                     && !candidate.createdAt().isAfter(now.minusMinutes(30));
             boolean unresolved = (observed == GatewayPayment.Status.PENDING || observed == GatewayPayment.Status.UNKNOWN)
                     && !candidate.createdAt().isAfter(now.minusDays(1));
-            if ((unstarted || unresolved) && payments.expireReady(id, now) > 0 && unresolved) {
+            if (!unstarted && !unresolved) {
+                return;
+            }
+            int expired = payments.expireReady(id, now);
+            if (unresolved && expired > 0) {
                 log.error("Payment {} expired after 24 hours without a definitive gateway status", id);
             }
         } catch (RuntimeException e) {
