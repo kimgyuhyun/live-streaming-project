@@ -14,7 +14,10 @@ import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
+import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,7 +69,8 @@ import org.testcontainers.oracle.OracleContainer;
         "PORTONE_API_SECRET=unit-test-secret",
         "PORTONE_STORE_ID=store-test",
         "PORTONE_KAKAOPAY_CHANNEL_KEY=channel-key-test",
-        "APP_FREE_CHARGE_ENABLED=true"
+        "APP_FREE_CHARGE_ENABLED=true",
+        "spring.datasource.hikari.minimum-idle=2"
 })
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, PointPaymentIntegrationTest.FakeGatewayConfiguration.class})
@@ -75,10 +80,13 @@ class PointPaymentIntegrationTest {
     private static final String PAYMENT_PATH = "/api/me/points/payments";
     private static final String ORIGIN = "http://localhost:8000";
     private static final String PASSWORD = "abcd1234";
+    private static final Instant GATEWAY_TIME = Instant.parse("2026-12-13T01:00:00.123456780Z");
+    private static final AtomicLong gatewaySequence = new AtomicLong();
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private HikariDataSource dataSource;
     @Autowired private MemberService members;
     @Autowired private PointService points;
     @Autowired private FakeGateway gateway;
@@ -104,7 +112,7 @@ class PointPaymentIntegrationTest {
 
     static class FakeGateway implements PaymentGateway {
         record Registration(String paymentId, long amount, boolean insideTransaction) {}
-        record PausedLookup(CountDownLatch capturedPaid, CountDownLatch release) {
+        record PausedLookup(CountDownLatch capturedLookup, CountDownLatch release) {
             PausedLookup() {
                 this(new CountDownLatch(1), new CountDownLatch(1));
             }
@@ -135,7 +143,7 @@ class PointPaymentIntegrationTest {
             GatewayPayment snapshot = payments.get(paymentId);
             PausedLookup pause = nextLookup.getAndSet(null);
             if (pause != null) {
-                pause.capturedPaid().countDown();
+                pause.capturedLookup().countDown();
                 try {
                     if (!pause.release().await(15, TimeUnit.SECONDS)) {
                         throw new IllegalStateException("paid lookup was not released");
@@ -348,10 +356,11 @@ class PointPaymentIntegrationTest {
         @DisplayName("should return 200 to all 100 requests and credit 5000 exactly once when completion for one payment races across two app instances")
         void twoServersCreditOnce() throws Exception {
             String paymentId = begin(owner, 5_000);
-            gateway.payments.put(paymentId, paid(5_000));
+            GatewayPayment observation = paid(5_000);
+            gateway.payments.put(paymentId, observation);
             try (var app = secondServer()) {
                 MockMvc other = mvcFor(app);
-                app.getBean(FakeGateway.class).payments.put(paymentId, paid(5_000));
+                app.getBean(FakeGateway.class).payments.put(paymentId, observation);
                 List<Reply> replies = race(100, i -> () -> reply(i % 2 == 0 ? mvc : other, owner, paymentId));
                 System.out.printf("[defect-repro] requests=100 ok=%d credited=%d hold=%d CHARGE=%d ledgerTotal=%d failures=%s%n",
                         replies.stream().filter(r -> r.httpStatus() == 200).count(),
@@ -360,6 +369,9 @@ class PointPaymentIntegrationTest {
                         replies.stream().filter(r -> r.httpStatus() != 200).distinct().toList());
                 assertThat(replies).containsOnly(new Reply(200, "CREDITED"));
                 assertCredit(paymentId, owner, 5_000);
+            } finally {
+                // 테스트 컨텍스트 캐시에 남겨 둔 경합용 연결을 다음 Oracle 테스트 전에 반납한다.
+                dataSource.getHikariPoolMXBean().softEvictConnections();
             }
         }
 
@@ -401,8 +413,8 @@ class PointPaymentIntegrationTest {
         @DisplayName("should record MISMATCH without crediting when the paid amount differs or the currency or channel mode does not match")
         void rejectsMismatches(CapturedOutput logs) throws Exception {
             List<GatewayPayment> mismatches = List.of(paid(100), paid(4_999), paid(5_001),
-                    new GatewayPayment(GatewayPayment.Status.PAID, 5_000, "USD", "TEST"),
-                    new GatewayPayment(GatewayPayment.Status.PAID, 5_000, "KRW", "LIVE"));
+                    observation(GatewayPayment.Status.PAID, 5_000, "USD", "TEST"),
+                    observation(GatewayPayment.Status.PAID, 5_000, "KRW", "LIVE"));
             for (GatewayPayment mismatch : mismatches) {
                 String paymentId = begin(owner, 5_000);
                 gateway.payments.put(paymentId, mismatch);
@@ -432,7 +444,7 @@ class PointPaymentIntegrationTest {
             String paymentId = begin(owner, 5_000);
             Map<String, Object> before = payment(paymentId);
             for (var state : List.of(GatewayPayment.Status.READY, GatewayPayment.Status.PENDING)) {
-                gateway.payments.put(paymentId, new GatewayPayment(state, 5_000, "KRW", "TEST"));
+                gateway.payments.put(paymentId, observation(state, 5_000, "KRW", "TEST"));
                 expectCompletion(complete(mvc, owner, paymentId), paymentId, "READY", 7_000);
                 assertThat(payment(paymentId)).isEqualTo(before);
             }
@@ -453,7 +465,7 @@ class PointPaymentIntegrationTest {
             for (var state : List.of(GatewayPayment.Status.FAILED, GatewayPayment.Status.CANCELLED,
                     GatewayPayment.Status.PARTIAL_CANCELLED)) {
                 String paymentId = begin(owner, 5_000);
-                gateway.payments.put(paymentId, new GatewayPayment(state, 5_000, "KRW", "TEST"));
+                gateway.payments.put(paymentId, observation(state, 5_000, "KRW", "TEST"));
                 expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
                 assertThat(payment(paymentId)).containsEntry("STATUS", "FAILED").containsEntry("CREDITED_AT", null);
                 assertThat(ledgerRows(paymentId)).isZero();
@@ -471,8 +483,8 @@ class PointPaymentIntegrationTest {
             try (var worker = Executors.newSingleThreadExecutor()) {
                 var first = worker.submit(() -> reply(mvc, owner, paymentId));
                 try {
-                    assertThat(pause.capturedPaid().await(10, TimeUnit.SECONDS)).isTrue();
-                    gateway.payments.put(paymentId, new GatewayPayment(GatewayPayment.Status.CANCELLED, 5_000, "KRW", "TEST"));
+                    assertThat(pause.capturedLookup().await(10, TimeUnit.SECONDS)).isTrue();
+                    gateway.payments.put(paymentId, observation(GatewayPayment.Status.CANCELLED, 5_000, "KRW", "TEST"));
                     expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
                 } finally {
                     pause.release().countDown();
@@ -492,12 +504,69 @@ class PointPaymentIntegrationTest {
         @DisplayName("should credit a failed payment when a new lookup reports a matching paid transaction")
         void freshPaidLookupCanCreditFailedPayment() throws Exception {
             String paymentId = begin(owner, 5_000);
-            gateway.payments.put(paymentId, new GatewayPayment(GatewayPayment.Status.FAILED, 5_000, "KRW", "TEST"));
+            gateway.payments.put(paymentId, observation(GatewayPayment.Status.FAILED, 5_000, "KRW", "TEST"));
             expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
 
             gateway.payments.put(paymentId, paid(5_000));
             expectCompletion(complete(mvc, owner, paymentId), paymentId, "CREDITED", 5_000);
             assertCredit(paymentId, owner, 5_000);
+        }
+
+        @Test
+        @DisplayName("should retain the newer external cancellation when an older paid response reaches an already failed payment late")
+        void retainsTimeOfCancellationWhileAlreadyFailed(CapturedOutput logs) throws Exception {
+            String paymentId = begin(owner, 5_000);
+            Instant newerCancellation = GATEWAY_TIME.plusNanos(3);
+            gateway.payments.put(paymentId, observationAt(GatewayPayment.Status.FAILED, GATEWAY_TIME));
+            expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
+
+            Reply delayed = completeAfterCompetingFailure(paymentId,
+                    observationAt(GatewayPayment.Status.PAID, GATEWAY_TIME.plusNanos(2)),
+                    observationAt(GatewayPayment.Status.CANCELLED, newerCancellation));
+
+            System.out.printf("[defect-repro] failedThenCancelled=%s hold=%d CHARGE=%d%n",
+                    delayed.state(), points.balance(owner.id()), ledgerRows(paymentId));
+            assertThat(delayed).isEqualTo(new Reply(200, "FAILED"));
+            assertThat(payment(paymentId)).containsEntry("STATUS", "FAILED").containsEntry("CREDITED_AT", null);
+            assertThat(points.balance(owner.id())).isZero();
+            assertThat(ledgerRows(paymentId)).isZero();
+            assertThat(gatewayStatusTime(paymentId)).isEqualTo(newerCancellation);
+            assertThat(logs.getAll()).doesNotContain("Payment " + paymentId + " cancelled externally before credit");
+        }
+
+        @Test
+        @DisplayName("should credit the newer paid result when the older failed result commits before the paid response resumes")
+        void doesNotDiscardNewerPaidResponse() throws Exception {
+            String paymentId = begin(owner, 5_000);
+            Instant newerPaid = GATEWAY_TIME.plusNanos(2);
+            Reply delayed = completeAfterCompetingFailure(paymentId,
+                    observationAt(GatewayPayment.Status.PAID, newerPaid),
+                    observationAt(GatewayPayment.Status.FAILED, GATEWAY_TIME.plusNanos(1)));
+
+            System.out.printf("[defect-repro] newerPaidAfterFailed=%s hold=%d CHARGE=%d%n",
+                    delayed.state(), points.balance(owner.id()), ledgerRows(paymentId));
+            assertThat(delayed).isEqualTo(new Reply(200, "CREDITED"));
+            assertCredit(paymentId, owner, 5_000);
+            assertThat(gatewayStatusTime(paymentId)).isEqualTo(newerPaid);
+        }
+
+        @Test
+        @DisplayName("should require a strictly newer gateway timestamp when paid and failed observations have the same timestamp")
+        void keepsExistingStateOnEqualTime() throws Exception {
+            String paymentId = begin(owner, 5_000);
+            gateway.payments.put(paymentId, observationAt(GatewayPayment.Status.FAILED, GATEWAY_TIME));
+            expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
+
+            gateway.payments.put(paymentId, observationAt(GatewayPayment.Status.PAID, GATEWAY_TIME));
+            expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
+            assertThat(gatewayStatusTime(paymentId)).isEqualTo(GATEWAY_TIME);
+            assertThat(ledgerRows(paymentId)).isZero();
+
+            Instant newerPaid = GATEWAY_TIME.plusNanos(1);
+            gateway.payments.put(paymentId, observationAt(GatewayPayment.Status.PAID, newerPaid));
+            expectCompletion(complete(mvc, owner, paymentId), paymentId, "CREDITED", 5_000);
+            assertCredit(paymentId, owner, 5_000);
+            assertThat(gatewayStatusTime(paymentId)).isEqualTo(newerPaid);
         }
 
         @Test
@@ -669,7 +738,38 @@ class PointPaymentIntegrationTest {
     }
 
     private static GatewayPayment paid(long total) {
-        return new GatewayPayment(GatewayPayment.Status.PAID, total, "KRW", "TEST");
+        return observation(GatewayPayment.Status.PAID, total, "KRW", "TEST");
+    }
+
+    private static GatewayPayment observation(GatewayPayment.Status status, long total, String currency, String channel) {
+        return new GatewayPayment(status, total, currency, channel, GATEWAY_TIME.plusNanos(gatewaySequence.incrementAndGet()));
+    }
+
+    private static GatewayPayment observationAt(GatewayPayment.Status status, Instant time) {
+        return new GatewayPayment(status, 5_000, "KRW", "TEST", time);
+    }
+
+    private Instant gatewayStatusTime(String paymentId) {
+        return jdbc.queryForObject("SELECT gateway_status_changed_at FROM charge_payment WHERE payment_id = ?",
+                (row, rowNumber) -> row.getObject(1, OffsetDateTime.class).toInstant(), paymentId);
+    }
+
+    private Reply completeAfterCompetingFailure(String paymentId, GatewayPayment delayed, GatewayPayment competing)
+            throws Exception {
+        gateway.payments.put(paymentId, delayed);
+        var pause = new FakeGateway.PausedLookup();
+        gateway.nextLookup.set(pause);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var first = worker.submit(() -> reply(mvc, owner, paymentId));
+            try {
+                assertThat(pause.capturedLookup().await(10, TimeUnit.SECONDS)).isTrue();
+                gateway.payments.put(paymentId, competing);
+                expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
+            } finally {
+                pause.release().countDown();
+            }
+            return first.get(15, TimeUnit.SECONDS);
+        }
     }
 
     private ConfigurableApplicationContext secondServer(String... overrides) {
