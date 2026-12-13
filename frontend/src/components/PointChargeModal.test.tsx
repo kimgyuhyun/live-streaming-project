@@ -84,6 +84,26 @@ describe('PointChargeModal KakaoPay', () => {
     expect(onCharged).not.toHaveBeenCalled()
   })
 
+  it('should keep checkout disabled when a successful payment is still unconfirmed after all five retries', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+    await payWithKakao()
+    expect(await screen.findByText(pendingMessage)).not.toBeNull()
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_020))
+    expect(completePayment).toHaveBeenCalledTimes(6)
+    expect(screen.getByRole('dialog')).not.toBeNull()
+    expect(screen.getByText(pendingMessage)).not.toBeNull()
+    const submit = chargeButton()
+    expect.soft(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    await act(async () => vi.advanceTimersByTimeAsync(100))
+    expect(startPayment).toHaveBeenCalledTimes(1)
+    expect(requestPayment).toHaveBeenCalledTimes(1)
+    expect(onCharged).not.toHaveBeenCalled()
+  })
+
   it('should show the failure message without retrying when the SDK returns an error code and confirmation is READY', async () => {
     requestPayment.mockResolvedValue({ paymentId, code: 'FAIL' })
     vi.useFakeTimers({ shouldAdvanceTime: true })

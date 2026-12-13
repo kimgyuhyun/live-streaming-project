@@ -28,6 +28,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -103,12 +104,18 @@ class PointPaymentIntegrationTest {
 
     static class FakeGateway implements PaymentGateway {
         record Registration(String paymentId, long amount, boolean insideTransaction) {}
+        record PausedLookup(CountDownLatch capturedPaid, CountDownLatch release) {
+            PausedLookup() {
+                this(new CountDownLatch(1), new CountDownLatch(1));
+            }
+        }
 
         final Queue<Registration> registrations = new ConcurrentLinkedQueue<>();
         final Queue<String> lookups = new ConcurrentLinkedQueue<>();
         final Map<String, GatewayPayment> payments = new ConcurrentHashMap<>();
         final AtomicBoolean failRegistration = new AtomicBoolean();
         final AtomicBoolean failLookup = new AtomicBoolean();
+        final AtomicReference<PausedLookup> nextLookup = new AtomicReference<>();
 
         @Override
         public void preRegister(String paymentId, long amount) {
@@ -125,7 +132,20 @@ class PointPaymentIntegrationTest {
             if (failLookup.getAndSet(false)) {
                 throw new PaymentGatewayException("test lookup timed out");
             }
-            return Optional.ofNullable(payments.get(paymentId));
+            GatewayPayment snapshot = payments.get(paymentId);
+            PausedLookup pause = nextLookup.getAndSet(null);
+            if (pause != null) {
+                pause.capturedPaid().countDown();
+                try {
+                    if (!pause.release().await(15, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("paid lookup was not released");
+                    }
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("paid lookup interrupted", interrupted);
+                }
+            }
+            return Optional.ofNullable(snapshot);
         }
 
         void reset() {
@@ -134,6 +154,7 @@ class PointPaymentIntegrationTest {
             payments.clear();
             failRegistration.set(false);
             failLookup.set(false);
+            nextLookup.set(null);
         }
     }
 
@@ -438,6 +459,45 @@ class PointPaymentIntegrationTest {
                 assertThat(ledgerRows(paymentId)).isZero();
             }
             assertThat(points.balance(owner.id())).isZero();
+        }
+
+        @Test
+        @DisplayName("should leave the payment failed without crediting when an older paid lookup returns after a cancellation is confirmed")
+        void olderPaidLookupDoesNotOverwriteCancellation() throws Exception {
+            String paymentId = begin(owner, 5_000);
+            gateway.payments.put(paymentId, paid(5_000));
+            var pause = new FakeGateway.PausedLookup();
+            gateway.nextLookup.set(pause);
+            try (var worker = Executors.newSingleThreadExecutor()) {
+                var first = worker.submit(() -> reply(mvc, owner, paymentId));
+                try {
+                    assertThat(pause.capturedPaid().await(10, TimeUnit.SECONDS)).isTrue();
+                    gateway.payments.put(paymentId, new GatewayPayment(GatewayPayment.Status.CANCELLED, 5_000, "KRW", "TEST"));
+                    expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
+                } finally {
+                    pause.release().countDown();
+                }
+
+                Reply reply = first.get(15, TimeUnit.SECONDS);
+                System.out.printf("[defect-repro] stalePaid=%s hold=%d CHARGE=%d%n",
+                        reply.state(), points.balance(owner.id()), ledgerRows(paymentId));
+                assertThat(reply).isEqualTo(new Reply(200, "FAILED"));
+                assertThat(payment(paymentId)).containsEntry("STATUS", "FAILED").containsEntry("CREDITED_AT", null);
+                assertThat(points.balance(owner.id())).isZero();
+                assertThat(ledgerRows(paymentId)).isZero();
+            }
+        }
+
+        @Test
+        @DisplayName("should credit a failed payment when a new lookup reports a matching paid transaction")
+        void freshPaidLookupCanCreditFailedPayment() throws Exception {
+            String paymentId = begin(owner, 5_000);
+            gateway.payments.put(paymentId, new GatewayPayment(GatewayPayment.Status.FAILED, 5_000, "KRW", "TEST"));
+            expectCompletion(complete(mvc, owner, paymentId), paymentId, "FAILED", 0);
+
+            gateway.payments.put(paymentId, paid(5_000));
+            expectCompletion(complete(mvc, owner, paymentId), paymentId, "CREDITED", 5_000);
+            assertCredit(paymentId, owner, 5_000);
         }
 
         @Test

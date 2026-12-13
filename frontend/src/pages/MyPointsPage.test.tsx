@@ -116,6 +116,25 @@ describe('MyPointsPage KakaoPay return', () => {
     expect(completePayment.mock.calls).toEqual([[paymentId], [paymentId]])
   })
 
+  it('should preserve the latest balance when an older mobile payment response arrives after another charge completes', async () => {
+    let finishPayment = (_result: typeof credited) => {}
+    completePayment.mockReturnValueOnce(new Promise<typeof credited>((resolve) => { finishPayment = resolve }))
+    fetchPointBalanceMock.mockResolvedValueOnce({ balance: 12_000 }).mockResolvedValue({ balance: 22_000 })
+    chargePointsMock.mockResolvedValue({ amount: 5_000, balance: 22_000 })
+    renderPage('/me/points?paymentId=' + paymentId)
+    expect(await screen.findByText('12,000P')).not.toBeNull()
+    await waitFor(() => expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId))
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+    await chargeFiveThousand()
+    expect(await screen.findByText('22,000P')).not.toBeNull()
+
+    await act(async () => finishPayment(credited))
+
+    showsAboveBalance(await screen.findByText(/5,000포인트가 충전되었습니다/))
+    expect(balanceCard().textContent).toContain('22,000P')
+    await waitFor(() => expect(fetchPointBalanceMock).toHaveBeenCalledTimes(2))
+  })
+
   it('should remove payment query parameters and show the failure message without retrying when the mobile return contains an error code', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     completePayment.mockResolvedValue(ready)
