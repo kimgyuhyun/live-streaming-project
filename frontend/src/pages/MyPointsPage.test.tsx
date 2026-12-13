@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
@@ -8,7 +8,10 @@ import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/poin
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
-vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn() }))
+const { completePayment } = vi.hoisted(() => ({ completePayment: vi.fn() }))
+vi.mock('../api/points.ts', () => ({
+  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment,
+}))
 vi.mock('../api/pointHistory.ts', () => ({
   fetchChargeHistory: vi.fn(async () => ({ items: [], hasMore: false })),
   fetchDonationHistory: vi.fn(async () => ({ items: [], hasMore: false })),
@@ -18,11 +21,17 @@ const fetchMeMock = vi.mocked(fetchMe)
 const fetchPointBalanceMock = vi.mocked(fetchPointBalance)
 const chargePointsMock = vi.mocked(chargePoints)
 
-function renderPage() {
+function CurrentLocation() {
+  const { pathname, search } = useLocation()
+  return <output aria-label="현재 주소">{pathname}{search}</output>
+}
+
+function renderPage(initialEntry = '/me/points') {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <MyPointsPage />
+        <CurrentLocation />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -44,6 +53,55 @@ beforeEach(() => {
   fetchMeMock.mockResolvedValue({ id: 1, email: 'v@example.test', nickname: '시청자', role: 'MEMBER' })
   fetchPointBalanceMock.mockResolvedValue({ balance: 12_000 })
   vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: [], freeCharge: true })
+})
+
+describe('MyPointsPage KakaoPay return', () => {
+  const paymentId = '5077e64341b842e893afb00441551066'
+  const ready = { paymentId, status: 'READY', amount: 5_000, balance: 12_000 }
+  const credited = { ...ready, status: 'CREDITED', balance: 17_000 }
+  const pendingMessage = '결제를 확인하고 있습니다. 확인되면 포인트가 들어옵니다'
+  const failureMessage = '결제가 완료되지 않았습니다. 다시 시도해 주세요'
+
+  afterEach(() => vi.useRealTimers())
+
+  function showsAboveBalance(message: HTMLElement) {
+    expect(message.compareDocumentPosition(balanceCard()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
+
+  it('should remove payment query parameters and show the credited result above the balance when returning from mobile payment', async () => {
+    completePayment.mockResolvedValue(credited)
+    renderPage('/me/points?paymentId=' + paymentId + '&tab=charge')
+
+    await waitFor(() => expect(screen.getByLabelText('현재 주소').textContent).toBe('/me/points?tab=charge'))
+    showsAboveBalance(await screen.findByText(/5,000포인트가 충전되었습니다/))
+    expect(balanceCard().textContent).toContain('17,000P')
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+  })
+
+  it('should show pending above the balance and refresh the balance when a mobile return is credited on retry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    completePayment.mockResolvedValueOnce(ready).mockResolvedValue(credited)
+    renderPage('/me/points?paymentId=' + paymentId)
+
+    showsAboveBalance(await screen.findByText(pendingMessage))
+    expect(balanceCard().textContent).toContain('12,000P')
+    await act(async () => vi.advanceTimersByTimeAsync(3_000))
+    showsAboveBalance(await screen.findByText(/5,000포인트가 충전되었습니다/))
+    expect(balanceCard().textContent).toContain('17,000P')
+    expect(completePayment.mock.calls).toEqual([[paymentId], [paymentId]])
+  })
+
+  it('should remove payment query parameters and show the failure message without retrying when the mobile return contains an error code', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    completePayment.mockResolvedValue(ready)
+    renderPage('/me/points?paymentId=' + paymentId + '&code=FAIL&message=external')
+
+    showsAboveBalance(await screen.findByText(failureMessage))
+    expect(screen.getByLabelText('현재 주소').textContent).toBe('/me/points')
+    await act(async () => vi.advanceTimersByTimeAsync(15_000))
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+    expect(balanceCard().textContent).toContain('12,000P')
+  })
 })
 
 afterEach(() => {

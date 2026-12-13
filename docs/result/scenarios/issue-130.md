@@ -190,3 +190,22 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 ## 실제 카카오페이 테스트 결제
 
 확인 절차는 로컬 환경에 포트원 V2 카카오페이 테스트 채널을 설정하고, 회원으로 1,000원을 결제한 뒤 보유 포인트 증가와 포트원 콘솔의 결제 번호를 대조하는 것이다. 채널 설정과 테스트 결제는 보류되어 수동 AC와 32자 결제 번호 수용 여부는 미검증이다.
+
+## Red 기록
+
+- 백엔드 Gradle 종료 1. 25개 중 24개 실패. 시작 경로가 아직 없어 기대 응답 대신 404를 반환했고, 카카오페이 설정을 켜도 기존 충전 방법은 빈 배열이었다.
+- 프런트 Vitest 종료 1. 30개 중 추가한 10개 실패, 기존 20개 통과. 결제수단 선택·모바일 주소 정리·결과 표시 동작이 없었고, 완료 재조회 스텁은 `not implemented`를 던졌다.
+- `check-scenarios.mjs 130 d003eaf`는 시나리오 35개, 추가 테스트 35개, 불일치 0을 보고했다.
+
+### 기존 구현으로 통과
+
+- `should offer no payment methods when the PortOne API secret is absent despite a configured channel` — `backend/src/main/java/com/livestream/donation/PointController.java:40`
+
+### 선언했지만 실패
+
+없음
+
+### Red에서 고친 테스트
+
+- 두 번째 테스트 앱의 MockMvc에 Redis 세션 필터를 넣어 기존 인증 쿠키를 복원했다. 비밀 값이 비어 있는 경우의 기존 동작이 401 대신 200과 빈 목록을 반환함을 확인했다.
+- 재조회 테스트는 스텁이 돌려준 Promise에 테스트 시작 시점부터 거절 처리기를 달고, 타이머를 전진한 뒤 같은 Promise의 결과를 단언했다. 러너가 처리되지 않은 예외 없이 `not implemented`를 보고했다.
