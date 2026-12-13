@@ -155,6 +155,11 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 - [x] [경계] `PointChargeModal` — should keep checkout disabled when a successful payment is still unconfirmed after all five retries
 - [x] [경계] `MyPointsPage` — should preserve the latest balance when an older mobile payment response arrives after another charge completes
 
+### 재리뷰 후 추가
+
+- [ ] [예외] `PointChargeModal` — should keep the successful checkout locked when the confirmation HTTP response is lost
+- [ ] [경계] `MyPointsPage` — should keep the new dialog open and preserve the latest balance when a dismissed dialog completes late
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
@@ -179,7 +184,7 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 | 12. 모바일 복귀 → 주소 정리, 같은 완료 규칙, 보유 포인트 위 결과. code → 실패 문구 | 테스트 | `MyPointsPage`의 모바일 즉시 성공·대기 후 성공·오류 복귀와 늦은 응답이 최신 잔액을 덮지 않는 시나리오. |
 | 수동. 카카오페이 테스트 채널로 1,000 결제 → 잔액 +1,000, 포트원 콘솔의 같은 결제 번호 | 수동 확인 | 아래 `## 실제 카카오페이 테스트 결제`. 화면 자동 테스트는 결제창 SDK 응답을 목(테스트에서 사용하는 가짜 대체물)으로, 서버 자동 테스트는 `PaymentGateway`를 가짜로 바꾼다. |
 
-**커버리지:** AC 12개 + 수동 1개 / 시나리오 40개 / 검증 방법이 없는 AC 0개 / 테스트 아닌 확인 2개
+**커버리지:** AC 12개 + 수동 1개 / 시나리오 42개 / 검증 방법이 없는 AC 0개 / 테스트 아닌 확인 2개
 
 ## 놓치기 쉬운 위험
 
@@ -489,3 +494,84 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0. 검증 HEAD `0acb794`의 프런트 테
 
 - 수정 전 Oracle 명령 `gradlew.bat test --tests '*PointPaymentIntegrationTest*olderPaidLookupDoesNotOverwriteCancellation' --tests '*PointPaymentIntegrationTest*freshPaidLookupCanCreditFailedPayment'`에서 이전 조회 테스트만 실패했다. 팝업과 모바일 회귀는 각각 `npx vitest run PointChargeModal.test.tsx --testNamePattern 'should keep checkout disabled'`, `npx vitest run MyPointsPage.test.tsx --testNamePattern 'should preserve the latest balance'`에서 실패했다.
 - 수정 후 백엔드 `gradlew.bat test --tests '*PointPaymentIntegrationTest*'` 27개와 프런트 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts MyPointsHistory.test.tsx DonationModal.test.tsx` 55개가 통과했다. 두 앱의 동일 결제 완료 100건도 200이 100개, 원장 1줄, 보유 5,000P였다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-13)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-13). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+검토 기준은 `feat/donation/issue-130`의 `c3b63de`다. 전체 범위는 `d003eaf`, 이전 리뷰 이후의 수정은 `0acb794`와 대조했다.
+
+### 범위 대조
+
+- ✅ 결제 행, 원장 참조, 결제·취소 요청 종류와 별도 원장 유니크 함수 색인 — `V22__create_charge_payment.sql`, `V23__unique_charge_payment_ledger.sql`, `PointRequestKind.java`
+- ✅ 결제 시작·완료 API, 충전 방법의 `methods`, 결제 오류 코드 — `PaymentController.java`, `PointController.java`, `ErrorCode.java`
+- ✅ 결제 상태 갱신·포인트 지급·연결 원장 — `PaymentService.java`, `PaymentSettlement.java`, `PaymentStatus.java`, `ChargePaymentMapper.java`, `ChargePaymentMapper.xml`, `PointMapper.java`, `PointMapper.xml`
+- ✅ PRD 지정 서버·브라우저 SDK와 잠금 파일 — `backend/build.gradle.kts`, `backend/gradle.lockfile`, `frontend/package.json`, `frontend/package-lock.json`
+- ✅ 승인한 빈 환경 설정 세 개와 설정 연결 — `.env.example`, `compose.yml`, `application.yml`
+- ✅ 카카오페이 결제창과 모바일 복귀에서 공통 완료 확인 — `frontend/src/api/points.ts`, `PointChargeModal.tsx`, `MyPointsPage.tsx`, `confirmPointPayment.ts`
+- ✅ 기존 테스트의 import·목·렌더 도우미를 확장하고 기존 단언을 유지 — `PointChargeModal.test.tsx`, `MyPointsPage.test.tsx`
+
+목록에 있으나 바뀌지 않음:
+- `DonationModal.tsx`
+
+### 이전 리뷰 재확인
+
+| 항목 | 확인한 수정 |
+| --- | --- |
+| 🔴 1 | `READY`를 읽기 시작한 요청이 돌아오기 전에 다른 요청이 외부 취소를 `FAILED`로 커밋하면 지급과 불일치 저장이 모두 0행이 된다. 시작 상태가 `FAILED`인 경우와 PAID가 더 최신인 경우는 아래 🔴 1·2에서 다룬다. |
+| 🔴 2 | SDK가 성공하고 첫 조회와 후속 5회가 모두 `READY`로 끝나면, 같은 팝업에서 재제출과 금액·수단 변경을 막는다. 완료 API가 응답을 주지 못하면 아래 🔴 3의 경로가 남는다. |
+| 🔴 3 | 같은 팝업의 더 최신 충전 결과가 먼저 반영됐으면 이전 모바일 복귀 응답을 캐시에 쓰지 않고 잔액을 다시 읽는다. 팝업을 닫고 다시 열었을 때의 응답 경합은 아래 🔴 4에서 다룬다. |
+| 🟡 1 | 지급과 불일치 처리의 출발 상태 목록은 `PaymentStatus.canCredit()`에 모였다. 두 SQL은 포트원 조회 전에 읽은 상태와 일치하는 행만 갱신한다. |
+
+시나리오에 기록된 수정 후 실행 결과는 백엔드 27개와 프런트 55개 통과다. 두 앱에서 같은 결제 완료 100건은 HTTP 200 100개, 원장 한 줄, 보유 5,000P로 기록됐다. 재리뷰는 운영 코드와 그 기록을 대조했다.
+
+### 🔴 1 — 이미 FAILED인 결제는 외부 취소를 확인한 뒤에도 늦은 PAID가 지급한다
+
+- 위치 `backend/src/main/java/com/livestream/donation/PaymentService.java:80`, `backend/src/main/java/com/livestream/donation/PaymentSettlement.java:24`, `backend/src/main/java/com/livestream/donation/PaymentSettlement.java:53`, `backend/src/main/resources/mapper/donation/ChargePaymentMapper.xml:37`
+- 5,000원 결제가 한 번 실패해 로컬에 `FAILED`로 저장된다. D5가 허용한 같은 번호로 다시 결제해 포트원이 `PAID`를 반환하지만 요청 A가 지연된다. 외부 취소 뒤 요청 B가 `CANCELLED`를 확인하고 `FAILED`로 응답한다. A가 이어지면 이미 외부 취소된 결제에 5,000P와 원장 한 줄이 생긴다.
+- B의 `markFailed`는 `READY`·`EXPIRED`만 갱신한다. A는 조회 전 상태 `FAILED`가 여전히 일치하므로 `claimCredit` 1행을 얻는다. 조회 전후 상태를 비교하는 수정은 상태가 그대로인 동안 취소를 확인한 순서를 구별할 수 없다.
+- 제안 시나리오: - [ ] [예외] `completePayment` — should keep the balance and ledger unchanged when a latch holds a paid lookup that started from FAILED until a later cancellation lookup returns
+
+### 🔴 2 — 늦은 FAILED 저장이 최신 PAID를 버려 재시도 결제가 미지급 상태로 끝난다
+
+- 위치 `backend/src/main/java/com/livestream/donation/PaymentService.java:80`, `backend/src/main/java/com/livestream/donation/PaymentSettlement.java:34`, `backend/src/main/resources/mapper/donation/ChargePaymentMapper.xml:22`, `frontend/src/pages/confirmPointPayment.ts:31`
+- 로컬이 `READY`인 5,000원 결제의 첫 시도가 포트원에서 실패한다. 요청 A가 그 `FAILED`를 관측하고 지연된다. 같은 번호로 다시 결제에 성공해 요청 B가 로컬 `READY`를 읽고 새 `PAID`를 받는다. A를 먼저 풀어 로컬 `FAILED`를 커밋하고 B를 풀면, B의 완료 요청도 `FAILED`로 끝나고 보유 0P와 원장 0줄이 남는다.
+- B의 지급 조건은 조회 전 `READY`라 0행이다. `PaymentService`는 그 상태를 다시 읽어 반환하고 화면은 `FAILED`에서 폴링을 끝낸다. 이전의 지급 SQL은 `FAILED`도 받아 이 순서에서 최신 결제를 지급했다. #130의 일반 화면 흐름에는 이후 완료 요청을 보내는 단계가 없다.
+- 제안 시나리오: - [ ] [예외] `completePayment` — should credit a successful retry once when latches hold the older FAILED lookup and newer PAID lookup after both read READY and release FAILED first
+
+### 🔴 3 — 결제 성공 뒤 완료 응답이 끊기면 같은 팝업에서 새 카카오페이 결제가 열린다
+
+- 위치 `frontend/src/components/PointChargeModal.tsx:92`, `frontend/src/components/PointChargeModal.tsx:111`, `frontend/src/components/PointChargeModal.tsx:117`, `frontend/src/api/points.ts:57`
+- SDK가 성공한 5,000원 결제의 완료 요청을 서버가 처리한 뒤 브라우저가 응답을 받기 전에 연결이 끊긴다. 팝업은 다시 시도하라는 문구를 보이며 충전 버튼을 연다. 사용자가 같은 팝업에서 같은 금액으로 다시 누르면 다른 결제 번호로 카카오페이가 열리고, 다시 승인하면 별도 결제 두 건이 생긴다.
+- 시작 201을 받으면 요청 키를 비운다. 완료 API 예외는 `onError`로 전파되어 확인 중 안내와 잠금의 근거를 지운다. 결제 번호도 mutation 안에만 있어 다음 제출에서 기존 결제의 완료를 이어 가지 못한다. 확정 사양 8절의 같은 요청 규칙에 따르면 응답을 기다리는 중에 다시 누르는 것은 같은 요청이다.
+- 제안 시나리오: - [ ] [예외] `PointChargeModal` — should keep the existing payment when checkout succeeds, the completion request rejects with a network error, and the member submits again in the same dialog
+
+### 🔴 4 — 닫힌 팝업의 늦은 무료 충전 응답이 최신 잔액을 덮고 새 팝업을 닫는다
+
+- 위치 `frontend/src/pages/MyPointsPage.tsx:91`, `frontend/src/pages/MyPointsPage.tsx:147`, `frontend/src/pages/MyPointsPage.tsx:181`, `frontend/src/components/PointChargeModal.tsx:86`, `frontend/src/components/PointChargeModal.tsx:108`, `frontend/src/components/PointChargeModal.tsx:150`
+- 모바일로 복귀한 페이지에서 결제 완료를 기다리는 동안 무료 충전을 시작한다. 서버가 무료 충전 후 17,000P를 반환하지만 그 응답을 지연시키고 사용자가 팝업을 닫는다. 모바일 결제가 22,000P를 반환해 화면에 반영된 다음 사용자가 충전 팝업을 다시 연다. 이제 17,000P 응답이 도착하면 잔액이 17,000P로 돌아가고 방금 연 팝업도 닫힌다.
+- 무료 충전은 팝업을 닫을 때 중단하는 결제 확인 컨트롤러를 사용하지 않는다. 잠긴 TanStack Query 5.106.1에서 화면이 언마운트돼도 `useMutation` 옵션의 `onSuccess`가 실행된다. 이전 콜백의 `handleCharged`는 이전 팝업이 열린 시점의 값 대신 공유 `dialogRevision.current`를 읽는다. 그 값은 새 팝업을 열면서 현재 값으로 바뀌었으므로 오래된 결과가 캐시 쓰기 조건을 통과한다.
+- 제안 시나리오: - [ ] [경계] `MyPointsPage` — should keep the newer mobile balance and leave the new dialog open when a deferred free-charge response arrives after its original dialog closes and another dialog opens
+
+**요약** — `🔴 4 / 🟡 0 / ⚪ 0 · 범위 ❌ 0`
+
+**판단하지 않은 것**
+
+- AC 충족과 신규 테스트 구현은 독립 AC 검증 범위다. 수정 전후 실행 수치는 시나리오의 기록으로 확인했다.
+- 웹훅·재확인(#131), 실제 자동 취소(#132), 추가 채널(#137)은 후속 이슈다. 브라우저를 떠나 완료 요청이 누락되는 경우도 #131 범위다.
+- 실제 카카오페이 테스트 결제와 채널의 32자 번호 수용은 미검증이다. 이번 리뷰에서 테스트나 결제망 호출을 실행하지 않았다.
+- 취약점과 비밀값·개인정보는 보안 점검 범위다. SDK 잠금 파일 변경은 이번 재리뷰 구간에 없으며, 이전 리뷰의 Ktor 기록도 그대로 둔다.
+
+**실행한 명령 목록**
+
+1. `Get-Content -LiteralPath … -Encoding UTF8`로 하네스 리뷰 지침과 `.claude/harness.json`의 범위·기록 경로를 읽었다.
+2. `git diff d003eaf...HEAD --stat`, `git rev-parse --short HEAD`, `git branch --show-current`, `git status --short`, `git diff 0acb794..HEAD --name-status`로 전체 38개 파일과 이전 리뷰 이후 9개 파일을 확인했다. 작업 트리는 비어 있었고 검토한 HEAD는 `c3b63de`였다.
+3. `rg -n`으로 문서의 제목과 #130을 찾았다. `Get-Command gh`와 `git remote -v`로 CLI와 저장소를 확인한 뒤 `gh issue view 130 --json number,title,body,url`로 명시 범위와 PRD를 읽었다. 별도 멈춤 조건 절은 없었다.
+4. `Get-Content -LiteralPath … -Encoding UTF8`로 시나리오의 시그니처·위험·재현·이전 리뷰, 로컬 이슈·PRD·컨벤션의 해당 절을 읽었다. `git diff --no-ext-diff --unified=12 0acb794..HEAD -- backend/src/main frontend/src/components/PointChargeModal.tsx frontend/src/pages/MyPointsPage.tsx`로 운영 코드의 재리뷰 구간을 확인했다.
+5. `git diff --no-ext-diff --diff-filter=M --unified=0 d003eaf...HEAD -- frontend/src/components/PointChargeModal.test.tsx frontend/src/pages/MyPointsPage.test.tsx` 및 테스트 전체 글롭의 동일 diff에서 기존 테스트 삭제 줄을 대조했다. 삭제 줄은 import·목·렌더 도우미에 해당했다.
+6. `rg -n`과 파일별 diff로 결제 어댑터·확정 서비스·매퍼·마이그레이션·설정·프런트 상태 처리·요청 키의 호출 흐름을 확인했다. Bash 실행은 접근 거부로 끝나 PowerShell에서 다시 읽었다.
+7. `git log --oneline 0acb794..HEAD`, `git diff --check 0acb794..HEAD`, `git diff --name-status d003eaf...HEAD`, `git diff --no-ext-diff --stat 0acb794..HEAD`로 재리뷰 커밋, 공백 오류 여부와 전체 범위를 확인했다.
+8. `rg -n`과 `Get-Content`로 로컬 `@tanstack/query-core` 버전과 mutation·observer 소스를 대조했다. observer 제거가 이미 시작한 mutation의 옵션 콜백을 막는 경로는 없었다.
+9. `Get-Content -Tail 12`, `rg -n '^## 코드 리뷰'`, `git status --short --branch`, `git rev-parse --short HEAD`로 문서 끝과 리뷰 기준을 확인했다. `[IO.File]::ReadAllText`로 LF 줄바꿈을 확인했다.
