@@ -63,4 +63,29 @@
         WHERE id = #{id} AND status = 'FAILED'
         <include refid="newerGatewayStatus"/>
     </update>
+
+    <select id="databaseNow" resultType="java.time.LocalDateTime" timeout="3">
+        SELECT CAST(SYSTIMESTAMP AS TIMESTAMP) FROM dual
+    </select>
+
+    <select id="findRecheckCandidates" resultType="com.livestream.donation.RecheckCandidate" timeout="3">
+        SELECT payment_id, created_at
+        FROM charge_payment
+        WHERE (status = 'READY' AND created_at &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '2' MINUTE)
+            OR (status IN ('EXPIRED', 'FAILED')
+                AND created_at &gt; CAST(#{now} AS TIMESTAMP) - INTERVAL '1' DAY
+                AND COALESCE(last_checked_at, created_at) &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR)
+        ORDER BY CASE WHEN status = 'READY' THEN 0 ELSE 1 END, last_checked_at NULLS FIRST, created_at, id
+        FETCH FIRST 100 ROWS ONLY
+    </select>
+
+    <update id="markRechecked" timeout="3">
+        UPDATE charge_payment SET last_checked_at = #{checkedAt}
+        WHERE payment_id = #{paymentId} AND (last_checked_at IS NULL OR last_checked_at &lt; #{checkedAt})
+    </update>
+
+    <update id="expireReady" timeout="3">
+        UPDATE charge_payment SET status = 'EXPIRED'
+        WHERE payment_id = #{paymentId} AND status = 'READY'
+    </update>
 </mapper>

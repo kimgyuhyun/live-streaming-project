@@ -49,6 +49,7 @@ app:
     free-enabled: ${APP_FREE_CHARGE_ENABLED:false}
   portone:
     api-secret: ${PORTONE_API_SECRET:}
+    webhook-secret: ${PORTONE_WEBHOOK_SECRET:}
     store-id: ${PORTONE_STORE_ID:}
     kakaopay-channel-key: ${PORTONE_KAKAOPAY_CHANNEL_KEY:}
   # 상태를 바꾸는 요청을 받아 줄 출처(Origin). 로컬은 nginx(:8000)와 Vite 개발 서버(:5173)

@@ -49,6 +49,7 @@ class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/members").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/portone").permitAll()
                         .requestMatchers("/api/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/ws/chat").permitAll()
                         // MediaMTX의 송출 키 확인. 도커 내부망에서만 오고 nginx는 넘기지 않는다(PRD channel)

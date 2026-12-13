@@ -2,6 +2,7 @@ package com.livestream.donation;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
@@ -67,25 +68,27 @@ class PaymentService {
             throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
         }
         try {
-            return confirm(payment);
+            confirm(payment);
         } catch (PaymentGatewayException unavailable) {
-            return current(paymentId);
+            // 화면 완료는 조회가 실패해도 현재 상태를 돌려준다.
         }
+        return current(paymentId);
     }
 
-    PaymentCompletionResponse confirm(String paymentId) {
+    Optional<GatewayPayment.Status> confirm(String paymentId) {
         return confirm(requirePayment(paymentId));
     }
 
-    private PaymentCompletionResponse confirm(ChargePayment payment) {
-        gateway.findPayment(payment.paymentId()).ifPresent(remote -> {
+    private Optional<GatewayPayment.Status> confirm(ChargePayment payment) {
+        return gateway.findPayment(payment.paymentId()).map(remote -> {
             switch (remote.status()) {
                 case PAID -> settlement.confirmPaid(payment, remote);
                 case FAILED, CANCELLED, PARTIAL_CANCELLED -> settlement.markFailed(payment, remote);
-                case READY, PENDING, UNKNOWN -> { }
+                case READY, PENDING -> { }
+                case UNKNOWN -> throw new PaymentGatewayException("Unrecognized PortOne payment status");
             }
+            return remote.status();
         });
-        return current(payment.paymentId());
     }
 
     private PaymentCompletionResponse current(String paymentId) {

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Set;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -21,6 +22,9 @@ class OriginValidationFilter extends OncePerRequestFilter {
     private static final Set<String> SAFE_METHODS = Set.of("GET", "HEAD", "OPTIONS", "TRACE");
     // MediaMTX가 도커 내부망으로 부르는 경로. 브라우저 요청이 아니라 Origin·Referer가 없다. nginx가 넘기지 않는다(PRD channel)
     private static final RequestMatcher INTERNAL = PathPatternRequestMatcher.withDefaults().matcher("/internal/**");
+    // PortOne 서버가 발송하며, 컨트롤러에서 본문과 서명 헤더를 검증한다.
+    private static final RequestMatcher PORTONE_WEBHOOK = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, "/api/webhooks/portone");
 
     private final List<String> allowedOrigins;
 
@@ -30,7 +34,7 @@ class OriginValidationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return INTERNAL.matches(request);
+        return INTERNAL.matches(request) || PORTONE_WEBHOOK.matches(request);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package com.livestream.donation;
 
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -28,4 +29,12 @@ interface ChargePaymentMapper {
                    @Param("confirmable") List<PaymentStatus> confirmable);
 
     void recordFailedObservation(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt);
+
+    LocalDateTime databaseNow();
+
+    List<RecheckCandidate> findRecheckCandidates(@Param("now") LocalDateTime now);
+
+    void markRechecked(@Param("paymentId") String paymentId, @Param("checkedAt") LocalDateTime checkedAt);
+
+    int expireReady(@Param("paymentId") String paymentId);
 }

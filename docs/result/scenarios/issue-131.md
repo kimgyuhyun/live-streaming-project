@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/131
 > PRD: `docs/result/prd/donation.md`
-> 상태: 시나리오 승인
+> 상태: Green 완료
 
 ## 시그니처
 
@@ -36,30 +36,30 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 
 ### 정상
 
-- [ ] [정상] `receive` — should credit a ready payment when a signed paid webhook arrives without completing on screen
-- [ ] [정상] `receive` — should leave points unchanged when the signed paid webhook lookup is ready
-- [ ] [정상] `receive` — should acknowledge unknown payment ids and non-payment events without a gateway lookup
-- [ ] [정상] `receive` — should credit an expired payment when a signed paid webhook arrives
-- [ ] [정상] `recheck` — should credit ready payments from two minutes old and skip younger payments
-- [ ] [정상] `recheck` — should expire ready payments from thirty minutes old when the gateway is ready or returns not found
-- [ ] [정상] `recheck` — should preserve pending and unavailable ready payments until twenty-four hours and log their expiry
-- [ ] [정상] `recheck` — should fail an externally cancelled payment and log the transition only once across rechecks
-- [ ] [정상] `recheck` — should credit expired and failed payments checked at least one hour ago within their first day
+- [x] [정상] `receive` — should credit a ready payment when a signed paid webhook arrives without completing on screen
+- [x] [정상] `receive` — should leave points unchanged when the signed paid webhook lookup is ready
+- [x] [정상] `receive` — should acknowledge unknown payment ids and non-payment events without a gateway lookup
+- [x] [정상] `receive` — should credit an expired payment when a signed paid webhook arrives
+- [x] [정상] `recheck` — should credit ready payments from two minutes old and skip younger payments
+- [x] [정상] `recheck` — should expire ready payments from thirty minutes old when the gateway is ready or returns not found
+- [x] [정상] `recheck` — should preserve pending and unavailable ready payments until twenty-four hours and log their expiry
+- [x] [정상] `recheck` — should fail an externally cancelled payment and log the transition only once across rechecks
+- [x] [정상] `recheck` — should credit expired and failed payments checked at least one hour ago within their first day
 
 ### 경계
 
-- [ ] [경계] `receive` — should credit only once when fifty completions and fifty webhooks race for the same payment
-- [ ] [경계] `receive` — should accept a signed webhook up to sixty-four kibibytes and reject a larger body
-- [ ] [경계] `recheck` — should let only one of two instances holding the same Redis lock round query the gateway
-- [ ] [경계] `recheck` — should query at most one hundred candidates in groups of ten with ready and least recently checked payments first
-- [ ] [경계] `recheck` — should stop starting new lookups when the round reaches forty-five seconds
-- [ ] [경계] `nginx` — should accept fifty webhook posts within one second and still rate limit the general API from that IP
+- [x] [경계] `receive` — should credit only once when fifty completions and fifty webhooks race for the same payment
+- [x] [경계] `receive` — should accept a signed webhook up to sixty-four kibibytes and reject a larger body
+- [x] [경계] `recheck` — should let only one of two instances holding the same Redis lock round query the gateway
+- [x] [경계] `recheck` — should query at most one hundred candidates in groups of ten with ready and least recently checked payments first
+- [x] [경계] `recheck` — should stop starting new lookups when the round reaches forty-five seconds
+- [x] [경계] `nginx` — should accept fifty webhook posts within one second and still rate limit the general API from that IP
 
 ### 예외
 
-- [ ] [예외] `receive` — should reject wrong signatures missing headers and stale timestamps without querying the gateway
-- [ ] [예외] `receive` — should return service unavailable when the gateway lookup fails or reports an unknown status
-- [ ] [예외] `receive` — should leave session and origin checks in place outside the exact webhook post route
+- [x] [예외] `receive` — should reject wrong signatures missing headers and stale timestamps without querying the gateway
+- [x] [예외] `receive` — should return service unavailable when the gateway lookup fails or reports an unknown status
+- [x] [예외] `receive` — should leave session and origin checks in place outside the exact webhook post route
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -114,3 +114,11 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 ### Red에서 고친 테스트
 
 - 최초 실행은 중첩 테스트 사이 컨텍스트 종료로 공유 Redis 연결이 지연됐다. 이미 테스트마다 데이터를 정리하므로 `@DirtiesContext`를 제거했고, 요청 경합 테스트는 기존 결제 경합 테스트처럼 고정 스레드 풀을 사용했다. 다시 실행해 Redis 시간 초과 없이 위 기대 실패를 확인했다.
+
+## Green 기록
+
+- Oracle·Redis·nginx 컨테이너에서 `gradlew.bat test --tests '*PortOneRecoveryIntegrationTest*' --tests '*NginxRateLimitTest*'` 종료 0. 신규 시나리오 18개를 포함한 전체 35개 통과.
+- 동시 화면 완료 50건과 웹훅 50건에서 HTTP 200 응답 100개, CHARGE 원장 1줄, 잔액 5,000P를 확인했다. 지급 보호는 #130의 조건부 갱신과 원장 유니크 색인을 재사용한다.
+- Redis 잠금 실패 시에도 진행하도록 잠시 바꾸자 한 결제에 조회가 2번 발생해 잠금 테스트가 실패했다. 잠금을 복구한 뒤 전체 이슈 테스트에서 조회 1번을 확인했다.
+- 재확인 후보 시각은 Oracle의 `SYSTIMESTAMP`를 결제 테이블의 `TIMESTAMP` 기준으로 읽는다. 전용 스케줄러는 기존 시청자 집계와 스레드를 공유하지 않는다.
+- `docker compose --env-file .env.example config --quiet` 종료 0. 실제 결제·웹훅과 로컬 `.env` 설정은 미검증이다. 커버리지 명령은 설정되어 있지 않다.
