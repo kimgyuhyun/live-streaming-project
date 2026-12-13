@@ -27,10 +27,12 @@ services:
   # 환경변수 LOGGING_LEVEL_… 는 로거 이름을 소문자로 바꿔 클래스(HikariPool)를 못 가리킨다
   api-1:
     environment:
+      APP_FREE_CHARGE_ENABLED: "true"
       APP_ALLOWED_ORIGINS: http://localhost:8000,http://localhost:18000
       SPRING_APPLICATION_JSON: '{"logging.level.com.zaxxer.hikari.pool.HikariPool":"DEBUG"}'
   api-2:
     environment:
+      APP_FREE_CHARGE_ENABLED: "true"
       APP_ALLOWED_ORIGINS: http://localhost:8000,http://localhost:18000
       SPRING_APPLICATION_JSON: '{"logging.level.com.zaxxer.hikari.pool.HikariPool":"DEBUG"}'
   # 재현(perf/donation-repro.js)은 nginx를 거치지 않고 api-1·api-2에 직접 보낸다

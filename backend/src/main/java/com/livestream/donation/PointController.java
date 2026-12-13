@@ -1,6 +1,10 @@
 package com.livestream.donation;
 
+import com.livestream.common.error.BusinessException;
+import com.livestream.common.error.ErrorCode;
 import com.livestream.member.LoginMember;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,10 +21,13 @@ class PointController {
 
     private final PointService pointService;
     private final PointRequestGuard pointRequestGuard;
+    private final boolean freeChargeEnabled;
 
-    PointController(PointService pointService, PointRequestGuard pointRequestGuard) {
+    PointController(PointService pointService, PointRequestGuard pointRequestGuard,
+                    @Value("${app.charge.free-enabled}") boolean freeChargeEnabled) {
         this.pointService = pointService;
         this.pointRequestGuard = pointRequestGuard;
+        this.freeChargeEnabled = freeChargeEnabled;
     }
 
     @GetMapping("/api/me/points")
@@ -28,11 +35,22 @@ class PointController {
         return new PointBalanceResponse(pointService.balance(loginMember.id()));
     }
 
-    // 같은 Idempotency-Key로 다시 오면 처음 결과(성공·저장된 실패)를 그대로 돌려준다(#74, PRD D2)
+    @GetMapping("/api/me/points/charge-options")
+    ChargeOptionsResponse chargeOptions() {
+        return new ChargeOptionsResponse(List.of(), freeChargeEnabled);
+    }
+
+    record ChargeOptionsResponse(List<String> methods, boolean freeCharge) {
+    }
+
+    // 켜진 무료 충전은 같은 Idempotency-Key로 다시 오면 처음 결과를 돌려준다(#74, PRD D2)
     @PostMapping(CHARGE_PATH)
     ResponseEntity<String> charge(@RequestHeader(name = PointRequestKeys.HEADER, required = false) String key,
                                   @RequestBody ChargeRequest request,
                                   @AuthenticationPrincipal LoginMember loginMember) {
+        if (!freeChargeEnabled) {
+            throw new BusinessException(ErrorCode.FREE_CHARGE_DISABLED);
+        }
         PointRequestCommand command = new PointRequestCommand(loginMember.id(), PointRequestKeys.require(key),
                 PointRequestKind.CHARGE, RequestFingerprint.of(CHARGE_PATH, request.canonical()));
         return pointRequestGuard.handle(command, () -> pointService.charge(loginMember.id(), request.amount()))

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
@@ -8,11 +8,11 @@ import {
   fetchDonationHistory,
   type ChargeHistoryItem,
 } from '../api/pointHistory.ts'
-import { chargePoints, fetchPointBalance } from '../api/points.ts'
+import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/points.ts'
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
-vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), chargePoints: vi.fn() }))
+vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn() }))
 vi.mock('../api/pointHistory.ts', () => ({ fetchChargeHistory: vi.fn(), fetchDonationHistory: vi.fn() }))
 
 const charges = vi.mocked(fetchChargeHistory)
@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.setSystemTime(decemberInKorea)
   vi.mocked(fetchMe).mockResolvedValue({ id: 42, email: 'viewer@example.test', nickname: '시청자', role: 'MEMBER' })
   vi.mocked(fetchPointBalance).mockResolvedValue({ balance: 12000 })
+  vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: [], freeCharge: true })
   charges.mockResolvedValue(emptyPage)
   donations.mockResolvedValue(emptyPage)
 })
@@ -128,7 +129,9 @@ describe('MyPointsPage', () => {
     await screen.findByText('12,000P')
 
     fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
-    fireEvent.click(screen.getByRole('button', { name: '포인트 충전하기' }))
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: /^(무료|포인트) 충전하기$/ })
+    await waitFor(() => expect(button.disabled).toBe(false))
+    fireEvent.click(button)
 
     expect(await screen.findByRole('cell', { name: '1,000P' })).not.toBeNull()
     expect(charges).toHaveBeenCalledTimes(2)

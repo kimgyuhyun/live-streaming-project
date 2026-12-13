@@ -30,7 +30,7 @@ import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
 // 로그인 필요(401)는 보안 필터가 정한다. PointIntegrationTest에서 본다
-@WebMvcTest(PointController.class)
+@WebMvcTest(controllers = PointController.class, properties = "APP_FREE_CHARGE_ENABLED=true")
 @AutoConfigureMockMvc(addFilters = false)
 class PointControllerTest {
 
@@ -58,6 +58,19 @@ class PointControllerTest {
         TestSecurityContextHolder.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 new LoginMember(MEMBER_ID, Role.MEMBER), null, List.of()));
         GuardPassThrough.install(pointRequestGuard, objectMapper);
+    }
+
+    @Nested
+    @DisplayName("chargeOptions")
+    class ChargeOptions {
+
+        @Test
+        @DisplayName("should return freeCharge true when free charging is enabled")
+        void showsEnabledFreeCharging() throws Exception {
+            mockMvc.perform(get("/api/me/points/charge-options"))
+                    .andExpect(status().isOk())
+                    .andExpect(content().json("{\"methods\":[],\"freeCharge\":true}", JsonCompareMode.STRICT));
+        }
     }
 
     @Nested

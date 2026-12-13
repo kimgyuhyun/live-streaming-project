@@ -66,7 +66,7 @@ import org.testcontainers.oracle.OracleContainer;
 // 같은 충전·후원 요청 판별(#74, PRD donation D2). 진짜 Oracle·Redis와 보안·세션 필터를 모두 거친다.
 // 테스트 트랜잭션이 없다 — 선점·본 처리·실패 저장이 각자 커밋해야 판별이 재현된다(defect-repro).
 // 회원·채널·키는 매번 새로 만들어 테스트끼리 겹치지 않는다
-@SpringBootTest
+@SpringBootTest(properties = "APP_FREE_CHARGE_ENABLED=true")
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class PointRequestIntegrationTest {
@@ -543,6 +543,7 @@ class PointRequestIntegrationTest {
                             "--spring.data.redis.host=" + redisContainer.getHost(),
                             "--spring.data.redis.port=" + redisContainer.getMappedPort(6379),
                             "--spring.data.redis.timeout=2s",
+                            "--app.charge.free-enabled=true",
                             "--app.scheduling.enabled=false",
                             "--app.operator.email=",
                             "--app.operator.password=");

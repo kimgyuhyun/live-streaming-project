@@ -1,6 +1,6 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
-import { chargePoints } from '../api/points.ts'
+import { chargePoints, fetchChargeOptions } from '../api/points.ts'
 import { errorMessage } from '../api/client.ts'
 import { CHARGE_MIN, chargeError, parseAmount } from '../pages/pointCharge.ts'
 import { CloseIcon, CoinIcon } from './icons.tsx'
@@ -42,6 +42,13 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
   const [amount, setAmount] = useState(CHARGE_MIN)
   const [noticeOpen, setNoticeOpen] = useState(false)
   const requestKey = usePointRequestKey()
+  const options = useQuery({
+    queryKey: ['charge-options'],
+    queryFn: fetchChargeOptions,
+    refetchOnMount: 'always',
+  })
+  const canCharge = options.isSuccess && !options.isFetching && options.data.freeCharge
+  const unavailable = options.isError || (options.isSuccess && !options.data.freeCharge)
   const mutation = useMutation({
     mutationFn: ({ value, key }: { value: number; key: string }) => chargePoints(value, key),
     onSuccess: (result) => {
@@ -51,10 +58,11 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
     onError: (error) => requestKey.settle(error),
   })
   const error = chargeError(amount, balance)
+  const submitDisabled = !canCharge || error !== null || mutation.isPending
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (error || mutation.isPending) return
+    if (submitDisabled) return
     mutation.mutate({ value: amount, key: requestKey.take() })
   }
 
@@ -136,13 +144,18 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
             </button>
           </p>
 
+          {unavailable && (
+            <p className={styles.error} role="status">
+              지금은 충전할 수 없습니다
+            </p>
+          )}
           {mutation.isError && (
             <p className={styles.error} role="alert">
               {errorMessage(mutation.error)}
             </p>
           )}
-          <button className={styles.submit} type="submit" disabled={error !== null || mutation.isPending}>
-            포인트 충전하기
+          <button className={styles.submit} type="submit" disabled={submitDisabled}>
+            {canCharge ? '무료 충전하기' : '포인트 충전하기'}
           </button>
         </form>
 
