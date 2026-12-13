@@ -120,7 +120,13 @@ class NginxRateLimitTest {
     // 응답 상태 코드를 보낸 순서대로 돌려준다
     private static List<Integer> sendAll(GenericContainer<?> client, String method, String path, List<String> forwardedFors)
             throws Exception {
-        List<String> command = new ArrayList<>(List.of("curl"));
+        return sendAll(client, method, path, forwardedFors, List.of());
+    }
+
+    private static List<Integer> sendAll(GenericContainer<?> client, String method, String path, List<String> forwardedFors,
+                                         List<String> prefix) throws Exception {
+        List<String> command = new ArrayList<>(prefix);
+        command.add("curl");
         for (int i = 0; i < forwardedFors.size(); i++) {
             if (i > 0) {
                 command.add("--next");
@@ -193,6 +199,18 @@ class NginxRateLimitTest {
     @Nested
     @DisplayName("nginx rate limit")
     class RateLimit {
+
+        @Test
+        @DisplayName("should accept fifty webhook posts within one second and still rate limit the general API from that IP")
+        void allowsWebhookBurstIndependentlyOfGeneralLimit() throws Exception {
+            List<String> sameIp = Collections.nCopies(50, "198.51.100.18");
+            List<Integer> webhooks = sendAll(edgeClient, "POST", "/api/webhooks/portone", sameIp,
+                    List.of("timeout", "1"));
+            List<Integer> ordinary = sendAll(edgeClient, "GET", "/api/example", sameIp, List.of("timeout", "1"));
+
+            assertThat(webhooks).hasSize(50).containsOnly(200);
+            assertThat(ordinary).hasSize(50).contains(429);
+        }
 
         @Test
         @DisplayName("should answer every request with 200 when 50 viewers behind one IP poll at 10 requests per second for 5 seconds")

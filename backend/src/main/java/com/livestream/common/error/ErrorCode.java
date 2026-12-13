@@ -31,6 +31,7 @@ public enum ErrorCode {
     PAYMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "결제 내역을 찾을 수 없습니다"),
     PAYMENT_METHOD_UNAVAILABLE(HttpStatus.BAD_REQUEST, "지금은 사용할 수 없는 결제수단입니다"),
     PAYMENT_GATEWAY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "지금은 결제할 수 없습니다. 잠시 후 다시 시도해 주세요"),
+    WEBHOOK_SIGNATURE_INVALID(HttpStatus.BAD_REQUEST, "결제 알림 서명을 확인할 수 없습니다"),
     POINT_BALANCE_LIMIT(HttpStatus.CONFLICT, "보유 포인트는 1,000,000포인트를 넘을 수 없습니다"),
     POINT_INSUFFICIENT(HttpStatus.CONFLICT, "보유 포인트가 부족합니다"),
     DONATION_NOT_LIVE(HttpStatus.CONFLICT, "방송 중인 채널에만 후원할 수 있습니다"),
