@@ -12,8 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.donation.PointPaymentIntegrationTest.FakeGateway;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
+import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -23,14 +25,12 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Consumer;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
@@ -42,25 +42,26 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+// 결제 완료 통합 테스트와 같은 컨텍스트에서 Oracle 연결 풀과 가짜 게이트웨이를 재사용한다.
 @SpringBootTest(properties = {
+        "PORTONE_API_SECRET=unit-test-secret",
+        "PORTONE_STORE_ID=store-test",
+        "PORTONE_KAKAOPAY_CHANNEL_KEY=channel-key-test",
         "PORTONE_WEBHOOK_SECRET=whsec_dW5pdC10ZXN0LXdlYmhvb2s=",
-        "spring.datasource.hikari.minimum-idle=2",
-        "spring.datasource.hikari.maximum-pool-size=24"
+        "APP_FREE_CHARGE_ENABLED=true",
+        "spring.datasource.hikari.minimum-idle=2"
 })
 @AutoConfigureMockMvc
-@Import({TestcontainersConfiguration.class, PortOneRecoveryIntegrationTest.FakeGatewayConfiguration.class})
+@Import({TestcontainersConfiguration.class, PointPaymentIntegrationTest.FakeGatewayConfiguration.class})
 @ExtendWith(OutputCaptureExtension.class)
 class PortOneRecoveryIntegrationTest {
 
@@ -75,6 +76,7 @@ class PortOneRecoveryIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private HikariDataSource dataSource;
     @Autowired private MemberService members;
     @Autowired private PointService points;
     @Autowired private FakeGateway gateway;
@@ -87,36 +89,10 @@ class PortOneRecoveryIntegrationTest {
     private long memberId;
     private String email;
 
-    @TestConfiguration(proxyBeanMethods = false)
-    static class FakeGatewayConfiguration {
-        @Bean
-        @Primary
-        FakeGateway fakePaymentGateway() {
-            return new FakeGateway();
-        }
-    }
-
-    static class FakeGateway extends PointPaymentIntegrationTest.FakeGateway {
-        private Set<String> unavailable = Set.of();
-        private Consumer<String> onLookup = id -> {};
-
-        @Override
-        public Optional<GatewayPayment> findPayment(String id) {
-            Optional<GatewayPayment> result = super.findPayment(id);
-            onLookup.accept(id);
-            if (unavailable.contains(id)) {
-                throw new PaymentGatewayException("test lookup unavailable");
-            }
-            return result;
-        }
-    }
-
     @BeforeEach
     void setUp() {
         redis.delete(LOCK);
         gateway.reset();
-        gateway.unavailable = Set.of();
-        gateway.onLookup = id -> {};
         String suffix = key().substring(0, 8);
         email = suffix + "@example.com";
         memberId = members.signUp(new SignUpRequest(email, "abcd1234", "웹훅" + suffix)).id();
@@ -219,6 +195,9 @@ class PortOneRecoveryIntegrationTest {
                     statuses.add(request.get(45, TimeUnit.SECONDS));
                 }
                 assertThat(statuses).hasSize(100).containsOnly(200);
+            } finally {
+                // 경합에서 늘어난 연결을 공유 Oracle의 다음 테스트 전에 반납한다.
+                dataSource.getHikariPoolMXBean().softEvictConnections();
             }
 
             assertThat(gateway.lookups).hasSize(100).containsOnly(id);

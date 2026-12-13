@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -33,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -69,6 +71,7 @@ import org.testcontainers.oracle.OracleContainer;
         "PORTONE_API_SECRET=unit-test-secret",
         "PORTONE_STORE_ID=store-test",
         "PORTONE_KAKAOPAY_CHANNEL_KEY=channel-key-test",
+        "PORTONE_WEBHOOK_SECRET=whsec_dW5pdC10ZXN0LXdlYmhvb2s=",
         "APP_FREE_CHARGE_ENABLED=true",
         "spring.datasource.hikari.minimum-idle=2"
 })
@@ -124,6 +127,8 @@ class PointPaymentIntegrationTest {
         final AtomicBoolean failRegistration = new AtomicBoolean();
         final AtomicBoolean failLookup = new AtomicBoolean();
         final AtomicReference<PausedLookup> nextLookup = new AtomicReference<>();
+        Set<String> unavailable = Set.of();
+        Consumer<String> onLookup = id -> {};
 
         @Override
         public void preRegister(String paymentId, long amount) {
@@ -153,6 +158,10 @@ class PointPaymentIntegrationTest {
                     throw new IllegalStateException("paid lookup interrupted", interrupted);
                 }
             }
+            onLookup.accept(paymentId);
+            if (unavailable.contains(paymentId)) {
+                throw new PaymentGatewayException("test lookup unavailable");
+            }
             return Optional.ofNullable(snapshot);
         }
 
@@ -163,6 +172,8 @@ class PointPaymentIntegrationTest {
             failRegistration.set(false);
             failLookup.set(false);
             nextLookup.set(null);
+            unavailable = Set.of();
+            onLookup = id -> {};
         }
     }
 
