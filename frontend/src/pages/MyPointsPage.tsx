@@ -55,6 +55,7 @@ const CHARGE_NOTES = [
 ]
 
 const POINTS_KEY = ['points']
+type ChargeDialog = { balanceRevision: number }
 const HISTORY_KEY = 'point-history'
 
 function historyKey(memberId: number | undefined, tab: Tab, { year, month }: HistoryMonth) {
@@ -70,9 +71,8 @@ function MyPointsPage() {
   const [returnedPayment, setReturnedPayment] = useState<{ paymentId: string; hadSdkError: boolean }>()
   const [paymentNotice, setPaymentNotice] = useState<string>()
   const balanceRevision = useRef(0)
-  const dialogRevision = useRef(0)
   const [tab, setTab] = useState<Tab>('use')
-  const [chargeOpen, setChargeOpen] = useState(false)
+  const [chargeDialog, setChargeDialog] = useState<ChargeDialog>()
   const [{ year: initialYear, month: initialMonth }] = useState(currentHistoryMonth)
   const [period, setPeriod] = useState({ year: initialYear, month: initialMonth })
   const memberId = me.data?.id
@@ -144,10 +144,14 @@ function MyPointsPage() {
   // 읽기 전·읽지 못했으면 undefined. 0으로 보이면 팝업의 상한 미리 검사가 틀린 잔액으로 돈다
   const balance = points.data?.balance
 
-  function handleCharged(next: number) {
-    void applyChargeBalance(next, dialogRevision.current)
+  function closeChargeDialog(dialog: ChargeDialog) {
+    setChargeDialog((current) => current === dialog ? undefined : current)
+  }
+
+  function handleCharged(next: number, dialog: ChargeDialog) {
+    void applyChargeBalance(next, dialog.balanceRevision)
     void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
-    setChargeOpen(false)
+    closeChargeDialog(dialog)
   }
 
   function selectHistory(nextTab: Tab, nextPeriod: HistoryMonth) {
@@ -178,17 +182,18 @@ function MyPointsPage() {
               className={styles.primaryButton}
               type="button"
               disabled={balance === undefined}
-              onClick={() => {
-                dialogRevision.current = balanceRevision.current
-                setChargeOpen(true)
-              }}
+              onClick={() => setChargeDialog({ balanceRevision: balanceRevision.current })}
             >
               충전하기
             </button>
           </div>
         </section>
-        {chargeOpen && balance !== undefined && (
-          <PointChargeModal balance={balance} onClose={() => setChargeOpen(false)} onCharged={handleCharged} />
+        {chargeDialog && balance !== undefined && (
+          <PointChargeModal
+            balance={balance}
+            onClose={() => closeChargeDialog(chargeDialog)}
+            onCharged={(next) => handleCharged(next, chargeDialog)}
+          />
         )}
 
         <div className={styles.tabs} role="tablist" aria-label="포인트 내역">

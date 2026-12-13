@@ -93,8 +93,14 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
         requestKey.settle()
         const hadSdkError = await openKakaoPay(payment, controller.signal)
         if (hadSdkError === null) return null
-        const confirmed = await confirmPointPayment(payment.paymentId, hadSdkError,
-          () => setPaymentNotice({ message: PAYMENT_PENDING, awaitingConfirmation: true }), controller.signal)
+        const showPending = () => setPaymentNotice({ message: PAYMENT_PENDING, awaitingConfirmation: true })
+        const confirmed = await confirmPointPayment(payment.paymentId, hadSdkError, showPending, controller.signal)
+          .catch((error: unknown) => {
+            if (hadSdkError || controller.signal.aborted) throw error
+            showPending()
+            return null
+          })
+        if (!confirmed) return null
         setPaymentNotice({
           message: paymentResultMessage(confirmed, hadSdkError),
           awaitingConfirmation: confirmed.status === 'READY' && !hadSdkError,

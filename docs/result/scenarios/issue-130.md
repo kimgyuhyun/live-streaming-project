@@ -157,8 +157,8 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 ### 재리뷰 후 추가
 
-- [ ] [예외] `PointChargeModal` — should keep the successful checkout locked when the confirmation HTTP response is lost
-- [ ] [경계] `MyPointsPage` — should keep the new dialog open and preserve the latest balance when a dismissed dialog completes late
+- [x] [예외] `PointChargeModal` — should keep the successful checkout locked when the confirmation HTTP response is lost
+- [x] [경계] `MyPointsPage` — should keep the new dialog open and preserve the latest balance when a dismissed dialog completes late
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -575,3 +575,14 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0. 검증 HEAD `0acb794`의 프런트 테
 7. `git log --oneline 0acb794..HEAD`, `git diff --check 0acb794..HEAD`, `git diff --name-status d003eaf...HEAD`, `git diff --no-ext-diff --stat 0acb794..HEAD`로 재리뷰 커밋, 공백 오류 여부와 전체 범위를 확인했다.
 8. `rg -n`과 `Get-Content`로 로컬 `@tanstack/query-core` 버전과 mutation·observer 소스를 대조했다. observer 제거가 이미 시작한 mutation의 옵션 콜백을 막는 경로는 없었다.
 9. `Get-Content -Tail 12`, `rg -n '^## 코드 리뷰'`, `git status --short --branch`, `git rev-parse --short HEAD`로 문서 끝과 리뷰 기준을 확인했다. `[IO.File]::ReadAllText`로 LF 줄바꿈을 확인했다.
+
+## 재리뷰 수정과 남은 판단
+
+- SDK가 성공한 후 완료 HTTP 응답을 잃어도 확인 중으로 표시하고 같은 팝업에서 새 결제의 제출을 막는다. 수정 전 테스트에서는 확인 중 문구가 없었고 지금은 문구와 제출 잠금을 확인한다.
+- 충전 팝업을 열 당시의 잔액 갱신 번호를 팝업별로 저장한다. 닫힌 팝업의 늦은 응답이 새 팝업을 닫지 않고, 더 최근 충전과 겹치면 서버 잔액을 다시 읽는다. 수정 전 늦은 응답이 새 팝업을 닫고 22,000P를 17,000P로 바꿨으며, 수정 후 팝업과 22,000P가 유지됐다.
+- 해당 두 테스트만 실행한 수정 전 Vitest에서 두 개가 실패했다. 수정 후 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts MyPointsHistory.test.tsx DonationModal.test.tsx`에서 57개가 통과했다.
+- 결제 상태 순서의 재리뷰 🔴 1·2는 남아 있다. 이미 FAILED인 결제에 외부 취소 관측이 추가된 뒤 늦은 PAID가 지급할 수 있고, 더 오래된 FAILED 관측의 저장이 더 최근 PAID 처리를 막을 수 있다. 포트원 상태 변경 시각을 저장하고 관측 순서를 비교하는 스키마 변경은 승인 대기다. `last_checked_at`은 #131 재확인 전용으로 유지한다.
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 고침
