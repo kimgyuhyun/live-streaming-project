@@ -147,7 +147,7 @@ describe('MyPointsPage KakaoPay return', () => {
     fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
     await chargeFiveThousand()
     await waitFor(() => expect(chargePointsMock).toHaveBeenCalledTimes(1))
-    fireEvent.click(screen.getByRole('button', { name: '닫기', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: /^닫기$/ }))
     expect(screen.queryByRole('dialog')).toBeNull()
     await act(async () => finishPayment({ ...credited, balance: 22_000 }))
     expect(await screen.findByText('22,000P')).not.toBeNull()
