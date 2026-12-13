@@ -98,3 +98,19 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 ## 수동 확인
 
 포트원 콘솔의 테스트 웹훅을 ngrok 공개 주소의 `/api/webhooks/portone`로 연결한다. 테스트 결제를 마치고 창을 닫은 뒤 웹훅 응답과 포인트 잔액 및 원장을 확인한다. 실제 포트원 설정·결제·웹훅은 미검증이다.
+
+## Red 기록
+
+`gradlew.bat test --tests '*PortOneRecoveryIntegrationTest*' --tests '*NginxRateLimitTest*'` 종료 1. 전체 35개 중 신규 18개를 수집했다. 신규 중 17개는 미구현 응답·조회·nginx 제한 때문에 실패했고, 기존 구현에서 보호되는 경로 하나는 통과했다.
+
+### 기존 구현으로 통과
+
+- `should leave session and origin checks in place outside the exact webhook post route` — `SecurityConfig.java`와 `OriginValidationFilter.java`.
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음.
+
+### Red에서 고친 테스트
+
+- 최초 실행은 중첩 테스트 사이 컨텍스트 종료로 공유 Redis 연결이 지연됐다. 이미 테스트마다 데이터를 정리하므로 `@DirtiesContext`를 제거했고, 요청 경합 테스트는 기존 결제 경합 테스트처럼 고정 스레드 풀을 사용했다. 다시 실행해 Redis 시간 초과 없이 위 기대 실패를 확인했다.

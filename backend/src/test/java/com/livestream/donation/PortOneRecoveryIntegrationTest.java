@@ -1,0 +1,575 @@
+package com.livestream.donation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.TestcontainersConfiguration;
+import com.livestream.member.MemberService;
+import com.livestream.member.SignUpRequest;
+import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@SpringBootTest(properties = {
+        "PORTONE_WEBHOOK_SECRET=whsec_dW5pdC10ZXN0LXdlYmhvb2s=",
+        "spring.datasource.hikari.minimum-idle=2",
+        "spring.datasource.hikari.maximum-pool-size=24"
+})
+@AutoConfigureMockMvc
+@Import({TestcontainersConfiguration.class, PortOneRecoveryIntegrationTest.FakeGatewayConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
+class PortOneRecoveryIntegrationTest {
+
+    private static final String WEBHOOK = "/api/webhooks/portone";
+    private static final String PAYMENT = "/api/me/points/payments/";
+    private static final String ORIGIN = "http://localhost:8000";
+    private static final String LOCK = "charge-payment:recheck:lock";
+    private static final LocalDateTime NOW = LocalDateTime.parse("2001-01-02T12:00:00");
+    private static final Instant REMOTE_CHANGE = Instant.parse("2001-01-02T12:00:00Z");
+    private static final long AMOUNT = 5_000L;
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private MemberService members;
+    @Autowired private PointService points;
+    @Autowired private FakeGateway gateway;
+    @Autowired private ChargePaymentMapper payments;
+    @Autowired private PaymentService confirmation;
+    @Autowired private ChargePaymentRechecker rechecker;
+    @Autowired private StringRedisTemplate redis;
+
+    private long memberId;
+    private String email;
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FakeGatewayConfiguration {
+        @Bean
+        @Primary
+        FakeGateway fakePaymentGateway() {
+            return new FakeGateway();
+        }
+    }
+
+    static class FakeGateway extends PointPaymentIntegrationTest.FakeGateway {
+        private Set<String> unavailable = Set.of();
+        private Consumer<String> onLookup = id -> {};
+
+        @Override
+        public Optional<GatewayPayment> findPayment(String id) {
+            Optional<GatewayPayment> result = super.findPayment(id);
+            onLookup.accept(id);
+            if (unavailable.contains(id)) {
+                throw new PaymentGatewayException("test lookup unavailable");
+            }
+            return result;
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
+        redis.delete(LOCK);
+        gateway.reset();
+        gateway.unavailable = Set.of();
+        gateway.onLookup = id -> {};
+        String suffix = key().substring(0, 8);
+        email = suffix + "@example.com";
+        memberId = members.signUp(new SignUpRequest(email, "abcd1234", "웹훅" + suffix)).id();
+    }
+
+    @AfterEach
+    void cleanUp() {
+        jdbc.update("""
+                DELETE FROM point_ledger WHERE charge_payment_id IN (
+                    SELECT id FROM charge_payment WHERE member_id = ?
+                )
+                """, memberId);
+        jdbc.update("DELETE FROM charge_payment WHERE member_id = ?", memberId);
+        redis.delete(LOCK);
+    }
+
+    @Nested
+    class Receive {
+        @Test
+        @DisplayName("should credit a ready payment when a signed paid webhook arrives without completing on screen")
+        void creditsReadyByWebhook() throws Exception {
+            String id = seeded("READY", NOW, null);
+            remote(id, GatewayPayment.Status.PAID);
+
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk());
+
+            assertCredit(id);
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(checkedAt(id)).isNull();
+        }
+
+        @Test
+        @DisplayName("should leave points unchanged when the signed paid webhook lookup is ready")
+        void ignoresStatusInBody() throws Exception {
+            String id = seeded("READY", NOW, null);
+            remote(id, GatewayPayment.Status.READY);
+
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk());
+
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(state(id)).isEqualTo("READY");
+            assertThat(points.balance(memberId)).isZero();
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should acknowledge unknown payment ids and non-payment events without a gateway lookup")
+        void acknowledgesUnrelatedEvents() throws Exception {
+            String id = seeded("READY", NOW, null);
+            remote(id, GatewayPayment.Status.PAID);
+            mvc.perform(signed(paidEvent(key()))).andExpect(status().isOk());
+            mvc.perform(signed(paidEvent("foreign-payment"))).andExpect(status().isOk());
+            mvc.perform(signed(event("Unrelated.Event", id))).andExpect(status().isOk());
+
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(state(id)).isEqualTo("READY");
+            assertThat(points.balance(memberId)).isZero();
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should credit an expired payment when a signed paid webhook arrives")
+        void creditsLateWebhook() throws Exception {
+            String id = seeded("EXPIRED", NOW.minusHours(2), NOW.minusHours(1));
+            remote(id, GatewayPayment.Status.PAID);
+
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk());
+
+            assertCredit(id);
+            assertThat(checkedAt(id)).isEqualTo(NOW.minusHours(1));
+        }
+
+        @Test
+        @DisplayName("should credit only once when fifty completions and fifty webhooks race for the same payment")
+        void creditsOnceAcrossEntrypoints() throws Exception {
+            String id = seeded("READY", NOW, null);
+            remote(id, GatewayPayment.Status.PAID);
+            Cookie session = login();
+            CountDownLatch ready = new CountDownLatch(100);
+            CountDownLatch start = new CountDownLatch(1);
+            try (var pool = Executors.newFixedThreadPool(100)) {
+                var requests = new ArrayList<java.util.concurrent.Future<Integer>>();
+                for (int i = 0; i < 100; i++) {
+                    boolean webhook = i % 2 == 0;
+                    requests.add(pool.submit(() -> {
+                        ready.countDown();
+                        await(start);
+                        var request = webhook ? signed(paidEvent(id))
+                                : post(PAYMENT + id + "/complete").cookie(session).header("Origin", ORIGIN);
+                        return mvc.perform(request).andReturn().getResponse().getStatus();
+                    }));
+                }
+                try {
+                    await(ready);
+                } finally {
+                    start.countDown();
+                }
+                List<Integer> statuses = new ArrayList<>();
+                for (var request : requests) {
+                    statuses.add(request.get(45, TimeUnit.SECONDS));
+                }
+                assertThat(statuses).hasSize(100).containsOnly(200);
+            }
+
+            assertThat(gateway.lookups).hasSize(100).containsOnly(id);
+            assertCredit(id);
+        }
+
+        @Test
+        @DisplayName("should accept a signed webhook up to sixty-four kibibytes and reject a larger body")
+        void boundsBodySize() throws Exception {
+            String event = paidEvent(key());
+            for (int size : List.of(65_535, 65_536)) {
+                mvc.perform(signed(padded(event, size))).andExpect(status().isOk());
+            }
+            mvc.perform(signed(padded(event, 65_537))).andExpect(status().isPayloadTooLarge());
+            assertThat(gateway.lookups).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should reject wrong signatures missing headers and stale timestamps without querying the gateway")
+        void rejectsInvalidSignature() throws Exception {
+            String id = seeded("READY", NOW, null);
+            remote(id, GatewayPayment.Status.PAID);
+            String event = paidEvent(id);
+            expectInvalid(signed(event + " ", event, "test-id", Instant.now().getEpochSecond()));
+            expectInvalid(post(WEBHOOK).contentType(MediaType.APPLICATION_JSON).content(event));
+            expectInvalid(signed(event, event, "test-id", Instant.now().minusSeconds(301).getEpochSecond()));
+            mvc.perform(signed(event, event, "test-id", Instant.now().minusSeconds(299).getEpochSecond()))
+                    .andExpect(status().isOk());
+
+            assertThat(gateway.lookups).containsExactly(id);
+            assertCredit(id);
+        }
+
+        @Test
+        @DisplayName("should return service unavailable when the gateway lookup fails or reports an unknown status")
+        void retriesWhenLookupIsUnavailable() throws Exception {
+            String id = seeded("READY", NOW, null);
+            gateway.failLookup.set(true);
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("PAYMENT_GATEWAY_UNAVAILABLE"));
+
+            remote(id, GatewayPayment.Status.UNKNOWN);
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("PAYMENT_GATEWAY_UNAVAILABLE"));
+
+            assertThat(gateway.lookups).containsExactly(id, id);
+            assertThat(state(id)).isEqualTo("READY");
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should leave session and origin checks in place outside the exact webhook post route")
+        void restrictsSecurityExceptions() throws Exception {
+            mvc.perform(get(WEBHOOK)).andExpect(status().isUnauthorized());
+            mvc.perform(put(WEBHOOK)).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN_ORIGIN"));
+            mvc.perform(post(WEBHOOK + "/other")).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN_ORIGIN"));
+            mvc.perform(post(WEBHOOK + "/other").header("Origin", ORIGIN)).andExpect(status().isUnauthorized());
+            mvc.perform(post(PAYMENT + key() + "/complete")).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("FORBIDDEN_ORIGIN"));
+        }
+    }
+
+    @Nested
+    class Recheck {
+        @Test
+        @DisplayName("should credit ready payments from two minutes old and skip younger payments")
+        void checksReadyAfterTwoMinutes() {
+            String minute = seeded("READY", NOW.minusMinutes(1), null);
+            String before = seeded("READY", NOW.minusSeconds(119), null);
+            String at = seeded("READY", NOW.minusMinutes(2), null);
+            String after = seeded("READY", NOW.minusSeconds(121), null);
+            for (String id : List.of(minute, before, at, after)) {
+                remote(id, GatewayPayment.Status.PAID);
+            }
+
+            rechecker.recheck(NOW);
+
+            assertThat(gateway.lookups).containsExactlyInAnyOrder(at, after);
+            assertThat(state(minute)).isEqualTo("READY");
+            assertThat(state(before)).isEqualTo("READY");
+            for (String id : List.of(at, after)) {
+                assertThat(state(id)).isEqualTo("CREDITED");
+                assertThat(chargeRows(id)).isEqualTo(1);
+                assertThat(checkedAt(id)).isEqualTo(NOW);
+            }
+            assertThat(points.balance(memberId)).isEqualTo(10_000L);
+        }
+
+        @Test
+        @DisplayName("should expire ready payments from thirty minutes old when the gateway is ready or returns not found")
+        void expiresUnstartedAfterThirtyMinutes() {
+            for (GatewayPayment.Status gatewayStatus : new GatewayPayment.Status[]{null, GatewayPayment.Status.READY}) {
+                String before = seeded("READY", NOW.minusMinutes(30).plusSeconds(1), null);
+                String at = seeded("READY", NOW.minusMinutes(30), null);
+                String after = seeded("READY", NOW.minusMinutes(30).minusSeconds(1), null);
+                if (gatewayStatus != null) {
+                    for (String id : List.of(before, at, after)) {
+                        remote(id, gatewayStatus);
+                    }
+                }
+
+                rechecker.recheck(NOW);
+                redis.delete(LOCK);
+
+                assertThat(gateway.lookups).contains(before, at, after);
+                assertThat(state(before)).isEqualTo("READY");
+                assertThat(state(at)).isEqualTo("EXPIRED");
+                assertThat(state(after)).isEqualTo("EXPIRED");
+                assertThat(checkedAt(at)).isEqualTo(NOW);
+            }
+            assertThat(points.balance(memberId)).isZero();
+        }
+
+        @Test
+        @DisplayName("should preserve pending and unavailable ready payments until twenty-four hours and log their expiry")
+        void givesUnresolvedPaymentsOneDay(CapturedOutput output) {
+            var ages = List.of(NOW.minusMinutes(31), NOW.minusDays(1).plusSeconds(1), NOW.minusDays(1),
+                    NOW.minusDays(1).minusSeconds(1));
+            var pending = ages.stream().map(created -> seeded("READY", created, null)).toList();
+            var unavailable = ages.stream().map(created -> seeded("READY", created, null)).toList();
+            pending.forEach(id -> remote(id, GatewayPayment.Status.PENDING));
+            gateway.unavailable = Set.copyOf(unavailable);
+
+            rechecker.recheck(NOW);
+
+            assertThat(gateway.lookups).hasSize(8).containsAll(pending).containsAll(unavailable);
+            for (List<String> ids : List.of(pending, unavailable)) {
+                assertThat(ids.stream().map(PortOneRecoveryIntegrationTest.this::state))
+                        .containsExactly("READY", "READY", "EXPIRED", "EXPIRED");
+                assertThat(ids.stream().map(PortOneRecoveryIntegrationTest.this::checkedAt)).containsOnly(NOW);
+                for (String id : ids.subList(2, 4)) {
+                    assertThat(errorLines(output, id)).hasSize(1);
+                }
+                for (String id : ids.subList(0, 2)) {
+                    assertThat(errorLines(output, id)).isEmpty();
+                }
+            }
+            assertThat(points.balance(memberId)).isZero();
+        }
+
+        @Test
+        @DisplayName("should fail an externally cancelled payment and log the transition only once across rechecks")
+        void logsExternalCancellationOnce(CapturedOutput output) {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            remote(id, GatewayPayment.Status.CANCELLED);
+
+            rechecker.recheck(NOW);
+            assertThat(state(id)).isEqualTo("FAILED");
+            redis.delete(LOCK);
+            rechecker.recheck(NOW.plusHours(1));
+
+            assertThat(gateway.lookups).containsExactly(id, id);
+            assertThat(state(id)).isEqualTo("FAILED");
+            assertThat(errorLines(output, id)).hasSize(1);
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should credit expired and failed payments checked at least one hour ago within their first day")
+        void checksLatePaymentsHourlyWithinOneDay() {
+            for (String state : List.of("EXPIRED", "FAILED")) {
+                String early = seeded(state, NOW.minusHours(3), NOW.minusHours(1).plusSeconds(1));
+                String due = seeded(state, NOW.minusHours(3), NOW.minusHours(1));
+                String oldCheck = seeded(state, NOW.minusHours(3), NOW.minusHours(1).minusSeconds(1));
+                String lastSecond = seeded(state, NOW.minusDays(1).plusSeconds(1), null);
+                String oneDay = seeded(state, NOW.minusDays(1), null);
+                String older = seeded(state, NOW.minusDays(1).minusSeconds(1), null);
+                for (String id : List.of(early, due, oldCheck, lastSecond, oneDay, older)) {
+                    remote(id, GatewayPayment.Status.PAID);
+                }
+
+                gateway.lookups.clear();
+                rechecker.recheck(NOW);
+                redis.delete(LOCK);
+
+                assertThat(gateway.lookups).containsExactlyInAnyOrder(due, oldCheck, lastSecond);
+                assertThat(List.of(state(early), state(oneDay), state(older))).containsOnly(state);
+                assertThat(List.of(state(due), state(oldCheck), state(lastSecond))).containsOnly("CREDITED");
+                assertThat(checkedAt(due)).isEqualTo(NOW);
+            }
+            assertThat(points.balance(memberId)).isEqualTo(30_000L);
+        }
+
+        @Test
+        @DisplayName("should let only one of two instances holding the same Redis lock round query the gateway")
+        void locksAcrossInstances() throws Exception {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            remote(id, GatewayPayment.Status.PAID);
+            var pause = new PointPaymentIntegrationTest.FakeGateway.PausedLookup();
+            gateway.nextLookup.set(pause);
+            // 별개 클라이언트에서 같은 Redis의 잠금을 본다.
+            var otherRedis = new StringRedisTemplate(redis.getRequiredConnectionFactory());
+            var other = new ChargePaymentRechecker(payments, confirmation, otherRedis);
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                var first = pool.submit(() -> rechecker.recheck(NOW));
+                try {
+                    await(pause.capturedLookup());
+                    assertThat(redis.getExpire(LOCK, TimeUnit.SECONDS)).isBetween(1L, 55L);
+                    pool.submit(() -> other.recheck(NOW)).get(5, TimeUnit.SECONDS);
+                } finally {
+                    pause.release().countDown();
+                }
+                first.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(gateway.lookups).containsExactly(id);
+            assertCredit(id);
+        }
+
+        @Test
+        @DisplayName("should query at most one hundred candidates in groups of ten with ready and least recently checked payments first")
+        void capsRoundAndPrioritizesOldChecks() throws Exception {
+            String late = seeded("EXPIRED", NOW.minusHours(3), null);
+            List<String> ready = new ArrayList<>();
+            for (int i = 0; i < 101; i++) {
+                ready.add(seeded("READY", NOW.minusHours(4), NOW.minusSeconds(101 - i)));
+            }
+            CountDownLatch firstTen = new CountDownLatch(10);
+            CountDownLatch release = new CountDownLatch(1);
+            Set<String> firstGroup = Set.copyOf(ready.subList(0, 10));
+            gateway.onLookup = id -> {
+                if (firstGroup.contains(id)) {
+                    firstTen.countDown();
+                    await(release);
+                }
+            };
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                var running = pool.submit(() -> rechecker.recheck(NOW));
+                try {
+                    await(firstTen);
+                    assertThat(gateway.lookups).hasSize(10).containsExactlyInAnyOrderElementsOf(firstGroup);
+                } finally {
+                    release.countDown();
+                }
+                running.get(30, TimeUnit.SECONDS);
+            }
+
+            assertThat(gateway.lookups).hasSize(100).containsExactlyInAnyOrderElementsOf(ready.subList(0, 100));
+            assertThat(gateway.lookups).doesNotContain(late, ready.getLast());
+        }
+
+        @Test
+        @DisplayName("should stop starting new lookups when the round reaches forty-five seconds")
+        void stopsAtRoundDeadline() {
+            List<String> firstGroup = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                firstGroup.add(seeded("READY", NOW.minusHours(2), null));
+            }
+            String next = seeded("READY", NOW.minusHours(1), null);
+            AtomicLong nanoseconds = new AtomicLong();
+            gateway.onLookup = id -> nanoseconds.set(TimeUnit.SECONDS.toNanos(45));
+
+            rechecker.recheck(NOW, nanoseconds::get);
+
+            assertThat(gateway.lookups).hasSizeBetween(1, 10).allMatch(firstGroup::contains);
+            assertThat(gateway.lookups).doesNotContain(next);
+            assertThat(checkedAt(next)).isNull();
+        }
+    }
+
+    private static String paidEvent(String id) {
+        return event("Transaction.Paid", id);
+    }
+
+    private static String event(String type, String id) {
+        return """
+                {
+                  "type": "%s",
+                  "timestamp": "2001-01-02T12:00:00Z",
+                  "data": {"paymentId": "%s", "transactionId": "tx-test", "storeId": "store-test"}
+                }
+                """.formatted(type, id);
+    }
+
+    private static String padded(String event, int bytes) {
+        return event + " ".repeat(bytes - event.length());
+    }
+
+    private MockHttpServletRequestBuilder signed(String event) throws Exception {
+        return signed(event, event, "test-" + key(), Instant.now().getEpochSecond());
+    }
+
+    private static MockHttpServletRequestBuilder signed(String body, String signedBody, String id, long timestamp)
+            throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("unit-test-webhook".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String message = id + "." + timestamp + "." + signedBody;
+        String signature = Base64.getEncoder().encodeToString(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+        return post(WEBHOOK).contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("webhook-id", id).header("webhook-timestamp", timestamp)
+                .header("webhook-signature", "v1," + signature);
+    }
+
+    private void expectInvalid(MockHttpServletRequestBuilder request) throws Exception {
+        mvc.perform(request).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("WEBHOOK_SIGNATURE_INVALID"));
+    }
+
+    private Cookie login() throws Exception {
+        return mvc.perform(post("/api/auth/login").header("Origin", ORIGIN).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "abcd1234"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie("SESSION");
+    }
+
+    private String seeded(String state, LocalDateTime createdAt, LocalDateTime checkedAt) {
+        String id = key();
+        jdbc.update("""
+                INSERT INTO charge_payment (payment_id, member_id, method, amount, status, created_at, last_checked_at)
+                VALUES (?, ?, 'KAKAOPAY', ?, ?, ?, ?)
+                """, id, memberId, AMOUNT, state, createdAt, checkedAt);
+        return id;
+    }
+
+    private static String key() {
+        return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private void remote(String id, GatewayPayment.Status status) {
+        gateway.payments.put(id, new GatewayPayment(status, AMOUNT, "KRW", "TEST", REMOTE_CHANGE));
+    }
+
+    private String state(String id) {
+        return jdbc.queryForObject("SELECT status FROM charge_payment WHERE payment_id = ?", String.class, id);
+    }
+
+    private LocalDateTime checkedAt(String id) {
+        return jdbc.queryForObject("SELECT last_checked_at FROM charge_payment WHERE payment_id = ?",
+                (row, index) -> row.getObject(1, LocalDateTime.class), id);
+    }
+
+    private int chargeRows(String id) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM point_ledger l JOIN charge_payment p ON p.id = l.charge_payment_id
+                WHERE p.payment_id = ? AND l.kind = 'CHARGE'
+                """, Integer.class, id);
+    }
+
+    private void assertCredit(String id) {
+        assertThat(state(id)).isEqualTo("CREDITED");
+        assertThat(points.balance(memberId)).isEqualTo(5_000L);
+        assertThat(chargeRows(id)).isEqualTo(1);
+    }
+
+    private static List<String> errorLines(CapturedOutput output, String id) {
+        return output.getAll().lines().filter(line -> line.contains(" ERROR ") && line.contains(id)).toList();
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("test latch timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("test latch interrupted", e);
+        }
+    }
+}
