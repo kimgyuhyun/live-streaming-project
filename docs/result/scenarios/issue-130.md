@@ -45,7 +45,7 @@ Optional<GatewayPayment> findPayment(String paymentId);
 | `POST /api/me/points/payments` | 로그인, UUID `Idempotency-Key` 필수, 본문 `{amount, method}`. 금액은 1,000~100,000 사이 정수이며 1,000 단위다. | 201 `StartPaymentResponse`. 서버가 하이픈을 뺀 32자 UUID를 생성한다. READY이고 아직 사전 등록되지 않은 결제는 첫 요청과 응답 재생에서 모두 등록한다. |
 | `POST /api/me/points/payments/{paymentId}/complete` | 로그인, 결제 번호와 회원의 소유권 확인. 본문과 멱등 키는 없다. | 200 `PaymentCompletionResponse`. 소유권 확인 뒤 포트원을 조회한다. 조회 결과가 없거나 실패하면 기존 상태를 반환한다. |
 
-`GatewayPayment`(포트원 조회에서 확정에 쓰는 값)은 게이트웨이 결제 상태, 총액, 통화, 채널 종류를 담는다. 404는 `Optional.empty()`로, 네트워크 오류와 시간 초과는 게이트웨이 실패로 반환한다. PAID만 지급 대상으로 보고 총액·KRW·TEST가 모두 일치해야 한다. 불일치는 `REJECTING/MISMATCH`, 확정 시 상한 초과는 `REJECTING/LIMIT`로 기록하고 ERROR 로그를 남긴다. 실패·취소된 외부 결제의 화면 완료는 D6의 상태 분류를 따른다.
+`GatewayPayment`(포트원 조회에서 확정에 쓰는 값)은 게이트웨이 결제 상태, 총액, 통화, 채널 종류, 상태 변경 시각(`Instant`)을 담는다. 404는 `Optional.empty()`로, 네트워크 오류와 시간 초과는 게이트웨이 실패로 반환한다. PAID만 지급 대상으로 보고 총액·KRW·TEST가 모두 일치해야 한다. 불일치는 `REJECTING/MISMATCH`, 확정 시 상한 초과는 `REJECTING/LIMIT`로 기록하고 ERROR 로그를 남긴다. 실패·취소된 외부 결제의 화면 완료는 D6의 상태 분류를 따른다.
 
 ### 에러 케이스
 
@@ -159,9 +159,9 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 - [x] [예외] `PointChargeModal` — should keep the successful checkout locked when the confirmation HTTP response is lost
 - [x] [경계] `MyPointsPage` — should keep the new dialog open and preserve the latest balance when a dismissed dialog completes late
-- [ ] [예외] `completePayment` — should retain the newer external cancellation when an older paid response reaches an already failed payment late
-- [ ] [경계] `completePayment` — should credit the newer paid result when the older failed result commits before the paid response resumes
-- [ ] [경계] `completePayment` — should require a strictly newer gateway timestamp when paid and failed observations have the same timestamp
+- [x] [예외] `completePayment` — should retain the newer external cancellation when an older paid response reaches an already failed payment late
+- [x] [경계] `completePayment` — should credit the newer paid result when the older failed result commits before the paid response resumes
+- [x] [경계] `completePayment` — should require a strictly newer gateway timestamp when paid and failed observations have the same timestamp
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -584,11 +584,20 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0. 검증 HEAD `0acb794`의 프런트 테
 - SDK가 성공한 후 완료 HTTP 응답을 잃어도 확인 중으로 표시하고 같은 팝업에서 새 결제의 제출을 막는다. 수정 전 테스트에서는 확인 중 문구가 없었고 지금은 문구와 제출 잠금을 확인한다.
 - 충전 팝업을 열 당시의 잔액 갱신 번호를 팝업별로 저장한다. 닫힌 팝업의 늦은 응답이 새 팝업을 닫지 않고, 더 최근 충전과 겹치면 서버 잔액을 다시 읽는다. 수정 전 늦은 응답이 새 팝업을 닫고 22,000P를 17,000P로 바꿨으며, 수정 후 팝업과 22,000P가 유지됐다.
 - 해당 두 테스트만 실행한 수정 전 Vitest에서 두 개가 실패했다. 수정 후 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts MyPointsHistory.test.tsx DonationModal.test.tsx`에서 57개가 통과했다.
-- 결제 상태 순서의 재리뷰 🔴 1·2는 남아 있다. 이미 FAILED인 결제에 외부 취소 관측이 추가된 뒤 늦은 PAID가 지급할 수 있고, 더 오래된 FAILED 관측의 저장이 더 최근 PAID 처리를 막을 수 있다. 포트원 상태 변경 시각을 저장하고 관측 순서를 비교하는 스키마 변경은 승인 대기다. `last_checked_at`은 #131 재확인 전용으로 유지한다.
+- 재리뷰 🔴 1·2는 응답 도착 순서와 포트원의 상태 변경 순서가 다른 경우였다. 이미 FAILED인 결제를 외부 취소한 뒤 늦은 PAID가 지급할 수 있었고, 더 오래된 FAILED 관측의 저장이 더 최근의 PAID 처리를 막을 수 있었다. 관측 시각 컬럼과 PRD 변경 승인을 받은 뒤 아래 규칙으로 해결했다.
 
 ### 관측 시각 결정
 
 PRD D5·D6에 포트원 상태 변경 시각을 기준으로 상태 순서를 판별하는 규칙을 추가한다. `charge_payment.gateway_status_changed_at`은 새 마이그레이션에서 추가한다. 미기록 행은 첫 관측을 받고, 같은 시각은 이미 기록한 상태를 유지한다. 더 최근에 확인된 외부 취소가 FAILED를 유지하더라도 그 시각을 저장해 오래된 PAID를 막는다. 기존 `last_checked_at`은 재확인에 쓰인다.
+
+| 상태 경합 | 수정 전 | 수정 후 |
+| --- | --- | --- |
+| 이미 FAILED, 더 최근의 외부 취소가 먼저 처리됨 | 늦은 PAID가 CREDITED, 보유 5,000P, 원장 1줄 | FAILED, 보유 0P, 원장 0줄, 더 최근 취소 시각 저장 |
+| 더 오래된 실패가 먼저 커밋되고 더 최근 PAID가 뒤따름 | FAILED, 보유 0P, 원장 0줄 | CREDITED, 보유 5,000P, 원장 1줄, 더 최근 PAID 시각 저장 |
+| FAILED와 PAID의 상태 변경 시각이 같음 | PAID가 CREDITED가 됨 | 기존 FAILED와 그 시각을 유지한다. 1ns 뒤의 PAID를 다시 확인하면 지급하고 Oracle에서 정확한 시각을 읽는다. |
+
+- 가짜 게이트웨이가 첫 응답을 잡은 뒤 래치(요청의 실행 순서를 고정하는 동기화 도구)로 기다리게 하고, 두 번째 요청을 실제 Oracle에서 커밋한 다음 첫 응답을 처리했다. 수정 전 `gradlew.bat test --tests '*PointPaymentIntegrationTest*retainsTimeOfCancellationWhileAlreadyFailed' --tests '*PointPaymentIntegrationTest*doesNotDiscardNewerPaidResponse' --tests '*PointPaymentIntegrationTest*keepsExistingStateOnEqualTime'`에서 세 건 모두 기대 상태와 달라 실패했다.
+- 수정 후 `gradlew.bat test --tests '*PointPaymentIntegrationTest*' --tests '*PointRequestIntegrationTest*'`에서 결제 30개와 기존 포인트 요청 40개가 통과했다. 두 앱에 동시에 보낸 100건 모두 200으로 끝났고 원장은 1줄, 잔액은 5,000P였다. 이전 전체 검증의 Oracle 세션 부족을 줄이기 위해 경합이 끝나면 이 테스트가 사용한 Hikari 연결을 반납한다.
 
 ## 🟡 처리
 

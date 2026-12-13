@@ -18,15 +18,32 @@
         WHERE id = #{id} AND status = 'READY' AND registered_at IS NULL
     </update>
 
-    <!-- 포트원 조회 중 결제 상태가 바뀌면 이전 응답으로 덮지 않는다. -->
+    <sql id="confirmableStatus">
+        AND status IN
+        <foreach collection="confirmable" item="state" open="(" separator="," close=")">
+            #{state}
+        </foreach>
+    </sql>
+
+    <sql id="newerGatewayStatus">
+        AND (gateway_status_changed_at IS NULL OR gateway_status_changed_at &lt; #{changedAt})
+    </sql>
+
+    <!-- 외부 조회·응답 도착 순서와 무관하게 포트원의 상태 변경 시각으로 판정한다. -->
     <update id="claimCredit" timeout="3">
-        UPDATE charge_payment SET status = 'CREDITED', credited_at = SYSTIMESTAMP
-        WHERE id = #{id} AND status = #{status}
+        UPDATE charge_payment
+        SET status = 'CREDITED', credited_at = SYSTIMESTAMP, gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id}
+        <include refid="confirmableStatus"/>
+        <include refid="newerGatewayStatus"/>
     </update>
 
     <update id="rejectMismatch" timeout="3">
-        UPDATE charge_payment SET status = 'REJECTING', reject_reason = 'MISMATCH', credited_at = NULL
-        WHERE id = #{id} AND status = #{status}
+        UPDATE charge_payment
+        SET status = 'REJECTING', reject_reason = 'MISMATCH', credited_at = NULL, gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id}
+        <include refid="confirmableStatus"/>
+        <include refid="newerGatewayStatus"/>
     </update>
 
     <update id="rejectLimit" timeout="3">
@@ -35,7 +52,15 @@
     </update>
 
     <update id="markFailed" timeout="3">
-        UPDATE charge_payment SET status = 'FAILED'
-        WHERE id = #{id} AND status = #{status} AND status IN ('READY', 'EXPIRED')
+        UPDATE charge_payment SET status = 'FAILED', gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id} AND status &lt;&gt; 'FAILED'
+        <include refid="confirmableStatus"/>
+        <include refid="newerGatewayStatus"/>
+    </update>
+
+    <update id="recordFailedObservation" timeout="3">
+        UPDATE charge_payment SET gateway_status_changed_at = #{changedAt}
+        WHERE id = #{id} AND status = 'FAILED'
+        <include refid="newerGatewayStatus"/>
     </update>
 </mapper>

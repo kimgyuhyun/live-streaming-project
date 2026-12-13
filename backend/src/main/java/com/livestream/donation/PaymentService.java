@@ -81,8 +81,7 @@ class PaymentService {
         gateway.findPayment(payment.paymentId()).ifPresent(remote -> {
             switch (remote.status()) {
                 case PAID -> settlement.confirmPaid(payment, remote);
-                case FAILED -> settlement.markFailed(payment, false);
-                case CANCELLED, PARTIAL_CANCELLED -> settlement.markFailed(payment, true);
+                case FAILED, CANCELLED, PARTIAL_CANCELLED -> settlement.markFailed(payment, remote);
                 case READY, PENDING, UNKNOWN -> { }
             }
         });

@@ -52,7 +52,7 @@ class PortOnePaymentGateway implements PaymentGateway {
     private static GatewayPayment classify(Payment payment) {
         if (payment instanceof PaidPayment paid) {
             return new GatewayPayment(GatewayPayment.Status.PAID, paid.getAmount().getTotal(),
-                    paid.getCurrency().getValue(), paid.getChannel().getType().getValue());
+                    paid.getCurrency().getValue(), paid.getChannel().getType().getValue(), paid.getStatusChangedAt());
         }
         GatewayPayment.Status status = switch (payment) {
             case ReadyPayment ignored -> GatewayPayment.Status.READY;
@@ -62,7 +62,8 @@ class PortOnePaymentGateway implements PaymentGateway {
             case PartialCancelledPayment ignored -> GatewayPayment.Status.PARTIAL_CANCELLED;
             default -> GatewayPayment.Status.UNKNOWN;
         };
-        return new GatewayPayment(status, 0, null, null);
+        return new GatewayPayment(status, 0, null, null,
+                payment instanceof Payment.Recognized recognized ? recognized.getStatusChangedAt() : null);
     }
 
     private static <T> Optional<T> await(String paymentId, String operation, CompletableFuture<T> request) {
