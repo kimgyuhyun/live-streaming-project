@@ -109,6 +109,7 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 - [x] [정상] `startPayment` — should return a 32-character payment ID after registering 5000 won when a member starts a valid KakaoPay payment
 - [x] [정상] `completePayment` — should credit the balance and link exactly one CHARGE entry when the gateway reports a matching paid transaction
 - [x] [정상] `PointChargeModal` — should open KakaoPay with the started payment and close with the updated balance when confirmation credits the payment
+- [ ] [정상] `MyPointsPage` — should close the charge dialog and render the credited balance when KakaoPay completes within the popup
 - [x] [정상] `MyPointsPage` — should remove payment query parameters and show the credited result above the balance when returning from mobile payment
 
 ### 경계
@@ -167,11 +168,11 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 | 8. 금액 100·LIVE 채널·확정 시 한도 초과 → 지급 없음, REJECTING, MISMATCH/LIMIT, credited_at 없음 | 테스트 | `completePayment`의 불일치와 상한 시나리오에서 응답·DB 사유·시각·원장·잔액·ERROR 로그를 확인한다. 금액 일치의 양쪽 4,999/5,001과 이슈 예시 100을 확인한다. 5,000 일치는 AC5다. 보유 상한은 5,000 확정 전 보유 994,900/995,000/995,100을 검사한다. |
 | 9. 게이트웨이 준비 중·404·조회 실패 → 200 READY, 변경 없음 | 테스트 | `completePayment`의 READY/PENDING·404·조회 실패 시나리오에서 결제 행과 원장·잔액이 유지되는지 확인한다. |
 | 10. 다른 회원 결제 번호 → 404 PAYMENT_NOT_FOUND, 게이트웨이 호출 없음 | 테스트 | `completePayment`의 다른 회원·모르는 결제 번호 시나리오. |
-| 11. 결제 팝업 성공 → 닫힘과 잔액 반영. SDK 오류 → 실패 문구. 늦음 → 확인 안내와 3초 간격 최대 5회 재확인 | 테스트 | `PointChargeModal`의 성공·SDK 오류·대기 표시와 `confirmPointPayment`의 간격·횟수·마지막 재시도 성공 시나리오. 오류 문구는 “결제가 완료되지 않았습니다. 다시 시도해 주세요”, 확인 중 문구는 “결제를 확인하고 있습니다. 확인되면 포인트가 들어옵니다”다. |
+| 11. 결제 팝업 성공 → 닫힘과 잔액 반영. SDK 오류 → 실패 문구. 늦음 → 확인 안내와 3초 간격 최대 5회 재확인 | 테스트 | `MyPointsPage`의 실제 유료 팝업 닫힘 및 갱신 잔액 렌더링, `PointChargeModal`의 성공·SDK 오류·대기 표시, `confirmPointPayment`의 간격·횟수·마지막 재시도 성공 시나리오. 오류 문구는 “결제가 완료되지 않았습니다. 다시 시도해 주세요”, 확인 중 문구는 “결제를 확인하고 있습니다. 확인되면 포인트가 들어옵니다”다. |
 | 12. 모바일 복귀 → 주소 정리, 같은 완료 규칙, 보유 포인트 위 결과. code → 실패 문구 | 테스트 | `MyPointsPage`의 모바일 즉시 성공·대기 후 성공·오류 복귀 시나리오. |
 | 수동. 카카오페이 테스트 채널로 1,000 결제 → 잔액 +1,000, 포트원 콘솔의 같은 결제 번호 | 수동 확인 | 아래 `## 실제 카카오페이 테스트 결제`. 화면 자동 테스트는 결제창 SDK 응답을 목(테스트에서 사용하는 가짜 대체물)으로, 서버 자동 테스트는 `PaymentGateway`를 가짜로 바꾼다. |
 
-**커버리지:** AC 12개 + 수동 1개 / 시나리오 35개 / 검증 방법이 없는 AC 0개 / 테스트 아닌 확인 2개
+**커버리지:** AC 12개 + 수동 1개 / 시나리오 36개 / 검증 방법이 없는 AC 0개 / 테스트 아닌 확인 2개
 
 ## 놓치기 쉬운 위험
 
@@ -226,3 +227,136 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 - 프런트 `npx vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts` 30개 통과. 신규 10개와 기존 20개를 실행했다. `npx tsc -b`도 통과했다.
 - 서버 SDK 0.24.2의 Future 메서드는 `@JvmName` 설정으로 Java에서 `preRegisterPayment`와 `getPayment`로 호출한다. 첫 Java 컴파일에서 Kotlin 소스 이름을 사용한 오류를 고정 소스로 확인하고 바로잡았다.
 - `check-scenarios.mjs 130 --collected 35`와 `check-green-tests.mjs` 통과. 프로젝트의 별도 코드 커버리지 명령은 비어 있다.
+
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-13). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+>
+> 대상은 `d918dba`이며, 공식 이슈의 자동·문서 AC 12개와 별도 수동 확인 1개를 검증했다. 테스트명과 줄 번호에 쓰는 `PointPaymentIntegrationTest.java`는 `backend/src/test/java/com/livestream/donation/` 아래에 있다. 백엔드 구현 파일은 `backend/src/main/java/com/livestream/donation/` 또는 명시된 리소스 경로에 있다.
+
+### AC 1 — 카카오페이 채널만 있으면 [KAKAOPAY], API 비밀 값이 비면 []
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:145`, `PointPaymentIntegrationTest.java:155`는 같은 채널 설정에서 비밀 값 유무에 따른 배열의 길이와 내용을 실제 충전 방법 응답에서 확인한다.
+- `PointController.java:34`, `PointController.java:43`, `PaymentMethod.java:8`에서 설정값을 바탕으로 반환하는 경로를 확인했다.
+
+### AC 2 — 카카오페이 5,000원 시작에서 201, 32자 ID, READY, 사전 등록, 잔액 유지
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:170`은 201, 32자 ID, 응답 금액 5,000, 실제 결제 행의 READY, 가짜 게이트웨이에 전달된 ID·금액, 등록 시간, 잔액 2,000 유지와 연결 원장 0줄을 확인한다.
+- `PaymentService.java:36`에서 UUID를 만들고 `backend/src/main/resources/mapper/donation/ChargePaymentMapper.xml:5`에서 READY 행을 저장한다. `PaymentController.java:35`과 `PaymentService.java:52`에서 저장 응답의 ID로 사전 등록한다. 5,000원은 예시값이다.
+- 시작 응답 금액을 5,100으로 바꾼 변이를 금액 단언이 잡았다.
+
+### AC 3 — 잘못된 금액·미설정 수단·시작 상한 초과를 거절하고 결제 행을 만들지 않음
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:190`, `PointPaymentIntegrationTest.java:200`, `PointPaymentIntegrationTest.java:209`, `PointPaymentIntegrationTest.java:222`, `PointPaymentIntegrationTest.java:262`, `PointPaymentIntegrationTest.java:269`는 999/1,000/1,001, 99,999/100,000/100,001, 1,500, 미설정 수단, 보유 995,000 + 10,000을 확인한다. 잔액 경계는 현재 가능한 최소 변화 단위 100으로 1,000,000 직전·정확히·직후를 확인했다. 거절은 대상 상태·오류 코드, 0행, 등록 호출 0건을 확인한다.
+- `PaymentService.java:36`에서 금액·수단·상한을 검증한 뒤 행을 생성한다.
+
+### AC 4 — 사전 등록 503 뒤 같은 키로 같은 ID를 등록하고 201, 결제 행 하나
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:232`는 첫 사전 등록 실패의 503과 오류 코드, READY 및 등록 시간 없음, 두 번째 요청의 동일 ID·201, 같은 ID로 5,000원 등록 호출 2건과 최종 행 1개를 확인한다.
+- `PaymentController.java:33`, `PointRequestGuard.java:28`, `PointRequestCompleter.java:22`에서 결제 행과 201 응답을 저장하고, `PaymentService.java:52`에서 응답에 들어 있는 ID를 재등록한다.
+- 외부 실패 직후 등록 완료 시각을 기록하도록 바꾼 변이는 아직 시각이 비어 있어야 한다는 단언에서 실패했다.
+
+### AC 5 — 5,000원 PAID에서 200 CREDITED, 잔액 +5,000, 연결 CHARGE 1줄, 재호출 유지
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:305`, `PointPaymentIntegrationTest.java:316`, `PointPaymentIntegrationTest.java:592`가 실제 HTTP 응답, DB 상태와 지급 시간, 잔액, 결제에 연결된 CHARGE 한 줄과 합계 5,000을 확인한다. 두 차례 200 CREDITED 뒤 원장 줄 수를 확인한다. 5,000원은 예시값이다.
+- `PaymentService.java:80`이 조회한 PAID를 확정 서비스로 넘긴다. `PaymentSettlement.java:22`가 상태 선점, 잔액 갱신, 원장 삽입을 하나의 트랜잭션에서 처리한다.
+- 연결 원장에 5,100을 적도록 바꾼 변이는 정상 지급·재호출 테스트 양쪽의 원장 금액 단언에서 실패했다.
+
+### AC 6 — 동일 결제 완료 100건의 방어 전 원장 줄 수와 잔액을 PR 본문에 기록
+
+✅ 충족
+
+- 확인 방법은 PR 본문이다. `docs/result/scenarios/issue-130.md:186`의 근거 절에 실행 명령, 방어 전 설정, 100건 중 HTTP 200/CREDITED 100건, 연결 CHARGE 61줄, 잔액과 원장 합계 각 305,000이 들어 있다.
+- 같은 조건으로 검증자가 독립 실행한 방어 전 수치는 HTTP 200/CREDITED 100건, 연결 CHARGE 21줄, 잔액과 원장 합계 각 105,000였다. 방어 후 100건·원장 1줄·잔액과 원장 합계 각 5,000을 확인했다. PR 작성 단계에 옮길 근거를 판정했다.
+
+### AC 7 — 방어 후 동시 100건 모두 200, 한 번만 지급, Oracle 중복 거절과 무료 충전 복수 허용
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:327`은 같은 Oracle을 공유하는 Spring 앱 두 개에 50건씩 보내고, 실제 실행에서 100건 모두 200 CREDITED, 연결 CHARGE 1줄, 잔액과 원장 합 각 5,000을 확인했다. `PointPaymentIntegrationTest.java:462`는 SQL의 중복 삽입을 이름이 일치하는 Oracle 유니크 색인이 거절함을 확인하고, `PointPaymentIntegrationTest.java:479`는 결제 참조 없는 무료 충전 2줄을 확인한다.
+- `backend/src/main/resources/mapper/donation/ChargePaymentMapper.xml:21`의 조건부 상태 갱신과 `PaymentSettlement.java:34`의 영향 행 수 확인이 지급을 한 번으로 제한한다. `backend/src/main/resources/db/migration/V23__unique_charge_payment_ledger.sql:2`의 함수 색인은 결제 참조가 있는 같은 종류의 원장만 제한한다.
+- 임시 사본에서 지급 상태 조건과 V23 색인을 제거했다. 동시 100건 재현에서 21회 지급과 잔액 105,000을 잔액 단언이 잡았다. SQL 중복 삽입을 거절해야 하는 테스트는 실제로 예외가 나지 않아 실패했다. 무료 충전 2줄 테스트는 통과했다.
+
+### AC 8 — 금액·채널 불일치 또는 확정 상한 초과에서 REJECTING, 사유 기록, 지급 없음
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:380`, `PointPaymentIntegrationTest.java:395`, `PointPaymentIntegrationTest.java:604`가 100·4,999·5,001, LIVE, 비 KRW, 확정 시 1,000,100을 사용해 REJECTING, MISMATCH/LIMIT, 지급 시각 없음, 잔액과 원장 불변, ERROR 로그를 확인한다. 정상 5,000 일치는 AC 5에서, 확정 잔액 999,900/1,000,000은 `PointPaymentIntegrationTest.java:346`에서, 서로 다른 결제의 상한 경쟁은 `:363`에서 확인한다.
+- `PaymentSettlement.java:27`, `PaymentSettlement.java:42`, `backend/src/main/resources/mapper/donation/PointMapper.xml:58`, `backend/src/main/resources/mapper/donation/ChargePaymentMapper.xml:26`에 금액·통화·채널 비교, 상한 갱신과 거절 사유·시각 처리가 있다.
+- 금액 비교를 제거하면 불일치 응답이 CREDITED가 되어 실패했다. 애플리케이션 갱신 상한을 100P 올리면 Oracle의 잔액 제약 오류가 HTTP 200 REJECTING을 깨뜨려 실패했다.
+
+### AC 9 — 게이트웨이 READY·404·조회 오류에서 200 READY와 상태 유지
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:408`은 READY, PENDING, 가짜 게이트웨이의 조회 없음과 조회 실패를 각각 입력한다. 200 READY, DB 결제 행 동일, 기존 잔액 7,000, 원장 0줄과 조회 횟수를 확인한다.
+- `PaymentService.java:64`와 `:80`에서 조회 오류·빈 결과·대기 상태는 기존 상태를 재조회해 반환한다. `PortOnePaymentGateway.java:74`는 실제 SDK의 결제 없음 오류를 빈 조회 결과로 매핑한다. 실서비스 어댑터 확인은 코드 검토다.
+
+### AC 10 — 타 회원 결제 완료 요청은 404 PAYMENT_NOT_FOUND, 게이트웨이 호출 없음
+
+✅ 충족
+
+- `PointPaymentIntegrationTest.java:444`가 다른 회원의 실제 결제 ID와 없는 ID에 대해 404와 오류 코드, 조회 0건을 확인한다.
+- `PaymentService.java:64`는 결제의 회원 ID를 먼저 확인한 뒤 포트원 확정을 진행한다.
+
+### AC 11 — 카카오페이 완료 팝업 닫힘·잔액 반영, SDK 오류 문구, 3초 간격 최대 5회 확인
+
+⚠️ 부분 충족
+
+- `frontend/src/components/PointChargeModal.test.tsx:44`가 SDK 인자와 완료 요청, 성공 콜백의 새 잔액 17,000을 확인한다. SDK 오류와 대기 문구는 같은 파일 `:76`, `:87`에서 단언한다. `frontend/src/pages/confirmPointPayment.test.ts:17`, `:39`가 2,999/3,000ms, 최대 다섯 번 추가 조회, 마지막 조회의 성공과 이후 요청 없음을 단언한다.
+- `frontend/src/components/PointChargeModal.tsx:87`이 카카오페이 성공 후 `onCharged`를 실제로 호출한다. `frontend/src/pages/MyPointsPage.tsx:131`의 페이지 콜백은 잔액 캐시를 갱신하면서 팝업을 닫는다.
+- `rg -n`으로 세 프런트 테스트의 단언을 검색하고 본문을 읽었다. 카카오페이 테스트의 팝업이 사라지는 이유는 테스트의 `cleanup()` 호출이다. 페이지의 실제 닫힘과 잔액 렌더링을 확인하는 `frontend/src/pages/MyPointsPage.test.tsx:150`은 무료 충전 모의 API 경로만 사용한다. 카카오페이 경로에서 두 UI 결과까지 확인하는 테스트가 빠졌다. 해당 세 파일은 Vitest에서 전체 30개 통과했다.
+
+### AC 12 — 모바일 복귀 URL 정리, 동일 완료 규칙, 잔액 위 결과, code 오류 문구
+
+✅ 충족
+
+- `frontend/src/pages/MyPointsPage.test.tsx:71`, `:81`, `:94`에서 화면 주소의 `paymentId`·오류 매개변수 제거, 완료 호출, 대기·성공·실패 문구가 잔액 카드 앞에 렌더링됨, 재시도 후 잔액 갱신, 오류의 1회 호출을 확인한다. 공용 함수의 경계 검증은 `frontend/src/pages/confirmPointPayment.test.ts:17`, `:39`다.
+- `frontend/src/pages/MyPointsPage.tsx:89`가 모바일 반환 매개변수를 제거하고 `:100`에서 팝업과 같은 모듈로 완료한다. `:155`에서 결과를 잔액 카드 위에 표시한다. SDK 오류 코드가 있고 서버가 READY·FAILED를 보고할 때 실패 문구를 보여 주는 D6 규칙과 일치한다.
+
+### 별도 수동 확인 — 실제 카카오페이 테스트 채널에서 1,000원 결제 및 동일 결제 ID
+
+❌ 미검증
+
+- `docs/result/scenarios/issue-130.md:200`에 설정·결제·대조 절차와 보류 상태가 있다. 실 결제를 요청하지 않은 승인 범위에 따라 포인트 +1,000, 콘솔의 동일 결제 번호, 카카오페이 채널의 32자 ID 실제 수용은 후속 수동 확인이다.
+- `rg -n`으로 확인 절 위치를 찾고 `Get-Content`로 실행 결과 없이 보류 사실이 기록됐음을 확인했다.
+
+### 요약
+
+- 본문 AC 12개 중 ✅ 11 / ⚠️ 1 / ❌ 0.
+- 별도 수동 확인 1개 미검증.
+- 독립 실행에서 백엔드 통합 테스트 25개와 프런트 테스트 30개가 통과했다. AC 2·4·5·7·8 변이는 임시 사본에서 실행했다.
+
+### 추가 시나리오 제안
+
+- [ ] [정상] `MyPointsPage` — 카카오페이 START·SDK·CREDITED 응답을 모의하고 실제 내 포인트 화면에서 카카오페이로 5,000원을 결제한다. 화면의 충전 팝업이 닫히고 잔액이 12,000P에서 17,000P로 바뀌는지 단언한다.
+- [ ] [수동] 로컬 Docker와 카카오페이 테스트 채널에서 32자 ID로 1,000원을 결제한다. 완료 전후 잔액 차이, 화면과 포트원 콘솔의 결제 번호 일치, 채널에서의 ID 수용 결과를 기록한다.
+
+### 가짜 테스트
+
+- `frontend/src/components/PointChargeModal.test.tsx:46`, `:65`의 팝업 제거 단언은 성공 콜백 목에서 호출한 `cleanup()`의 효과를 관찰한다. SDK 인자와 `onCharged(17_000)`의 단언은 유효하다. 팝업 닫힘과 새 잔액 렌더링은 실제 페이지가 콜백을 처리하는 테스트로 확인한다.
+
+### 실행한 명령
+
+1. `Get-Content -LiteralPath C:/tdd-harness/agents/ac-verifier.md`, `Get-Content -LiteralPath .claude/harness.json`, `git status --short --branch`, `git log -1 --oneline`, `git diff --name-only d003eaf..d918dba`로 검증 절차·구성·작업 브랜치·Green HEAD·변경 범위를 확인했다.
+2. `Get-Content -LiteralPath docs/result/scenarios/issue-130.md`, `Select-String -LiteralPath C:/tdd-harness/skills/test-scenarios/SKILL.md -Pattern "6\. GitHub" -Context 0,38`, `gh issue view 130`으로 AC 대조표·경계 기준·공식 AC 12개와 별도 수동 확인을 확인했다.
+3. 백엔드에서 `JAVA_HOME`을 Liberica 21.0.7로 지정해 `gradlew.bat test --rerun-tasks --tests "*PointPaymentIntegrationTest*"`를 실행했다. 종료 0, XML 기준 통합 테스트 25개 통과. `rg -n "testsuite|\[defect-repro\]" backend/build/test-results/test -g "*PointPaymentIntegrationTest*.xml"`이 동시 요청 100개 중 200/CREDITED 100개, CHARGE 1줄, 잔액 및 원장 합 각 5,000을 확인했다.
+4. `rg -n`으로 `PointPaymentIntegrationTest.java`, `PaymentService.java`, `PaymentSettlement.java`, `PaymentController.java`, `PointController.java`, `PaymentMethod.java`, `PointRequestGuard.java`, `PointRequestCompleter.java`, `PortOnePaymentGateway.java`, `ChargePaymentMapper.xml`, `PointMapper.xml`, `V23__unique_charge_payment_ledger.sql`의 구현과 단언을 검색했다. PowerShell에서 경로를 명시해 재검색했으며, 일부 파일은 `Get-Content -LiteralPath`로 전체 테스트 본문 및 주변 코드를 확인했다.
+5. 프런트에서 `npx.cmd vitest run PointChargeModal.test.tsx MyPointsPage.test.tsx confirmPointPayment.test.ts`를 실행했다. 종료 0, 3개 파일·30개 통과. `rg -n`과 `Get-Content -LiteralPath`로 세 테스트와 대응하는 팝업·내 포인트 페이지·공용 재시도 함수 및 `docs/result/prd/donation.md`의 D6를 확인했다.
+6. `Get-Content -LiteralPath C:/dev-standards/skills/defect-repro/SKILL.md`, `Get-Content -LiteralPath C:/dev-standards/standards/ARCHITECTURE.md`로 동시·멱등 재현을 대조했다. `git archive --format=tar --output=<임시 사본>/green-backend.tar d918dba backend infra`와 `tar.exe -xf <임시 사본>/green-backend.tar -C <임시 사본>`으로 검증용 사본을 만들었다. 샌드박스 TEMP의 사본이 권한 상승 프로세스에서 보이지 않아 별도 쓰기 가능 경로에 다시 만들었다.
+7. 임시 사본에서 응답 금액·사전 등록 실패 처리·원장 금액·불일치 검사·상한을 변이하고 `gradlew.bat test --console=plain --tests "*PointPaymentIntegrationTest*startsAndRegisters" --tests "*PointPaymentIntegrationTest*retriesRegistration" --tests "*PointPaymentIntegrationTest*creditsPaidTransaction" --tests "*PointPaymentIntegrationTest*repeatedCompletion" --tests "*PointPaymentIntegrationTest*rejectsMismatches" --tests "*PointPaymentIntegrationTest*rejectsHigherBalance"`를 실행했다. 종료 1, 6개가 의도한 회귀로 실패했다.
+8. 사본을 복구한 뒤 그 사본의 조건부 상태 갱신과 유니크 색인을 제거하고 `gradlew.bat test --console=plain --tests "*PointPaymentIntegrationTest*twoServersCreditOnce" --tests "*PointPaymentIntegrationTest*databaseRejectsDuplicatePaidCharge" --tests "*PointPaymentIntegrationTest*databaseAllowsFreeCharges"`를 실행했다. 종료 1, 동시 중복 지급과 SQL 중복 차단 테스트 2개 실패, 무료 충전 테스트 1개 통과. 사본의 5개 변이 파일을 복구하고 `git rev-parse d918dba:backend/<경로>`와 `git hash-object --no-filters <사본 경로>`가 각각 일치함을 확인했다.
+9. `git status --short`와 `git diff --check`로 시나리오 문서의 검증 절과 호출자가 별도로 추가한 프런트 테스트 변경을 확인했다. 공백 오류는 없었다.
