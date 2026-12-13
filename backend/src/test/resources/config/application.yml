@@ -15,4 +15,8 @@ spring:
       # 동시 후원 재현(DonationIntegrationTest)이 스레드 100개로 각자 커밋한다. 풀이 스레드보다 작으면
       # 연결 대기가 줄을 세워 동시성이 약해진다(defect-repro). 테스트 전체에 같은 값을 줘 컨텍스트 캐시가 갈리지 않게 한다
       maximum-pool-size: 110
-      minimum-idle: 10
+      # 캐시된 컨텍스트마다 풀이 따로 있다. 쉬는 연결을 쥐고 있으면 전체 실행 동안 쌓여 테스트 Oracle의
+      # processes 200(백그라운드 84개를 빼면 연결 약 116개)에 닿아 ORA-12516이 난다. 쉬는 연결은 10초 뒤 반납한다
+      # (Hikari는 10000ms 아래 값을 기본 10분으로 되돌린다. 반납 확인은 하우스키핑 주기 30초마다)
+      minimum-idle: 0
+      idle-timeout: 10000
