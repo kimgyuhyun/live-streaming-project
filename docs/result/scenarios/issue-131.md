@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/131
 > PRD: `docs/result/prd/donation.md`
-> 상태: Green 완료
+> 상태: 보안 점검 완료
 
 ## 시그니처
 
@@ -326,3 +326,10 @@ D5의 조건부 갱신과 원장 유니크(결제별 중복 행 금지)를 재�
 - 기존 결제 테스트와 동일한 Spring 설정과 가짜 게이트웨이로 연결 풀을 공유한다. 가짜는 기존 기본 조회를 유지하고 재확인에 필요한 실패·대기 제어를 초기화한다. 테스트 이름, 기대값과 단언은 수정하지 않았다.
 - 결제 완료·포인트 요청·복구·nginx 테스트를 함께 실행해 107개가 통과했다. 경합 직후 공유 풀은 최소 2개 설정에서 유휴 연결 9개를 유지했다.
 - 다음 전체 실행은 1,070개 중 1개가 실패했다. 경합 요청과 HTTP 단언은 끝났지만, 유휴 연결을 강제로 반납한 직후 잔액·원장 단언을 위한 Oracle 연결을 다시 얻지 못해 `CannotGetJdbcConnectionException`이 발생했다. 공유 풀 재사용은 유지하고 해당 테스트의 강제 연결 반납을 제거했다.
+
+### 최종 전체 검증
+
+- Gradle `build` 성공. 백엔드 테스트 1,070개 통과, 실패·오류·건너뜀 0개.
+- 프런트엔드 `npm run lint`, `npm run build`, `npm test` 성공. 44개 파일의 테스트 411개 통과. `perf-guard.mjs lint` 위반 0건.
+
+전체 검증: `verify` 통과, 코드 지문 61ee7e1cf831e0d58f89d0c46060d6f6ab37fc51
