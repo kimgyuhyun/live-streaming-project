@@ -98,7 +98,7 @@ type PointChargeModalProps = { balance: number; onClose: () => void; onCharged: 
 
 ## 범위 확인
 
-- 저장 구조는 `charge_payment`, `point_ledger.charge_payment_id`, `point_request.kind`의 `PAYMENT`·`CANCEL` 허용이다. 결제 원장 유니크 함수 색인(식의 결과로 결제당 원장 중복을 막는 인덱스)은 동시성 방어 전 재현을 마친 뒤 다음 번호의 마이그레이션으로 추가한다.
+- 저장 구조는 `charge_payment`, `point_ledger.charge_payment_id`, `point_request.kind`의 `PAYMENT`·`CANCEL` 허용이다. 결제 원장 유니크 함수 색인(식의 결과로 결제당 원장 중복을 막는 인덱스)은 동시성 방어 전 재현을 마친 뒤 V23에 추가했다. 사용자 승인에 따라 포트원 상태 변경 시각을 저장하는 V24 마이그레이션을 추가했다.
 - API는 결제 시작·완료와 `charge-options`의 `methods`다. 운영 변경은 이슈가 적은 기존 파일, `PointMapper.xml`의 원장 SQL과 의존성의 생성 잠금 파일을 포함한다. 결제에 필요한 새 서비스·타입·매퍼와 테스트는 도메인 패키지에 둔다. 기존 충전 팝업과 화면 스타일을 재사용한다.
 
 ## 테스트 시나리오
@@ -598,6 +598,19 @@ PRD D5·D6에 포트원 상태 변경 시각을 기준으로 상태 순서를 �
 
 - 가짜 게이트웨이가 첫 응답을 잡은 뒤 래치(요청의 실행 순서를 고정하는 동기화 도구)로 기다리게 하고, 두 번째 요청을 실제 Oracle에서 커밋한 다음 첫 응답을 처리했다. 수정 전 `gradlew.bat test --tests '*PointPaymentIntegrationTest*retainsTimeOfCancellationWhileAlreadyFailed' --tests '*PointPaymentIntegrationTest*doesNotDiscardNewerPaidResponse' --tests '*PointPaymentIntegrationTest*keepsExistingStateOnEqualTime'`에서 세 건 모두 기대 상태와 달라 실패했다.
 - 수정 후 `gradlew.bat test --tests '*PointPaymentIntegrationTest*' --tests '*PointRequestIntegrationTest*'`에서 결제 30개와 기존 포인트 요청 40개가 통과했다. 두 앱에 동시에 보낸 100건 모두 200으로 끝났고 원장은 1줄, 잔액은 5,000P였다. 이전 전체 검증의 Oracle 세션 부족을 줄이기 위해 경합이 끝나면 이 테스트가 사용한 Hikari 연결을 반납한다.
+
+## 리팩터
+
+지급 후보 상태를 `PaymentStatus.CONFIRMABLE`에서 정의해 지급·불일치·실패 갱신이 같은 상태 집합을 사용한다. 이미 검증한 이 변경으로 코드 리뷰 🟡 1을 해소했다. 추가 구조 변경 없이 보안 점검으로 넘어갔다.
+
+## 보안 점검
+
+- 🔴 즉시 수정 0개. Gradle `compileJava compileTestJava`와 TypeScript `tsc -b`가 통과했다. `npm audit`와 잠금 파일의 Trivy 0.70.0 감사에서 각각 취약점 0개를 보고했다. 운영 소스의 하드코딩된 비밀과 포트원 비밀의 클라이언트 노출 접두사 후보는 0개였다.
+- 🟡 권장 보안 수정 0개.
+- ⚪ 기존 Trivy 대장의 예외 6개는 재검토 기한 전이다. 테스트의 가짜 API 비밀 값은 테스트 설정에만 있다. `.env.example`에 빈 포트원 키 3개를 추가했으며 `docker compose --env-file .env.example config --quiet`가 통과했다.
+- 잠금 파일과 같은 클래스패스의 PortOne 0.24.2 SDK를 임시 가짜 HTTP 서버에 연결했다. 사전 등록 5,000 KRW 직렬화, 조회 404 처리, PAID 총액·통화·채널·`statusChangedAt`의 9자리 소수 정밀도를 확인했다. 실제 카카오페이 결제 및 32자 결제 ID 수용 여부는 미검증이다.
+- 최종 백엔드 전체 검증은 1,050개 중 1개가 실패했다. 앞선 전체 실행에서 ORA-12516이 난 `PointRequestIntegrationTest` 두 건은 최종 실행에서 통과했다. 최종 실패는 변경 범위 밖의 `LoginAttemptLimiterTest` — `should report about 15 minutes remaining when an ip is blocked right after its 20th failure`다. 단언은 `Expecting actual: 901L to be between: [891L, 900L]`였다. 해당 클래스만 재실행하니 14개가 모두 통과했다.
+- 프런트 전체 린트·빌드와 테스트 44개 파일·411개, `perf-guard lint`가 통과했다. 린트는 기존 `OverlayTtsPage.tsx` 1건과 `MyPointsPage.tsx`의 효과 안 상태 갱신 2건을 경고로 남겼다. 전체 검증을 한 번에 통과하지 않아 코드 지문은 남기지 않았다.
 
 ## 🟡 처리
 
