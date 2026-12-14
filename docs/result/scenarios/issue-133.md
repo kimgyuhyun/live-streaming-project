@@ -56,6 +56,8 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 
 - [ ] [경계] `charges` — should return an empty 200 page for well-formed cursors at ID 1, 9223372036854775806, and 9223372036854775807 when none identifies a charge for the requesting member
 
+- 바로 통과: `acceptsValidCursorIdBoundaries` (`PointHistoryIntegrationTest`)
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |

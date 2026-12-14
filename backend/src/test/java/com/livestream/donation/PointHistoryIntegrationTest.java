@@ -201,6 +201,23 @@ class PointHistoryIntegrationTest {
         }
 
         @Test
+        @DisplayName("should return an empty 200 page for well-formed cursors at ID 1, 9223372036854775806, and 9223372036854775807 when none identifies a charge for the requesting member")
+        void acceptsValidCursorIdBoundaries() throws Exception {
+            LoginMember member = member(Role.MEMBER);
+            payment(member, "KAKAOPAY", "REJECTED", 1000, MID_NOVEMBER, "LIMIT");
+            assertThat(chargeIds(chargePage(member, 11, null))).hasSize(1);
+
+            for (String prefix : List.of("L-", "P-")) {
+                for (String id : List.of("1", "9223372036854775806", "9223372036854775807")) {
+                    JsonNode page = chargePage(member, 12, prefix + id);
+                    assertThat(chargeIds(page)).isEmpty();
+                    assertThat(page.path("hasMore").isBoolean()).isTrue();
+                    assertThat(page.path("hasMore").booleanValue()).isFalse();
+                }
+            }
+        }
+
+        @Test
         @DisplayName("should return only November charges with amounts and resulting balances in latest order")
         void returnsNovemberCharges() throws Exception {
             LoginMember member = member(Role.MEMBER);
