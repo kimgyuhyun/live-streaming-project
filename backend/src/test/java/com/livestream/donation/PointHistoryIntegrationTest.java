@@ -31,6 +31,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -84,6 +85,7 @@ class PointHistoryIntegrationTest {
         }
 
         @Test
+        @Transactional // 재확인 테스트가 공유 DB에서 이 REJECTING 결제를 읽지 않도록 롤백한다.
         @DisplayName("should show both automatic cancellation states without balances when the member has no hold account")
         void includesMismatchPaymentsWithoutAnAccount() throws Exception {
             LoginMember member = member(Role.MEMBER);
