@@ -58,6 +58,10 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 
 - 바로 통과: `acceptsValidCursorIdBoundaries` (`PointHistoryIntegrationTest`)
 
+### 리뷰 후 추가
+
+- [ ] [예외] `MyPointsPage` — should show the rejected payment in the open charge history when mobile confirmation returns REJECTED after the first history response
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
@@ -195,3 +199,98 @@ AC 7개 중 — ✅ 6 / ⚠️ 1 / ❌ 0
 10. `rg -n '922337203685477580[678]|[LP]-1[^0-9]' backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java frontend/src/pages/MyPointsHistory.test.tsx` → 범위 초과 입력만 발견. ID 1과 최댓값 바로 아래와 최댓값의 200 단언 없음.
 
 이번 단계는 소스와 테스트 단언을 대조했다. 테스트 재실행과 변이 검사는 미실행이다.
+
+---
+
+## AC 검증 (재검증 2026-12-14)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-14). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 6 — 타 회원의 커서로 다른 회원의 내역을 볼 수 없고, 잘못된 형식은 400 `INVALID_INPUT`이다
+
+✅ 충족
+
+- `rejectsBothKindsOfForeignCursor` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:180`)는 로그인 회원과 타 회원의 실데이터를 삽입하고, 타 회원의 원장·결제 커서를 각각 보내 HTTP 200과 빈 배열을 확인한다. 커서를 빼면 로그인 회원의 기록만 반환되는 것도 확인한다.
+- `rejectsMalformedCursorsWithoutAnAccount` (같은 파일 194행)는 보유 계정이 없는 회원으로 빈 문자열, 잘못된 접두사, 0, 음수, 부호, 소수, `9223372036854775808` 등을 전송하고 각각 400과 응답 코드 `INVALID_INPUT`을 확인한다.
+- 자동 메우기로 추가된 `acceptsValidCursorIdBoundaries` (같은 파일 205행)는 11월의 실제 결제 기록으로 조회 경로가 동작함을 확인한 뒤, 해당 회원의 기록이 없는 12월에 `L-`과 `P-` 각각에 ID 1, 9223372036854775806, 9223372036854775807을 넣는다. 여섯 요청 모두 `chargePage` (467행)에서 HTTP 200, `chargeIds` (472행)에서 실제 `items` 배열의 존재를 검사하고, 빈 배열과 불리언 `hasMore: false`를 단언한다. 유효 최솟값과 최댓값 바로 아래 및 최댓값을 형식 오류로 처리하면 실패한다. ID 0과 최댓값 바로 다음을 거절하는 기존 단언과 함께 첫 판정의 경계 갭을 메운다.
+- `PointHistoryController.charges` (`backend/src/main/java/com/livestream/donation/PointHistoryController.java:20`)는 인증 회원 ID를 사용하고 조회 전에 커서를 파싱한다. `HistoryPeriod.ChargeCursor.parse` (`backend/src/main/java/com/livestream/donation/HistoryPeriod.java:30`)가 접두사와 양의 `long` 범위를 확인한다. `GlobalExceptionHandler.handleBusiness` (`backend/src/main/java/com/livestream/common/error/GlobalExceptionHandler.java:15`)가 오류의 상태와 코드를 응답한다. `PointHistoryService.charges` (`backend/src/main/java/com/livestream/donation/PointHistoryService.java:16`)가 호출하는 `findCharges` (`backend/src/main/resources/mapper/donation/PointMapper.xml:26`)는 회원과 월을 제한한 원장 및 결제 행(34–41행)에서만 커서 행을 찾는다(47행).
+
+### 요약
+
+재검증 대상 AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+발견한 항목 없음. Red 기록의 기존 구현 통과 항목은 AC 3에 해당한다. Red에서 고친 테스트는 없다. 자동 메우기의 바로 통과 항목은 API 응답을 직접 단언한다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차와 기록 형식 확인.
+2. `Get-Content -Encoding UTF8 .claude/harness.json` 및 `Select-String -Path C:\tdd-harness\skills\test-scenarios\SKILL.md -Encoding UTF8 -Pattern '6\. GitHub 이슈의 AC와 대조한다' -Context 0,34` → 시나리오 경로, 테스트 명령, 경계 조건 판정 기준 확인.
+3. `git status --short --branch`, `git rev-parse HEAD`, `git show --stat --oneline HEAD` → 작업 브랜치와 검토 HEAD `3cc79fc` 확인.
+4. `rg -n`으로 시나리오 문서의 Red·검증 절, PRD의 충전 내역 행, 백엔드의 커서 테스트와 구현 위치를 찾았다. `Get-Content -Encoding UTF8`로 `issue-133.md`, `donation.md`, `PointHistoryIntegrationTest.java`, `PointHistoryController.java`, `PointHistoryService.java`, `HistoryPeriod.java`, `PointMapper.xml`, `GlobalExceptionHandler.java`의 해당 범위를 읽었다.
+5. `Test-Path`로 Liberica JDK 21 실행 파일을, `Get-Command docker`로 Docker 실행 파일을 확인했다. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/TestcontainersConfiguration.java`로 테스트 DB 및 Redis 연결 구성을 확인했다. `git ls-files --eol docs/result/scenarios/issue-133.md`로 문서의 LF 줄 끝을 확인했다.
+6. `backend`에서 JDK 21로 `gradlew.bat test --tests 'com.livestream.donation.PointHistoryIntegrationTest*'` 실행 → 종료 0, 테스트 이미 최신 상태. 같은 명령에 `--rerun-tasks`를 추가해 재실행 → 종료 0, `BUILD SUCCESSFUL`.
+7. `rg -n --glob 'TEST-*PointHistoryIntegrationTest*.xml'`으로 테스트 결과의 테스트 묶음과 AC 6의 세 표시명을 확인했다. Oracle 통합 테스트는 충전 21개와 후원 4개가 모두 통과했다(실패·오류·건너뜀 0).
+
+변이 검사와 실제 포트원 호출은 미실행이다.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-14). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ `charge_payment(member_id, created_at, id)` 색인 — `backend/src/main/resources/db/migration/V26__index_charge_payment_history.sql`
+- ✅ `GET /api/me/points/charges`의 `cursor`, `L-`·`P-` 문자열 ID, `paymentId`·`method`·`status` 및 원장 없는 결제의 빈 잔액 — `backend/src/main/java/com/livestream/donation/PointHistoryController.java`, `backend/src/main/java/com/livestream/donation/ChargeHistoryItem.java`
+- ✅ 충전 기간·커서 파싱, 서비스 및 매퍼 조회 — `backend/src/main/java/com/livestream/donation/HistoryPeriod.java`, `backend/src/main/java/com/livestream/donation/PointHistoryService.java`, `backend/src/main/java/com/livestream/donation/PointMapper.java`, `backend/src/main/resources/mapper/donation/PointMapper.xml`의 `findCharges`
+- ✅ 충전 요청 파라미터와 화면 열 및 표기 — `frontend/src/api/pointHistory.ts`, `frontend/src/pages/MyPointsPage.tsx`
+- ✅ 기존 백엔드 내역 테스트의 기대값 변경은 충전 ID와 커서 전환에 해당 — `backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java`
+- ✅ 기존 화면 내역 테스트의 기대값 변경은 충전 커서와 새 열 위치에 해당 — `frontend/src/pages/MyPointsHistory.test.tsx`
+
+목록에 있으나 바뀌지 않음:
+- `backend/src/main/java/com/livestream/donation/HistoryPage.java`의 기존 페이지 크기와 `hasMore` 계산을 재사용한다.
+
+운영 코드 diff에서 결제 상태 쓰기, `addToHold`, `subtractFromHold`, 사용 내역의 `beforeId` 변경은 발견하지 못했다.
+
+### 🔴 1 — 열린 충전 내역에 방금 자동 취소된 결제가 나타나지 않는다
+
+- 위치: `frontend/src/pages/MyPointsPage.tsx:137`
+- 상황: 모바일 결제에서 돌아온 회원이 결제 완료 응답을 기다리는 동안 이번 달 충전 내역을 연다. 첫 내역 응답이 도착한 뒤 결제가 `REJECTED`로 확정되면 화면 위 안내에는 취소가 표시되지만, 열린 표에는 해당 결제가 추가되지 않는다.
+- 근거: 충전 내역 쿼리는 회원·탭·기간을 키로 삼는다(94–104행). 모바일 완료 처리에서 `CREDITED`일 때만 이 쿼리를 무효화하고, `REJECTING`·`REJECTED`일 때는 안내 문구만 갱신한다(136–142행). 이 두 상태에 도달하면 매퍼가 새 충전 내역 행을 반환한다(`PointMapper.xml:38`). 데스크톱 팝업에서 충전 내역을 먼저 연 경우에도 팝업이 자동 취소 결과를 받으면 `onCharged`를 호출하지 않고, 팝업 닫기는 내역을 갱신하지 않는다(`PointChargeModal.tsx:108`, `MyPointsPage.tsx:162`).
+- 재현 순서: 모바일 완료 응답을 보류하고 충전 탭의 첫 조회가 끝날 때까지 기다린다. 다음 내역 응답에 `REJECTED` 행을 준비한 뒤, 보류한 완료 응답을 `REJECTED`로 풀고 탭을 그대로 둔다. 취소 결과 안내와 같은 결제의 `취소됨` 행을 함께 단언하면 현재 동작에서는 행 단언이 실패한다.
+- 제안 시나리오:
+  - [ ] [예외] `MyPointsPage` — should show the rejected payment in the open charge history when mobile confirmation returns REJECTED after the first history response
+
+### 🟡 1 — 충전 조회가 통합되면서 이전 보유 계정 조회가 미사용 상태로 남는다
+
+- 위치: `backend/src/main/java/com/livestream/donation/PointMapper.java:16`, `backend/src/main/resources/mapper/donation/PointMapper.xml:22`
+- 근거와 방향: `PointHistoryService.charges`의 기존 호출이 제거돼 `findHoldAccountId` 참조는 선언과 SQL 정의만 남았다. `PointMapper.xml`의 이슈 범위가 `findCharges`이므로 미사용 매퍼 정리는 범위 결정 후 한다.
+
+### 요약
+
+**🔴 1 / 🟡 1 / ⚪ 0 · 범위 ❌ 0**
+
+### 판단하지 않은 것
+
+- 진행 중인 취소가 보일 때의 5초 주기 갱신, 직접 취소 버튼 및 `cancellable`·`cancelFailed`는 #134에서 확인한다. 위 결함은 화면이 완료 API에서 자동 취소 결과를 직접 받은 시점의 갱신이다.
+- AC 충족 여부는 AC 검증 단계, 비밀값·의존성·로그는 보안 점검 단계에서 확인한다.
+- 테스트, Oracle 실행 계획, 실제 포트원 호출은 실행하지 않았다. 이번 판정은 diff와 관련 코드 경로를 읽은 결과다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md`, `Get-Content -Encoding UTF8 .claude/harness.json`으로 리뷰 절차, 경로, 대상 글롭을 확인했다.
+2. `git status --short --branch`, `git rev-parse HEAD`, `git diff b4227459efdc67924c935011808276eea8c3a8a3...HEAD --stat`·`--name-status`로 이슈 브랜치와 HEAD `3cc79fc`, 변경 파일 12개를 확인했다.
+3. `rg -n '^#{2,4} '` 및 `Get-Content -Encoding UTF8`로 시나리오, 결제 PRD, 컨벤션의 관련 절을 읽었다. `docs/design.md`의 화면 스타일 규칙과 `docs/result/issues.md`의 #133·#134 본문을 읽어 후속 이슈의 5초 갱신 범위를 확인했다.
+4. `git diff b4227459efdc67924c935011808276eea8c3a8a3...HEAD`에 운영 코드 경로를 지정해 API, 매퍼, 색인, 화면 변경을 확인했다. `Get-Content -Encoding UTF8`로 `PointMapper.xml`, `PointMapper.java`, `HistoryPage.java`, `V22__create_charge_payment.sql`, `MyPointsPage.tsx`, `MyPointsPage.module.css`의 관련 코드를 읽었다. `git diff --check b4227459efdc67924c935011808276eea8c3a8a3...HEAD`는 출력 없이 종료했다.
+5. `git diff --diff-filter=M`에 기존 테스트 경로를 지정해 바뀐 기대값을 확인했다. 백엔드의 ID·커서와 화면의 커서·열 위치 변경이 이슈의 예외에 해당한다.
+6. `rg -n`과 `Get-Content -Encoding UTF8`로 `MyPointsPage.tsx`, `PointChargeModal.tsx`, `confirmPointPayment.ts`의 자동 취소 응답 경로 및 현재 모바일 결제 테스트의 지연 응답 방식을 확인했다. `rg -n 'findHoldAccountId' . --glob '!docs/**' --glob '!**/build/**' --glob '!**/node_modules/**'` 결과는 매퍼 선언과 SQL 정의 두 곳이었다.
+7. `Get-Date -Format yyyy-MM-dd`, `git ls-files --eol docs/result/scenarios/issue-133.md`, `rg -n '^## 코드 리뷰' docs/result/scenarios/issue-133.md`로 날짜, LF 줄 끝, 기존 리뷰 절이 없는 것을 확인했다.
