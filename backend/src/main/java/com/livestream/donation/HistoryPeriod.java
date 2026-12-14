@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.regex.Pattern;
 
 record HistoryPeriod(LocalDateTime startAt, LocalDateTime endAt, Long beforeId) {
 
@@ -22,5 +23,25 @@ record HistoryPeriod(LocalDateTime startAt, LocalDateTime endAt, Long beforeId) 
     // Oracle 컨테이너의 UTC 시각을 저장한 created_at(TIMESTAMP)에 바로 비교한다.
     private static LocalDateTime utcStart(YearMonth month) {
         return month.atDay(1).atStartOfDay(KOREA).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+
+    record ChargeCursor(String source, long id) {
+
+        private static final Pattern FORMAT = Pattern.compile("([LP])-([1-9][0-9]*)");
+
+        static ChargeCursor parse(String cursor) {
+            if (cursor == null) {
+                return null;
+            }
+            var match = FORMAT.matcher(cursor);
+            if (!match.matches()) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+            try {
+                return new ChargeCursor(match.group(1), Long.parseLong(match.group(2)));
+            } catch (NumberFormatException e) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+        }
     }
 }

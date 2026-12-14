@@ -1,6 +1,5 @@
 package com.livestream.donation;
 
-import java.util.List;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -14,11 +13,8 @@ class PointHistoryService {
         this.donationMapper = donationMapper;
     }
 
-    HistoryPage<ChargeHistoryItem> charges(long memberId, HistoryPeriod period) {
-        List<ChargeHistoryItem> rows = pointMapper.findHoldAccountId(memberId)
-                .map(accountId -> pointMapper.findCharges(accountId, period))
-                .orElseGet(List::of);
-        return HistoryPage.from(rows);
+    HistoryPage<ChargeHistoryItem> charges(long memberId, HistoryPeriod period, HistoryPeriod.ChargeCursor cursor) {
+        return HistoryPage.from(pointMapper.findCharges(memberId, period, cursor));
     }
 
     HistoryPage<DonationHistoryItem> donations(long memberId, HistoryPeriod period) {

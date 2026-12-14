@@ -31,10 +31,25 @@ const TABS: { value: Tab; label: string; columns: string[]; empty: string }[] = 
   {
     value: 'charge',
     label: '충전 내역',
-    columns: ['충전일시', '충전 포인트', '충전 후 보유 포인트'],
+    columns: ['충전일시', '구분', '충전 포인트', '충전 후 보유 포인트', '상태'],
     empty: '충전 내역이 없습니다.',
   },
 ]
+
+const CHARGE_METHOD_LABEL: Record<ChargeHistoryItem['method'], string> = {
+  KAKAOPAY: '카카오페이',
+  TOSSPAYMENTS: '토스페이먼츠',
+  NICEPAYMENTS: '나이스페이먼츠',
+  FREE: '무료',
+}
+
+const CHARGE_STATUS_LABEL: Record<ChargeHistoryItem['status'], string> = {
+  CREDITED: '충전 완료',
+  CANCELLING: '취소 중',
+  CANCELLED: '취소됨',
+  REJECTING: '취소 중',
+  REJECTED: '취소됨',
+}
 
 // 확정 사양 8절의 포인트 규칙을 그대로 옮긴다
 const USE_NOTES = [
@@ -80,10 +95,10 @@ function MyPointsPage() {
     queryKey: historyKey(memberId, tab, period),
     queryFn: ({ pageParam, signal }): Promise<HistoryPage<ChargeHistoryItem | DonationHistoryItem>> =>
       tab === 'charge'
-        ? fetchChargeHistory(period, pageParam, signal)
-        : fetchDonationHistory(period, pageParam, signal),
+        ? fetchChargeHistory(period, typeof pageParam === 'string' ? pageParam : undefined, signal)
+        : fetchDonationHistory(period, typeof pageParam === 'number' ? pageParam : undefined, signal),
     enabled: me.isSuccess,
-    initialPageParam: undefined as number | undefined,
+    initialPageParam: undefined as string | number | undefined,
     getNextPageParam: (page) => page.hasMore ? page.items.at(-1)?.id : undefined,
     retry: false,
   })
@@ -265,8 +280,10 @@ function HistoryRow({ item }: { item: ChargeHistoryItem | DonationHistoryItem })
     return (
       <tr className={styles.historyRow}>
         <td><time dateTime={item.chargedAt}>{HISTORY_DATE.format(new Date(item.chargedAt))}</time></td>
+        <td>{CHARGE_METHOD_LABEL[item.method]}</td>
         <td className={styles.historyAmount}>{item.amount.toLocaleString('ko-KR')}P</td>
-        <td className={styles.historyAmount}>{item.balanceAfter.toLocaleString('ko-KR')}P</td>
+        <td className={styles.historyAmount}>{item.balanceAfter === null ? '-' : `${item.balanceAfter.toLocaleString('ko-KR')}P`}</td>
+        <td>{CHARGE_STATUS_LABEL[item.status]}</td>
       </tr>
     )
   }

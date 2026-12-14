@@ -34,23 +34,23 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 
 ### 정상
 
-- [ ] [정상] `charges` — should return paid and free charges with their payment details when both were credited
-- [ ] [정상] `charges` — should show a rejected limit payment without a balance when it has no ledger entry
-- [ ] [정상] `charges` — should show both automatic cancellation states without balances when the member has no hold account
-- [ ] [정상] `charges` — should preserve the linked payment status and ledger balance when a credited charge is being cancelled or was cancelled
-- [ ] [정상] `MyPointsPage` — should show charge columns in order with Korean payment methods and statuses when the charge tab is opened
+- [x] [정상] `charges` — should return paid and free charges with their payment details when both were credited
+- [x] [정상] `charges` — should show a rejected limit payment without a balance when it has no ledger entry
+- [x] [정상] `charges` — should show both automatic cancellation states without balances when the member has no hold account
+- [x] [정상] `charges` — should preserve the linked payment status and ledger balance when a credited charge is being cancelled or was cancelled
+- [x] [정상] `MyPointsPage` — should show charge columns in order with Korean payment methods and statuses when the charge tab is opened
 
 ### 경계
 
-- [ ] [경계] `charges` — should return twenty items then one without gaps or duplicates when fifteen ledger charges and six automatic cancellations share a page boundary
-- [ ] [경계] `charges` — should use ledger and payment start times respectively when charges cross Korean midnight into December
-- [ ] [경계] `MyPointsPage` — should show a dash in the balance column when an automatic cancellation has no resulting balance
+- [x] [경계] `charges` — should return twenty items then one without gaps or duplicates when fifteen ledger charges and six automatic cancellations share a page boundary
+- [x] [경계] `charges` — should use ledger and payment start times respectively when charges cross Korean midnight into December
+- [x] [경계] `MyPointsPage` — should show a dash in the balance column when an automatic cancellation has no resulting balance
 
 ### 예외
 
-- [ ] [예외] `charges` — should return no items when payments are only ready expired or failed
-- [ ] [예외] `charges` — should return no items when a ledger or payment cursor belongs to another member
-- [ ] [예외] `charges` — should return invalid input when a cursor is malformed even without a hold account
+- [x] [예외] `charges` — should return no items when payments are only ready expired or failed
+- [x] [예외] `charges` — should return no items when a ledger or payment cursor belongs to another member
+- [x] [예외] `charges` — should return invalid input when a cursor is malformed even without a hold account
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -99,3 +99,10 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 ### Red에서 고친 테스트
 
 없음
+
+## Green 기록
+
+- Oracle 통합 테스트 24개 및 화면 테스트 10개 통과. 새 시나리오 11개를 모두 확인했다.
+- 프론트엔드 타입 검사 오류 0개. 변경 범위의 프론트엔드 린트 오류 0개, 기존 결제 효과의 경고 2개.
+- 하네스 커버리지 명령 미설정으로 커버리지는 미측정이다.
+- 실제 포트원 호출은 미검증이다.
