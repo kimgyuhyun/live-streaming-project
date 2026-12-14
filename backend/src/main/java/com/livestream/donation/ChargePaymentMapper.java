@@ -37,4 +37,9 @@ interface ChargePaymentMapper {
     void markRechecked(@Param("paymentId") String paymentId, @Param("checkedAt") LocalDateTime checkedAt);
 
     int expireReady(@Param("paymentId") String paymentId, @Param("checkedAt") LocalDateTime checkedAt);
+
+    int recordCancellationAttempt(@Param("id") long id, @Param("previousAttempts") int previousAttempts,
+                                  @Param("recheckAt") LocalDateTime recheckAt);
+
+    int finishRejection(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt);
 }

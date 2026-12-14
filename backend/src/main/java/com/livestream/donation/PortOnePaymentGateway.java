@@ -10,6 +10,7 @@ import io.portone.sdk.server.payment.PayPendingPayment;
 import io.portone.sdk.server.payment.Payment;
 import io.portone.sdk.server.payment.PaymentClient;
 import io.portone.sdk.server.payment.ReadyPayment;
+import io.portone.sdk.server.payment.RequestedPaymentCancellation;
 import jakarta.annotation.PreDestroy;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -49,10 +50,21 @@ class PortOnePaymentGateway implements PaymentGateway {
         return await(paymentId, LOOKUP, client().getPayment(paymentId)).map(PortOnePaymentGateway::classify);
     }
 
+    @Override
+    public PaymentCancellationResult cancelPayment(String paymentId, Long currentCancellableAmount) {
+        if (configuredClient == null) {
+            return PaymentCancellationResult.REQUEST_ERROR;
+        }
+        return PortOneCancellation.cancel(configuredClient, paymentId, currentCancellableAmount);
+    }
+
     private static GatewayPayment classify(Payment payment) {
         if (payment instanceof PaidPayment paid) {
+            boolean cancellationPending = paid.getCancellations() != null && paid.getCancellations().stream()
+                    .anyMatch(RequestedPaymentCancellation.class::isInstance);
             return new GatewayPayment(GatewayPayment.Status.PAID, paid.getAmount().getTotal(),
-                    paid.getCurrency().getValue(), paid.getChannel().getType().getValue(), paid.getStatusChangedAt());
+                    paid.getCurrency().getValue(), paid.getChannel().getType().getValue(), paid.getStatusChangedAt(),
+                    cancellationPending);
         }
         GatewayPayment.Status status = switch (payment) {
             case ReadyPayment ignored -> GatewayPayment.Status.READY;

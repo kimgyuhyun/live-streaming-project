@@ -4,3 +4,4 @@
 
 | 이슈 | 출처 | 내용 | 파일 | 남긴 날짜 |
 | --- | --- | --- | --- | --- |
+| #132 | 코드 리뷰 🟡 1 | 취소 시도 5회 기준이 ERROR 로깅과 재확인 간격 SQL에 각각 있다. | `PaymentService.java`, `ChargePaymentMapper.xml` | 2026-12-14 |

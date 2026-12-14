@@ -42,6 +42,10 @@ export async function confirmPointPayment(
 export function paymentResultMessage(result: PaymentCompletionResponse, hadSdkError: boolean): string {
   if (result.status === 'CREDITED') return `${result.amount.toLocaleString('ko-KR')}포인트가 충전되었습니다`
   if (result.status === 'REJECTING') return PAYMENT_REJECTING
+  if (result.status === 'REJECTED') {
+    if (result.rejectReason === 'LIMIT') return '보유 포인트가 1,000,000포인트를 넘게 되어 결제를 취소했습니다'
+    if (result.rejectReason === 'MISMATCH') return '결제 금액이 달라 결제를 취소했습니다'
+  }
   if (result.status === 'READY' && !hadSdkError) return PAYMENT_PENDING
   return PAYMENT_FAILED
 }

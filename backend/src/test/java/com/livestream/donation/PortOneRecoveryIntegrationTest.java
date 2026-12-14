@@ -20,6 +20,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -38,6 +40,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -109,6 +113,41 @@ class PortOneRecoveryIntegrationTest {
 
     @Nested
     class Receive {
+        @Test
+        @DisplayName("should accept repeat completions and webhooks without crediting or cancelling again")
+        void neverCreditsRetryOfRejectedCharge() throws Exception {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            Cookie owner = login();
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.PAID, 100, "KRW", "TEST", REMOTE_CHANGE));
+            complete(owner, id).andExpect(jsonPath("$.status").value("REJECTING"))
+                    .andExpect(jsonPath("$.rejectReason").value("MISMATCH"));
+            remote(id, GatewayPayment.Status.PAID);
+
+            complete(owner, id).andExpect(jsonPath("$.status").value("REJECTING"));
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("REJECTING"));
+            assertThat(state(id)).isEqualTo("REJECTING");
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(attempts(id)).isOne();
+
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.CANCELLED, 0, null, null,
+                    REMOTE_CHANGE.plusSeconds(1)));
+            mvc.perform(signed("""
+                    {"type": "Transaction.Cancelled", "timestamp": "2001-01-02T12:00:01Z",
+                     "data": {"paymentId": "%s", "transactionId": "tx-test", "storeId": "store-test",
+                              "cancellationId": "cancel-test"}}
+                    """.formatted(id))).andExpect(status().isOk());
+            remote(id, GatewayPayment.Status.PAID);
+            complete(owner, id).andExpect(jsonPath("$.status").value("REJECTED"))
+                    .andExpect(jsonPath("$.rejectReason").value("MISMATCH"));
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("REJECTED"));
+            assertThat(state(id)).isEqualTo("REJECTED");
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(points.balance(memberId)).isZero();
+            assertThat(chargeRows(id)).isZero();
+        }
+
         @Test
         @DisplayName("should credit a ready payment when a signed paid webhook arrives without completing on screen")
         void creditsReadyByWebhook() throws Exception {
@@ -259,6 +298,165 @@ class PortOneRecoveryIntegrationTest {
 
     @Nested
     class Recheck {
+        @Test
+        @DisplayName("should keep a newer cancelled observation when the older paid observation is processed late")
+        void keepsNewerCancellationWhenPaidArrivesDuringSettlement() {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            ChargePayment ready = payments.find(id).orElseThrow();
+            GatewayPayment stalePaid = new GatewayPayment(GatewayPayment.Status.PAID, 100, "KRW", "TEST", REMOTE_CHANGE);
+            Instant cancelledAt = REMOTE_CHANGE.plusSeconds(1);
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.CANCELLED, 0, null, null, cancelledAt));
+            ChargePaymentMapper interleaved = mock(ChargePaymentMapper.class, delegatesTo(payments));
+            OffsetDateTime changedAt = cancelledAt.atOffset(ZoneOffset.UTC);
+            doAnswer(call -> {
+                int updated = payments.finishRejection(ready.id(), changedAt);
+                if (updated == 0) {
+                    settlement.confirmPaid(ready, stalePaid);
+                }
+                return updated;
+            }).when(interleaved).finishRejection(ready.id(), changedAt);
+            var interleavedConfirmation = new PaymentService(interleaved, points, gateway, settlement, "", "", "");
+
+            interleavedConfirmation.confirm(ready);
+
+            assertThat(state(id)).isIn("REJECTED", "FAILED");
+            OffsetDateTime observedAt = jdbc.queryForObject(
+                    "SELECT gateway_status_changed_at FROM charge_payment WHERE payment_id = ?",
+                    (row, index) -> row.getObject(1, OffsetDateTime.class), id);
+            assertThat(observedAt).isEqualTo(changedAt);
+            assertThat(settlement.confirmPaid(ready, stalePaid)).isFalse();
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should skip a committed cancellation attempt that a later round has superseded")
+        void skipsSupersededCancellationAttempt() throws Exception {
+            String id = rejecting(4, NOW.minusMinutes(1), null);
+            ChargePayment payment = payments.find(id).orElseThrow();
+            remote(id, GatewayPayment.Status.PAID);
+            CountDownLatch committed = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            ChargePaymentMapper delayed = mock(ChargePaymentMapper.class, delegatesTo(payments));
+            doAnswer(call -> {
+                int updated = payments.recordCancellationAttempt(payment.id(), 4, NOW);
+                committed.countDown();
+                await(release);
+                return updated;
+            }).when(delayed).recordCancellationAttempt(payment.id(), 4, NOW);
+            var delayedConfirmation = new PaymentService(delayed, points, gateway, settlement, "", "", "");
+
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var first = pool.submit(() -> delayedConfirmation.recheck(payment, NOW, () -> true));
+                try {
+                    await(committed);
+                    assertThat(attempts(id)).isEqualTo(5);
+                    jdbc.update("UPDATE charge_payment SET last_cancel_at = ? WHERE payment_id = ?", NOW, id);
+                    confirmation.recheck(payments.find(id).orElseThrow(), NOW.plusHours(1), () -> true);
+                } finally {
+                    release.countDown();
+                }
+                first.get(10, TimeUnit.SECONDS);
+            }
+
+            assertThat(attempts(id)).isEqualTo(6);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, AMOUNT));
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {60, 61})
+        @DisplayName("should complete a cancelled rejection at one minute without another cancellation")
+        void finishesUnknownCancellationFromLookup(int elapsedSeconds) {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.PAID, 100, "KRW", "TEST", REMOTE_CHANGE));
+            confirmation.confirm(id);
+            assertThat(state(id)).isEqualTo("REJECTING");
+            assertThat(attempts(id)).isOne();
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            jdbc.update("UPDATE charge_payment SET last_cancel_at = ? WHERE payment_id = ?", NOW, id);
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.CANCELLED, 0, null, null,
+                    REMOTE_CHANGE.plusSeconds(1)));
+            gateway.lookups.clear();
+
+            rechecker.recheck(NOW.plusSeconds(59));
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(state(id)).isEqualTo("REJECTING");
+            redis.delete(LOCK);
+            rechecker.recheck(NOW.plusSeconds(elapsedSeconds));
+
+            assertThat(state(id)).isEqualTo("REJECTED");
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(attempts(id)).isOne();
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should retry a paid rejection once and skip a pending cancellation")
+        void retriesOnlyPaidWithoutCancellationInProgress() {
+            String retry = rejecting(1, NOW.minusMinutes(1), null);
+            String pending = rejecting(1, NOW.minusMinutes(1), null);
+            remote(retry, GatewayPayment.Status.PAID);
+            gateway.payments.put(pending, new GatewayPayment(GatewayPayment.Status.PAID, AMOUNT, "KRW", "TEST",
+                    REMOTE_CHANGE, true));
+            gateway.cancellationResult = PaymentCancellationResult.DECLINED;
+
+            rechecker.recheck(NOW);
+
+            assertThat(gateway.lookups).containsExactlyInAnyOrder(retry, pending);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(retry, AMOUNT));
+            assertThat(attempts(retry)).isEqualTo(2);
+            assertThat(attempts(pending)).isOne();
+            assertThat(state(retry)).isEqualTo("REJECTING");
+            assertThat(state(pending)).isEqualTo("REJECTING");
+            assertThat(checkedAt(pending)).isEqualTo(NOW);
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {3600, 3601})
+        @DisplayName("should log five outstanding attempts and continue only after one hour")
+        void slowsUnsuccessfulCancellationAfterFiveAttempts(int elapsedSeconds, CapturedOutput output) {
+            String id = rejecting(4, NOW.minusMinutes(1), null);
+            remote(id, GatewayPayment.Status.PAID);
+            gateway.cancellationResult = PaymentCancellationResult.DECLINED;
+
+            rechecker.recheck(NOW);
+
+            assertThat(attempts(id)).isEqualTo(5);
+            assertThat(state(id)).isEqualTo("REJECTING");
+            assertThat(errorLines(output, id)).anyMatch(line -> line.endsWith("after 5 attempts"));
+            jdbc.update("UPDATE charge_payment SET last_cancel_at = ? WHERE payment_id = ?", NOW, id);
+            gateway.lookups.clear();
+            redis.delete(LOCK);
+            rechecker.recheck(NOW.plusMinutes(59).plusSeconds(59));
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(gateway.cancellations).hasSize(1);
+            assertThat(attempts(id)).isEqualTo(5);
+
+            redis.delete(LOCK);
+            LocalDateTime sixthAttemptAt = NOW.plusSeconds(elapsedSeconds);
+            rechecker.recheck(sixthAttemptAt);
+
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, AMOUNT),
+                    new FakeGateway.Cancellation(id, AMOUNT));
+            assertThat(attempts(id)).isEqualTo(6);
+            assertThat(state(id)).isEqualTo("REJECTING");
+
+            jdbc.update("UPDATE charge_payment SET last_cancel_at = ? WHERE payment_id = ?", sixthAttemptAt, id);
+            gateway.lookups.clear();
+            redis.delete(LOCK);
+            rechecker.recheck(sixthAttemptAt.plusMinutes(59).plusSeconds(59));
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(gateway.cancellations).hasSize(2);
+            assertThat(attempts(id)).isEqualTo(6);
+
+            redis.delete(LOCK);
+            rechecker.recheck(sixthAttemptAt.plusHours(1));
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(gateway.cancellations).hasSize(3).allMatch(new FakeGateway.Cancellation(id, AMOUNT)::equals);
+            assertThat(attempts(id)).isEqualTo(7);
+        }
+
         @Test
         @DisplayName("should credit ready payments from two minutes old and skip younger payments")
         void checksReadyAfterTwoMinutes() {
@@ -581,6 +779,24 @@ class PortOneRecoveryIntegrationTest {
                 VALUES (?, ?, 'KAKAOPAY', ?, ?, ?, ?)
                 """, id, memberId, AMOUNT, state, createdAt, checkedAt);
         return id;
+    }
+
+    private String rejecting(int attempts, LocalDateTime lastCancel, LocalDateTime lastCheck) {
+        String id = seeded("REJECTING", NOW.minusHours(2), lastCheck);
+        jdbc.update("""
+                UPDATE charge_payment SET reject_reason = 'LIMIT', cancel_attempts = ?,
+                    cancel_requested_at = ?, last_cancel_at = ? WHERE payment_id = ?
+                """, attempts, NOW.minusHours(2), lastCancel, id);
+        return id;
+    }
+
+    private int attempts(String id) {
+        return jdbc.queryForObject("SELECT cancel_attempts FROM charge_payment WHERE payment_id = ?", Integer.class, id);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions complete(Cookie owner, String id) throws Exception {
+        return mvc.perform(post(PAYMENT + id + "/complete").header("Origin", ORIGIN).cookie(owner))
+                .andExpect(status().isOk());
     }
 
     private static String key() {
