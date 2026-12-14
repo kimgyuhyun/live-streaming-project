@@ -1,5 +1,8 @@
 package com.livestream.donation;
 
+import com.livestream.common.error.BusinessException;
+import com.livestream.common.error.ErrorCode;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import org.slf4j.Logger;
@@ -55,12 +58,51 @@ class PaymentSettlement {
         return false;
     }
 
-    public void finishCancellation(ChargePayment payment, java.time.OffsetDateTime gatewayChangedAt) {
-        throw new UnsupportedOperationException("not implemented");
+    @Transactional
+    public boolean reserveCancellation(ChargePayment payment, LocalDateTime now) {
+        if (payments.startMemberCancellation(payment, now) == 0) {
+            return false;
+        }
+        if (points.reserveHold(payment.memberId(), payment.amount()) == 0) {
+            throw new BusinessException(ErrorCode.CHARGE_CANCEL_POINTS_USED);
+        }
+        return true;
     }
 
+    @Transactional
+    public void finishCancellation(ChargePayment payment, OffsetDateTime gatewayChangedAt) {
+        if (payments.finishMemberCancellation(payment, gatewayChangedAt) == 0) {
+            return;
+        }
+        HoldChange change = new HoldChange(payment.memberId(), payment.amount());
+        if (payment.status() == PaymentStatus.CANCELLING) {
+            points.subtractReservedHold(change);
+            if (change.getBalance() == null) {
+                throw new IllegalStateException("Cancellation hold is missing for payment " + payment.paymentId());
+            }
+        } else {
+            points.subtractFromHold(change);
+            if (change.getBalance() == null) {
+                throw new BusinessException(ErrorCode.CHARGE_CANCEL_POINTS_USED);
+            }
+        }
+        points.insertPaymentCancellation(change.getAccountId(), points.nextTransferId(), -payment.amount(),
+                change.getBalance(), payment.id());
+    }
+
+    @Transactional
     public void rejectCancellation(ChargePayment payment) {
-        throw new UnsupportedOperationException("not implemented");
+        rejectCancellation(payment, payments.databaseNow());
+    }
+
+    @Transactional
+    public void rejectCancellation(ChargePayment payment, LocalDateTime now) {
+        if (payments.declineMemberCancellation(payment, now) == 0) {
+            return;
+        }
+        if (points.releaseHold(payment.memberId(), payment.amount()) == 0) {
+            throw new IllegalStateException("Cancellation hold is missing for payment " + payment.paymentId());
+        }
     }
 
     @Transactional

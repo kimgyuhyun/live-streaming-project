@@ -3,6 +3,7 @@ package com.livestream.donation;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,7 +50,7 @@ class PaymentService {
         if (request.method() != PaymentMethod.KAKAOPAY || !kakaoAvailable || storeId.isBlank()) {
             throw new BusinessException(ErrorCode.PAYMENT_METHOD_UNAVAILABLE);
         }
-        if (points.balance(memberId) + amount > PointService.HOLD_MAX) {
+        if (!points.canCharge(memberId, amount)) {
             throw new BusinessException(ErrorCode.POINT_BALANCE_LIMIT);
         }
         String paymentId = UUID.randomUUID().toString().replace("-", "");
@@ -70,10 +71,7 @@ class PaymentService {
     }
 
     PaymentCompletionResponse complete(long memberId, String paymentId) {
-        ChargePayment payment = requirePayment(paymentId);
-        if (payment.memberId() != memberId) {
-            throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
-        }
+        ChargePayment payment = requireOwnedPayment(memberId, paymentId);
         try {
             confirm(payment);
         } catch (PaymentGatewayException unavailable) {
@@ -83,15 +81,35 @@ class PaymentService {
     }
 
     PaymentCancelAcceptance acceptCancellation(long memberId, String paymentId) {
-        throw new UnsupportedOperationException("not implemented");
+        return acceptCancellation(memberId, paymentId, payments.databaseNow());
     }
 
     PaymentCancelAcceptance acceptCancellation(long memberId, String paymentId, LocalDateTime now) {
-        throw new UnsupportedOperationException("not implemented");
+        ChargePayment payment = requireOwnedPayment(memberId, paymentId);
+        if (payment.status() == PaymentStatus.CREDITED && settlement.reserveCancellation(payment, now)) {
+            return new PaymentCancelAcceptance(PaymentStatus.CANCELLING);
+        }
+        ChargePayment current = requireOwnedPayment(memberId, paymentId);
+        if (current.status() == PaymentStatus.CANCELLING || current.status() == PaymentStatus.CANCELLED) {
+            return new PaymentCancelAcceptance(current.status());
+        }
+        if (current.status() == PaymentStatus.CREDITED && current.creditedAt() != null
+                && !current.creditedAt().isAfter(now.minusDays(7))) {
+            throw new BusinessException(ErrorCode.CHARGE_CANCEL_EXPIRED);
+        }
+        throw new BusinessException(ErrorCode.CHARGE_CANCEL_NOT_ALLOWED);
     }
 
     PaymentCancellationResponse cancelAfterAcceptance(long memberId, String paymentId) {
-        throw new UnsupportedOperationException("not implemented");
+        ChargePayment payment = requireOwnedPayment(memberId, paymentId);
+        if (payment.status() == PaymentStatus.CANCELLING && payment.cancelAttempts() == 0) {
+            requestMemberCancellation(payment, null);
+            payment = requireOwnedPayment(memberId, paymentId);
+        }
+        if (payment.status() == PaymentStatus.CREDITED && payment.cancelFailedAt() != null) {
+            throw new BusinessException(ErrorCode.CHARGE_CANCEL_REJECTED);
+        }
+        return new PaymentCancellationResponse(paymentId, payment.status(), payment.amount(), points.balance(memberId));
     }
 
     PaymentStatus confirm(String paymentId) {
@@ -104,7 +122,18 @@ class PaymentService {
     }
 
     Optional<GatewayPayment.Status> recheck(ChargePayment payment, LocalDateTime now, BooleanSupplier withinDeadline) {
-        return confirm(payment, now, withinDeadline);
+        try {
+            Optional<GatewayPayment.Status> result = confirm(payment, now, withinDeadline);
+            if (result.isEmpty() || result.get() == GatewayPayment.Status.READY
+                    || result.get() == GatewayPayment.Status.PENDING || result.get() == GatewayPayment.Status.FAILED
+                    || result.get() == GatewayPayment.Status.PARTIAL_CANCELLED) {
+                alertUnresolvedCancellation(payment, now);
+            }
+            return result;
+        } catch (PaymentGatewayException unavailable) {
+            alertUnresolvedCancellation(payment, now);
+            throw unavailable;
+        }
     }
 
     private Optional<GatewayPayment.Status> confirm(ChargePayment payment, LocalDateTime recheckAt,
@@ -115,11 +144,7 @@ class PaymentService {
         return gateway.findPayment(payment.paymentId()).map(remote -> {
             switch (remote.status()) {
                 case PAID -> confirmPaid(payment, remote, recheckAt, withinDeadline);
-                case CANCELLED -> {
-                    // 확정 가능한 상태에 먼저 관측을 남긴다. 그 사이 REJECTING이 됐다면 아래에서 취소를 마친다.
-                    settlement.markFailed(payment, remote);
-                    payments.finishRejection(payment.id(), remote.statusChangedAt().atOffset(ZoneOffset.UTC));
-                }
+                case CANCELLED -> confirmCancelled(payment, remote);
                 case FAILED, PARTIAL_CANCELLED -> settlement.markFailed(payment, remote);
                 case READY, PENDING -> { }
                 case UNKNOWN -> throw new PaymentGatewayException("Unrecognized PortOne payment status");
@@ -130,6 +155,18 @@ class PaymentService {
 
     private void confirmPaid(ChargePayment payment, GatewayPayment remote, LocalDateTime recheckAt,
                              BooleanSupplier withinDeadline) {
+        if (payment.status() == PaymentStatus.CANCELLING && recheckAt != null) {
+            if (remote.cancellationPending()) {
+                alertUnresolvedCancellation(payment, recheckAt);
+            } else if (withinDeadline.getAsBoolean()) {
+                if (payment.cancelAttempts() >= CANCELLATION_ALERT_ATTEMPTS) {
+                    settlement.rejectCancellation(payment, recheckAt);
+                } else {
+                    requestMemberCancellation(payment, recheckAt);
+                }
+            }
+            return;
+        }
         boolean newlyRejected = settlement.confirmPaid(payment, remote);
         if (remote.cancellationPending() || !withinDeadline.getAsBoolean()) {
             return;
@@ -138,6 +175,49 @@ class PaymentService {
             requestRejectionCancellation(requirePayment(payment.paymentId()), 0, null);
         } else if (recheckAt != null && payment.status() == PaymentStatus.REJECTING) {
             requestRejectionCancellation(payment, payment.cancelAttempts(), recheckAt);
+        }
+    }
+
+    private void confirmCancelled(ChargePayment payment, GatewayPayment remote) {
+        ChargePayment current = requirePayment(payment.paymentId());
+        OffsetDateTime changedAt = remote.statusChangedAt().atOffset(ZoneOffset.UTC);
+        if (current.status() == PaymentStatus.CANCELLING
+                || (current.status() == PaymentStatus.CREDITED && current.cancelRequestedAt() != null)) {
+            try {
+                settlement.finishCancellation(current, changedAt);
+            } catch (BusinessException failure) {
+                if (failure.getCode() != ErrorCode.CHARGE_CANCEL_POINTS_USED) {
+                    throw failure;
+                }
+                log.error("Payment {} late cancellation has insufficient available points", current.paymentId());
+            }
+            return;
+        }
+        // 확정 가능한 상태에 먼저 관측을 남긴다. 그 사이 REJECTING이 됐다면 아래에서 취소를 마친다.
+        settlement.markFailed(current, remote);
+        payments.finishRejection(current.id(), changedAt);
+    }
+
+    private void requestMemberCancellation(ChargePayment payment, LocalDateTime recheckAt) {
+        if (payments.recordMemberCancellationAttempt(payment, recheckAt) == 0) {
+            return;
+        }
+        ChargePayment current = requirePayment(payment.paymentId());
+        if (current.status() != PaymentStatus.CANCELLING || current.cancelAttempts() != payment.cancelAttempts() + 1
+                || !payment.cancelRequestedAt().equals(current.cancelRequestedAt())) {
+            return;
+        }
+        switch (gateway.cancelPayment(current.paymentId(), current.amount())) {
+            case SUCCEEDED -> settlement.finishCancellation(current, null);
+            case DECLINED -> settlement.rejectCancellation(current);
+            case REQUEST_ERROR -> log.error("Payment {} cancellation request error", current.paymentId());
+            case UNKNOWN -> { }
+        }
+    }
+
+    private void alertUnresolvedCancellation(ChargePayment payment, LocalDateTime now) {
+        if (payment.status() == PaymentStatus.CANCELLING && !payment.cancelRequestedAt().plusHours(1).isAfter(now)) {
+            log.error("Payment {} cancellation still unresolved after one hour", payment.paymentId());
         }
     }
 
@@ -176,5 +256,13 @@ class PaymentService {
             throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
         }
         return payments.find(paymentId).orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+    }
+
+    private ChargePayment requireOwnedPayment(long memberId, String paymentId) {
+        ChargePayment payment = requirePayment(paymentId);
+        if (payment.memberId() != memberId) {
+            throw new BusinessException(ErrorCode.PAYMENT_NOT_FOUND);
+        }
+        return payment;
     }
 }

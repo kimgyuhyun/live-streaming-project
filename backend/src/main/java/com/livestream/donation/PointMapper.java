@@ -11,6 +11,8 @@ public interface PointMapper {
 
     Optional<Long> findHoldBalance(@Param("memberId") long memberId);
 
+    Optional<Long> findTotalHoldBalance(@Param("memberId") long memberId);
+
     Optional<Long> findEarnBalance(@Param("memberId") long memberId);
 
     Optional<Long> findHoldAccountId(@Param("memberId") long memberId);
@@ -26,6 +28,12 @@ public interface PointMapper {
 
     // 보유 포인트에서 뺀다(#73). 모자라거나 계정이 없으면 0행이라 accountId·balance가 null로 남는다
     void subtractFromHold(HoldChange change);
+
+    int reserveHold(@Param("memberId") long memberId, @Param("amount") long amount);
+
+    int releaseHold(@Param("memberId") long memberId, @Param("amount") long amount);
+
+    void subtractReservedHold(HoldChange change);
 
     // MERGE. 적립 계정이 없으면 만들고 1, 있으면 0
     int createEarnAccountIfAbsent(@Param("memberId") long memberId);
@@ -45,6 +53,10 @@ public interface PointMapper {
     void insertPaymentCharge(@Param("accountId") long accountId, @Param("transferId") long transferId,
                              @Param("amount") long amount, @Param("balanceAfter") long balanceAfter,
                              @Param("chargePaymentId") long chargePaymentId);
+
+    void insertPaymentCancellation(@Param("accountId") long accountId, @Param("transferId") long transferId,
+                                   @Param("amount") long amount, @Param("balanceAfter") long balanceAfter,
+                                   @Param("chargePaymentId") long chargePaymentId);
 
     // 원장 대조 대상 계정 수(#80). recentOnly면 최근 70분 안에 원장이 움직인 계정만
     long countLedgerAccounts(@Param("recentOnly") boolean recentOnly);

@@ -42,4 +42,13 @@ interface ChargePaymentMapper {
                                   @Param("recheckAt") LocalDateTime recheckAt);
 
     int finishRejection(@Param("id") long id, @Param("changedAt") OffsetDateTime changedAt);
+
+    int startMemberCancellation(@Param("payment") ChargePayment payment, @Param("now") LocalDateTime now);
+
+    int recordMemberCancellationAttempt(@Param("payment") ChargePayment payment,
+                                         @Param("recheckAt") LocalDateTime recheckAt);
+
+    int finishMemberCancellation(@Param("payment") ChargePayment payment, @Param("changedAt") OffsetDateTime changedAt);
+
+    int declineMemberCancellation(@Param("payment") ChargePayment payment, @Param("now") LocalDateTime now);
 }

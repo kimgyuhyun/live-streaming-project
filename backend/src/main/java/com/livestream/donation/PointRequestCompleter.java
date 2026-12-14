@@ -21,7 +21,16 @@ class PointRequestCompleter {
 
     @Transactional
     StoredResponse complete(long memberId, String requestKey, Supplier<?> work) {
-        StoredResponse response = new StoredResponse(201, toJson(work.get()));
+        return complete(memberId, requestKey, work, 201);
+    }
+
+    @Transactional
+    StoredResponse completeCancellation(long memberId, String requestKey, Supplier<?> work) {
+        return complete(memberId, requestKey, work, 200);
+    }
+
+    private StoredResponse complete(long memberId, String requestKey, Supplier<?> work, int status) {
+        StoredResponse response = new StoredResponse(status, toJson(work.get()));
         // 0행이면 다른 요청이 같은 키를 먼저 끝냈다. 던져서 이 돈 이동을 롤백한다
         if (pointRequestMapper.markDone(memberId, requestKey, response.status(), response.body()) == 0) {
             throw new PointRequestAlreadyDoneException();

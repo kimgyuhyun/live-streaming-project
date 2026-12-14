@@ -39,7 +39,7 @@ export interface PaymentCompletionResponse {
 export type PaymentCancellationResponse = Omit<PaymentCompletionResponse, 'rejectReason'>
 
 export function cancelPayment(paymentId: string, key: string): Promise<PaymentCancellationResponse> {
-  throw new Error('not implemented')
+  return postPointRequest<PaymentCancellationResponse>(`/me/points/payments/${encodeURIComponent(paymentId)}/cancel`, undefined, key)
 }
 
 export function fetchChargeOptions(): Promise<ChargeOptionsResponse> {

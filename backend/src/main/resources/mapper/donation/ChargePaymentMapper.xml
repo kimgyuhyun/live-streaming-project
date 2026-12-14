@@ -8,7 +8,8 @@
     </insert>
 
     <select id="find" resultType="com.livestream.donation.ChargePayment">
-        SELECT id, payment_id, member_id, amount, status, registered_at, cancel_requested_at, reject_reason, cancel_attempts
+        SELECT id, payment_id, member_id, amount, status, registered_at, cancel_requested_at, reject_reason, cancel_attempts,
+               credited_at, cancel_failed_at
         FROM charge_payment
         WHERE payment_id = #{paymentId}
     </select>
@@ -82,7 +83,20 @@
             OR (status IN ('EXPIRED', 'FAILED')
                 AND created_at &gt; CAST(#{now} AS TIMESTAMP) - INTERVAL '1' DAY
                 AND COALESCE(last_checked_at, created_at) &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR)
-        ORDER BY CASE status WHEN 'REJECTING' THEN 0 WHEN 'READY' THEN 1 ELSE 2 END,
+            OR (status = 'CANCELLING'
+                AND (
+                    (cancel_requested_at &gt; CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR
+                        AND COALESCE(last_cancel_at, cancel_requested_at) &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' MINUTE
+                        AND (last_checked_at IS NULL OR last_checked_at &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' MINUTE))
+                    OR (cancel_requested_at &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR
+                        AND (last_checked_at IS NULL OR last_checked_at &lt; cancel_requested_at + INTERVAL '1' HOUR
+                            OR last_checked_at &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR))
+                ))
+            OR (status = 'CREDITED' AND cancel_failed_at &gt; CAST(#{now} AS TIMESTAMP) - INTERVAL '1' DAY
+                AND cancel_failed_at &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR
+                AND (last_checked_at IS NULL OR last_checked_at &lt;= CAST(#{now} AS TIMESTAMP) - INTERVAL '1' HOUR))
+        ORDER BY CASE WHEN status IN ('REJECTING', 'CANCELLING') THEN 0 WHEN status = 'READY' THEN 1
+                      WHEN status IN ('EXPIRED', 'FAILED') THEN 2 ELSE 3 END,
             last_checked_at NULLS FIRST, created_at, id
         FETCH FIRST 100 ROWS ONLY
     </select>
@@ -120,5 +134,44 @@
         <if test="changedAt != null">
             <include refid="newerGatewayStatus"/>
         </if>
+    </update>
+
+    <update id="startMemberCancellation" timeout="3">
+        UPDATE charge_payment
+        SET status = 'CANCELLING', cancel_requested_at = #{now}, cancel_attempts = 0,
+            cancel_failed_at = NULL, last_cancel_at = NULL
+        WHERE id = #{payment.id} AND member_id = #{payment.memberId} AND status = 'CREDITED'
+          AND credited_at &gt; CAST(#{now} AS TIMESTAMP) - INTERVAL '7' DAY
+    </update>
+
+    <update id="recordMemberCancellationAttempt" timeout="3">
+        UPDATE charge_payment
+        SET cancel_attempts = cancel_attempts + 1,
+            last_cancel_at = COALESCE(CAST(#{recheckAt, jdbcType=TIMESTAMP} AS TIMESTAMP), CAST(SYSTIMESTAMP AS TIMESTAMP))
+        WHERE id = #{payment.id} AND status = 'CANCELLING'
+          AND cancel_requested_at = #{payment.cancelRequestedAt} AND cancel_attempts = #{payment.cancelAttempts}
+        <if test="recheckAt != null">
+            AND (last_cancel_at IS NULL OR last_cancel_at &lt;= CAST(#{recheckAt} AS TIMESTAMP) - INTERVAL '1' MINUTE)
+            AND (last_checked_at IS NULL OR last_checked_at &lt; #{recheckAt})
+        </if>
+    </update>
+
+    <update id="finishMemberCancellation" timeout="3">
+        UPDATE charge_payment
+        SET status = 'CANCELLED', cancelled_at = SYSTIMESTAMP, cancel_failed_at = NULL
+        <if test="changedAt != null">
+            , gateway_status_changed_at = #{changedAt}
+        </if>
+        WHERE id = #{payment.id} AND status = #{payment.status}
+          AND cancel_requested_at = #{payment.cancelRequestedAt}
+        <if test="changedAt != null">
+            <include refid="newerGatewayStatus"/>
+        </if>
+    </update>
+
+    <update id="declineMemberCancellation" timeout="3">
+        UPDATE charge_payment SET status = 'CREDITED', cancel_failed_at = #{now}
+        WHERE id = #{payment.id} AND status = 'CANCELLING'
+          AND cancel_requested_at = #{payment.cancelRequestedAt} AND cancel_attempts = #{payment.cancelAttempts}
     </update>
 </mapper>

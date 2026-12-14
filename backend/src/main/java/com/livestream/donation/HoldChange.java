@@ -8,6 +8,7 @@ public class HoldChange {
     private final long amount;
     private Long accountId;
     private Long balance;
+    private Long availableBalance;
 
     public HoldChange(long memberId, long amount) {
         this.memberId = memberId;
@@ -36,5 +37,13 @@ public class HoldChange {
 
     public void setBalance(Long balance) {
         this.balance = balance;
+    }
+
+    public Long getAvailableBalance() {
+        return availableBalance == null ? balance : availableBalance;
+    }
+
+    public void setAvailableBalance(Long availableBalance) {
+        this.availableBalance = availableBalance;
     }
 }

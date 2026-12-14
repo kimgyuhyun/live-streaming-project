@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/134
 > PRD: `docs/result/prd/donation.md`
-> 상태: 시나리오 승인
+> 상태: Green 완료
 
 ## 시그니처
 
@@ -56,39 +56,39 @@
 
 ### 정상
 
-- [ ] [정상] `cancelPayment` — should return cancelled with zero available points one cancellation ledger entry and one full refund when cancelling a credited 5000 point charge
-- [ ] [정상] `cancelPayment` — should replay the current cancelled payment without a second refund when the accepted key is sent again after confirmation
-- [ ] [정상] `recheck` — should finalize a timed out cancellation without another refund when the gateway later reports cancelled
-- [ ] [정상] `receive` — should finalize a released cancellation when a signed webhook confirms it within twenty four hours and available points suffice
-- [ ] [정상] `MyPointsPage` — should ask for confirmation and show cancelled with the reduced balance when refund succeeds
-- [ ] [정상] `MyPointsPage` — should keep the charge unchanged when the member dismisses the confirmation
+- [x] [정상] `cancelPayment` — should return cancelled with zero available points one cancellation ledger entry and one full refund when cancelling a credited 5000 point charge
+- [x] [정상] `cancelPayment` — should replay the current cancelled payment without a second refund when the accepted key is sent again after confirmation
+- [x] [정상] `recheck` — should finalize a timed out cancellation without another refund when the gateway later reports cancelled
+- [x] [정상] `receive` — should finalize a released cancellation when a signed webhook confirms it within twenty four hours and available points suffice
+- [x] [정상] `MyPointsPage` — should ask for confirmation and show cancelled with the reduced balance when refund succeeds
+- [x] [정상] `MyPointsPage` — should keep the charge unchanged when the member dismisses the confirmation
 
 ### 경계
 
-- [ ] [경계] `cancelPayment` — should accept a credited payment one second before the 168 hour deadline
-- [ ] [경계] `cancelPayment` — should reject a credited payment exactly at the 168 hour deadline
-- [ ] [경계] `cancelPayment` — should reject a credited payment one second after the 168 hour deadline
-- [ ] [경계] `cancelPayment` — should let only one request succeed in each of 100 cancellation and donation races and reconcile the ledger and held points
-- [ ] [경계] `cancelPayment` — should return 200 to all 100 distinct keys with one refund and one cancellation ledger entry for the same charge
-- [ ] [경계] `cancelPayment` — should restore available points at the account cap and replay the rejection without another gateway request
-- [ ] [경계] `recheck` — should send the fifth cancellation request and keep the hold when only four requests have been made
-- [ ] [경계] `recheck` — should release points and mark history as failed after five attempts when the payment stays paid without a pending cancellation
-- [ ] [경계] `recheck` — should keep points held without another refund while the gateway reports a requested cancellation even beyond five attempts
-- [ ] [경계] `recheck` — should retain the hold and log an error at one hour when gateway lookups keep failing
-- [ ] [경계] `recheck` — should reconcile a released cancellation at the hourly check within twenty four hours and skip the expired window
-- [ ] [경계] `findCharges` — should expose cancellation only for credited paid charges within 168 hours with enough available points
-- [ ] [경계] `balance` — should return available points for reads charges donations and completion while preserving raw balances in the ledger
-- [ ] [경계] `MyPointsPage` — should poll charge history every five seconds only while a cancellation is pending and show the released failure
+- [x] [경계] `cancelPayment` — should accept a credited payment one second before the 168 hour deadline
+- [x] [경계] `cancelPayment` — should reject a credited payment exactly at the 168 hour deadline
+- [x] [경계] `cancelPayment` — should reject a credited payment one second after the 168 hour deadline
+- [x] [경계] `cancelPayment` — should let only one request succeed in each of 100 cancellation and donation races and reconcile the ledger and held points
+- [x] [경계] `cancelPayment` — should return 200 to all 100 distinct keys with one refund and one cancellation ledger entry for the same charge
+- [x] [경계] `cancelPayment` — should restore available points at the account cap and replay the rejection without another gateway request
+- [x] [경계] `recheck` — should send the fifth cancellation request and keep the hold when only four requests have been made
+- [x] [경계] `recheck` — should release points and mark history as failed after five attempts when the payment stays paid without a pending cancellation
+- [x] [경계] `recheck` — should keep points held without another refund while the gateway reports a requested cancellation even beyond five attempts
+- [x] [경계] `recheck` — should retain the hold and log an error at one hour when gateway lookups keep failing
+- [x] [경계] `recheck` — should reconcile a released cancellation at the hourly check within twenty four hours and skip the expired window
+- [x] [경계] `findCharges` — should expose cancellation only for credited paid charges within 168 hours with enough available points
+- [x] [경계] `balance` — should return available points for reads charges donations and completion while preserving raw balances in the ledger
+- [x] [경계] `MyPointsPage` — should poll charge history every five seconds only while a cancellation is pending and show the released failure
 
 ### 예외
 
-- [ ] [예외] `cancelPayment` — should reject a 5000 point cancellation after a 1000 point donation without calling the gateway or moving points
-- [ ] [예외] `cancelPayment` — should reject another member's payment and a rejected payment without side effects
-- [ ] [예외] `cancelPayment` — should return cancelling on gateway timeout and prevent a donation from spending the held points
-- [ ] [예외] `receive` — should log an unsolicited cancellation for a credited payment without changing points or status
-- [ ] [예외] `receive` — should log a late cancellation with insufficient available points without taking points reserved for another cancellation
-- [ ] [예외] `cancelPayment` — should reject absent malformed and reused keys without reaching the gateway
-- [ ] [예외] `cancelPayment` — should accept a cancellation even when the ordinary point request limit is exhausted
+- [x] [예외] `cancelPayment` — should reject a 5000 point cancellation after a 1000 point donation without calling the gateway or moving points
+- [x] [예외] `cancelPayment` — should reject another member's payment and a rejected payment without side effects
+- [x] [예외] `cancelPayment` — should return cancelling on gateway timeout and prevent a donation from spending the held points
+- [x] [예외] `receive` — should log an unsolicited cancellation for a credited payment without changing points or status
+- [x] [예외] `receive` — should log a late cancellation with insufficient available points without taking points reserved for another cancellation
+- [x] [예외] `cancelPayment` — should reject absent malformed and reused keys without reaching the gateway
+- [x] [예외] `cancelPayment` — should accept a cancellation even when the ordinary point request limit is exhausted
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -131,9 +131,11 @@ AC 밖 시나리오는 D2·D7과 이슈의 응답·횟수 제한 요구에서 �
 
 | 항목 | 방어 전 | 방어 후 |
 | --- | --- | --- |
-| 반복 회차 | 미실행 | 미실행 |
-| 포트원 전액 취소와 후원이 둘 다 성공한 회차 | 미실행 | 미실행 |
-| 하나만 성공한 회차 및 잔액·원장 불일치 | 미실행 | 미실행 |
+| 반복 회차 | 100 | 100 |
+| 포트원 전액 취소와 후원이 둘 다 성공한 회차 | 100 | 0 |
+| 하나만 성공한 회차 및 잔액·원장 불일치 | 하나만 성공 0, 잔액·원장 불일치 0 | 하나만 성공 100(취소 27, 후원 73), 잔액·원장 불일치 0 |
+
+방어 전에는 외부 성공 뒤 로컬 차감이 100회 모두 잔액 부족으로 거절됐다. 테스트용 경로를 제거한 다음 운영 경로를 구현했다.
 
 ## 수동 확인 기록
 
@@ -156,3 +158,10 @@ AC 밖 시나리오는 D2·D7과 이슈의 응답·횟수 제한 요구에서 �
 ### Red에서 고친 테스트
 
 - 취소 웹훅의 SDK 필수 필드 `timestamp`, `transactionId`, `storeId`, `cancellationId`를 준비 데이터에 추가했다. 수정 뒤 서명된 웹훅이 200으로 처리되고 실제 결제 조회와 ERROR 단언까지 도달했다.
+
+## Green 기록
+
+- Oracle 마이그레이션은 원장 종류의 길이를 변경하기 전에 Oracle의 함수 기반 유니크 색인을 제거하고 길이 변경 뒤 같은 식으로 복원한다. 일차 실행에서 Oracle이 이 색인 때문에 길이 변경을 거부했고, 순서 수정 뒤 새 테스트 스키마에서 적용됐다.
+- 후원 백엔드 테스트 325개와 화면·API 프런트엔드 테스트 311개, TypeScript 타입 검사 통과. 새 시나리오 27개 및 사양 재현 기준 1~4의 기존 테스트를 포함한다.
+- 기존 충전 내역의 엄격한 JSON 계약 테스트 2개에는 승인받아 `cancellable: false`와 `cancelFailed: false`만 추가했다(`35ebb57`). 기존 기대값과 비교 방식은 유지했다.
+- 커버리지 명령은 미설정이다. 전체 저장소 검증은 후속 단계에서 실행한다.
