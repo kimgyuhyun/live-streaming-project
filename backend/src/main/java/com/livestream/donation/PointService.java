@@ -26,6 +26,10 @@ public class PointService {
         return pointMapper.findHoldBalance(memberId).orElse(0L);
     }
 
+    boolean canCharge(long memberId, long amount) {
+        return pointMapper.findTotalHoldBalance(memberId).orElse(0L) <= HOLD_MAX - amount;
+    }
+
     // 보유 계정을 만들고(없으면) 상한 안에서만 더한 뒤, 같은 트랜잭션에서 원장 CHARGE 한 줄을 쓴다.
     // 상한 판정은 UPDATE의 WHERE가 한다 — 동시 충전도 1,000,000을 넘지 않는다(PRD D1)
     @Transactional
@@ -40,7 +44,7 @@ public class PointService {
             throw new BusinessException(ErrorCode.POINT_BALANCE_LIMIT);
         }
         pointMapper.insertLedger(change.getAccountId(), pointMapper.nextTransferId(), "CHARGE", amount, change.getBalance());
-        return new ChargeResponse(amount, change.getBalance());
+        return new ChargeResponse(amount, change.getAvailableBalance());
     }
 
     // 같은 회원의 첫 충전이 동시에 오면 늦은 MERGE가 유니크 키에 걸린다. 이미 있는 것과 같다

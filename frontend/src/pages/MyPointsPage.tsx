@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../api/client.ts'
@@ -11,9 +11,11 @@ import {
   type HistoryMonth,
   type HistoryPage,
 } from '../api/pointHistory.ts'
-import { fetchPointBalance, type PointBalanceResponse } from '../api/points.ts'
+import { cancelPayment, fetchPointBalance, type PointBalanceResponse } from '../api/points.ts'
+import ConfirmModal from '../components/ConfirmModal.tsx'
 import { CoinIcon } from '../components/icons.tsx'
 import PointChargeModal from '../components/PointChargeModal.tsx'
+import { usePointRequestKey } from '../components/usePointRequestKey.ts'
 import HistoryMonthPicker from './HistoryMonthPicker.tsx'
 import styles from './MyPointsPage.module.css'
 import { currentHistoryMonth, HISTORY_DATE } from './historyDates.ts'
@@ -72,6 +74,11 @@ const CHARGE_NOTES = [
 const POINTS_KEY = ['points']
 type ChargeDialog = { balanceRevision: number }
 const HISTORY_KEY = 'point-history'
+const CANCELLATION_POLL_MS = 5_000
+
+function isCancellationPending(item: ChargeHistoryItem | DonationHistoryItem) {
+  return 'chargedAt' in item && (item.status === 'CANCELLING' || item.status === 'REJECTING')
+}
 
 function historyKey(memberId: number | undefined, tab: Tab, { year, month }: HistoryMonth) {
   return [HISTORY_KEY, memberId, tab, year, month]
@@ -88,6 +95,11 @@ function MyPointsPage() {
   const balanceRevision = useRef(0)
   const [tab, setTab] = useState<Tab>('use')
   const [chargeDialog, setChargeDialog] = useState<ChargeDialog>()
+  const [cancelDialog, setCancelDialog] = useState<ChargeHistoryItem>()
+  const [cancellationPending, setCancellationPending] = useState(false)
+  const cancelInFlight = useRef(false)
+  const cancellationKey = usePointRequestKey()
+  const cancellationPaymentId = useRef<string | null>(null)
   const [{ year: initialYear, month: initialMonth }] = useState(currentHistoryMonth)
   const [period, setPeriod] = useState({ year: initialYear, month: initialMonth })
   const memberId = me.data?.id
@@ -100,8 +112,21 @@ function MyPointsPage() {
     enabled: me.isSuccess,
     initialPageParam: undefined as string | number | undefined,
     getNextPageParam: (page) => page.hasMore ? page.items.at(-1)?.id : undefined,
+    refetchInterval: (query) => query.state.data?.pages.some((page) => page.items.some(isCancellationPending))
+      ? CANCELLATION_POLL_MS
+      : false,
     retry: false,
   })
+
+  const previouslyPending = useRef(false)
+  useEffect(() => {
+    if (tab !== 'charge' || !history.data) return
+    const pending = history.data.pages.some((page) => page.items.some(isCancellationPending))
+    if (pending || previouslyPending.current) {
+      void queryClient.invalidateQueries({ queryKey: POINTS_KEY })
+    }
+    previouslyPending.current = pending
+  }, [tab, history.data, history.dataUpdatedAt, queryClient])
 
   const applyChargeBalance = useCallback(async (balance: number, startedAtRevision: number, signal?: AbortSignal) => {
     if (signal?.aborted) return
@@ -171,6 +196,46 @@ function MyPointsPage() {
     closeChargeDialog(dialog)
   }
 
+  async function handleCancel(item: ChargeHistoryItem) {
+    if (item.paymentId === null || cancelInFlight.current) return
+    cancelInFlight.current = true
+    setCancellationPending(true)
+    setCancelDialog(undefined)
+    setPaymentNotice(undefined)
+    if (cancellationPaymentId.current !== item.paymentId) {
+      cancellationKey.reset()
+      cancellationPaymentId.current = item.paymentId
+    }
+    const revision = balanceRevision.current
+    const chargeHistory = { queryKey: [HISTORY_KEY, memberId, 'charge'] }
+    try {
+      const result = await cancelPayment(item.paymentId, cancellationKey.take())
+      cancellationKey.settle()
+      await applyChargeBalance(result.balance, revision)
+      const { status } = result
+      if (status === 'CANCELLING' || status === 'CANCELLED') {
+        await queryClient.cancelQueries(chargeHistory)
+        queryClient.setQueriesData<InfiniteData<HistoryPage<ChargeHistoryItem>>>(chargeHistory, (data) => data && ({
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.map((charge) => charge.paymentId === result.paymentId && charge.status !== 'CANCELLED'
+              ? { ...charge, status, cancellable: false, cancelFailed: false }
+              : charge),
+          })),
+        }))
+      }
+    } catch (error) {
+      cancellationKey.settle(error)
+      setPaymentNotice(errorMessage(error))
+      void queryClient.invalidateQueries({ queryKey: POINTS_KEY })
+    } finally {
+      void queryClient.invalidateQueries(chargeHistory)
+      cancelInFlight.current = false
+      setCancellationPending(false)
+    }
+  }
+
   function selectHistory(nextTab: Tab, nextPeriod: HistoryMonth) {
     queryClient.removeQueries({ queryKey: historyKey(memberId, nextTab, nextPeriod), exact: true, type: 'inactive' })
     setTab(nextTab)
@@ -179,12 +244,15 @@ function MyPointsPage() {
 
   const current = TABS.find((t) => t.value === tab) ?? TABS[0]
   const rows = history.data?.pages.flatMap((page) => page.items) ?? []
+  const notice = paymentNotice ?? (rows.some((item) => 'chargedAt' in item && item.status === 'CANCELLING')
+    ? '충전을 취소하고 있습니다. 끝나면 내역에 표시됩니다'
+    : undefined)
 
   return (
     <div className={styles.page}>
       <h1 className={styles.title}>내 포인트</h1>
       <div className={styles.panel}>
-        {paymentNotice && <p role="status">{paymentNotice}</p>}
+        {notice && <p role="status">{notice}</p>}
         <section className={styles.card} aria-label="보유 포인트">
           <div className={styles.balanceRow}>
             <span className={styles.coin} aria-hidden="true">
@@ -211,6 +279,16 @@ function MyPointsPage() {
             onClose={() => closeChargeDialog(chargeDialog)}
             onCharged={(next) => handleCharged(next, chargeDialog)}
           />
+        )}
+        {cancelDialog && (
+          <ConfirmModal
+            title="충전 취소"
+            confirmLabel="확인"
+            onConfirm={() => void handleCancel(cancelDialog)}
+            onClose={() => setCancelDialog(undefined)}
+          >
+            {cancelDialog.amount.toLocaleString('ko-KR')}포인트 충전을 취소할까요?
+          </ConfirmModal>
         )}
 
         <div className={styles.tabs} role="tablist" aria-label="포인트 내역">
@@ -242,7 +320,9 @@ function MyPointsPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((item) => <HistoryRow key={item.id} item={item} />)}
+                {rows.map((item) => (
+                  <HistoryRow key={item.id} item={item} onCancel={setCancelDialog} cancellationPending={cancellationPending} />
+                ))}
                 {rows.length === 0 && (
                   <tr>
                     <td className={styles.emptyCell} colSpan={current.columns.length}>
@@ -277,7 +357,11 @@ function MyPointsPage() {
   )
 }
 
-function HistoryRow({ item }: { item: ChargeHistoryItem | DonationHistoryItem }) {
+function HistoryRow({ item, onCancel, cancellationPending }: {
+  item: ChargeHistoryItem | DonationHistoryItem
+  onCancel: (item: ChargeHistoryItem) => void
+  cancellationPending: boolean
+}) {
   if ('chargedAt' in item) {
     return (
       <tr className={styles.historyRow}>
@@ -285,7 +369,18 @@ function HistoryRow({ item }: { item: ChargeHistoryItem | DonationHistoryItem })
         <td>{CHARGE_METHOD_LABEL[item.method]}</td>
         <td className={styles.historyAmount}>{item.amount.toLocaleString('ko-KR')}P</td>
         <td className={styles.historyAmount}>{item.balanceAfter === null ? '-' : `${item.balanceAfter.toLocaleString('ko-KR')}P`}</td>
-        <td>{CHARGE_STATUS_LABEL[item.status]}</td>
+        <td>
+          {CHARGE_STATUS_LABEL[item.status]}
+          {item.cancelFailed && <p>취소하지 못했습니다</p>}
+          {item.cancellable && item.paymentId !== null && item.method !== 'FREE' && (
+            <button
+              className={styles.moreButton}
+              type="button"
+              disabled={cancellationPending}
+              onClick={() => onCancel(item)}
+            >취소</button>
+          )}
+        </td>
       </tr>
     )
   }

@@ -63,10 +63,12 @@ class PointHistoryIntegrationTest {
             assertThat(items).hasSize(2);
             assertThat(items.get(0)).isEqualTo(json.readTree("""
                     {"id":"L-%d","chargedAt":"2026-11-13T01:00:00Z","amount":5000,"balanceAfter":6000,
-                     "paymentId":"%s","method":"KAKAOPAY","status":"CREDITED"}""".formatted(credit, paid.paymentId())));
+                     "paymentId":"%s","method":"KAKAOPAY","status":"CREDITED",
+                     "cancellable":false,"cancelFailed":false}""".formatted(credit, paid.paymentId())));
             assertThat(items.get(1)).isEqualTo(json.readTree("""
                     {"id":"L-%d","chargedAt":"2026-11-12T05:00:00Z","amount":1000,"balanceAfter":1000,
-                     "paymentId":null,"method":"FREE","status":"CREDITED"}""".formatted(free)));
+                     "paymentId":null,"method":"FREE","status":"CREDITED",
+                     "cancellable":false,"cancelFailed":false}""".formatted(free)));
         }
 
         @Test
@@ -81,7 +83,8 @@ class PointHistoryIntegrationTest {
             assertThat(items).hasSize(1);
             assertThat(items.get(0)).isEqualTo(json.readTree("""
                     {"id":"P-%d","chargedAt":"2026-11-12T05:00:00Z","amount":7000,"balanceAfter":null,
-                     "paymentId":"%s","method":"NICEPAYMENTS","status":"REJECTED"}""".formatted(rejected.id(), rejected.paymentId())));
+                     "paymentId":"%s","method":"NICEPAYMENTS","status":"REJECTED",
+                     "cancellable":false,"cancelFailed":false}""".formatted(rejected.id(), rejected.paymentId())));
         }
 
         @Test

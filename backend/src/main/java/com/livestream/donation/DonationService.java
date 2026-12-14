@@ -80,7 +80,7 @@ public class DonationService {
                 chatService.publishDonation(channelId, nickname, amount, text);
             }
         });
-        return new DonationResponse(donation.getId(), amount, hold.getBalance());
+        return new DonationResponse(donation.getId(), amount, hold.getAvailableBalance());
     }
 
     // 인기 채널의 후원이 적립 행 하나의 잠금 앞에 줄을 서지 않게 슬롯을 고루 나눠 쓴다(PRD D4 대비책 B)

@@ -19,6 +19,8 @@ export interface ChargeHistoryItem {
   paymentId: string | null
   method: PaymentMethod | 'FREE'
   status: 'CREDITED' | 'CANCELLING' | 'CANCELLED' | 'REJECTING' | 'REJECTED'
+  cancellable: boolean
+  cancelFailed: boolean
 }
 
 export interface DonationHistoryItem {
