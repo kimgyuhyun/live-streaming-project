@@ -1,11 +1,6 @@
 spring:
   application:
     name: live-streaming
-  # IDE에서 실행할 때 루트의 .env를 읽는다. 컨테이너에서는 compose가 환경변수로 넣는다.
-  config:
-    import:
-      - optional:file:.env[.properties]
-      - optional:file:../.env[.properties]
   datasource:
     url: ${DB_URL:jdbc:oracle:thin:@localhost:1521/FREEPDB1}
     username: ${DB_USERNAME}
@@ -78,3 +73,14 @@ management:
   endpoint:
     health:
       show-components: always
+
+---
+# IDE·bootRun에서 실행할 때 루트의 .env를 읽는다. 컨테이너에서는 compose가 환경변수로 넣는다.
+# 테스트는 test 프로필을 켜서(src/test/resources/config/application.yml) 읽지 않는다. .env의 실제 키가 테스트 값에 섞이지 않게
+spring:
+  config:
+    activate:
+      on-profile: "!test"
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]

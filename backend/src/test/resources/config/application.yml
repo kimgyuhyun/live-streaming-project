@@ -10,6 +10,9 @@ app:
   scheduling:
     enabled: false
 spring:
+  # 운영 application.yml의 .env 가져오기는 test 프로필에서 꺼진다. include라서 @ActiveProfiles·SPRING_PROFILES_ACTIVE가 있어도 남는다
+  profiles:
+    include: test
   datasource:
     hikari:
       # 동시 후원 재현(DonationIntegrationTest)이 스레드 100개로 각자 커밋한다. 풀이 스레드보다 작으면

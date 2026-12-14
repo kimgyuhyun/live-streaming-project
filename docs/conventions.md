@@ -72,6 +72,7 @@ class MemberServiceTest {
 - **예외 단언은 구체적인 타입으로 한다.** `assertThrows(Exception.class, …)`·`assertThrows(RuntimeException.class, …)`·`isInstanceOf(Exception.class)`는 어떤 에러든 통과한다. 이 프로젝트의 예외 클래스를 쓰고, 필요하면 메시지나 에러 코드까지 확인한다.
 - 한 테스트는 한 가지만 검사한다.
 - Oracle 컨테이너는 뜨는 데 오래 걸린다. 같은 설정의 `@SpringBootTest`끼리는 Spring 컨텍스트 캐시로 컨테이너를 같이 쓴다. 테스트에서 Oracle 사용자를 따로 만들 때는 이름에 실행마다 다른 값을 붙인다 — 컨테이너를 Gradle 실행끼리 같이 쓴다(`PointAccountSlotMigrationTest`). 테스트마다 설정을 바꿔 컨텍스트를 새로 띄우지 않는다.
+- **테스트는 `.env`를 읽지 않는다.** 테스트 설정(`src/test/resources/config/application.yml`)이 켜는 `test` 프로필이 `application.yml`의 `.env` 가져오기를 끈다(`LiveStreamingApplicationTests`가 지킨다). 테스트와 전체 검증은 작업 폴더에서 그대로 돌리고, `.env`를 피하려고 프로젝트 복사본을 만들지 않는다.
 
 ## 프론트 컨벤션
 
