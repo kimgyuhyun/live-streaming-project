@@ -21,8 +21,8 @@ class PointHistoryController {
     HistoryPage<ChargeHistoryItem> charges(@AuthenticationPrincipal LoginMember member,
                                           @RequestParam int year,
                                           @RequestParam int month,
-                                          @RequestParam(required = false) Long beforeId) {
-        return history.charges(member.id(), HistoryPeriod.of(year, month, beforeId));
+                                          @RequestParam(required = false) String cursor) {
+        return history.charges(member.id(), HistoryPeriod.of(year, month, null), HistoryPeriod.ChargeCursor.parse(cursor));
     }
 
     @GetMapping("/donations")

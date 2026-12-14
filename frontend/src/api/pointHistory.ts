@@ -1,3 +1,6 @@
+import { api } from './client.ts'
+import type { PaymentMethod } from './points.ts'
+
 export interface HistoryMonth {
   year: number
   month: number
@@ -9,10 +12,13 @@ export interface HistoryPage<T> {
 }
 
 export interface ChargeHistoryItem {
-  id: number
+  id: string
   chargedAt: string
   amount: number
-  balanceAfter: number
+  balanceAfter: number | null
+  paymentId: string | null
+  method: PaymentMethod | 'FREE'
+  status: 'CREDITED' | 'CANCELLING' | 'CANCELLED' | 'REJECTING' | 'REJECTED'
 }
 
 export interface DonationHistoryItem {
@@ -38,10 +44,12 @@ export interface EarningsResponse {
 
 export function fetchChargeHistory(
   period: HistoryMonth,
-  beforeId?: number,
+  cursor?: string,
   signal?: AbortSignal,
 ): Promise<HistoryPage<ChargeHistoryItem>> {
-  return api<HistoryPage<ChargeHistoryItem>>(`/me/points/charges?${historyParams(period, beforeId)}`, { signal })
+  const params = historyParams(period)
+  if (cursor !== undefined) params.set('cursor', cursor)
+  return api<HistoryPage<ChargeHistoryItem>>(`/me/points/charges?${params}`, { signal })
 }
 
 export function fetchDonationHistory(
@@ -63,8 +71,6 @@ export function fetchReceivedDonations(
 ): Promise<HistoryPage<ReceivedDonationItem>> {
   return api<HistoryPage<ReceivedDonationItem>>(`/studio/donations?${historyParams(period, beforeId)}`, { signal })
 }
-import { api } from './client.ts'
-
 
 function historyParams({ year, month }: HistoryMonth, beforeId?: number) {
   const params = new URLSearchParams({ year: String(year), month: String(month) })

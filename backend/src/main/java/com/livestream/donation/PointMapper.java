@@ -15,7 +15,8 @@ public interface PointMapper {
 
     Optional<Long> findHoldAccountId(@Param("memberId") long memberId);
 
-    List<ChargeHistoryItem> findCharges(@Param("accountId") long accountId, @Param("period") HistoryPeriod period);
+    List<ChargeHistoryItem> findCharges(@Param("memberId") long memberId, @Param("period") HistoryPeriod period,
+                                        @Param("cursor") HistoryPeriod.ChargeCursor cursor);
 
     // MERGE. 없으면 만들고 1, 있으면 0
     int createHoldAccountIfAbsent(@Param("memberId") long memberId);

@@ -1,21 +1,35 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
 import {
-  fetchChargeHistory,
   fetchDonationHistory,
-  type ChargeHistoryItem,
+  type HistoryMonth,
+  type HistoryPage,
 } from '../api/pointHistory.ts'
-import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/points.ts'
+import { chargePoints, completePayment, fetchChargeOptions, fetchPointBalance, type PaymentCompletionResponse } from '../api/points.ts'
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
-vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn() }))
-vi.mock('../api/pointHistory.ts', () => ({ fetchChargeHistory: vi.fn(), fetchDonationHistory: vi.fn() }))
+vi.mock('../api/points.ts', () => ({
+  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment: vi.fn(),
+}))
+vi.mock('../api/pointHistory.ts', () => ({ fetchChargeHistory: charges, fetchDonationHistory: vi.fn() }))
 
-const charges = vi.mocked(fetchChargeHistory)
+type ChargeFixture = {
+  id: string
+  chargedAt: string
+  amount: number
+  balanceAfter: number | null
+  paymentId: string | null
+  method: 'KAKAOPAY' | 'TOSSPAYMENTS' | 'NICEPAYMENTS' | 'FREE'
+  status: 'CREDITED' | 'CANCELLING' | 'CANCELLED' | 'REJECTING' | 'REJECTED'
+}
+
+const charges = vi.hoisted(() =>
+  vi.fn<(period: HistoryMonth, cursor?: string, signal?: AbortSignal) => Promise<HistoryPage<ChargeFixture>>>(),
+)
 const donations = vi.mocked(fetchDonationHistory)
 const emptyPage = { items: [], hasMore: false }
 const decemberInKorea = new Date('2026-11-30T15:30:00Z')
@@ -36,17 +50,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function renderPage() {
+function renderPage(initialEntry = '/me/points') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><MyPointsPage /></MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}><MyPointsPage /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
 
-function charge(id: number): ChargeHistoryItem {
-  return { id, chargedAt: '2026-11-30T15:02:03Z', amount: id * 1000, balanceAfter: 50000 }
+function charge(id: number): ChargeFixture {
+  return {
+    id: `L-${id}`, chargedAt: '2026-11-30T15:02:03Z', amount: id * 1000, balanceAfter: 50000,
+    paymentId: null, method: 'FREE', status: 'CREDITED',
+  }
 }
 
 function rows(label: string) {
@@ -62,6 +79,67 @@ function select(label: '연도' | '월', value: string) {
 }
 
 describe('MyPointsPage', () => {
+  it('should show charge columns in order with Korean payment methods and statuses when the charge tab is opened', async () => {
+    charges.mockResolvedValue({
+      items: [
+        { ...charge(1), method: 'KAKAOPAY', status: 'CREDITED' },
+        { ...charge(2), method: 'TOSSPAYMENTS', status: 'CANCELLING' },
+        { ...charge(3), method: 'NICEPAYMENTS', status: 'CANCELLED' },
+        charge(4),
+        { ...charge(5), id: 'P-5', method: 'KAKAOPAY', status: 'REJECTING' },
+        { ...charge(6), id: 'P-6', method: 'TOSSPAYMENTS', status: 'REJECTED' },
+      ],
+      hasMore: false,
+    })
+    renderPage()
+    await showCharges()
+    await screen.findByRole('cell', { name: '1,000P' })
+
+    const headers = within(screen.getByRole('table', { name: '충전 내역' })).getAllByRole('columnheader')
+    expect(headers.map((header) => header.textContent)).toEqual([
+      '충전일시', '구분', '충전 포인트', '충전 후 보유 포인트', '상태',
+    ])
+    expect(rows('충전 내역').map((row) => [row.children[1].textContent, row.children[4].textContent])).toEqual([
+      ['카카오페이', '충전 완료'], ['토스페이먼츠', '취소 중'], ['나이스페이먼츠', '취소됨'], ['무료', '충전 완료'],
+      ['카카오페이', '취소 중'], ['토스페이먼츠', '취소됨'],
+    ])
+  })
+
+  it('should show a dash in the balance column when an automatic cancellation has no resulting balance', async () => {
+    charges.mockResolvedValue({
+      items: [{ ...charge(7), id: 'P-7', method: 'KAKAOPAY', status: 'REJECTED', balanceAfter: null }],
+      hasMore: false,
+    })
+    renderPage()
+    await showCharges()
+    await screen.findByRole('cell', { name: '7,000P' })
+
+    expect(within(rows('충전 내역')[0]).getAllByRole('cell')[3].textContent).toBe('-')
+  })
+
+  it('should show the rejected payment in the open charge history when mobile confirmation returns REJECTED after the first history response', async () => {
+    const paymentId = '5077e64341b842e893afb00441551066'
+    let finishPayment!: (result: PaymentCompletionResponse) => void
+    vi.mocked(completePayment).mockReturnValueOnce(new Promise((resolve) => { finishPayment = resolve }))
+    charges.mockResolvedValueOnce({ items: [charge(1)], hasMore: false })
+    renderPage('/me/points?paymentId=' + paymentId)
+    await waitFor(() => expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId))
+    await showCharges()
+    await screen.findByRole('cell', { name: '1,000P' })
+    expect(charges).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('cell', { name: '취소됨' })).toBeNull()
+
+    charges.mockResolvedValue({
+      items: [{ ...charge(5), id: 'P-5', paymentId, method: 'KAKAOPAY', status: 'REJECTED', balanceAfter: null }, charge(1)],
+      hasMore: false,
+    })
+    await act(async () => finishPayment({ paymentId, status: 'REJECTED', amount: 5_000, balance: 12_000, rejectReason: 'LIMIT' }))
+
+    expect(await screen.findByText('보유 포인트가 1,000,000포인트를 넘게 되어 결제를 취소했습니다')).toBeTruthy()
+    const cancelledCharge = await screen.findByRole('row', { name: /카카오페이 5,000P - 취소됨/ })
+    expect(within(cancelledCharge).getByRole('cell', { name: '취소됨' })).toBeTruthy()
+  })
+
   it('should show charge rows for the newly chosen month', async () => {
     charges.mockImplementation(async (period) => period.month === 11
       ? { items: [{ ...charge(2), chargedAt: '2026-11-29T15:02:03Z' }], hasMore: false }
@@ -103,7 +181,7 @@ describe('MyPointsPage', () => {
   it('should append the next twenty rows and hide load more after the last page', async () => {
     const first = Array.from({ length: 20 }, (_, index) => charge(40 - index))
     const last = Array.from({ length: 20 }, (_, index) => charge(20 - index))
-    charges.mockImplementation(async (_period, beforeId) => beforeId === 21
+    charges.mockImplementation(async (_period, cursor) => cursor === 'L-21'
       ? { items: last, hasMore: false }
       : { items: first, hasMore: true })
     renderPage()
@@ -114,9 +192,9 @@ describe('MyPointsPage', () => {
     fireEvent.click(more)
 
     await screen.findByRole('cell', { name: '1,000P' })
-    expect(rows('충전 내역').map((row) => row.children[1].textContent))
+    expect(rows('충전 내역').map((row) => row.children[2].textContent))
       .toEqual([...first, ...last].map(({ amount }) => `${amount.toLocaleString('ko-KR')}P`))
-    expect(charges).toHaveBeenLastCalledWith({ year: 2026, month: 12 }, 21, expect.any(AbortSignal))
+    expect(charges).toHaveBeenLastCalledWith({ year: 2026, month: 12 }, 'L-21', expect.any(AbortSignal))
     expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
   })
 
@@ -161,9 +239,9 @@ describe('MyPointsPage', () => {
   })
 
   it('should start with the first page again when returning to a previously loaded month', async () => {
-    charges.mockImplementation(async (period, beforeId) => {
+    charges.mockImplementation(async (period, cursor) => {
       if (period.month === 11) return emptyPage
-      return beforeId === 2
+      return cursor === 'L-2'
         ? { items: [charge(1)], hasMore: false }
         : { items: [charge(2)], hasMore: true }
     })
