@@ -119,6 +119,14 @@ describe('MyPointsPage', () => {
     expect(cancelPayment).not.toHaveBeenCalled()
   })
 
+  it('should hide cancellation for a credited paid charge marked ineligible in history', async () => {
+    charges.mockResolvedValue({ items: [{ ...refundableCharge, cancellable: false }], hasMore: false })
+    renderPage()
+    await showCharges()
+    await screen.findByText('충전 완료')
+    expect(within(rows('충전 내역')[0]).queryByRole('button', { name: '취소' })).toBeNull()
+  })
+
   it('should poll charge history every five seconds only while a cancellation is pending and show the released failure', async () => {
     vi.useRealTimers()
     vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -139,6 +147,25 @@ describe('MyPointsPage', () => {
     expect(await screen.findByText('취소하지 못했습니다')).toBeTruthy()
     await act(async () => vi.advanceTimersByTimeAsync(5100))
     expect(charges).toHaveBeenCalledTimes(3)
+  })
+
+  it('should start the next fetch at 5000 milliseconds and keep the prior fetch count at 4999 milliseconds while cancellation is pending', async () => {
+    charges.mockResolvedValue({
+      items: [{ ...refundableCharge, status: 'CANCELLING', cancellable: false }],
+      hasMore: false,
+    })
+    renderPage()
+    const chargeTab = await screen.findByRole('tab', { name: '충전 내역' })
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    vi.setSystemTime(decemberInKorea)
+    fireEvent.click(chargeTab)
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(charges).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(4999))
+    expect(charges).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(charges).toHaveBeenCalledTimes(2)
   })
 
   it('should show charge columns in order with Korean payment methods and statuses when the charge tab is opened', async () => {

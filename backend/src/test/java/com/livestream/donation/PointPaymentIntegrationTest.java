@@ -20,6 +20,7 @@ import com.livestream.member.SignUpRequest;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -47,6 +48,7 @@ import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -101,6 +103,7 @@ class PointPaymentIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private SqlSessionFactory sqlSessions;
     @Autowired private HikariDataSource dataSource;
     @Autowired private MemberService members;
     @Autowired private PointService points;
@@ -953,6 +956,24 @@ class PointPaymentIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject at 4900 available points and accept at 5100 for a 5000 point charge and expose the same decision in history")
+        void agreesWithHistoryAroundMinimumBalance() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            donate(mvc, owner, liveChannel(), 100).andExpect(status().isCreated());
+            assertThat(historyItem(owner, id).path("cancellable").booleanValue()).isFalse();
+            expectCode(cancel(owner, id, key()), 409, "CHARGE_CANCEL_POINTS_USED");
+            assertNoCancellation(id, 4_900);
+
+            freeCharge(owner, 1_000).andExpect(status().isCreated());
+            donate(mvc, owner, liveChannel(), 800).andExpect(status().isCreated());
+            assertThat(historyItem(owner, id).path("cancellable").booleanValue()).isTrue();
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+            expectCompletion(cancel(owner, id, key()), id, "CANCELLED", 100);
+            assertCancellation(id, 5_000, 100);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+        }
+
+        @Test
         @DisplayName("should reject another member's payment and a rejected payment without side effects")
         void rejectsForeignAndRejected() throws Exception {
             String id = creditForCancellation(owner, 5_000);
@@ -1128,6 +1149,23 @@ class PointPaymentIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reconcile a released cancellation notified by a signed webhook one second before the end of the 24 hour window")
+        void settlesReleasedPaymentNearDeadline() throws Exception {
+            String id = releasedCancellation();
+            observeCancelled(id);
+            LocalDateTime releasedAt = paymentMapper.databaseNow().minusHours(24).plusSeconds(1);
+            jdbc.update("""
+                    UPDATE charge_payment SET cancel_failed_at=?, last_checked_at=?,
+                        last_cancel_at=?, cancel_requested_at=? WHERE payment_id=?
+                    """, releasedAt, releasedAt, releasedAt.minusMinutes(1), releasedAt.minusMinutes(5), id);
+            mvc.perform(signedCancellation(id)).andExpect(status().isOk());
+            assertCancellation(id, 5_000, 0);
+            assertThat(points.balance(owner.id())).isZero();
+            assertThat(held(owner)).isZero();
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+        }
+
+        @Test
         @DisplayName("should log an unsolicited cancellation for a credited payment without changing points or status")
         void unsolicitedCancellation(CapturedOutput output) throws Exception {
             String id = creditForCancellation(owner, 5_000);
@@ -1185,6 +1223,45 @@ class PointPaymentIntegrationTest {
             });
             cancel(owner, id, key()).andExpect(status().isOk());
             assertThat(historyItem(owner, id).path("cancellable").booleanValue()).isFalse();
+        }
+
+        @Test
+        @DisplayName("should disable cancellation exactly at the 168 hour cutoff using the same fixed timestamp for preparing credit time and requesting history")
+        void expiresAtExactHistoryCutoff() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            LocalDateTime now = paymentMapper.databaseNow().withNano(0);
+            var month = YearMonth.now(ZoneId.of("Asia/Seoul"));
+            var parameters = Map.of("memberId", owner.id(),
+                    "period", HistoryPeriod.of(month.getYear(), month.getMonthValue(), null));
+            var configuration = sqlSessions.getConfiguration();
+            var statement = configuration.getMappedStatement(PointMapper.class.getName() + ".findCharges");
+            var boundSql = statement.getBoundSql(parameters);
+            var parameterHandler = configuration.newParameterHandler(statement, parameters, boundSql);
+            // Oracle's clock advances between statements. Freeze just the clock in the mapped query.
+            String sql = boundSql.getSql().replace("CAST(SYSTIMESTAMP AS TIMESTAMP)",
+                    "TIMESTAMP '" + Timestamp.valueOf(now) + "'");
+            assertThat(sql).isNotEqualTo(boundSql.getSql());
+            for (int offset : List.of(1, 0, -1)) {
+                creditTime(id, now.minusHours(168).plusSeconds(offset));
+                assertThat(jdbc.query(sql, parameterHandler::setParameters,
+                        (row, index) -> row.getBoolean("cancellable"))).containsExactly(offset > 0);
+            }
+        }
+
+        @Test
+        @DisplayName("should hide cancellation on a credited charge when another cancellation holds enough points to make available balance insufficient")
+        void excludesPointsReservedForAnotherCancellation() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            String other = creditForCancellation(owner, 5_000);
+            cancel(owner, other, key()).andExpect(status().isOk());
+            donate(mvc, owner, liveChannel(), 100).andExpect(status().isCreated());
+
+            assertThat(rawHold(owner)).isEqualTo(9_900);
+            assertThat(held(owner)).isEqualTo(5_000);
+            var history = historyItem(owner, id);
+            assertThat(history.path("status").asText()).isEqualTo("CREDITED");
+            assertThat(history.path("cancellable").isBoolean()).isTrue();
+            assertThat(history.path("cancellable").booleanValue()).isFalse();
         }
     }
 
