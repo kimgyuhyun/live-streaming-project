@@ -54,13 +54,13 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 
 ### 검증 후 추가 (자동 메우기)
 
-- [ ] [경계] `charges` — should return an empty 200 page for well-formed cursors at ID 1, 9223372036854775806, and 9223372036854775807 when none identifies a charge for the requesting member
+- [x] [경계] `charges` — should return an empty 200 page for well-formed cursors at ID 1, 9223372036854775806, and 9223372036854775807 when none identifies a charge for the requesting member
 
 - 바로 통과: `acceptsValidCursorIdBoundaries` (`PointHistoryIntegrationTest`)
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `MyPointsPage` — should show the rejected payment in the open charge history when mobile confirmation returns REJECTED after the first history response
+- [x] [예외] `MyPointsPage` — should show the rejected payment in the open charge history when mobile confirmation returns REJECTED after the first history response
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -294,3 +294,7 @@ AC 7개 중 — ✅ 6 / ⚠️ 1 / ❌ 0
 5. `git diff --diff-filter=M`에 기존 테스트 경로를 지정해 바뀐 기대값을 확인했다. 백엔드의 ID·커서와 화면의 커서·열 위치 변경이 이슈의 예외에 해당한다.
 6. `rg -n`과 `Get-Content -Encoding UTF8`로 `MyPointsPage.tsx`, `PointChargeModal.tsx`, `confirmPointPayment.ts`의 자동 취소 응답 경로 및 현재 모바일 결제 테스트의 지연 응답 방식을 확인했다. `rg -n 'findHoldAccountId' . --glob '!docs/**' --glob '!**/build/**' --glob '!**/node_modules/**'` 결과는 매퍼 선언과 SQL 정의 두 곳이었다.
 7. `Get-Date -Format yyyy-MM-dd`, `git ls-files --eol docs/result/scenarios/issue-133.md`, `rg -n '^## 코드 리뷰' docs/result/scenarios/issue-133.md`로 날짜, LF 줄 끝, 기존 리뷰 절이 없는 것을 확인했다.
+
+### 결함 처리
+
+- 🔴 1 수정 — 첫 충전 내역이 표시된 뒤 모바일 완료 응답을 풀었을 때 취소 안내는 나왔지만 취소 행 조회가 실패했다. 자동 취소 응답에서 충전 내역을 다시 조회하도록 바꾼 뒤 내역·모바일 결제 화면 테스트 25개가 통과했다. 데스크톱 팝업 경로는 재현 시나리오가 없어 미검증이다.

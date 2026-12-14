@@ -136,7 +136,9 @@ function MyPointsPage() {
       .then(async (result) => {
         if (result.status === 'CREDITED') {
           await applyChargeBalance(result.balance, startedAtRevision, controller.signal)
-          if (controller.signal.aborted) return
+        }
+        if (controller.signal.aborted) return
+        if (result.status === 'CREDITED' || result.status === 'REJECTING' || result.status === 'REJECTED') {
           void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
         }
         setPaymentNotice(paymentResultMessage(result, hadSdkError))
