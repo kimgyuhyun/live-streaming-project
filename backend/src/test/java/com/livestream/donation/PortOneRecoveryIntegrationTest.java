@@ -127,7 +127,11 @@ class PortOneRecoveryIntegrationTest {
 
             gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.CANCELLED, 0, null, null,
                     REMOTE_CHANGE.plusSeconds(1)));
-            mvc.perform(signed(event("Transaction.Cancelled", id))).andExpect(status().isOk());
+            mvc.perform(signed("""
+                    {"type": "Transaction.Cancelled", "timestamp": "2001-01-02T12:00:01Z",
+                     "data": {"paymentId": "%s", "transactionId": "tx-test", "storeId": "store-test",
+                              "cancellationId": "cancel-test"}}
+                    """.formatted(id))).andExpect(status().isOk());
             remote(id, GatewayPayment.Status.PAID);
             complete(owner, id).andExpect(jsonPath("$.status").value("REJECTED"))
                     .andExpect(jsonPath("$.rejectReason").value("MISMATCH"));

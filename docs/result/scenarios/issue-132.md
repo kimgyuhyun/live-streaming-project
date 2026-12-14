@@ -94,4 +94,5 @@ D5의 상태 조건부 갱신과 원장을 유지한다. D6의 완료·웹훅·�
 
 ### Red에서 고친 테스트
 
-없음
+- 첫 Green 실행이 도달한 단언과 요청 데이터 세 곳을 Red에서 정정했다. 10,000 결제의 완료 응답이 5,000 전용 테스트 도우미를 쓰던 것을 10,000 직접 단언으로 바꿨다. SDK에 맞게 HTTP 오류 판별 문자열을 `PAYMENT_ALREADY_CANCELLED`·`PG_PROVIDER`로 맞추고, 취소 알림에 필수 `cancellationId`를 넣었다.
+- Green 변경을 빼고 세 테스트를 다시 실행했다. 각각 REJECTED 응답 누락, `not implemented`, rejectReason 누락으로 실패했다.

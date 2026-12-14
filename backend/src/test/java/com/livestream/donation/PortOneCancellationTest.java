@@ -88,7 +88,7 @@ class PortOneCancellationTest {
         @DisplayName("should recognize an already cancelled payment and classify remote HTTP errors")
         void classifiesHttpErrors() throws Exception {
             remote.set(new RemoteResponse(409, """
-                    {"type": "PaymentAlreadyCancelledError", "message": "already cancelled"}
+                    {"type": "PAYMENT_ALREADY_CANCELLED", "message": "already cancelled"}
                     """));
             assertThat(PortOneCancellation.cancel(client, PAYMENT, null)).isEqualTo(PaymentCancellationResult.SUCCEEDED);
             var body = json.readTree(received.get().body());
@@ -96,7 +96,7 @@ class PortOneCancellationTest {
             assertThat(body.hasNonNull("currentCancellableAmount")).isFalse();
 
             remote.set(new RemoteResponse(502, """
-                    {"type": "PgProviderError", "message": "unavailable", "pgCode": "error", "pgMessage": "unavailable"}
+                    {"type": "PG_PROVIDER", "message": "unavailable", "pgCode": "error", "pgMessage": "unavailable"}
                     """));
             assertThat(PortOneCancellation.cancel(client, PAYMENT, null)).isEqualTo(PaymentCancellationResult.UNKNOWN);
 

@@ -460,9 +460,12 @@ class PointPaymentIntegrationTest {
             String rejected = ids.stream().filter(id -> "REJECTED".equals(payment(id).get("STATUS")))
                     .findFirst().orElseThrow();
             assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(rejected, 10_000L));
-            var repeated = complete(mvc, owner, rejected);
-            expectCompletion(repeated, rejected, "REJECTED", 1_000_000);
-            repeated.andExpect(jsonPath("$.rejectReason").value("LIMIT"));
+            complete(mvc, owner, rejected).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paymentId").value(rejected))
+                    .andExpect(jsonPath("$.status").value("REJECTED"))
+                    .andExpect(jsonPath("$.amount").value(10_000))
+                    .andExpect(jsonPath("$.balance").value(1_000_000))
+                    .andExpect(jsonPath("$.rejectReason").value("LIMIT"));
             assertThat(gateway.cancellations).hasSize(1);
         }
 
