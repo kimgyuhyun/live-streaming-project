@@ -2,6 +2,9 @@ package com.livestream.donation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -73,6 +76,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.session.web.http.SessionRepositoryFilter;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -110,6 +114,7 @@ class PointPaymentIntegrationTest {
     @Autowired private PaymentService paymentService;
     @Autowired private ChargePaymentMapper paymentMapper;
     @Autowired private ChargePaymentRechecker rechecker;
+    @MockitoSpyBean private PaymentSettlement settlement;
     @Autowired private StringRedisTemplate redisTemplate;
     @Autowired private ChannelMapper channels;
     @Autowired private FakeGateway gateway;
@@ -1163,6 +1168,55 @@ class PointPaymentIntegrationTest {
             assertThat(points.balance(owner.id())).isZero();
             assertThat(held(owner)).isZero();
             assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+        }
+
+        @Test
+        @DisplayName("should settle a confirmed refund exactly once when a webhook is paused after reading CANCELLING until the fifth-attempt recheck releases the hold")
+        void settlesRefundWhenReleaseCommitsFirst() throws Exception {
+            String id = pendingCancellation();
+            LocalDateTime lastAttempt = resetCancellationTimes(id, 5);
+            var paidLookup = new FakeGateway.PausedLookup();
+            gateway.nextLookup.set(paidLookup);
+            var webhookRead = new CountDownLatch(1);
+            var releaseWebhook = new CountDownLatch(1);
+            doAnswer(invocation -> {
+                ChargePayment observed = invocation.getArgument(0);
+                assertThat(observed.status()).isEqualTo(PaymentStatus.CANCELLING);
+                webhookRead.countDown();
+                assertThat(releaseWebhook.await(15, TimeUnit.SECONDS)).isTrue();
+                return invocation.callRealMethod();
+            }).when(settlement).finishCancellation(argThat(payment -> payment.paymentId().equals(id)), any());
+
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                try {
+                    var recheck = pool.submit(() -> recheckAt(lastAttempt.plusMinutes(1)));
+                    assertThat(paidLookup.capturedLookup().await(15, TimeUnit.SECONDS)).isTrue();
+                    observeCancelled(id);
+                    var webhook = pool.submit(() -> mvc.perform(signedCancellation(id)).andExpect(status().isOk()));
+                    assertThat(webhookRead.await(15, TimeUnit.SECONDS)).isTrue();
+                    assertThat(held(owner)).isEqualTo(5_000);
+
+                    paidLookup.release().countDown();
+                    recheck.get(15, TimeUnit.SECONDS);
+                    assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+                    assertThat(held(owner)).isZero();
+                    assertThat(cancellationAmounts(id)).isEmpty();
+
+                    releaseWebhook.countDown();
+                    webhook.get(15, TimeUnit.SECONDS);
+                    System.out.printf("refund-release race: status=%s available=%d held=%d ledgerRows=%d%n",
+                            payment(id).get("STATUS"), points.balance(owner.id()), held(owner), cancellationAmounts(id).size());
+                    assertCancellation(id, 5_000, 0);
+                    assertThat(points.balance(owner.id())).isZero();
+                    assertThat(held(owner)).isZero();
+                    mvc.perform(signedCancellation(id)).andExpect(status().isOk());
+                    assertCancellation(id, 5_000, 0);
+                    assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+                } finally {
+                    paidLookup.release().countDown();
+                    releaseWebhook.countDown();
+                }
+            }
         }
 
         @Test

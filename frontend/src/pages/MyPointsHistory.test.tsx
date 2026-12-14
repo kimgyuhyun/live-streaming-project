@@ -168,6 +168,36 @@ describe('MyPointsPage', () => {
     expect(charges).toHaveBeenCalledTimes(2)
   })
 
+  it('should keep polling charge history when the cancellation endpoint returns CANCELLING and the first history refresh fails', async () => {
+    charges.mockResolvedValueOnce({ items: [refundableCharge], hasMore: false })
+    charges.mockRejectedValueOnce(new Error('History temporarily unavailable'))
+    charges.mockResolvedValue({
+      items: [{ ...refundableCharge, status: 'CANCELLED', cancellable: false }], hasMore: false,
+    })
+    vi.mocked(cancelPayment).mockResolvedValue({ paymentId, status: 'CANCELLING', amount: 5000, balance: 7000 })
+    renderPage()
+    await showCharges()
+    fireEvent.click(await screen.findByRole('button', { name: '취소' }))
+
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    vi.setSystemTime(decemberInKorea)
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '확인' }))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(charges).toHaveBeenCalledTimes(2)
+    const row = within(rows('충전 내역')[0])
+    const showedPending = row.queryByText('취소 중') !== null
+    const hidCancelButton = row.queryByRole('button', { name: '취소' }) === null
+
+    await act(async () => vi.advanceTimersByTimeAsync(5_000))
+    expect(charges).toHaveBeenCalledTimes(3)
+    expect(showedPending).toBe(true)
+    expect(hidCancelButton).toBe(true)
+    expect(screen.getByText('취소됨')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(5_000))
+    expect(charges).toHaveBeenCalledTimes(3)
+  })
+
   it('should show charge columns in order with Korean payment methods and statuses when the charge tab is opened', async () => {
     charges.mockResolvedValue({
       items: [
