@@ -82,6 +82,18 @@ class PaymentService {
         return current(paymentId);
     }
 
+    PaymentCancelAcceptance acceptCancellation(long memberId, String paymentId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    PaymentCancelAcceptance acceptCancellation(long memberId, String paymentId, LocalDateTime now) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    PaymentCancellationResponse cancelAfterAcceptance(long memberId, String paymentId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     PaymentStatus confirm(String paymentId) {
         confirm(requirePayment(paymentId));
         return requirePayment(paymentId).status();

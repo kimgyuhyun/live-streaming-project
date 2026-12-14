@@ -55,6 +55,14 @@ class PaymentSettlement {
         return false;
     }
 
+    public void finishCancellation(ChargePayment payment, java.time.OffsetDateTime gatewayChangedAt) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    public void rejectCancellation(ChargePayment payment) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     @Transactional
     public void markFailed(ChargePayment payment, GatewayPayment remote) {
         boolean cancelled = remote.status() != GatewayPayment.Status.FAILED;

@@ -36,6 +36,12 @@ export interface PaymentCompletionResponse {
   rejectReason: 'LIMIT' | 'MISMATCH' | null
 }
 
+export type PaymentCancellationResponse = Omit<PaymentCompletionResponse, 'rejectReason'>
+
+export function cancelPayment(paymentId: string, key: string): Promise<PaymentCancellationResponse> {
+  throw new Error('not implemented')
+}
+
 export function fetchChargeOptions(): Promise<ChargeOptionsResponse> {
   return api<ChargeOptionsResponse>('/me/points/charge-options')
 }

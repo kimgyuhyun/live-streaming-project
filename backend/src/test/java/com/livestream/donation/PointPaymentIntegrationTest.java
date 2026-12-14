@@ -12,14 +12,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.channel.Channel;
+import com.livestream.channel.ChannelMapper;
+import com.livestream.common.error.BusinessException;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -37,6 +45,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -55,6 +65,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -93,6 +104,11 @@ class PointPaymentIntegrationTest {
     @Autowired private HikariDataSource dataSource;
     @Autowired private MemberService members;
     @Autowired private PointService points;
+    @Autowired private PaymentService paymentService;
+    @Autowired private ChargePaymentMapper paymentMapper;
+    @Autowired private ChargePaymentRechecker rechecker;
+    @Autowired private StringRedisTemplate redisTemplate;
+    @Autowired private ChannelMapper channels;
     @Autowired private FakeGateway gateway;
     @Autowired private OracleContainer oracle;
     @Autowired @Qualifier("redisContainer") private GenericContainer<?> redis;
@@ -767,6 +783,603 @@ class PointPaymentIntegrationTest {
     private void assertNoPayment(Member member) {
         assertThat(paymentCount(member)).isZero();
         assertThat(gateway.registrations).isEmpty();
+    }
+
+    @Nested
+    @DisplayName("cancelPayment")
+    class CancelPayment {
+        @Test
+        @DisplayName("should return cancelled with zero available points one cancellation ledger entry and one full refund when cancelling a credited 5000 point charge")
+        void refundsFullCharge() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+            gateway.onCancel = ignored -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                assertThat(payment(id)).containsEntry("STATUS", "CANCELLING");
+                assertThat(held(owner)).isEqualTo(5_000);
+            };
+
+            expectCompletion(cancel(owner, id, key()), id, "CANCELLED", 0);
+            assertCancellation(id, 5_000, 0);
+            assertThat(held(owner)).isZero();
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+        }
+
+        @Test
+        @DisplayName("should replay the current cancelled payment without a second refund when the accepted key is sent again after confirmation")
+        void replayReadsCurrentStatus() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            String requestKey = key();
+            expectCompletion(cancel(owner, id, requestKey), id, "CANCELLING", 0);
+            observeCancelled(id);
+            mvc.perform(signedCancellation(id)).andExpect(status().isOk());
+            expectCompletion(cancel(owner, id, requestKey), id, "CANCELLED", 0);
+            assertCancellation(id, 5_000, 0);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+        }
+
+        @Test
+        @DisplayName("should accept a credited payment one second before the 168 hour deadline")
+        void justBeforeExpiry() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            LocalDateTime now = paymentMapper.databaseNow();
+            creditTime(id, now.minusHours(168).plusSeconds(1));
+            assertThat(paymentService.acceptCancellation(owner.id(), id, now).status()).isEqualTo(PaymentStatus.CANCELLING);
+            assertThat(held(owner)).isEqualTo(5_000);
+        }
+
+        @Test
+        @DisplayName("should reject a credited payment exactly at the 168 hour deadline")
+        void exactExpiry() throws Exception {
+            assertExpiredAt(0);
+        }
+
+        @Test
+        @DisplayName("should reject a credited payment one second after the 168 hour deadline")
+        void justAfterExpiry() throws Exception {
+            assertExpiredAt(-1);
+        }
+
+        private void assertExpiredAt(int seconds) throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            LocalDateTime now = paymentMapper.databaseNow().withNano(0);
+            creditTime(id, now.minusHours(168).plusSeconds(seconds));
+            assertThatThrownBy(() -> paymentService.acceptCancellation(owner.id(), id, now))
+                    .isInstanceOfSatisfying(BusinessException.class, failure ->
+                            assertThat(failure.getCode().name()).isEqualTo("CHARGE_CANCEL_EXPIRED"));
+            assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+            assertThat(held(owner)).isZero();
+            assertThat(gateway.cancellations).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should let only one request succeed in each of 100 cancellation and donation races and reconcile the ledger and held points")
+        void refundRacesWithDonation() throws Exception {
+            long channel = liveChannel();
+            int bothSucceeded = 0;
+            int refundsOnly = 0;
+            int donationsOnly = 0;
+            int mismatches = 0;
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+            try (var app = secondServer()) {
+                MockMvc other = mvcFor(app);
+                for (int round = 0; round < 100; round++) {
+                    Member donor = member(mvc);
+                    String id = creditForCancellation(donor, 10_000);
+                    List<Reply> replies = race(2, i -> () -> i == 0
+                            ? cancellationReply(mvc, donor, id)
+                            : reply(donate(other, donor, channel, 10_000)));
+                    boolean refunded = gateway.cancellations.stream().anyMatch(call -> call.paymentId().equals(id));
+                    boolean donated = replies.get(1).httpStatus() == 201;
+                    if (refunded && donated) bothSucceeded++;
+                    if (refunded && !donated) refundsOnly++;
+                    if (donated && !refunded) donationsOnly++;
+                    if (points.balance(donor.id()) != 0 || held(donor) != 0 || ledgerTotal(donor) != rawHold(donor)) {
+                        mismatches++;
+                    }
+                    if (refunded) {
+                        assertThat(replies.getFirst()).isEqualTo(new Reply(200, "CANCELLED"));
+                        assertThat(cancellationAmounts(id)).containsExactly(-10_000L);
+                    } else {
+                        assertThat(replies.getFirst()).isEqualTo(new Reply(409, "CHARGE_CANCEL_POINTS_USED"));
+                        assertThat(cancellationAmounts(id)).isEmpty();
+                    }
+                    if (!donated) assertThat(replies.get(1)).isEqualTo(new Reply(409, "POINT_INSUFFICIENT"));
+                }
+            }
+            System.out.printf("[defect-repro] rounds=100 both=%d refundOnly=%d donationOnly=%d mismatches=%d%n",
+                    bothSucceeded, refundsOnly, donationsOnly, mismatches);
+            assertThat(bothSucceeded).isZero();
+            assertThat(refundsOnly + donationsOnly).isEqualTo(100);
+            assertThat(mismatches).isZero();
+        }
+
+        @Test
+        @DisplayName("should return 200 to all 100 distinct keys with one refund and one cancellation ledger entry for the same charge")
+        void duplicateKeysAcrossInstances() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+            try (var app = secondServer()) {
+                MockMvc other = mvcFor(app);
+                FakeGateway otherGateway = app.getBean(FakeGateway.class);
+                otherGateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+                otherGateway.onCancel = ignored -> gateway.cancellations.add(new FakeGateway.Cancellation(id, 5_000L));
+                var replies = race(100, i -> () -> cancellationReply(i % 2 == 0 ? mvc : other, owner, id));
+                assertThat(replies).hasSize(100).allSatisfy(reply -> {
+                    assertThat(reply.httpStatus()).isEqualTo(200);
+                    assertThat(reply.state()).isIn("CANCELLING", "CANCELLED");
+                });
+            }
+            assertCancellation(id, 5_000, 0);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+            assertThat(held(owner)).isZero();
+        }
+
+        @Test
+        @DisplayName("should restore available points at the account cap and replay the rejection without another gateway request")
+        void restoresAtCap() throws Exception {
+            for (long total : List.of(999_900L, 1_000_000L)) {
+                Member payer = member(mvc);
+                String id = creditForCancellation(payer, 5_000);
+                setHold(payer, total - 1_000);
+                String requestKey = key();
+                gateway.cancellationResult = PaymentCancellationResult.DECLINED;
+                gateway.onCancel = ignored -> {
+                    try {
+                        freeCharge(payer, 1_000).andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.balance").value(total - 5_000));
+                    } catch (Exception failure) {
+                        throw new AssertionError(failure);
+                    }
+                };
+                expectCode(cancel(payer, id, requestKey), 409, "CHARGE_CANCEL_REJECTED");
+                expectCode(cancel(payer, id, requestKey), 409, "CHARGE_CANCEL_REJECTED");
+                assertThat(points.balance(payer.id())).isEqualTo(total);
+                assertThat(held(payer)).isZero();
+                assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+                assertThat(payment(id).get("CANCEL_FAILED_AT")).isNotNull();
+                assertThat(cancellationAmounts(id)).isEmpty();
+                assertThat(gateway.cancellations).filteredOn(call -> call.paymentId().equals(id)).hasSize(1);
+            }
+        }
+
+        @Test
+        @DisplayName("should reject a 5000 point cancellation after a 1000 point donation without calling the gateway or moving points")
+        void rejectsSpentCharge() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            donate(mvc, owner, liveChannel(), 1_000).andExpect(status().isCreated());
+            expectCode(cancel(owner, id, key()), 409, "CHARGE_CANCEL_POINTS_USED");
+            assertNoCancellation(id, 4_000);
+        }
+
+        @Test
+        @DisplayName("should reject another member's payment and a rejected payment without side effects")
+        void rejectsForeignAndRejected() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            Member stranger = member(mvc);
+            expectCode(cancel(stranger, id, key()), 404, "PAYMENT_NOT_FOUND");
+            assertNoCancellation(id, 5_000);
+            String rejected = begin(owner, 5_000);
+            jdbc.update("UPDATE charge_payment SET status='REJECTED', reject_reason='LIMIT' WHERE payment_id=?", rejected);
+            expectCode(cancel(owner, rejected, key()), 409, "CHARGE_CANCEL_NOT_ALLOWED");
+            assertThat(payment(rejected)).containsEntry("STATUS", "REJECTED");
+            assertThat(points.balance(owner.id())).isEqualTo(5_000);
+            assertThat(held(owner)).isZero();
+            assertThat(cancellationAmounts(rejected)).isEmpty();
+            assertThat(gateway.cancellations).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should return cancelling on gateway timeout and prevent a donation from spending the held points")
+        void timeoutProtectsHold() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            expectCompletion(cancel(owner, id, key()), id, "CANCELLING", 0);
+            expectCode(donate(mvc, owner, liveChannel(), 5_000), 409, "POINT_INSUFFICIENT");
+            assertThat(rawHold(owner)).isEqualTo(5_000);
+            assertThat(held(owner)).isEqualTo(5_000);
+            assertThat(cancellationAmounts(id)).isEmpty();
+            assertThat(gateway.cancellations).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should reject absent malformed and reused keys without reaching the gateway")
+        void enforcesKey() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            expectCode(cancel(owner, id, null), 400, "POINT_REQUEST_KEY_REQUIRED");
+            expectCode(cancel(owner, id, "malformed"), 400, "POINT_REQUEST_KEY_REQUIRED");
+            assertNoCancellation(id, 5_000);
+            String other = creditForCancellation(owner, 5_000);
+            String requestKey = key();
+            cancel(owner, id, requestKey).andExpect(status().isOk());
+            expectCode(cancel(owner, other, requestKey), 422, "POINT_REQUEST_KEY_REUSED");
+            assertThat(payment(other)).containsEntry("STATUS", "CREDITED");
+            assertThat(cancellationAmounts(other)).isEmpty();
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, 5_000L));
+        }
+
+        @Test
+        @DisplayName("should accept a cancellation even when the ordinary point request limit is exhausted")
+        void skipsRateLimit() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            for (int i = 1; i < 30; i++) freeCharge(owner, 1_000).andExpect(status().isCreated());
+            expectCode(freeCharge(owner, 1_000), 429, "POINT_RATE_LIMITED");
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+            expectCompletion(cancel(owner, id, key()), id, "CANCELLED", 29_000);
+            assertCancellation(id, 5_000, 29_000);
+        }
+    }
+
+    @Nested
+    @DisplayName("recheck")
+    class RecheckCancellation {
+        @Test
+        @DisplayName("should finalize a timed out cancellation without another refund when the gateway later reports cancelled")
+        void settlesAfterUnknown() throws Exception {
+            String id = pendingCancellation();
+            LocalDateTime last = resetCancellationTimes(id, 1);
+            observeCancelled(id);
+            recheckAt(last.plusMinutes(1));
+            assertCancellation(id, 5_000, 0);
+            assertThat(held(owner)).isZero();
+            assertThat(gateway.cancellations).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should send the fifth cancellation request and keep the hold when only four requests have been made")
+        void makesFifthAttempt() throws Exception {
+            String id = pendingCancellation();
+            LocalDateTime last = resetCancellationTimes(id, 4);
+            recheckAt(last.plusSeconds(59));
+            assertThat(gateway.cancellations).hasSize(1);
+            recheckAt(last.plusMinutes(1));
+            assertThat(attempts(id)).isEqualTo(5);
+            assertThat(gateway.cancellations).containsExactly(
+                    new FakeGateway.Cancellation(id, 5_000L), new FakeGateway.Cancellation(id, 5_000L));
+            assertThat(payment(id)).containsEntry("STATUS", "CANCELLING");
+            assertThat(held(owner)).isEqualTo(5_000);
+        }
+
+        @Test
+        @DisplayName("should release points and mark history as failed after five attempts when the payment stays paid without a pending cancellation")
+        void releasesAfterFifthAttempt() throws Exception {
+            String id = releasedCancellation();
+            assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+            assertThat(points.balance(owner.id())).isEqualTo(5_000);
+            assertThat(held(owner)).isZero();
+            assertThat(cancellationAmounts(id)).isEmpty();
+            assertThat(gateway.cancellations).hasSize(1);
+            assertThat(historyItem(owner, id).path("cancelFailed").booleanValue()).isTrue();
+        }
+
+        @Test
+        @DisplayName("should keep points held without another refund while the gateway reports a requested cancellation even beyond five attempts")
+        void pendingDoesNotRelease() throws Exception {
+            String id = pendingCancellation();
+            LocalDateTime last = resetCancellationTimes(id, 6);
+            GatewayPayment paid = paid(5_000);
+            gateway.payments.put(id, new GatewayPayment(paid.status(), paid.amount(), paid.currency(),
+                    paid.channelType(), paid.statusChangedAt(), true));
+            recheckAt(last.plusMinutes(1));
+            recheckAt(last.plusHours(1).plusMinutes(1));
+            assertThat(payment(id)).containsEntry("STATUS", "CANCELLING");
+            assertThat(held(owner)).isEqualTo(5_000);
+            assertThat(gateway.cancellations).hasSize(1);
+            assertThat(attempts(id)).isEqualTo(6);
+        }
+
+        @Test
+        @DisplayName("should retain the hold and log an error at one hour when gateway lookups keep failing")
+        void alertsOnPersistentFailure(CapturedOutput output) throws Exception {
+            String id = pendingCancellation();
+            LocalDateTime began = resetCancellationTimes(id, 1);
+            gateway.unavailable = Set.of(id);
+            recheckAt(began.plusMinutes(59).minusSeconds(1));
+            assertThat(errorsFor(output, id)).isEmpty();
+            recheckAt(began.plusHours(1).minusSeconds(1));
+            assertThat(errorsFor(output, id)).isEmpty();
+            recheckAt(began.plusHours(1));
+            assertThat(errorsFor(output, id)).hasSize(1);
+            int lookupsAtFirstAlert = java.util.Collections.frequency(gateway.lookups, id);
+            recheckAt(began.plusHours(2).minusSeconds(1));
+            assertThat(java.util.Collections.frequency(gateway.lookups, id)).isEqualTo(lookupsAtFirstAlert);
+            recheckAt(began.plusHours(2));
+            assertThat(errorsFor(output, id)).hasSize(2);
+            assertThat(payment(id)).containsEntry("STATUS", "CANCELLING");
+            assertThat(held(owner)).isEqualTo(5_000);
+            assertThat(gateway.cancellations).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should reconcile a released cancellation at the hourly check within twenty four hours and skip the expired window")
+        void checksReleasedPaymentHourly() throws Exception {
+            String id = releasedCancellation();
+            LocalDateTime failed = paymentTime(id, "CANCEL_FAILED_AT");
+            observeCancelled(id);
+            recheckAt(failed.plusHours(1).minusSeconds(1));
+            assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+            recheckAt(failed.plusHours(1));
+            assertCancellation(id, 5_000, 0);
+
+            for (int delta : List.of(-1, 0, 1)) {
+                owner = member(mvc);
+                String candidate = releasedCancellation();
+                LocalDateTime candidateFailed = paymentTime(candidate, "CANCEL_FAILED_AT");
+                observeCancelled(candidate);
+                recheckAt(candidateFailed.plusHours(24).plusSeconds(delta));
+                assertThat(payment(candidate)).containsEntry("STATUS", delta < 0 ? "CANCELLED" : "CREDITED");
+                assertThat(points.balance(owner.id())).isEqualTo(delta < 0 ? 0 : 5_000);
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("receive")
+    class ReceiveCancellation {
+        @Test
+        @DisplayName("should finalize a released cancellation when a signed webhook confirms it within twenty four hours and available points suffice")
+        void settlesReleasedPayment() throws Exception {
+            String id = releasedCancellation();
+            observeCancelled(id);
+            mvc.perform(signedCancellation(id)).andExpect(status().isOk());
+            assertCancellation(id, 5_000, 0);
+            assertThat(points.balance(owner.id())).isZero();
+            assertThat(held(owner)).isZero();
+            assertThat(gateway.cancellations).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should log an unsolicited cancellation for a credited payment without changing points or status")
+        void unsolicitedCancellation(CapturedOutput output) throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            observeCancelled(id);
+            mvc.perform(signedCancellation(id)).andExpect(status().isOk());
+            assertThat(gateway.lookups).containsExactly(id, id);
+            assertNoCancellation(id, 5_000);
+            assertThat(errorsFor(output, id)).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should log a late cancellation with insufficient available points without taking points reserved for another cancellation")
+        void lateCancellationCannotSpendAnotherHold(CapturedOutput output) throws Exception {
+            String id = releasedCancellation();
+            String other = creditForCancellation(owner, 5_000);
+            cancel(owner, other, key()).andExpect(status().isOk());
+            donate(mvc, owner, liveChannel(), 1_000).andExpect(status().isCreated());
+            observeCancelled(id);
+            mvc.perform(signedCancellation(id)).andExpect(status().isOk());
+            assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+            assertThat(payment(other)).containsEntry("STATUS", "CANCELLING");
+            assertThat(rawHold(owner)).isEqualTo(9_000);
+            assertThat(held(owner)).isEqualTo(5_000);
+            assertThat(cancellationAmounts(id)).isEmpty();
+            assertThat(errorsFor(output, id)).hasSize(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("findCharges")
+    class FindCancellationHistory {
+        @Test
+        @DisplayName("should expose cancellation only for credited paid charges within 168 hours with enough available points")
+        void exposesEligibleHistory() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            var history = historyItem(owner, id);
+            assertThat(history.path("cancellable").isBoolean()).isTrue();
+            assertThat(history.path("cancellable").booleanValue()).isTrue();
+            assertThat(history.path("cancelFailed").isBoolean()).isTrue();
+            assertThat(history.path("cancelFailed").booleanValue()).isFalse();
+            for (long available : List.of(4_900L, 5_000L, 5_100L)) {
+                setHold(owner, available);
+                assertThat(historyItem(owner, id).path("cancellable").booleanValue()).isEqualTo(available >= 5_000);
+            }
+            LocalDateTime now = paymentMapper.databaseNow();
+            for (int offset : List.of(1, 0, -1)) {
+                creditTime(id, now.minusHours(168).plusSeconds(offset));
+                assertThat(historyItem(owner, id).path("cancellable").booleanValue()).isEqualTo(offset > 0);
+            }
+            creditTime(id, now);
+            freeCharge(owner, 1_000).andExpect(status().isCreated());
+            assertThat(historyItems(owner)).anySatisfy(item -> {
+                assertThat(item.path("method").asText()).isEqualTo("FREE");
+                assertThat(item.path("cancellable").booleanValue()).isFalse();
+            });
+            cancel(owner, id, key()).andExpect(status().isOk());
+            assertThat(historyItem(owner, id).path("cancellable").booleanValue()).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("balance")
+    class AvailableBalance {
+        @Test
+        @DisplayName("should return available points for reads charges donations and completion while preserving raw balances in the ledger")
+        void reportsAvailableWithRawLedger() throws Exception {
+            String id = creditForCancellation(owner, 5_000);
+            String other = creditForCancellation(owner, 5_000);
+            cancel(owner, id, key()).andExpect(status().isOk());
+            mvc.perform(get("/api/me/points").cookie(owner.session())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.balance").value(5_000));
+            freeCharge(owner, 1_000).andExpect(status().isCreated()).andExpect(jsonPath("$.balance").value(6_000));
+            donate(mvc, owner, liveChannel(), 1_000).andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.balance").value(5_000));
+            expectCompletion(complete(mvc, owner, other), other, "CREDITED", 5_000);
+            assertThat(balanceAfter(owner, "CHARGE")).isEqualTo(11_000);
+            assertThat(balanceAfter(owner, "DONATE")).isEqualTo(10_000);
+            setHold(owner, 1_000_000);
+            expectCode(freeCharge(owner, 1_000), 409, "POINT_BALANCE_LIMIT");
+            expectCode(start(mvc, owner, 1_000, "KAKAOPAY", key()), 409, "POINT_BALANCE_LIMIT");
+        }
+    }
+
+    private ResultActions cancel(Member member, String id, String requestKey) throws Exception {
+        return cancel(mvc, member, id, requestKey);
+    }
+
+    private ResultActions cancel(MockMvc target, Member member, String id, String requestKey) throws Exception {
+        var request = post(PAYMENT_PATH + "/{paymentId}/cancel", id)
+                .cookie(member.session()).header(HttpHeaders.ORIGIN, ORIGIN);
+        if (requestKey != null) request.header("Idempotency-Key", requestKey);
+        return target.perform(request);
+    }
+
+    private long liveChannel() throws Exception {
+        Member streamer = member(mvc);
+        Channel channel = new Channel(streamer.id(), "후원" + key().substring(0, 8), "");
+        channels.insert(channel);
+        mvc.perform(post("/internal/mediamtx/available").param("path", "live/" + channel.getId()))
+                .andExpect(status().isNoContent());
+        return channel.getId();
+    }
+
+    private ResultActions donate(MockMvc target, Member donor, long channel, long amount) throws Exception {
+        return target.perform(post("/api/channels/{channelId}/donations", channel)
+                .cookie(donor.session()).header(HttpHeaders.ORIGIN, ORIGIN).header("Idempotency-Key", key())
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("amount", amount))));
+    }
+
+    private ResultActions freeCharge(Member member, long amount) throws Exception {
+        return mvc.perform(post("/api/me/points/charges").cookie(member.session())
+                .header(HttpHeaders.ORIGIN, ORIGIN).header("Idempotency-Key", key())
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("amount", amount))));
+    }
+
+    private Reply cancellationReply(MockMvc target, Member donor, String id) throws Exception {
+        return reply(cancel(target, donor, id, key()));
+    }
+
+    private Reply reply(ResultActions actions) throws Exception {
+        var result = actions.andReturn().getResponse();
+        var body = json.readTree(result.getContentAsByteArray());
+        return new Reply(result.getStatus(), body == null ? "" : body.path("status").asText(body.path("code").asText()));
+    }
+
+    private String creditForCancellation(Member member, long amount) throws Exception {
+        String id = begin(member, amount);
+        gateway.payments.put(id, paid(amount));
+        complete(mvc, member, id).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CREDITED"));
+        return id;
+    }
+
+    private void creditTime(String id, LocalDateTime when) {
+        jdbc.update("UPDATE charge_payment SET credited_at=? WHERE payment_id=?", when, id);
+    }
+
+    private String pendingCancellation() throws Exception {
+        String id = creditForCancellation(owner, 5_000);
+        cancel(owner, id, key()).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLING"));
+        return id;
+    }
+
+    private LocalDateTime resetCancellationTimes(String id, int attempts) {
+        LocalDateTime began = paymentMapper.databaseNow().withNano(0);
+        jdbc.update("""
+                UPDATE charge_payment SET cancel_attempts=?, cancel_requested_at=?, last_cancel_at=?, last_checked_at=NULL
+                WHERE payment_id=?
+                """, attempts, began, began, id);
+        return began;
+    }
+
+    private String releasedCancellation() throws Exception {
+        String id = pendingCancellation();
+        recheckAt(resetCancellationTimes(id, 5).plusMinutes(1));
+        assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+        return id;
+    }
+
+    private void recheckAt(LocalDateTime now) {
+        redisTemplate.delete("charge-payment:recheck:lock");
+        rechecker.recheck(now);
+    }
+
+    private LocalDateTime paymentTime(String id, String column) {
+        return jdbc.queryForObject("SELECT " + column + " FROM charge_payment WHERE payment_id=?",
+                (row, index) -> row.getObject(1, LocalDateTime.class), id);
+    }
+
+    private int attempts(String id) {
+        return jdbc.queryForObject("SELECT cancel_attempts FROM charge_payment WHERE payment_id=?", Integer.class, id);
+    }
+
+    private void observeCancelled(String id) {
+        gateway.payments.put(id, observation(GatewayPayment.Status.CANCELLED, 5_000, "KRW", "TEST"));
+    }
+
+    private MockHttpServletRequestBuilder signedCancellation(String paymentId) throws Exception {
+        String payload = json.writeValueAsString(Map.of("type", "Transaction.Cancelled",
+                "timestamp", Instant.now().toString(),
+                "data", Map.of("paymentId", paymentId, "transactionId", "tx-test", "storeId", "store-test",
+                        "cancellationId", "cancel-test")));
+        String eventId = key();
+        long timestamp = Instant.now().getEpochSecond();
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec("unit-test-webhook".getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String message = eventId + "." + timestamp + "." + payload;
+        String signature = Base64.getEncoder().encodeToString(mac.doFinal(message.getBytes(StandardCharsets.UTF_8)));
+        return post("/api/webhooks/portone").contentType(MediaType.APPLICATION_JSON).content(payload)
+                .header("webhook-id", eventId).header("webhook-timestamp", timestamp).header("webhook-signature", "v1," + signature);
+    }
+
+    private List<String> errorsFor(CapturedOutput output, String id) {
+        return output.getAll().lines().filter(line -> line.contains("ERROR") && line.contains(id)).toList();
+    }
+
+    private long balanceAfter(Member member, String kind) {
+        return jdbc.queryForObject("""
+                SELECT l.balance_after FROM point_ledger l JOIN point_account a ON l.account_id=a.id
+                WHERE a.member_id=? AND l.kind=? ORDER BY l.id DESC FETCH FIRST 1 ROW ONLY
+                """, Long.class, member.id(), kind);
+    }
+
+    private long held(Member member) {
+        return jdbc.queryForObject("SELECT held FROM point_account WHERE member_id=? AND type='HOLD'", Long.class, member.id());
+    }
+
+    private long rawHold(Member member) {
+        return jdbc.queryForObject("SELECT balance FROM point_account WHERE member_id=? AND type='HOLD'", Long.class, member.id());
+    }
+
+    private long ledgerTotal(Member member) {
+        return jdbc.queryForObject("""
+                SELECT SUM(l.amount) FROM point_ledger l JOIN point_account a ON a.id=l.account_id
+                WHERE a.type='HOLD' AND a.member_id=?
+                """, Long.class, member.id());
+    }
+
+    private List<Long> cancellationAmounts(String id) {
+        return jdbc.queryForList("""
+                SELECT l.amount FROM point_ledger l JOIN charge_payment p ON p.id=l.charge_payment_id
+                WHERE p.payment_id=? AND l.kind='CHARGE_CANCEL'
+                """, Long.class, id);
+    }
+
+    private void assertCancellation(String id, long amount, long remaining) {
+        assertThat(payment(id)).containsEntry("STATUS", "CANCELLED");
+        assertThat(cancellationAmounts(id)).containsExactly(-amount);
+        assertThat(jdbc.queryForObject("""
+                SELECT l.balance_after FROM point_ledger l JOIN charge_payment p ON p.id=l.charge_payment_id
+                WHERE p.payment_id=? AND l.kind='CHARGE_CANCEL'
+                """, Long.class, id)).isEqualTo(remaining);
+    }
+
+    private void assertNoCancellation(String id, long expectedBalance) {
+        assertThat(payment(id)).containsEntry("STATUS", "CREDITED");
+        assertThat(points.balance(owner.id())).isEqualTo(expectedBalance);
+        assertThat(cancellationAmounts(id)).isEmpty();
+        assertThat(gateway.cancellations).isEmpty();
+    }
+
+    private JsonNode historyItems(Member member) throws Exception {
+        var yearMonth = YearMonth.now(ZoneId.of("Asia/Seoul"));
+        return response(mvc.perform(get("/api/me/points/charges").cookie(member.session())
+                .param("year", String.valueOf(yearMonth.getYear())).param("month", String.valueOf(yearMonth.getMonthValue())))
+                .andExpect(status().isOk())).path("items");
+    }
+
+    private JsonNode historyItem(Member member, String id) throws Exception {
+        for (var item : historyItems(member)) {
+            if (item.path("paymentId").asText().equals(id)) return item;
+        }
+        throw new AssertionError("Missing charge history for " + id);
     }
 
     private void seedHold(Member member, long amount) {

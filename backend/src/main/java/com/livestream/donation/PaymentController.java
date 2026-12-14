@@ -45,6 +45,12 @@ class PaymentController {
         return payments.complete(loginMember.id(), paymentId);
     }
 
+    @PostMapping(PAYMENT_PATH + "/{paymentId}/cancel")
+    ResponseEntity<?> cancelPayment(@RequestHeader(name = PointRequestKeys.HEADER, required = false) String key,
+                                    @PathVariable String paymentId, @AuthenticationPrincipal LoginMember member) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     private String paymentId(StoredResponse response) {
         try {
             return json.readValue(response.body(), StartPaymentResponse.class).paymentId();

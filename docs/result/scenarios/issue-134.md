@@ -138,3 +138,21 @@ AC 밖 시나리오는 D2·D7과 이슈의 응답·횟수 제한 요구에서 �
 ## 수동 확인 기록
 
 로컬 도커 앱과 포트원 카카오페이 테스트 채널에서 5,000P를 충전한다. 내 포인트의 충전 내역에서 취소를 확인한 뒤 포트원 콘솔에서 같은 결제가 취소됐는지 확인한다. 실제 포트원 호출 및 콘솔 결과는 미확인이다.
+
+## Red 기록
+
+- Gradle 종료 1 — 56개 중 새 테스트 23개 실패, 기존 32개와 새 회귀 테스트 1개 통과.
+- Vitest 종료 1 — 14개 중 새 테스트 3개 실패, 기존 11개 통과.
+- 하네스 대조 — 시나리오 27개, 새 테스트 27개, 불일치 0개.
+
+### 기존 구현으로 통과
+
+- `should log an unsolicited cancellation for a credited payment without changing points or status` — `PaymentSettlement.markFailed`가 이미 요청하지 않은 취소에 ERROR를 남기고 결제 상태와 포인트를 유지한다. 사전 선언 없이 Red에서 기존 동작임을 확인한 뒤, 승인받아 회귀 테스트로 유지했다.
+
+### 선언했지만 실패
+
+없음
+
+### Red에서 고친 테스트
+
+- 취소 웹훅의 SDK 필수 필드 `timestamp`, `transactionId`, `storeId`, `cancellationId`를 준비 데이터에 추가했다. 수정 뒤 서명된 웹훅이 200으로 처리되고 실제 결제 조회와 ERROR 단언까지 도달했다.

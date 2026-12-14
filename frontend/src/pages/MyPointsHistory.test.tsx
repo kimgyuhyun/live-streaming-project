@@ -8,12 +8,12 @@ import {
   type HistoryMonth,
   type HistoryPage,
 } from '../api/pointHistory.ts'
-import { chargePoints, completePayment, fetchChargeOptions, fetchPointBalance, type PaymentCompletionResponse } from '../api/points.ts'
+import { cancelPayment, chargePoints, completePayment, fetchChargeOptions, fetchPointBalance, type PaymentCompletionResponse } from '../api/points.ts'
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 vi.mock('../api/points.ts', () => ({
-  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment: vi.fn(),
+  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment: vi.fn(), cancelPayment: vi.fn(),
 }))
 vi.mock('../api/pointHistory.ts', () => ({ fetchChargeHistory: charges, fetchDonationHistory: vi.fn() }))
 
@@ -25,6 +25,8 @@ type ChargeFixture = {
   paymentId: string | null
   method: 'KAKAOPAY' | 'TOSSPAYMENTS' | 'NICEPAYMENTS' | 'FREE'
   status: 'CREDITED' | 'CANCELLING' | 'CANCELLED' | 'REJECTING' | 'REJECTED'
+  cancellable?: boolean
+  cancelFailed?: boolean
 }
 
 const charges = vi.hoisted(() =>
@@ -79,6 +81,66 @@ function select(label: '연도' | '월', value: string) {
 }
 
 describe('MyPointsPage', () => {
+  const paymentId = '5077e64341b842e893afb00441551066'
+  const refundableCharge = { ...charge(5), paymentId, method: 'KAKAOPAY' as const, cancellable: true }
+
+  it('should ask for confirmation and show cancelled with the reduced balance when refund succeeds', async () => {
+    charges.mockResolvedValue({ items: [refundableCharge, charge(4)], hasMore: false })
+    vi.mocked(cancelPayment).mockImplementation(async () => {
+      charges.mockResolvedValue({
+        items: [{ ...refundableCharge, status: 'CANCELLED', cancellable: false }, charge(4)],
+        hasMore: false,
+      })
+      vi.mocked(fetchPointBalance).mockResolvedValue({ balance: 7000 })
+      return { paymentId, status: 'CANCELLED', amount: 5000, balance: 7000 }
+    })
+    renderPage()
+    await showCharges()
+    await screen.findByRole('cell', { name: '4,000P' })
+    expect(within(rows('충전 내역')[1]).queryByRole('button', { name: '취소' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '취소' }))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('5,000포인트 충전을 취소할까요?')).toBeTruthy()
+    expect(cancelPayment).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: '확인' }))
+    expect(cancelPayment).toHaveBeenCalledExactlyOnceWith(paymentId, expect.stringMatching(/^[\da-f-]{36}$/i))
+    expect(await screen.findByText('취소됨')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: '보유 포인트' })).getByText(/7,000/)).toBeTruthy()
+  })
+
+  it('should keep the charge unchanged when the member dismisses the confirmation', async () => {
+    charges.mockResolvedValue({ items: [refundableCharge], hasMore: false })
+    renderPage()
+    await showCharges()
+    fireEvent.click(await screen.findByRole('button', { name: '취소' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('충전 완료')).toBeTruthy()
+    expect(cancelPayment).not.toHaveBeenCalled()
+  })
+
+  it('should poll charge history every five seconds only while a cancellation is pending and show the released failure', async () => {
+    vi.useRealTimers()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(decemberInKorea)
+    const pending = { ...refundableCharge, status: 'CANCELLING' as const, cancellable: false }
+    charges.mockResolvedValue({ items: [pending], hasMore: false })
+    renderPage()
+    await showCharges()
+    await screen.findByText('취소 중')
+    expect(charges).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(4800))
+    expect(charges).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTimeAsync(300))
+    expect(charges).toHaveBeenCalledTimes(2)
+    charges.mockResolvedValue({ items: [{ ...refundableCharge, cancelFailed: true }], hasMore: false })
+    await act(async () => vi.advanceTimersByTimeAsync(5100))
+    expect(charges).toHaveBeenCalledTimes(3)
+    expect(await screen.findByText('취소하지 못했습니다')).toBeTruthy()
+    await act(async () => vi.advanceTimersByTimeAsync(5100))
+    expect(charges).toHaveBeenCalledTimes(3)
+  })
+
   it('should show charge columns in order with Korean payment methods and statuses when the charge tab is opened', async () => {
     charges.mockResolvedValue({
       items: [
