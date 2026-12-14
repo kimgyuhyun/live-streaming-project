@@ -45,6 +45,19 @@ class PaymentController {
         return payments.complete(loginMember.id(), paymentId);
     }
 
+    @PostMapping(PAYMENT_PATH + "/{paymentId}/cancel")
+    ResponseEntity<?> cancelPayment(@RequestHeader(name = PointRequestKeys.HEADER, required = false) String key,
+                                    @PathVariable String paymentId, @AuthenticationPrincipal LoginMember member) {
+        String path = PAYMENT_PATH + "/" + paymentId + "/cancel";
+        PointRequestCommand command = new PointRequestCommand(member.id(), PointRequestKeys.require(key),
+                PointRequestKind.CANCEL, RequestFingerprint.of(path, ""));
+        StoredResponse response = requests.handle(command, () -> payments.acceptCancellation(member.id(), paymentId));
+        if (response.status() != 200) {
+            return response.toResponseEntity();
+        }
+        return ResponseEntity.ok(payments.cancelAfterAcceptance(member.id(), paymentId));
+    }
+
     private String paymentId(StoredResponse response) {
         try {
             return json.readValue(response.body(), StartPaymentResponse.class).paymentId();

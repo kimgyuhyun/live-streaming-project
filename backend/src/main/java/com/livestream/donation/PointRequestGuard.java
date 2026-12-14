@@ -40,6 +40,9 @@ public class PointRequestGuard {
 
     private StoredResponse completeOrRecordFailure(PointRequestCommand command, Supplier<?> work) {
         try {
+            if (command.kind() == PointRequestKind.CANCEL) {
+                return completer.completeCancellation(command.memberId(), command.requestKey(), work);
+            }
             rateLimiter.check(command.memberId(), command.requestKey());
             return completer.complete(command.memberId(), command.requestKey(), work);
         } catch (BusinessException failure) {
