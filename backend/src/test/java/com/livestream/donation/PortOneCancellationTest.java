@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 class PortOneCancellationTest {
 
@@ -124,6 +125,41 @@ class PortOneCancellationTest {
 
             assertThat(PortOneCancellation.cancel(delayedClient, PAYMENT, null)).isEqualTo(PaymentCancellationResult.UNKNOWN);
             verify(delayed).cancel(true);
+        }
+
+        @Test
+        @DisplayName("should detect a requested cancellation in a paid SDK lookup")
+        void detectsPendingCancellationInPaidLookup() {
+            var gateway = new PortOnePaymentGateway("", "");
+            ReflectionTestUtils.setField(gateway, "configuredClient", client);
+            String paid = """
+                    {"status": "PAID", "id": "test-payment", "transactionId": "test-tx",
+                      "merchantId": "test-merchant", "storeId": "test-store",
+                      "channel": {"type": "TEST", "pgProvider": "KAKAOPAY", "pgMerchantId": "test-pg"},
+                      "version": "V2", "origin": {"platformType": "API", "ipAddress": "127.0.0.1"},
+                      "orderName": "test", "customer": {}, "disputes": [],
+                      "requestedAt": "2026-12-14T00:00:00Z", "updatedAt": "2026-12-14T00:00:01Z",
+                      "statusChangedAt": "2026-12-14T00:00:01Z", "paidAt": "2026-12-14T00:00:01Z",
+                      "currency": "KRW", "amount": {"total": 5000, "taxFree": 0, "discount": 0, "paid": 5000,
+                        "cancelled": 0, "cancelledTaxFree": 0}, "cancellations": %s}
+                    """;
+            remote.set(new RemoteResponse(200, paid.formatted("[]")));
+            assertThat(gateway.findPayment(PAYMENT)).hasValueSatisfying(payment -> {
+                assertThat(payment.status()).isEqualTo(GatewayPayment.Status.PAID);
+                assertThat(payment.cancellationPending()).isFalse();
+            });
+
+            String cancellation = """
+                    [{"status": "%s", "id": "test-cancel", "totalAmount": 5000, "taxFreeAmount": 0,
+                      "vatAmount": 0, "reason": "test", "requestedAt": "2026-12-14T00:00:02Z"}]
+                    """;
+            remote.set(new RemoteResponse(200, paid.formatted(cancellation.formatted("FAILED"))));
+            assertThat(gateway.findPayment(PAYMENT)).hasValueSatisfying(payment ->
+                    assertThat(payment.cancellationPending()).isFalse());
+
+            remote.set(new RemoteResponse(200, paid.formatted(cancellation.formatted("REQUESTED"))));
+            assertThat(gateway.findPayment(PAYMENT)).hasValueSatisfying(payment ->
+                    assertThat(payment.cancellationPending()).isTrue());
         }
     }
 
