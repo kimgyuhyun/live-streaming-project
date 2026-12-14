@@ -174,7 +174,10 @@ describe('MyPointsPage', () => {
     charges.mockResolvedValue({
       items: [{ ...refundableCharge, status: 'CANCELLED', cancellable: false }], hasMore: false,
     })
-    vi.mocked(cancelPayment).mockResolvedValue({ paymentId, status: 'CANCELLING', amount: 5000, balance: 7000 })
+    vi.mocked(cancelPayment).mockImplementation(async () => {
+      vi.mocked(fetchPointBalance).mockResolvedValue({ balance: 7000 })
+      return { paymentId, status: 'CANCELLING', amount: 5000, balance: 7000 }
+    })
     renderPage()
     await showCharges()
     fireEvent.click(await screen.findByRole('button', { name: '취소' }))
@@ -193,6 +196,7 @@ describe('MyPointsPage', () => {
     expect(charges).toHaveBeenCalledTimes(3)
     expect(showedPending).toBe(true)
     expect(hidCancelButton).toBe(true)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
     expect(screen.getByText('취소됨')).toBeTruthy()
     await act(async () => vi.advanceTimersByTimeAsync(5_000))
     expect(charges).toHaveBeenCalledTimes(3)

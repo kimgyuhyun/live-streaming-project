@@ -72,7 +72,14 @@ class PaymentSettlement {
     @Transactional
     public void finishCancellation(ChargePayment payment, OffsetDateTime gatewayChangedAt) {
         if (payments.finishMemberCancellation(payment, gatewayChangedAt) == 0) {
-            return;
+            // 보류 해제와 엇갈렸다면 현재 결제 상태에 이미 확인한 환불을 적용한다.
+            ChargePayment current = payments.lockForCancellation(payment.id()).orElse(null);
+            if (current == null || current.cancelRequestedAt() == null
+                    || (current.status() != PaymentStatus.CANCELLING && current.status() != PaymentStatus.CREDITED)
+                    || payments.finishMemberCancellation(current, gatewayChangedAt) == 0) {
+                return;
+            }
+            payment = current;
         }
         HoldChange change = new HoldChange(payment.memberId(), payment.amount());
         if (payment.status() == PaymentStatus.CANCELLING) {

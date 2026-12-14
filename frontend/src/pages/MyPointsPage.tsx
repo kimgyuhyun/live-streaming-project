@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../api/client.ts'
@@ -207,16 +207,30 @@ function MyPointsPage() {
       cancellationPaymentId.current = item.paymentId
     }
     const revision = balanceRevision.current
+    const chargeHistory = { queryKey: [HISTORY_KEY, memberId, 'charge'] }
     try {
       const result = await cancelPayment(item.paymentId, cancellationKey.take())
       cancellationKey.settle()
       await applyChargeBalance(result.balance, revision)
+      const { status } = result
+      if (status === 'CANCELLING' || status === 'CANCELLED') {
+        await queryClient.cancelQueries(chargeHistory)
+        queryClient.setQueriesData<InfiniteData<HistoryPage<ChargeHistoryItem>>>(chargeHistory, (data) => data && ({
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            items: page.items.map((charge) => charge.paymentId === result.paymentId && charge.status !== 'CANCELLED'
+              ? { ...charge, status, cancellable: false, cancelFailed: false }
+              : charge),
+          })),
+        }))
+      }
     } catch (error) {
       cancellationKey.settle(error)
       setPaymentNotice(errorMessage(error))
       void queryClient.invalidateQueries({ queryKey: POINTS_KEY })
     } finally {
-      void queryClient.invalidateQueries({ queryKey: [HISTORY_KEY, memberId, 'charge'] })
+      void queryClient.invalidateQueries(chargeHistory)
       cancelInFlight.current = false
       setCancellationPending(false)
     }

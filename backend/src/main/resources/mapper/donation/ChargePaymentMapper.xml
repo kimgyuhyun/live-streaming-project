@@ -7,11 +7,21 @@
         VALUES (#{memberId}, #{paymentId}, #{request.method}, #{request.amount}, 'READY')
     </insert>
 
-    <select id="find" resultType="com.livestream.donation.ChargePayment">
+    <sql id="chargePaymentColumns">
         SELECT id, payment_id, member_id, amount, status, registered_at, cancel_requested_at, reject_reason, cancel_attempts,
                credited_at, cancel_failed_at
         FROM charge_payment
+    </sql>
+
+    <select id="find" resultType="com.livestream.donation.ChargePayment">
+        <include refid="chargePaymentColumns"/>
         WHERE payment_id = #{paymentId}
+    </select>
+
+    <select id="lockForCancellation" resultType="com.livestream.donation.ChargePayment">
+        <include refid="chargePaymentColumns"/>
+        WHERE id = #{id}
+        FOR UPDATE WAIT 3
     </select>
 
     <update id="markRegistered" timeout="3">

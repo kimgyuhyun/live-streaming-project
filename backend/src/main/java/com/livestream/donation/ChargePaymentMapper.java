@@ -14,6 +14,7 @@ interface ChargePaymentMapper {
                 @Param("request") StartPaymentRequest request);
 
     Optional<ChargePayment> find(@Param("paymentId") String paymentId);
+    Optional<ChargePayment> lockForCancellation(@Param("id") long id);
 
     void markRegistered(@Param("id") long id);
 
