@@ -82,8 +82,9 @@ class PaymentService {
         return current(paymentId);
     }
 
-    Optional<GatewayPayment.Status> confirm(String paymentId) {
-        return confirm(requirePayment(paymentId));
+    PaymentStatus confirm(String paymentId) {
+        confirm(requirePayment(paymentId));
+        return requirePayment(paymentId).status();
     }
 
     Optional<GatewayPayment.Status> confirm(ChargePayment payment) {
@@ -103,9 +104,9 @@ class PaymentService {
             switch (remote.status()) {
                 case PAID -> confirmPaid(payment, remote, recheckAt, withinDeadline);
                 case CANCELLED -> {
-                    if (payments.finishRejection(payment.id(), remote.statusChangedAt().atOffset(ZoneOffset.UTC)) == 0) {
-                        settlement.markFailed(payment, remote);
-                    }
+                    // 확정 가능한 상태에 먼저 관측을 남긴다. 그 사이 REJECTING이 됐다면 아래에서 취소를 마친다.
+                    settlement.markFailed(payment, remote);
+                    payments.finishRejection(payment.id(), remote.statusChangedAt().atOffset(ZoneOffset.UTC));
                 }
                 case FAILED, PARTIAL_CANCELLED -> settlement.markFailed(payment, remote);
                 case READY, PENDING -> { }
@@ -133,6 +134,11 @@ class PaymentService {
         if (payments.recordCancellationAttempt(payment.id(), previousAttempts, recheckAt) == 0) {
             return;
         }
+        int attempts = previousAttempts + 1;
+        ChargePayment current = requirePayment(payment.paymentId());
+        if (current.status() != PaymentStatus.REJECTING || current.cancelAttempts() != attempts) {
+            return;
+        }
         Long currentCancellableAmount = payment.rejectReason() == PaymentRejectReason.MISMATCH ? null : payment.amount();
         PaymentCancellationResult result = gateway.cancelPayment(payment.paymentId(), currentCancellableAmount);
         if (result == PaymentCancellationResult.SUCCEEDED) {
@@ -142,7 +148,6 @@ class PaymentService {
         if (result == PaymentCancellationResult.REQUEST_ERROR) {
             log.error("Payment {} cancellation request error", payment.paymentId());
         }
-        int attempts = previousAttempts + 1;
         if (attempts >= CANCELLATION_ALERT_ATTEMPTS) {
             log.error("Payment {} cancellation still unresolved after {} attempts", payment.paymentId(), attempts);
         }

@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,14 +31,17 @@ class PortOneWebhookController {
     }
 
     @PostMapping("/api/webhooks/portone")
-    ResponseEntity<Void> receive(HttpServletRequest request) throws IOException {
+    ResponseEntity<Map<String, PaymentStatus>> receive(HttpServletRequest request) throws IOException {
         byte[] body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);
         if (body.length > MAX_BODY_BYTES) {
             return ResponseEntity.status(413).build();
         }
         if (verify(request, body) instanceof WebhookTransaction transaction) {
             try {
-                payments.confirm(transaction.getData().getPaymentId());
+                PaymentStatus status = payments.confirm(transaction.getData().getPaymentId());
+                if (status == PaymentStatus.REJECTING || status == PaymentStatus.REJECTED) {
+                    return ResponseEntity.ok(Map.of("status", status));
+                }
             } catch (BusinessException e) {
                 if (e.getCode() != ErrorCode.PAYMENT_NOT_FOUND) {
                     throw e;
