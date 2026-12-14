@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
@@ -8,11 +8,13 @@ import {
   type HistoryMonth,
   type HistoryPage,
 } from '../api/pointHistory.ts'
-import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/points.ts'
+import { chargePoints, completePayment, fetchChargeOptions, fetchPointBalance, type PaymentCompletionResponse } from '../api/points.ts'
 import MyPointsPage from './MyPointsPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
-vi.mock('../api/points.ts', () => ({ fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn() }))
+vi.mock('../api/points.ts', () => ({
+  fetchPointBalance: vi.fn(), fetchChargeOptions: vi.fn(), chargePoints: vi.fn(), completePayment: vi.fn(),
+}))
 vi.mock('../api/pointHistory.ts', () => ({ fetchChargeHistory: charges, fetchDonationHistory: vi.fn() }))
 
 type ChargeFixture = {
@@ -48,11 +50,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function renderPage() {
+function renderPage(initialEntry = '/me/points') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter><MyPointsPage /></MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}><MyPointsPage /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -113,6 +115,29 @@ describe('MyPointsPage', () => {
     await screen.findByRole('cell', { name: '7,000P' })
 
     expect(within(rows('충전 내역')[0]).getAllByRole('cell')[3].textContent).toBe('-')
+  })
+
+  it('should show the rejected payment in the open charge history when mobile confirmation returns REJECTED after the first history response', async () => {
+    const paymentId = '5077e64341b842e893afb00441551066'
+    let finishPayment!: (result: PaymentCompletionResponse) => void
+    vi.mocked(completePayment).mockReturnValueOnce(new Promise((resolve) => { finishPayment = resolve }))
+    charges.mockResolvedValueOnce({ items: [charge(1)], hasMore: false })
+    renderPage('/me/points?paymentId=' + paymentId)
+    await waitFor(() => expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId))
+    await showCharges()
+    await screen.findByRole('cell', { name: '1,000P' })
+    expect(charges).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('cell', { name: '취소됨' })).toBeNull()
+
+    charges.mockResolvedValue({
+      items: [{ ...charge(5), id: 'P-5', paymentId, method: 'KAKAOPAY', status: 'REJECTED', balanceAfter: null }, charge(1)],
+      hasMore: false,
+    })
+    await act(async () => finishPayment({ paymentId, status: 'REJECTED', amount: 5_000, balance: 12_000, rejectReason: 'LIMIT' }))
+
+    expect(await screen.findByText('보유 포인트가 1,000,000포인트를 넘게 되어 결제를 취소했습니다')).toBeTruthy()
+    const cancelledCharge = await screen.findByRole('row', { name: /카카오페이 5,000P - 취소됨/ })
+    expect(within(cancelledCharge).getByRole('cell', { name: '취소됨' })).toBeTruthy()
   })
 
   it('should show charge rows for the newly chosen month', async () => {
