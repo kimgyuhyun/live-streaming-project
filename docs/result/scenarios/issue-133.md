@@ -52,6 +52,10 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 - [x] [예외] `charges` — should return no items when a ledger or payment cursor belongs to another member
 - [x] [예외] `charges` — should return invalid input when a cursor is malformed even without a hold account
 
+### 검증 후 추가 (자동 메우기)
+
+- [ ] [경계] `charges` — should return an empty 200 page for well-formed cursors at ID 1, 9223372036854775806, and 9223372036854775807 when none identifies a charge for the requesting member
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
@@ -106,3 +110,86 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 - 프론트엔드 타입 검사 오류 0개. 변경 범위의 프론트엔드 린트 오류 0개, 기존 결제 효과의 경고 2개.
 - 하네스 커버리지 명령 미설정으로 커버리지는 미측정이다.
 - 실제 포트원 호출은 미검증이다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-14). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — 카카오페이 5,000P와 무료 1,000P 충전 두 건을 최근순으로 반환하고 수단과 상태를 표시한다
+
+✅ 충족
+
+- 테스트 `distinguishesPaidAndFreeCharges` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:53`). 실제 결제 행과 원장 두 행을 저장하고, API의 항목 수와 순서 및 금액·시각·결제 번호·수단·상태를 항목별 전체 JSON으로 확인한다. 5,000P와 1,000P는 예시값이다.
+- 구현 `findCharges` (`backend/src/main/resources/mapper/donation/PointMapper.xml:26`). 원장의 결제 연결이 비어 있으면 `FREE`와 `CREDITED`를 부여하고 연결된 행은 해당 회원의 결제 수단·상태를 읽는다. 원장 시각을 포함해 내역을 내림차순 정렬한다(`:54`).
+
+### AC 2 — 상한 초과로 거절된 결제는 `REJECTED`로 표시하고 충전 후 보유 포인트는 비운다
+
+✅ 충족
+
+- 테스트 `includesRejectedLimitPayment` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:73`)가 상한으로 거절된 결제만 저장하고 `P-` 항목의 `REJECTED`와 명시적인 `balanceAfter: null`을 확인한다. `should show a dash in the balance column when an automatic cancellation has no resulting balance` (`frontend/src/pages/MyPointsHistory.test.tsx:106`)는 `REJECTED` 응답을 받은 화면의 네 번째 셀을 `-`로 확인한다.
+- 구현 `findCharges` (`backend/src/main/resources/mapper/donation/PointMapper.xml:38`)가 자동 취소 결제의 상태를 읽고 잔액으로 SQL `NULL`을 반환한다. `HistoryRow` (`frontend/src/pages/MyPointsPage.tsx:278`)가 null 잔액을 `-`로 그린다(`:285`).
+
+### AC 3 — `READY`·`EXPIRED`·`FAILED` 결제만 있으면 내역을 비운다
+
+✅ 충족
+
+- Red에서 기존 구현으로 통과한 `excludesPaymentsThatDidNotComplete` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:168`)를 확인했다. 보유 계정을 만든 뒤 같은 회원과 같은 달의 세 상태를 각각 실제 DB에 삽입한다. HTTP 200과 `items` 배열의 존재를 검사하는 헬퍼(`:450`, `:455`)를 거쳐 빈 배열임을 단언한다. 이 구성은 계정 부재로 인한 조회 생략과 응답 필드 누락을 배제한다. 같은 조회 경로의 `includesRejectedLimitPayment`(`:73`)는 원장 없는 결제가 실제 반환되는 사례를 검증한다.
+- 구현 `findCharges` (`backend/src/main/resources/mapper/donation/PointMapper.xml:36`)에서 연결된 원장은 `CREDITED`·`CANCELLING`·`CANCELLED`, 자동 취소 결제는 `REJECTING`·`REJECTED`만 포함한다(`:40`).
+
+### AC 4 — 섞인 21건을 커서로 20건과 1건씩 이어 읽으며 중복과 누락이 없다
+
+✅ 충족
+
+- 테스트 `pagesMixedRowsAcrossATimestampTie` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:121`)가 원장 15건과 자동 취소 6건을 저장한다. `assertTwoChargePages`(`:402`)가 실제 첫 페이지의 마지막 ID를 다음 요청에 넘겨, 저장한 전체 ID가 두 페이지에 정확한 순서로 한 번씩 나오고 `hasMore`가 각각 참과 거짓임을 확인한다. 같은 시각에서 `L` 다음에 `P`로 넘어가는 경계와 `P` 커서도 검사한다(`:135`). 19·20건은 `returnsOnePageForNineteen`과 `returnsOnePageForTwenty`(`:264`, `:270`)가 한 페이지로 확인한다.
+- 구현 `findCharges` (`backend/src/main/resources/mapper/donation/PointMapper.xml:46`)가 커서 뒤를 시각 내림차순, `L` 우선, 출처별 숫자 ID 내림차순으로 조회한다. `HistoryPage.from` (`backend/src/main/java/com/livestream/donation/HistoryPage.java:10`)이 최대 21건 중 20건을 반환하고 21번째 항목으로 `hasMore`를 판정한다. 화면은 마지막 항목 ID를 넘기고(`frontend/src/pages/MyPointsPage.tsx:94`), API 클라이언트는 `cursor` 쿼리로 전송한다(`frontend/src/api/pointHistory.ts:45`).
+
+### AC 5 — 한국 시간으로 12월이 시작되기 전의 충전은 12월 내역에서 제외한다
+
+✅ 충족
+
+- 테스트 `choosesTheTimestampFromEachSource` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:141`)가 자정 직전·정각·직후의 ID와 응답 시각을 실제 월별 조회로 확인한다. 연결 결제의 시작 시각과 원장 시각이 다른 사례 및 자동 취소의 시작 시각과 취소 완료 시각이 다른 사례를 구성했다. `includesKoreanMidnightInDecember`(`:251`)는 원장 단독으로도 자정 직전·정각·직후를 확인한다.
+- 구현 `HistoryPeriod.of` (`backend/src/main/java/com/livestream/donation/HistoryPeriod.java:15`)가 한국 시간 월초를 UTC로 바꾼다. `findCharges`는 원장과 자동 취소 각각의 `created_at`에 월초 이상, 다음 월초 미만 조건을 적용한다(`backend/src/main/resources/mapper/donation/PointMapper.xml:35`, `:41`).
+
+### AC 6 — 타 회원의 커서로 다른 회원의 내역을 볼 수 없고, 잘못된 형식은 400 `INVALID_INPUT`이다
+
+⚠️ 부분 충족
+
+- 테스트 `rejectsBothKindsOfForeignCursor` (`backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java:180`)가 타 회원의 `L`과 `P` 커서를 각각 넣어서 빈 배열을 확인하고, 커서를 생략하면 로그인 회원의 자체 기록이 나오는지도 확인한다. `rejectsMalformedCursorsWithoutAnAccount`(`:194`)는 계정 없이도 빈 값, 잘못된 접두사, 0, 음수, 부호, 소수, `long` 범위 초과를 모두 HTTP 400 및 `INVALID_INPUT`으로 확인한다.
+- 구현 `PointHistoryController.charges` (`backend/src/main/java/com/livestream/donation/PointHistoryController.java:20`)가 인증된 회원 ID를 사용한다. `findCharges` (`backend/src/main/resources/mapper/donation/PointMapper.xml:34`, `:40`, `:47`)가 회원과 월을 걸러 만든 내역에서만 커서 기준 행을 찾아 타 회원 커서에 빈 페이지를 반환한다. `HistoryPeriod.ChargeCursor.parse` (`backend/src/main/java/com/livestream/donation/HistoryPeriod.java:30`)가 양의 `long` ID 형식을 검증한다.
+- 테스트 갭은 숫자 범위의 유효 쪽 경계다. 통합 테스트의 `:194–199`를 읽어 0과 최댓값 바로 다음은 400으로 확인했으나, 유효 최솟값 1과 `long` 최댓값 바로 아래와 최댓값이 형식 오류 없이 받아들여지는 단언은 없음을 확인했다. 통합 테스트·화면 테스트의 커서 관련 단언을 검색해도 해당 입력의 200 응답 확인은 없었다.
+
+### AC 7 — 화면에 충전 내역 열 다섯 개와 네 가지 구분의 한국어 이름을 표시한다
+
+✅ 충족
+
+- 테스트 `should show charge columns in order with Korean payment methods and statuses when the charge tab is opened` (`frontend/src/pages/MyPointsHistory.test.tsx:80`)가 열 제목의 정확한 순서와 각 행의 구분·상태 셀을 DOM에서 확인한다. API 응답의 코드에서 카카오페이·토스페이먼츠·나이스페이먼츠·무료로 변환되는 동작을 확인한다.
+- 구현 `MyPointsPage` (`frontend/src/pages/MyPointsPage.tsx:32`)가 열을 지정하고 표 헤더를 그린다(`:235`). `HistoryRow`(`:278`)가 결제 수단과 상태 코드를 한국어 표기로 바꾼다(`:39`, `:46`).
+
+### 요약
+
+AC 7개 중 — ✅ 6 / ⚠️ 1 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `charges` — should return an empty 200 page for well-formed cursors at ID 1, 9223372036854775806, and 9223372036854775807 when none identifies a charge for the requesting member
+
+### 가짜 테스트 목록
+
+발견한 항목 없음. Red 기록의 `Red에서 고친 테스트`는 `없음`으로 기록되어 있다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 지침과 산출물 형식 확인.
+2. `Get-Content -Raw -Encoding UTF8 .claude/harness.json` 및 `Select-String -LiteralPath C:\tdd-harness\skills\test-scenarios\SKILL.md -Encoding UTF8 -Pattern '6. GitHub' -Context 0,58` → 시나리오 경로와 경계 기준 확인.
+3. `git status --short --branch` 및 `git diff --name-only b4227459efdc67924c935011808276eea8c3a8a3..4c8d3af` → 작업 브랜치와 검토 범위 확인.
+4. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-133.md` → AC 대조표와 Red·Green 기록 확인. `Select-String`에서 PRD의 독립 제목이 나오지 않아 `rg -n '충전 내역|결제 시작 시각' docs/result/prd/donation.md`로 충전 내역 표의 287행을 찾았다.
+5. `rg -n 'void |test\(|it\(' backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java frontend/src/pages/MyPointsHistory.test.tsx` → 통합 테스트와 화면 테스트 이름 및 위치 확인.
+6. `Get-Content -Encoding UTF8`로 `PointHistoryIntegrationTest.java`, `PointMapper.xml`을 줄 번호와 함께 읽음 → 실제 API 단언·커서 구현 확인. 출력에서 잘린 통합 테스트의 203–224행은 별도 명령으로 다시 읽었다.
+7. `Get-Content -Encoding UTF8`로 `MyPointsHistory.test.tsx`, `MyPointsPage.tsx`, `PointHistoryController.java`, `PointHistoryService.java`, `HistoryPeriod.java`, `pointHistory.ts`, `docs/result/prd/donation.md`의 해당 줄을 읽음 → 화면·API 연결과 SQL 조회 계약 확인.
+8. `Get-Content -Encoding UTF8`로 `HistoryPage.java`, `V22__create_charge_payment.sql`, `V10__create_point_account.sql`, `ChargeHistoryItem.java`를 읽음 → 페이지 크기, 원장과 결제 행의 ID 및 응답 타입 확인. `rg -n`으로 색인과 400 `INVALID_INPUT` 정의, PRD의 자동 취소 원장 규칙을 확인했다.
+9. `git rev-parse --short HEAD`, `git check-attr text eol -- docs/result/scenarios/issue-133.md`, `git ls-files --eol docs/result/scenarios/issue-133.md` 및 `Select-String` → `4c8d3af`와 문서의 LF 줄 끝 및 기존 검증 절 부재 확인.
+10. `rg -n '922337203685477580[678]|[LP]-1[^0-9]' backend/src/test/java/com/livestream/donation/PointHistoryIntegrationTest.java frontend/src/pages/MyPointsHistory.test.tsx` → 범위 초과 입력만 발견. ID 1과 최댓값 바로 아래와 최댓값의 200 단언 없음.
+
+이번 단계는 소스와 테스트 단언을 대조했다. 테스트 재실행과 변이 검사는 미실행이다.
