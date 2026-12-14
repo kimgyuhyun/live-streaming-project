@@ -71,7 +71,7 @@ class ChargePaymentRechecker {
             }
             GatewayPayment.Status observed;
             try {
-                observed = confirmation.confirm(payment.get()).orElse(GatewayPayment.Status.READY);
+                observed = confirmation.recheck(payment.get(), now, withinDeadline).orElse(GatewayPayment.Status.READY);
             } catch (PaymentGatewayException unavailable) {
                 observed = GatewayPayment.Status.UNKNOWN;
             }

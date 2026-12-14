@@ -33,6 +33,7 @@ export interface PaymentCompletionResponse {
   status: PaymentStatus
   amount: number
   balance: number
+  rejectReason: 'LIMIT' | 'MISMATCH' | null
 }
 
 export function fetchChargeOptions(): Promise<ChargeOptionsResponse> {

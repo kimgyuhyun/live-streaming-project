@@ -22,20 +22,21 @@ class PaymentSettlement {
     }
 
     @Transactional
-    public void confirmPaid(ChargePayment payment, GatewayPayment remote) {
+    public boolean confirmPaid(ChargePayment payment, GatewayPayment remote) {
         if (!payment.status().canCredit()) {
-            return;
+            return false;
         }
         OffsetDateTime changedAt = remote.statusChangedAt().atOffset(ZoneOffset.UTC);
         if (payment.amount() != remote.amount() || !"KRW".equals(remote.currency())
                 || !"TEST".equals(remote.channelType())) {
             if (payments.rejectMismatch(payment.id(), changedAt, PaymentStatus.CONFIRMABLE) > 0) {
                 log.error("Payment {} rejected: MISMATCH", payment.paymentId());
+                return true;
             }
-            return;
+            return false;
         }
         if (payments.claimCredit(payment.id(), changedAt, PaymentStatus.CONFIRMABLE) == 0) {
-            return;
+            return false;
         }
         try {
             points.createHoldAccountIfAbsent(payment.memberId());
@@ -47,10 +48,11 @@ class PaymentSettlement {
         if (change.getBalance() == null) {
             payments.rejectLimit(payment.id());
             log.error("Payment {} rejected: LIMIT", payment.paymentId());
-            return;
+            return true;
         }
         points.insertPaymentCharge(change.getAccountId(), points.nextTransferId(), payment.amount(),
                 change.getBalance(), payment.id());
+        return false;
     }
 
     @Transactional

@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/132
 > PRD: `docs/result/prd/donation.md`
-> 상태: 시나리오 확정
+> 상태: Green 완료
 
 ## 시그니처
 
@@ -31,23 +31,23 @@ D5의 상태 조건부 갱신과 원장을 유지한다. D6의 완료·웹훅·�
 
 ### 정상
 
-- [ ] [정상] `complete` — should cancel one of two paid charges competing for the last ten thousand points
-- [ ] [정상] `cancel` — should request a full cancellation and classify the SDK cancellation statuses
-- [ ] [정상] `cancel` — should recognize an already cancelled payment and classify remote HTTP errors
+- [x] [정상] `complete` — should cancel one of two paid charges competing for the last ten thousand points
+- [x] [정상] `cancel` — should request a full cancellation and classify the SDK cancellation statuses
+- [x] [정상] `cancel` — should recognize an already cancelled payment and classify remote HTTP errors
 
 ### 경계
 
-- [ ] [경계] `recheck` — should complete a cancelled rejection at one minute without another cancellation
-- [ ] [경계] `recheck` — should retry a paid rejection once and skip a pending cancellation
-- [ ] [경계] `recheck` — should log five outstanding attempts and continue only after one hour
-- [ ] [경계] `receive` — should accept repeat completions and webhooks without crediting or cancelling again
+- [x] [경계] `recheck` — should complete a cancelled rejection at one minute without another cancellation
+- [x] [경계] `recheck` — should retry a paid rejection once and skip a pending cancellation
+- [x] [경계] `recheck` — should log five outstanding attempts and continue only after one hour
+- [x] [경계] `receive` — should accept repeat completions and webhooks without crediting or cancelling again
 
 ### 예외
 
-- [ ] [예외] `complete` — should fully cancel a mismatched payment without a local amount guard
-- [ ] [예외] `cancel` — should treat a timed out cancellation as unknown and stop waiting
-- [ ] [예외] `PointChargeModal` — should explain a cancelled charge rejected because of the balance limit
-- [ ] [예외] `PointChargeModal` — should explain a cancelled charge rejected because the amount differed
+- [x] [예외] `complete` — should fully cancel a mismatched payment without a local amount guard
+- [x] [예외] `cancel` — should treat a timed out cancellation as unknown and stop waiting
+- [x] [예외] `PointChargeModal` — should explain a cancelled charge rejected because of the balance limit
+- [x] [예외] `PointChargeModal` — should explain a cancelled charge rejected because the amount differed
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -96,3 +96,11 @@ D5의 상태 조건부 갱신과 원장을 유지한다. D6의 완료·웹훅·�
 
 - 첫 Green 실행이 도달한 단언과 요청 데이터 세 곳을 Red에서 정정했다. 10,000 결제의 완료 응답이 5,000 전용 테스트 도우미를 쓰던 것을 10,000 직접 단언으로 바꿨다. SDK에 맞게 HTTP 오류 판별 문자열을 `PAYMENT_ALREADY_CANCELLED`·`PG_PROVIDER`로 맞추고, 취소 알림에 필수 `cancellationId`를 넣었다.
 - Green 변경을 빼고 세 테스트를 다시 실행했다. 각각 REJECTED 응답 누락, `not implemented`, rejectReason 누락으로 실패했다.
+
+## Green 기록
+
+- 백엔드 대상 세 파일 58/58, 프런트엔드 대상 두 파일 23/23. 시나리오와 새 테스트 11개 일치, Green 테스트 변경 검사 통과.
+- 990,000포인트에서 동시 확정한 두 건 중 CREDITED 1건, REJECTED 1건, CHARGE 1줄, 전액 취소 1회가 기록됐다. 가짜 게이트웨이에 들어왔을 때 Oracle의 별도 조회에서 REJECTING과 취소 시각·횟수를 읽었다.
+- SDK 0.24.2의 컴파일 시그니처와 로컬 HTTP 요청을 확인했다. SDK가 인식하지 못한 HTTP 오류의 상태는 UnknownException 메시지에만 남아, 그 형식에서 408·429를 제외한 4xx를 요청 오류로 분류한다.
+- 다섯 번째 취소 시도가 성공하지 않으면 ERROR를 남기고 다음 재확인부터 1시간 간격을 적용한다. 웹훅이 더 최근의 CANCELLED를 확인한 경우 즉시 REJECTED로 마무리한다.
+- 실 포트원 결제·조회·취소, 전체 검증, 커버리지는 미실행이다. 설정의 커버리지 명령이 비어 있다.
