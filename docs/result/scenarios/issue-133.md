@@ -56,7 +56,7 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 
 | 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
 | --- | --- | --- |
-| [예외] `charges` — should return no items when payments are only ready expired or failed | `backend/src/main/java/com/livestream/donation/PointHistoryService.java:18`의 보유 계정 조회와 `backend/src/main/resources/mapper/donation/PointMapper.xml:27`의 원장 조회는 원장 없는 결제를 반환하지 않는다. | #79 |
+| [예외] `charges` — should return no items when payments are only ready expired or failed | `backend/src/main/java/com/livestream/donation/PointHistoryService.java:18`의 보유 계정 조회와 `backend/src/main/resources/mapper/donation/PointMapper.xml:27`의 원장 조회는 원장 없는 결제를 반환하지 않는다. | #77 |
 
 ## AC 대조
 
@@ -79,3 +79,23 @@ D5의 결제 연결을 사용한다. `charge_payment_id`가 비어 있는 원장
 | 금액 불일치 자동 취소 시 보유 계정이 만들어지지 않음 | 시나리오 | `show both automatic cancellation states without balances`와 `return invalid input when a cursor is malformed`. |
 | 회원 취소 상태에서 잔액이 현재 계정 잔액으로 덮임 | 시나리오 | `preserve the linked payment status and ledger balance`. |
 | 같은 시각의 두 출처가 페이지 경계에서 빠짐 | 시나리오 | `return twenty items then one without gaps or duplicates`. |
+
+## Red 기록
+
+### 러너 결과
+
+- 백엔드 종료 코드 1. 통합 테스트 24개 중 18개 실패. 추가 테스트 중 자동 취소 누락, 결제 연결 정보 누락, 문자열 ID 불일치, 계정이 없을 때 잘못된 커서의 200 응답, 타 회원 커서가 무시된 결과를 확인했다. 기존 테스트 10개는 충전 내역의 문자열 ID 계약과 맞지 않아 실패했다.
+- 프론트엔드 종료 코드 1. 화면 테스트 10개 중 3개 실패. 새 열의 부재, null 잔액에 대한 렌더링 오류, 기존 페이지 테스트의 충전 포인트 열 위치 불일치를 확인했다.
+- 시나리오 11개와 추가 테스트 11개가 일치한다. 기존 API와 화면에 도달해 새 계약의 차이를 관찰할 수 있어 stub을 만들 필요가 없었다.
+
+### 기존 구현으로 통과
+
+- `should return no items when payments are only ready expired or failed` — `backend/src/main/resources/mapper/donation/PointMapper.xml:27`의 원장 조회.
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
