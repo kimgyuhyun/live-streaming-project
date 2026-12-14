@@ -16,6 +16,7 @@ import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
 import com.zaxxer.hikari.HikariDataSource;
 import jakarta.servlet.http.Cookie;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -115,6 +116,7 @@ class PointPaymentIntegrationTest {
 
     static class FakeGateway implements PaymentGateway {
         record Registration(String paymentId, long amount, boolean insideTransaction) {}
+        record Cancellation(String paymentId, Long currentCancellableAmount) {}
         record PausedLookup(CountDownLatch capturedLookup, CountDownLatch release) {
             PausedLookup() {
                 this(new CountDownLatch(1), new CountDownLatch(1));
@@ -123,12 +125,21 @@ class PointPaymentIntegrationTest {
 
         final Queue<Registration> registrations = new ConcurrentLinkedQueue<>();
         final Queue<String> lookups = new ConcurrentLinkedQueue<>();
+        final Queue<Cancellation> cancellations = new ConcurrentLinkedQueue<>();
         final Map<String, GatewayPayment> payments = new ConcurrentHashMap<>();
         final AtomicBoolean failRegistration = new AtomicBoolean();
         final AtomicBoolean failLookup = new AtomicBoolean();
         final AtomicReference<PausedLookup> nextLookup = new AtomicReference<>();
         Set<String> unavailable = Set.of();
         Consumer<String> onLookup = id -> {};
+        PaymentCancellationResult cancellationResult = PaymentCancellationResult.UNKNOWN;
+        Consumer<String> onCancel = id -> {};
+
+        public PaymentCancellationResult cancelPayment(String paymentId, Long currentCancellableAmount) {
+            cancellations.add(new Cancellation(paymentId, currentCancellableAmount));
+            onCancel.accept(paymentId);
+            return cancellationResult;
+        }
 
         @Override
         public void preRegister(String paymentId, long amount) {
@@ -168,6 +179,9 @@ class PointPaymentIntegrationTest {
         void reset() {
             registrations.clear();
             lookups.clear();
+            cancellations.clear();
+            cancellationResult = PaymentCancellationResult.UNKNOWN;
+            onCancel = id -> {};
             payments.clear();
             failRegistration.set(false);
             failLookup.set(false);
@@ -418,6 +432,56 @@ class PointPaymentIntegrationTest {
             String rejected = paymentIds.stream().filter(id -> "REJECTING".equals(payment(id).get("STATUS")))
                     .findFirst().orElseThrow();
             assertThat(payment(rejected)).containsEntry("REJECT_REASON", "LIMIT").containsEntry("CREDITED_AT", null);
+        }
+
+        @Test
+        @DisplayName("should cancel one of two paid charges competing for the last ten thousand points")
+        void cancelsChargeAboveTheLimitAfterCommit() throws Exception {
+            seedHold(owner, 990_000);
+            List<String> ids = List.of(begin(owner, 10_000), begin(owner, 10_000));
+            ids.forEach(id -> gateway.payments.put(id, paid(10_000)));
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+            gateway.onCancel = id -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                assertThat(jdbc.queryForMap("""
+                        SELECT status, cancel_attempts, cancel_requested_at, last_cancel_at
+                        FROM charge_payment WHERE payment_id = ?
+                        """, id)).containsEntry("STATUS", "REJECTING")
+                        .containsEntry("CANCEL_ATTEMPTS", BigDecimal.ONE)
+                        .doesNotContainEntry("CANCEL_REQUESTED_AT", null)
+                        .doesNotContainEntry("LAST_CANCEL_AT", null);
+            };
+
+            List<Reply> replies = race(2, i -> () -> reply(mvc, owner, ids.get(i)));
+
+            assertThat(replies).containsExactlyInAnyOrder(new Reply(200, "CREDITED"), new Reply(200, "REJECTED"));
+            assertThat(points.balance(owner.id())).isEqualTo(1_000_000);
+            assertThat(ids.stream().mapToInt(id -> ledgerRows(id)).sum()).isOne();
+            String rejected = ids.stream().filter(id -> "REJECTED".equals(payment(id).get("STATUS")))
+                    .findFirst().orElseThrow();
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(rejected, 10_000L));
+            var repeated = complete(mvc, owner, rejected);
+            expectCompletion(repeated, rejected, "REJECTED", 1_000_000);
+            repeated.andExpect(jsonPath("$.rejectReason").value("LIMIT"));
+            assertThat(gateway.cancellations).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should fully cancel a mismatched payment without a local amount guard")
+        void fullyCancelsMismatchedPayment(CapturedOutput logs) throws Exception {
+            String id = begin(owner, 5_000);
+            gateway.payments.put(id, paid(100));
+            gateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+
+            var response = complete(mvc, owner, id);
+            expectCompletion(response, id, "REJECTED", 0);
+            response.andExpect(jsonPath("$.rejectReason").value("MISMATCH"));
+
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(payment(id)).containsEntry("STATUS", "REJECTED").containsEntry("CREDITED_AT", null);
+            assertThat(points.balance(owner.id())).isZero();
+            assertThat(ledgerRows(id)).isZero();
+            assertThat(logs.getAll()).containsPattern("(?m)ERROR[^\r\n]*" + id + "[^\r\n]*MISMATCH");
         }
 
         @Test

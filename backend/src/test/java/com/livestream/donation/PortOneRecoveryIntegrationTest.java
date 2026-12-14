@@ -110,6 +110,35 @@ class PortOneRecoveryIntegrationTest {
     @Nested
     class Receive {
         @Test
+        @DisplayName("should accept repeat completions and webhooks without crediting or cancelling again")
+        void neverCreditsRetryOfRejectedCharge() throws Exception {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            Cookie owner = login();
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.PAID, 100, "KRW", "TEST", REMOTE_CHANGE));
+            complete(owner, id).andExpect(jsonPath("$.status").value("REJECTING"))
+                    .andExpect(jsonPath("$.rejectReason").value("MISMATCH"));
+            remote(id, GatewayPayment.Status.PAID);
+
+            complete(owner, id).andExpect(jsonPath("$.status").value("REJECTING"));
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk());
+            assertThat(state(id)).isEqualTo("REJECTING");
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(attempts(id)).isOne();
+
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.CANCELLED, 0, null, null,
+                    REMOTE_CHANGE.plusSeconds(1)));
+            mvc.perform(signed(event("Transaction.Cancelled", id))).andExpect(status().isOk());
+            remote(id, GatewayPayment.Status.PAID);
+            complete(owner, id).andExpect(jsonPath("$.status").value("REJECTED"))
+                    .andExpect(jsonPath("$.rejectReason").value("MISMATCH"));
+            mvc.perform(signed(paidEvent(id))).andExpect(status().isOk());
+            assertThat(state(id)).isEqualTo("REJECTED");
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(points.balance(memberId)).isZero();
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
         @DisplayName("should credit a ready payment when a signed paid webhook arrives without completing on screen")
         void creditsReadyByWebhook() throws Exception {
             String id = seeded("READY", NOW, null);
@@ -259,6 +288,84 @@ class PortOneRecoveryIntegrationTest {
 
     @Nested
     class Recheck {
+        @Test
+        @DisplayName("should complete a cancelled rejection at one minute without another cancellation")
+        void finishesUnknownCancellationFromLookup() {
+            String id = seeded("READY", NOW.minusMinutes(2), null);
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.PAID, 100, "KRW", "TEST", REMOTE_CHANGE));
+            confirmation.confirm(id);
+            assertThat(state(id)).isEqualTo("REJECTING");
+            assertThat(attempts(id)).isOne();
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            jdbc.update("UPDATE charge_payment SET last_cancel_at = ? WHERE payment_id = ?", NOW, id);
+            gateway.payments.put(id, new GatewayPayment(GatewayPayment.Status.CANCELLED, 0, null, null,
+                    REMOTE_CHANGE.plusSeconds(1)));
+            gateway.lookups.clear();
+
+            rechecker.recheck(NOW.plusSeconds(59));
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(state(id)).isEqualTo("REJECTING");
+            redis.delete(LOCK);
+            rechecker.recheck(NOW.plusMinutes(1));
+
+            assertThat(state(id)).isEqualTo("REJECTED");
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, null));
+            assertThat(attempts(id)).isOne();
+            assertThat(chargeRows(id)).isZero();
+        }
+
+        @Test
+        @DisplayName("should retry a paid rejection once and skip a pending cancellation")
+        void retriesOnlyPaidWithoutCancellationInProgress() {
+            String retry = rejecting(1, NOW.minusMinutes(1), null);
+            String pending = rejecting(1, NOW.minusMinutes(1), null);
+            remote(retry, GatewayPayment.Status.PAID);
+            gateway.payments.put(pending, new GatewayPayment(GatewayPayment.Status.PAID, AMOUNT, "KRW", "TEST",
+                    REMOTE_CHANGE, true));
+            gateway.cancellationResult = PaymentCancellationResult.DECLINED;
+
+            rechecker.recheck(NOW);
+
+            assertThat(gateway.lookups).containsExactlyInAnyOrder(retry, pending);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(retry, AMOUNT));
+            assertThat(attempts(retry)).isEqualTo(2);
+            assertThat(attempts(pending)).isOne();
+            assertThat(state(retry)).isEqualTo("REJECTING");
+            assertThat(state(pending)).isEqualTo("REJECTING");
+            assertThat(checkedAt(pending)).isEqualTo(NOW);
+        }
+
+        @Test
+        @DisplayName("should log five outstanding attempts and continue only after one hour")
+        void slowsUnsuccessfulCancellationAfterFiveAttempts(CapturedOutput output) {
+            String id = rejecting(4, NOW.minusMinutes(1), null);
+            remote(id, GatewayPayment.Status.PAID);
+            gateway.cancellationResult = PaymentCancellationResult.DECLINED;
+
+            rechecker.recheck(NOW);
+
+            assertThat(attempts(id)).isEqualTo(5);
+            assertThat(state(id)).isEqualTo("REJECTING");
+            assertThat(errorLines(output, id)).anyMatch(line -> line.contains("attempt") && line.contains("5"));
+            jdbc.update("UPDATE charge_payment SET last_cancel_at = ? WHERE payment_id = ?", NOW, id);
+            gateway.lookups.clear();
+            redis.delete(LOCK);
+            rechecker.recheck(NOW.plusMinutes(59).plusSeconds(59));
+            assertThat(gateway.lookups).isEmpty();
+            assertThat(gateway.cancellations).hasSize(1);
+            assertThat(attempts(id)).isEqualTo(5);
+
+            redis.delete(LOCK);
+            rechecker.recheck(NOW.plusHours(1));
+
+            assertThat(gateway.lookups).containsExactly(id);
+            assertThat(gateway.cancellations).containsExactly(new FakeGateway.Cancellation(id, AMOUNT),
+                    new FakeGateway.Cancellation(id, AMOUNT));
+            assertThat(attempts(id)).isEqualTo(6);
+            assertThat(state(id)).isEqualTo("REJECTING");
+        }
+
         @Test
         @DisplayName("should credit ready payments from two minutes old and skip younger payments")
         void checksReadyAfterTwoMinutes() {
@@ -581,6 +688,24 @@ class PortOneRecoveryIntegrationTest {
                 VALUES (?, ?, 'KAKAOPAY', ?, ?, ?, ?)
                 """, id, memberId, AMOUNT, state, createdAt, checkedAt);
         return id;
+    }
+
+    private String rejecting(int attempts, LocalDateTime lastCancel, LocalDateTime lastCheck) {
+        String id = seeded("REJECTING", NOW.minusHours(2), lastCheck);
+        jdbc.update("""
+                UPDATE charge_payment SET reject_reason = 'LIMIT', cancel_attempts = ?,
+                    cancel_requested_at = ?, last_cancel_at = ? WHERE payment_id = ?
+                """, attempts, NOW.minusHours(2), lastCancel, id);
+        return id;
+    }
+
+    private int attempts(String id) {
+        return jdbc.queryForObject("SELECT cancel_attempts FROM charge_payment WHERE payment_id = ?", Integer.class, id);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions complete(Cookie owner, String id) throws Exception {
+        return mvc.perform(post(PAYMENT + id + "/complete").header("Origin", ORIGIN).cookie(owner))
+                .andExpect(status().isOk());
     }
 
     private static String key() {

@@ -135,6 +135,30 @@ describe('PointChargeModal KakaoPay', () => {
     expect(screen.getByRole('dialog')).not.toBeNull()
   })
 
+  it('should explain a cancelled charge rejected because of the balance limit', async () => {
+    completePayment.mockResolvedValue({ ...ready, status: 'REJECTED', rejectReason: 'LIMIT' })
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+
+    await payWithKakao()
+
+    expect(await screen.findByText('보유 포인트가 1,000,000포인트를 넘게 되어 결제를 취소했습니다')).not.toBeNull()
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+    expect(onCharged).not.toHaveBeenCalled()
+  })
+
+  it('should explain a cancelled charge rejected because the amount differed', async () => {
+    completePayment.mockResolvedValue({ ...ready, status: 'REJECTED', rejectReason: 'MISMATCH' })
+    const onCharged = vi.fn()
+    renderModal({ balance: 12_000, onCharged })
+
+    await payWithKakao()
+
+    expect(await screen.findByText('결제 금액이 달라 결제를 취소했습니다')).not.toBeNull()
+    expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
+    expect(onCharged).not.toHaveBeenCalled()
+  })
+
   it('should show the cancellation-in-progress message without retrying when confirmation returns REJECTING', async () => {
     completePayment.mockResolvedValue({ ...ready, status: 'REJECTING' })
     vi.useFakeTimers({ shouldAdvanceTime: true })

@@ -46,7 +46,6 @@ D5의 상태 조건부 갱신과 원장을 유지한다. D6의 완료·웹훅·�
 
 - [ ] [예외] `complete` — should fully cancel a mismatched payment without a local amount guard
 - [ ] [예외] `cancel` — should treat a timed out cancellation as unknown and stop waiting
-- [ ] [예외] `PointChargeModal` — should show the cancellation-in-progress message without retrying when confirmation returns REJECTING
 - [ ] [예외] `PointChargeModal` — should explain a cancelled charge rejected because of the balance limit
 - [ ] [예외] `PointChargeModal` — should explain a cancelled charge rejected because the amount differed
 
@@ -54,7 +53,7 @@ D5의 상태 조건부 갱신과 원장을 유지한다. D6의 완료·웹훅·�
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
 | --- | --- | --- |
-| should show the cancellation-in-progress message without retrying when confirmation returns REJECTING | `frontend/src/pages/confirmPointPayment.ts`, `frontend/src/components/PointChargeModal.test.tsx` | #131 |
+| [예외] `PointChargeModal` — should show the cancellation-in-progress message without retrying when confirmation returns REJECTING | `frontend/src/pages/confirmPointPayment.ts`, `frontend/src/components/PointChargeModal.test.tsx` | #131 |
 
 ## AC 대조
 
@@ -77,3 +76,22 @@ D5의 상태 조건부 갱신과 원장을 유지한다. D6의 완료·웹훅·�
 | 결제 금액이 다를 때 취소에 내부 금액을 보내 실제 결제가 남음 | SDK 요청에서 amount를 생략하여 전액 취소하고, MISMATCH에서는 currentCancellableAmount도 생략한다. |
 | 완료 또는 알림이 재전송되어 또 취소함 | REJECTING과 REJECTED에서 재전송을 받고 원장 및 요청 횟수를 확인한다. |
 | SDK의 409 처리와 미확인 응답 분류 | 로컬 HTTP 응답으로 고정 SDK의 오류 매핑 경로를 검증한다. 실결제 및 실취소는 미검증이다. |
+
+## Red 기록
+
+- 대상 파일에서 백엔드 58개 중 새 테스트 9개, 프런트엔드 21개 중 새 테스트 2개가 실패했다. 기존 테스트는 모두 통과했다.
+- 990,000포인트에서 두 요청이 경합했을 때 지급 1건과 REJECTING 1건이 반환됐다. 기대한 REJECTED는 0건이었다. 불일치 결제도 REJECTING에 머물렀다. 취소 횟수는 첫 시도에서 기대 1 대비 0, 다섯 번째 시도에서 기대 5 대비 4였다.
+- 완료 응답에 rejectReason이 없고 팝업에서 취소 이유 문구 2개를 찾을 수 없었다. 재확인은 REJECTING을 조회하지 않았다. SDK 취소 테스트는 `not implemented`에서 실패했다.
+- 시나리오와 새 테스트 11개 일치, 수집 누락 0개.
+
+### 기존 구현으로 통과
+
+- `should show the cancellation-in-progress message without retrying when confirmation returns REJECTING` — `frontend/src/components/PointChargeModal.test.tsx`.
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
