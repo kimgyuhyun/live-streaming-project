@@ -141,9 +141,9 @@ class PointPaymentIntegrationTest {
     static class FakeGateway implements PaymentGateway {
         record Registration(String paymentId, long amount, boolean insideTransaction) {}
         record Cancellation(String paymentId, Long currentCancellableAmount) {}
-        record PausedLookup(CountDownLatch capturedLookup, CountDownLatch release) {
-            PausedLookup() {
-                this(new CountDownLatch(1), new CountDownLatch(1));
+        record PausedLookup(String paymentId, CountDownLatch capturedLookup, CountDownLatch release) {
+            PausedLookup(String paymentId) {
+                this(paymentId, new CountDownLatch(1), new CountDownLatch(1));
             }
         }
 
@@ -181,8 +181,10 @@ class PointPaymentIntegrationTest {
                 throw new PaymentGatewayException("test lookup timed out");
             }
             GatewayPayment snapshot = payments.get(paymentId);
-            PausedLookup pause = nextLookup.getAndSet(null);
-            if (pause != null) {
+            // 정해 둔 결제의 조회만 멈춘다. 재확인 회차는 다른 후보 결제도 함께 조회하므로, 아무 결제의 다음 조회를 멈추면
+            // 엉뚱한 결제가 멈추고 대상 결제는 멈추지 않은 채 지나간다
+            PausedLookup pause = nextLookup.get();
+            if (pause != null && pause.paymentId().equals(paymentId) && nextLookup.compareAndSet(pause, null)) {
                 pause.capturedLookup().countDown();
                 try {
                     if (!pause.release().await(15, TimeUnit.SECONDS)) {
@@ -580,7 +582,7 @@ class PointPaymentIntegrationTest {
         void olderPaidLookupDoesNotOverwriteCancellation() throws Exception {
             String paymentId = begin(owner, 5_000);
             gateway.payments.put(paymentId, paid(5_000));
-            var pause = new FakeGateway.PausedLookup();
+            var pause = new FakeGateway.PausedLookup(paymentId);
             gateway.nextLookup.set(pause);
             try (var worker = Executors.newSingleThreadExecutor()) {
                 var first = worker.submit(() -> reply(mvc, owner, paymentId));
@@ -1175,7 +1177,7 @@ class PointPaymentIntegrationTest {
         void settlesRefundWhenReleaseCommitsFirst() throws Exception {
             String id = pendingCancellation();
             LocalDateTime lastAttempt = resetCancellationTimes(id, 5);
-            var paidLookup = new FakeGateway.PausedLookup();
+            var paidLookup = new FakeGateway.PausedLookup(id);
             gateway.nextLookup.set(paidLookup);
             var webhookRead = new CountDownLatch(1);
             var releaseWebhook = new CountDownLatch(1);
@@ -1579,7 +1581,7 @@ class PointPaymentIntegrationTest {
     private Reply completeAfterCompetingFailure(String paymentId, GatewayPayment delayed, GatewayPayment competing)
             throws Exception {
         gateway.payments.put(paymentId, delayed);
-        var pause = new FakeGateway.PausedLookup();
+        var pause = new FakeGateway.PausedLookup(paymentId);
         gateway.nextLookup.set(pause);
         try (var worker = Executors.newSingleThreadExecutor()) {
             var first = worker.submit(() -> reply(mvc, owner, paymentId));
