@@ -8,7 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-// 보유·적립 포인트와 원장 합 대조(#80, PRD donation 작은 결정 "정합성 대조"). 어긋나면 ERROR로 알리기만 하고 고치지 않는다
+// 보유·적립 포인트와 원장 합, 결제와 원장 및 보류 포인트 대조. 어긋나면 ERROR로 알리기만 하고 고치지 않는다
 // (고치면 원인이 사라진다). 서버 2대가 각자 돌려도 잠금을 잡은 한 대만 본다(PointRequestPurger와 같은 방식)
 @Component
 class PointLedgerReconciler {
@@ -31,12 +31,12 @@ class PointLedgerReconciler {
         this.redis = redis;
     }
 
-    // 최근 70분 안에 원장이 움직인 계정. 잠금을 못 잡으면 empty
+    // 최근 70분 안에 활동한 원장 계정과 결제. 잠금을 못 잡으면 empty
     Optional<LedgerReconcileResult> reconcileRecent() {
         return reconcile(RECENT_LOCK_KEY, RECENT_LOCK_TTL, true, "recent");
     }
 
-    // 전체 계정(오래 안 움직인 계정을 SQL로 고친 것까지). 잠금을 못 잡으면 empty
+    // 전체 계정과 결제. 잠금을 못 잡으면 empty
     Optional<LedgerReconcileResult> reconcileAll() {
         return reconcile(ALL_LOCK_KEY, ALL_LOCK_TTL, false, "all");
     }
@@ -50,10 +50,23 @@ class PointLedgerReconciler {
             log.error("POINT_LEDGER_MISMATCH accountId={} balance={} ledgerSum={}",
                     mismatch.accountId(), mismatch.balance(), mismatch.ledgerSum());
         }
+        long paymentMismatches = 0;
+        long heldMismatches = 0;
+        for (LedgerReconcileResult.ChargeMismatch mismatch : pointMapper.findChargeMismatches(recentOnly)) {
+            if (mismatch.accountId() != null) {
+                heldMismatches++;
+                log.error("POINT_HELD_MISMATCH accountId={}", mismatch.accountId());
+            } else {
+                paymentMismatches++;
+                log.error("CHARGE_PAYMENT_MISMATCH paymentId={} status={} ledgerSum={}",
+                        mismatch.paymentId(), mismatch.status(), mismatch.ledgerSum());
+            }
+        }
         LedgerReconcileResult result = new LedgerReconcileResult(pointMapper.countLedgerAccounts(recentOnly),
-                mismatches.size(), pointRequestMapper.countAll());
-        log.info("원장 대조 scope={} accounts={} mismatches={} pendingRequests={}",
-                scope, result.accounts(), result.mismatches(), result.pendingRequests());
+                mismatches.size(), pointRequestMapper.countAll(), paymentMismatches, heldMismatches);
+        log.info("원장 대조 scope={} accounts={} mismatches={} pendingRequests={} paymentMismatches={} heldMismatches={}",
+                scope, result.accounts(), result.mismatches(), result.pendingRequests(),
+                result.paymentMismatches(), result.heldMismatches());
         return Optional.of(result);
     }
 }

@@ -63,4 +63,6 @@ public interface PointMapper {
 
     // 잔액과 원장 합이 다른 계정(#80). 한 문장이라 같은 시점으로 읽는다
     List<LedgerMismatch> findLedgerMismatches(@Param("recentOnly") boolean recentOnly);
+
+    List<LedgerReconcileResult.ChargeMismatch> findChargeMismatches(@Param("recentOnly") boolean recentOnly);
 }
