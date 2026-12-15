@@ -55,23 +55,23 @@ record LedgerReconcileResult(long accounts, long mismatches, long pendingRequest
 
 ### 정상
 
-- [ ] [정상] `reconcileAll` — should report zero mismatches and no ERROR logs when paid charges, cancelled charges, automatic cancellations and free charges agree
-- [ ] [정상] `reconcileRecent` — should report no mismatch when held equals the sum of recent and old cancelling payments for a selected account
+- [x] [정상] `reconcileAll` — should report zero mismatches and no ERROR logs when paid charges, cancelled charges, automatic cancellations and free charges agree
+- [x] [정상] `reconcileRecent` — should report no mismatch when held equals the sum of recent and old cancelling payments for a selected account
 
 ### 경계
 
-- [ ] [경계] `reconcileRecent` — should alert for each mismatched payment when only one of its five activity timestamps is 69 minutes old
-- [ ] [경계] `reconcileRecent` — should skip a mismatched payment whose charge is 71 minutes old while the daily reconciliation alerts
-- [ ] [경계] `reconcileAll` — should report no mismatch when a cancellation transaction has written changes and has not committed
+- [x] [경계] `reconcileRecent` — should alert for each mismatched payment when only one of its five activity timestamps is 69 minutes old
+- [x] [경계] `reconcileRecent` — should skip a mismatched payment whose charge is 71 minutes old while the daily reconciliation alerts
+- [x] [경계] `reconcileAll` — should report no mismatch when a cancellation transaction has written changes and has not committed
 
 ### 예외
 
-- [ ] [예외] `reconcileAll` — should log one payment ERROR and preserve the data when the ledger line of a credited payment was deleted
-- [ ] [예외] `reconcileAll` — should alert for a cancelled payment when its cancellation ledger line is missing
-- [ ] [예외] `reconcileAll` — should alert for a rejected payment when a charge ledger line is linked to it
-- [ ] [예외] `reconcileAll` — should alert for wrong amounts when a credited payment has the wrong charge amount and a cancelled payment has a nonzero ledger sum
-- [ ] [예외] `reconcileRecent` — should log one account ERROR and preserve held when held is raised for a member with recent payments
-- [ ] [예외] `reconcileAll` — should alert for raised held when the member has no payment and the hourly reconciliation skips the account
+- [x] [예외] `reconcileAll` — should log one payment ERROR and preserve the data when the ledger line of a credited payment was deleted
+- [x] [예외] `reconcileAll` — should alert for a cancelled payment when its cancellation ledger line is missing
+- [x] [예외] `reconcileAll` — should alert for a rejected payment when a charge ledger line is linked to it
+- [x] [예외] `reconcileAll` — should alert for wrong amounts when a credited payment has the wrong charge amount and a cancelled payment has a nonzero ledger sum
+- [x] [예외] `reconcileRecent` — should log one account ERROR and preserve held when held is raised for a member with recent payments
+- [x] [예외] `reconcileAll` — should alert for raised held when the member has no payment and the hourly reconciliation skips the account
 
 ---
 

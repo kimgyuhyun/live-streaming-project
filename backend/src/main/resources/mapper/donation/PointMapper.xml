@@ -208,4 +208,46 @@
               <include refid="ledgerTargets"/>)
         WHERE balance &lt;&gt; ledger_sum
     </select>
+
+    <!-- 결제·원장·보류 포인트를 Oracle의 같은 시점에서 읽는다. 최근 결제는 계정을 고를 때만
+         사용하고, 기대 held에는 해당 회원의 오래된 취소 진행 건도 더한다. -->
+    <select id="findChargeMismatches" resultType="com.livestream.donation.LedgerReconcileResult$ChargeMismatch">
+        WITH target_payments AS (
+            SELECT id, payment_id, member_id, status, amount
+            FROM charge_payment
+            <if test="recentOnly">
+                WHERE created_at &gt;= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE
+                   OR credited_at &gt;= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE
+                   OR cancel_requested_at &gt;= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE
+                   OR cancel_failed_at &gt;= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE
+                   OR cancelled_at &gt;= CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '70' MINUTE
+            </if>
+        ),
+        payment_ledger AS (
+            SELECT p.payment_id, p.status, p.amount,
+                   COUNT(l.id) AS ledger_count,
+                   COUNT(CASE WHEN l.kind = 'CHARGE' THEN 1 END) AS charge_count,
+                   COUNT(CASE WHEN l.kind = 'CHARGE_CANCEL' THEN 1 END) AS cancel_count,
+                   NVL(SUM(l.amount), 0) AS ledger_sum
+            FROM target_payments p
+            LEFT JOIN point_ledger l ON l.charge_payment_id = p.id
+            GROUP BY p.payment_id, p.status, p.amount
+        )
+        SELECT payment_id, status, ledger_sum, CAST(NULL AS NUMBER) AS account_id
+        FROM payment_ledger
+        WHERE (status IN ('CREDITED', 'CANCELLING')
+                   AND (ledger_count &lt;&gt; 1 OR charge_count &lt;&gt; 1 OR ledger_sum &lt;&gt; amount))
+           OR (status = 'CANCELLED'
+                   AND (ledger_count &lt;&gt; 2 OR charge_count &lt;&gt; 1 OR cancel_count &lt;&gt; 1 OR ledger_sum &lt;&gt; 0))
+           OR (status NOT IN ('CREDITED', 'CANCELLING', 'CANCELLED') AND ledger_count &lt;&gt; 0)
+        UNION ALL
+        SELECT NULL, NULL, NULL, a.id
+        FROM point_account a
+        WHERE a.type = 'HOLD'
+          AND a.held &lt;&gt; NVL((SELECT SUM(p.amount) FROM charge_payment p
+                                 WHERE p.member_id = a.member_id AND p.status = 'CANCELLING'), 0)
+        <if test="recentOnly">
+          AND EXISTS (SELECT 1 FROM target_payments p WHERE p.member_id = a.member_id)
+        </if>
+    </select>
 </mapper>
