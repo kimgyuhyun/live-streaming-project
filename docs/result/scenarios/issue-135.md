@@ -264,3 +264,9 @@ Green `475c0da0683ca59c65844f033ad5d177597114f1`을 기준점 `436ef31`과 비�
 실제 포트원 호출, 정확히 70분인 데이터의 조회 실행, 스케줄 시각 도달 실행, Oracle 운영 데이터 실행 계획은 미검증이다.
 
 전체 검증은 백엔드 Gradle 테스트 1,135개 중 1개 실패로 중단됐다. `NginxChannelCacheTest.asksSpringAgainAfterOneSecond`가 Spring 호출 2회를 기대했으나 1회였다(`NginxChannelCacheTest.java:209`). 클래스 단독 재실행은 14개 중 1개 실패였다. 처음 실패한 테스트는 통과했지만 같은 2.1초 만료를 검증하는 `returnsFreshAnswerAfterOneSecond`에서 이전 응답과 같은 응답을 받았다(`NginxChannelCacheTest.java:220`). 이번 변경은 채널이나 nginx 코드를 변경하지 않는다. 2.1초 뒤에도 캐시 응답이 나오는 원인은 미확인이다. 전체 검증의 프론트 린트·빌드·테스트와 perf-guard는 미실행이다.
+
+두 번째 전체 검증에서 nginx 캐시 14개는 모두 통과했다. 백엔드 1,135개 중 1개가 실패했다. 기준 `main` 첫 전체 테스트에서도 실패한 `PointPaymentIntegrationTest.settlesRefundWhenReleaseCommitsFirst`가 `recheck.get`에서 15초 `TimeoutException`을 냈다(`PointPaymentIntegrationTest.java:1200`). 이 테스트 단독 재실행은 통과했다. 시간 초과 원인은 미확인이다. 별도로 실행한 프론트 린트·빌드·테스트 422개와 perf-guard도 통과했다.
+
+세 번째 전체 검증에서는 백엔드 빌드와 테스트 1,135개, 프론트 린트·빌드와 테스트 422개, perf-guard가 통과했다. 재실행 사이에 운영 코드와 테스트는 바뀌지 않았다.
+
+전체 검증: {verify} 통과, 코드 지문 8fa503cda77c408edb5477b3f5435e90147f3b20
