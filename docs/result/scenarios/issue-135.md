@@ -104,3 +104,19 @@ record LedgerReconcileResult(long accounts, long mismatches, long pendingRequest
 | 최근 결제로 선택한 계정의 `held`를 비교할 때 오래된 `CANCELLING` 결제를 합계에서 빼 버린다 | 시나리오 | [정상] `reconcileRecent` — should report no mismatch when held equals the sum of recent and old cancelling payments for a selected account |
 | 원장 줄의 존재만 확인해 금액이 어긋난 결제가 통과한다 | 시나리오 | [예외] `reconcileAll` — should alert for wrong amounts when a credited payment has the wrong charge amount and a cancelled payment has a nonzero ledger sum |
 | 두 서버가 같은 회차에서 같은 경보를 낸다 | 이미 막힘 | `backend/src/main/java/com/livestream/donation/PointLedgerReconciler.java:44`의 Redis 회차 잠금 |
+
+## Red 기록
+
+Oracle 통합 테스트 11개 실행, 모두 예상대로 실패했다. 8개는 ERROR 경보를 기대했지만 없었고, 3개는 새 회차 결과의 `UnsupportedOperationException: not implemented`를 확인했다. Gradle 종료 코드 1.
+
+### 기존 구현으로 통과
+
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
