@@ -581,7 +581,7 @@ class PortOneRecoveryIntegrationTest {
         void locksAcrossInstances() throws Exception {
             String id = seeded("READY", NOW.minusMinutes(2), null);
             remote(id, GatewayPayment.Status.PAID);
-            var pause = new PointPaymentIntegrationTest.FakeGateway.PausedLookup();
+            var pause = new PointPaymentIntegrationTest.FakeGateway.PausedLookup(id);
             gateway.nextLookup.set(pause);
             // 별개 클라이언트에서 같은 Redis의 잠금을 본다.
             var otherRedis = new StringRedisTemplate(redis.getRequiredConnectionFactory());
