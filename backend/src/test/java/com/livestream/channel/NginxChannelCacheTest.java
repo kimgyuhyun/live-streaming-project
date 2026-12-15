@@ -8,6 +8,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -176,6 +178,27 @@ class NginxChannelCacheTest {
         return current;
     }
 
+    // 입구 nginx가 1초 캐시를 만료로 볼 때까지 기다린다. nginx는 만료를 자기 시계(초 단위)로 판단해 담은 초 + 1초까지 담은 값을 준다.
+    // 호스트에서 고정 시간을 자면 안 된다 — Docker Desktop(WSL2) VM의 시계는 호스트보다 조금 빨리 가다가 약 30초마다 1~2초씩
+    // 뒤로 맞춰져, 호스트에서 2.1초를 자도 nginx 시계로는 1초도 안 지날 수 있다. 그래서 입구 nginx가 응답에 붙이는 Date를 보고
+    // 담은 초 + 2초가 될 때까지 기다린다. 담은 초는 캐시에 담긴 응답의 Date다(nginx는 같은 시각으로 Date와 만료 시각을 정한다)
+    private static void awaitCacheExpiry(HttpResponse<String> cached) throws Exception {
+        long expired = edgeSecond(cached) + 2;
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        // "/"는 정적 파일이라 가짜 Spring까지 가지 않고 요청 수 제한도 없다
+        while (edgeSecond(get("/")) < expired) {
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("edge nginx clock did not reach " + expired);
+            }
+            Thread.sleep(50);
+        }
+    }
+
+    private static long edgeSecond(HttpResponse<String> response) {
+        String date = response.headers().firstValue("Date").orElseThrow();
+        return ZonedDateTime.parse(date, DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond();
+    }
+
     private static long countLogLines(String method, String path) {
         String prefix = method + " " + path;
         return fakeSpring.getLogs().lines()
@@ -200,9 +223,7 @@ class NginxChannelCacheTest {
         @Test
         @DisplayName("should ask Spring again when the same channel is requested after 1 second")
         void asksSpringAgainAfterOneSecond() throws Exception {
-            get("/api/channels/102");
-            // nginx의 캐시 시각은 초 단위라 1초 캐시가 1~2초 남는다. 2초를 넘겨 확실히 지나게 한다
-            Thread.sleep(2100);
+            awaitCacheExpiry(get("/api/channels/102"));
 
             get("/api/channels/102");
 
@@ -212,8 +233,9 @@ class NginxChannelCacheTest {
         @Test
         @DisplayName("should return a fresh answer from Spring when the same channel is requested after 1 second")
         void returnsFreshAnswerAfterOneSecond() throws Exception {
-            String first = get("/api/channels/107").body();
-            Thread.sleep(2100);
+            HttpResponse<String> cached = get("/api/channels/107");
+            String first = cached.body();
+            awaitCacheExpiry(cached);
 
             String second = get("/api/channels/107").body();
 
