@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { chargePoints, fetchChargeOptions, startPayment, type StartPaymentResponse } from '../api/points.ts'
+import { chargePoints, fetchChargeOptions, startPayment, type PaymentMethod, type StartPaymentResponse } from '../api/points.ts'
 import { errorMessage } from '../api/client.ts'
 import { confirmPointPayment, PAYMENT_PENDING, paymentResultMessage } from '../pages/confirmPointPayment.ts'
 import { CHARGE_MIN, chargeError, parseAmount } from '../pages/pointCharge.ts'
@@ -29,10 +29,16 @@ const NOTICES = [
   '포인트 충전 및 사용 내역은 헤더의 포인트 아이콘 > 내 포인트에서 확인할 수 있습니다.',
 ]
 
-type ChargeMethod = 'FREE' | 'KAKAOPAY'
+const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  KAKAOPAY: '카카오페이',
+  TOSSPAYMENTS: '토스페이먼츠',
+  NICEPAYMENTS: '나이스페이먼츠',
+}
+
+type ChargeMethod = 'FREE' | PaymentMethod
 type PaymentNotice = { message: string; awaitingConfirmation: boolean }
 
-async function openKakaoPay(payment: StartPaymentResponse, signal: AbortSignal): Promise<boolean | null> {
+async function openPayment(payment: StartPaymentResponse, method: PaymentMethod, signal: AbortSignal): Promise<boolean | null> {
   try {
     const portone = await import('@portone/browser-sdk/v2')
     signal.throwIfAborted()
@@ -43,8 +49,8 @@ async function openKakaoPay(payment: StartPaymentResponse, signal: AbortSignal):
       orderName: payment.orderName,
       totalAmount: payment.amount,
       currency: 'KRW',
-      payMethod: 'EASY_PAY',
-      windowType: { pc: 'IFRAME', mobile: 'REDIRECTION' },
+      payMethod: method === 'KAKAOPAY' ? 'EASY_PAY' : 'CARD',
+      windowType: { pc: method === 'KAKAOPAY' ? 'IFRAME' : undefined, mobile: 'REDIRECTION' },
       redirectUrl: new URL('/me/points', window.location.origin).href,
     })
     return result === undefined ? null : result.code !== undefined
@@ -78,10 +84,10 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
     refetchOnMount: 'always',
   })
   const freeAvailable = options.isSuccess && options.data.freeCharge
-  const kakaoAvailable = options.isSuccess && options.data.methods.includes('KAKAOPAY')
-  const method = selectedMethod ?? (kakaoAvailable ? 'KAKAOPAY' : 'FREE')
-  const canCharge = !options.isFetching && (method === 'FREE' ? freeAvailable : kakaoAvailable)
-  const unavailable = options.isError || (options.isSuccess && !freeAvailable && !kakaoAvailable)
+  const paymentMethods = options.isSuccess ? options.data.methods : []
+  const method = selectedMethod ?? paymentMethods[0] ?? 'FREE'
+  const canCharge = !options.isFetching && (method === 'FREE' ? freeAvailable : paymentMethods.includes(method))
+  const unavailable = options.isError || (options.isSuccess && !freeAvailable && paymentMethods.length === 0)
   const mutation = useMutation({
     mutationFn: async ({ value, key, method }: { value: number; key: string; method: ChargeMethod }) => {
       if (method === 'FREE') return chargePoints(value, key)
@@ -91,7 +97,7 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
       try {
         const payment = await startPayment(value, method, key)
         requestKey.settle()
-        const hadSdkError = await openKakaoPay(payment, controller.signal)
+        const hadSdkError = await openPayment(payment, method, controller.signal)
         if (hadSdkError === null) return null
         const showPending = () => setPaymentNotice({ message: PAYMENT_PENDING, awaitingConfirmation: true })
         const confirmed = await confirmPointPayment(payment.paymentId, hadSdkError, showPending, controller.signal)
@@ -208,15 +214,15 @@ function PointChargeModal({ balance, onClose, onCharged }: Props) {
             )}
           </div>
 
-          {(kakaoAvailable || freeAvailable) && (
+          {(paymentMethods.length > 0 || freeAvailable) && (
             <fieldset className={styles.box} disabled={checkoutLocked}>
               <legend className={styles.amountLabel}>충전 방법</legend>
-              {kakaoAvailable && (
-                <label>
-                  <input type="radio" name="charge-method" checked={method === 'KAKAOPAY'} onChange={() => changeMethod('KAKAOPAY')} />
-                  카카오페이
+              {paymentMethods.map((paymentMethod) => (
+                <label key={paymentMethod}>
+                  <input type="radio" name="charge-method" checked={method === paymentMethod} onChange={() => changeMethod(paymentMethod)} />
+                  {PAYMENT_METHOD_LABELS[paymentMethod]}
                 </label>
-              )}
+              ))}
               {freeAvailable && (
                 <label>
                   <input type="radio" name="charge-method" checked={method === 'FREE'} onChange={() => changeMethod('FREE')} />

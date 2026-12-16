@@ -4,6 +4,7 @@ import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.member.LoginMember;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,11 +28,16 @@ class PointController {
     PointController(PointService pointService, PointRequestGuard pointRequestGuard,
                     @Value("${app.charge.free-enabled}") boolean freeChargeEnabled,
                     @Value("${app.portone.api-secret}") String portoneSecret,
-                    @Value("${app.portone.kakaopay-channel-key}") String kakaoChannelKey) {
+                    @Value("${app.portone.kakaopay-channel-key}") String kakaoChannelKey,
+                    @Value("${app.portone.tosspayments-channel-key}") String tossChannelKey,
+                    @Value("${app.portone.nicepayments-channel-key}") String niceChannelKey) {
         this.pointService = pointService;
         this.pointRequestGuard = pointRequestGuard;
         this.freeChargeEnabled = freeChargeEnabled;
-        this.paymentMethods = PaymentMethod.available(portoneSecret, kakaoChannelKey);
+        this.paymentMethods = PaymentMethod.available(portoneSecret, Map.of(
+                PaymentMethod.KAKAOPAY, kakaoChannelKey,
+                PaymentMethod.TOSSPAYMENTS, tossChannelKey,
+                PaymentMethod.NICEPAYMENTS, niceChannelKey));
     }
 
     @GetMapping("/api/me/points")

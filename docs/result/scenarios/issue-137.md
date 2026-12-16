@@ -2,7 +2,7 @@
 
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/137
 > PRD: `docs/result/prd/donation.md`
-> 상태: 시나리오 승인
+> 상태: Green 완료
 
 ## 시그니처
 
@@ -44,17 +44,17 @@
 
 ### 정상
 
-- [ ] [정상] `chargeOptions` — should list KakaoPay then TossPayments then NicePayments when all three channel keys are configured
-- [ ] [정상] `startPayment` — should return 201 with the selected channel key and persist the selected method when starting a 5000 won payment with each new provider
-- [ ] [정상] `PointChargeModal` — should open the TossPayments card window with the returned channel key when the member selects TossPayments and submits
-- [ ] [정상] `PointChargeModal` — should open the NicePayments card window with the returned channel key when the member selects NicePayments and submits
-- [ ] [정상] `complete` — should record one 5000 point charge and one minus 5000 point cancellation per payment and restore the starting balance when each new provider is paid and then cancelled
+- [x] [정상] `chargeOptions` — should list KakaoPay then TossPayments then NicePayments when all three channel keys are configured
+- [x] [정상] `startPayment` — should return 201 with the selected channel key and persist the selected method when starting a 5000 won payment with each new provider
+- [x] [정상] `PointChargeModal` — should open the TossPayments card window with the returned channel key when the member selects TossPayments and submits
+- [x] [정상] `PointChargeModal` — should open the NicePayments card window with the returned channel key when the member selects NicePayments and submits
+- [x] [정상] `complete` — should record one 5000 point charge and one minus 5000 point cancellation per payment and restore the starting balance when each new provider is paid and then cancelled
 
 ### 경계
 
-- [ ] [경계] `chargeOptions` — should list only KakaoPay then NicePayments when the TossPayments channel key is empty
-- [ ] [경계] `PointChargeModal` — should show NicePayments and hide TossPayments when charge options exclude TossPayments
-- [ ] [경계] `PointChargeModal` — should show TossPayments and hide NicePayments when charge options exclude NicePayments
+- [x] [경계] `chargeOptions` — should list only KakaoPay then NicePayments when the TossPayments channel key is empty
+- [x] [경계] `PointChargeModal` — should show NicePayments and hide TossPayments when charge options exclude TossPayments
+- [x] [경계] `PointChargeModal` — should show TossPayments and hide NicePayments when charge options exclude NicePayments
 
 ### 예외
 
@@ -112,3 +112,9 @@
 ### Red에서 고친 테스트
 
 - `should record one 5000 point charge and one minus 5000 point cancellation per payment and restore the starting balance when each new provider is paid and then cancelled` — 결제별 전체 행 수를 `CHARGE` 전용 집계에 기대던 단언을 전체 행 집계로 고쳤다. 종류별 건수와 금액 단언을 유지했다. 구현을 분리하고 재실행하니 신규 결제 시작이 201 대신 400을 반환해 실패했다.
+
+## Green 기록
+
+- 이슈 테스트 시나리오 8개 통과. `PointPaymentIntegrationTest` 65개, `PointChargeModal.test.tsx` 25개 통과.
+- 인접 회귀 검사에서 후원 백엔드 패키지 345개, 프런트엔드 컴포넌트 108개 통과. TypeScript 검사와 `.env.example`을 사용하는 Compose 설정 검증 통과.
+- 커버리지 명령 미설정. 포트원 실제 테스트 채널에서의 수동 확인은 위 기록과 같이 미실행.
