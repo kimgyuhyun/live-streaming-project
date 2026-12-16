@@ -111,4 +111,4 @@
 
 ### Red에서 고친 테스트
 
-없음
+- `should record one 5000 point charge and one minus 5000 point cancellation per payment and restore the starting balance when each new provider is paid and then cancelled` — 결제별 전체 행 수를 `CHARGE` 전용 집계에 기대던 단언을 전체 행 집계로 고쳤다. 종류별 건수와 금액 단언을 유지했다. 구현을 분리하고 재실행하니 신규 결제 시작이 201 대신 400을 반환해 실패했다.

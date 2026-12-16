@@ -453,7 +453,10 @@ class PointPaymentIntegrationTest {
                             WHERE p.payment_id=? AND l.kind='CHARGE'
                             """, Long.class, paymentId)).containsExactly(5_000L);
                     assertThat(cancellationAmounts(paymentId)).containsExactly(-5_000L);
-                    assertThat(ledgerRows(paymentId)).isEqualTo(2);
+                    assertThat(jdbc.queryForObject("""
+                            SELECT COUNT(*) FROM point_ledger l JOIN charge_payment p ON p.id=l.charge_payment_id
+                            WHERE p.payment_id=?
+                            """, Integer.class, paymentId)).isEqualTo(2);
                     assertThat(points.balance(owner.id())).isEqualTo(2_000);
                 }
             }
