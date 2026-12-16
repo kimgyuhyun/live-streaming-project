@@ -222,6 +222,31 @@ class PointPaymentIntegrationTest {
     @Nested
     class ChargeOptions {
         @Test
+        @DisplayName("should list KakaoPay then TossPayments then NicePayments when all three channel keys are configured")
+        void listsAllConfiguredChannels() throws Exception {
+            try (var app = allPaymentChannelsServer()) {
+                JsonNode body = response(mvcFor(app).perform(get("/api/me/points/charge-options")
+                        .cookie(owner.session())).andExpect(status().isOk()));
+                assertThat(body.path("methods")).isEqualTo(json.readTree("""
+                        ["KAKAOPAY", "TOSSPAYMENTS", "NICEPAYMENTS"]
+                        """));
+            }
+        }
+
+        @Test
+        @DisplayName("should list only KakaoPay then NicePayments when the TossPayments channel key is empty")
+        void omitsEmptyTossPaymentsChannel() throws Exception {
+            try (var app = secondServer("--PORTONE_TOSSPAYMENTS_CHANNEL_KEY=",
+                    "--PORTONE_NICEPAYMENTS_CHANNEL_KEY=nice-channel-test")) {
+                JsonNode body = response(mvcFor(app).perform(get("/api/me/points/charge-options")
+                        .cookie(owner.session())).andExpect(status().isOk()));
+                assertThat(body.path("methods")).isEqualTo(json.readTree("""
+                        ["KAKAOPAY", "NICEPAYMENTS"]
+                        """));
+            }
+        }
+
+        @Test
         @DisplayName("should offer only KAKAOPAY and preserve free charge when only the KakaoPay channel is configured")
         void offersConfiguredChannel() throws Exception {
             mvc.perform(get("/api/me/points/charge-options").cookie(owner.session()))
@@ -246,6 +271,21 @@ class PointPaymentIntegrationTest {
 
     @Nested
     class StartPayment {
+        @Test
+        @DisplayName("should return 201 with the selected channel key and persist the selected method when starting a 5000 won payment with each new provider")
+        void startsWithSelectedProvider() throws Exception {
+            try (var app = allPaymentChannelsServer()) {
+                MockMvc target = mvcFor(app);
+                for (var provider : Map.of("TOSSPAYMENTS", "toss-channel-test",
+                        "NICEPAYMENTS", "nice-channel-test").entrySet()) {
+                    JsonNode body = response(start(target, owner, 5_000, provider.getKey(), key())
+                            .andExpect(status().isCreated()));
+                    assertThat(body.path("channelKey").asText()).isEqualTo(provider.getValue());
+                    assertThat(payment(body.path("paymentId").asText())).containsEntry("METHOD", provider.getKey());
+                }
+            }
+        }
+
         @Test
         @DisplayName("should return a 32-character payment ID after registering 5000 won when a member starts a valid KakaoPay payment")
         void startsAndRegisters() throws Exception {
@@ -390,6 +430,33 @@ class PointPaymentIntegrationTest {
 
             expectCompletion(complete(mvc, owner, paymentId), paymentId, "CREDITED", 7_000);
             assertCredit(paymentId, owner, 7_000);
+        }
+
+        @Test
+        @DisplayName("should record one 5000 point charge and one minus 5000 point cancellation per payment and restore the starting balance when each new provider is paid and then cancelled")
+        void creditsAndCancelsEachNewProvider() throws Exception {
+            seedHold(owner, 2_000);
+            try (var app = allPaymentChannelsServer()) {
+                MockMvc target = mvcFor(app);
+                var appGateway = app.getBean(FakeGateway.class);
+                appGateway.cancellationResult = PaymentCancellationResult.SUCCEEDED;
+                for (String method : List.of("TOSSPAYMENTS", "NICEPAYMENTS")) {
+                    String paymentId = response(start(target, owner, 5_000, method, key()).andExpect(status().isCreated()))
+                            .path("paymentId").asText();
+                    appGateway.payments.put(paymentId, paid(5_000));
+
+                    expectCompletion(complete(target, owner, paymentId), paymentId, "CREDITED", 7_000);
+                    expectCompletion(cancel(target, owner, paymentId, key()), paymentId, "CANCELLED", 2_000);
+
+                    assertThat(jdbc.queryForList("""
+                            SELECT l.amount FROM point_ledger l JOIN charge_payment p ON p.id=l.charge_payment_id
+                            WHERE p.payment_id=? AND l.kind='CHARGE'
+                            """, Long.class, paymentId)).containsExactly(5_000L);
+                    assertThat(cancellationAmounts(paymentId)).containsExactly(-5_000L);
+                    assertThat(ledgerRows(paymentId)).isEqualTo(2);
+                    assertThat(points.balance(owner.id())).isEqualTo(2_000);
+                }
+            }
         }
 
         @Test
@@ -1594,6 +1661,11 @@ class PointPaymentIntegrationTest {
             }
             return first.get(15, TimeUnit.SECONDS);
         }
+    }
+
+    private ConfigurableApplicationContext allPaymentChannelsServer() {
+        return secondServer("--PORTONE_TOSSPAYMENTS_CHANNEL_KEY=toss-channel-test",
+                "--PORTONE_NICEPAYMENTS_CHANNEL_KEY=nice-channel-test");
     }
 
     private ConfigurableApplicationContext secondServer(String... overrides) {

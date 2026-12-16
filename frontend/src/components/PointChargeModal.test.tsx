@@ -214,6 +214,50 @@ function chooseFiveThousand() {
 }
 
 describe('PointChargeModal', () => {
+  async function payWithCard(method: 'TOSSPAYMENTS' | 'NICEPAYMENTS', label: string, channelKey: string) {
+    const paymentId = '5077e64341b842e893afb00441551066'
+    fetchChargeOptionsMock.mockResolvedValue({ methods: ['KAKAOPAY', 'TOSSPAYMENTS', 'NICEPAYMENTS'], freeCharge: false })
+    startPayment.mockResolvedValue({ paymentId, amount: 5_000, orderName: '포인트 충전', storeId: 'store-x', channelKey })
+    requestPayment.mockResolvedValue({ paymentId })
+    completePayment.mockResolvedValue({ paymentId, status: 'CREDITED', amount: 5_000, balance: 17_000 })
+    renderModal({ balance: 12_000 })
+
+    fireEvent.click(await screen.findByLabelText(label))
+    chooseFiveThousand()
+    fireEvent.click(await readyChargeButton())
+
+    await waitFor(() => expect(requestPayment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      channelKey,
+      paymentId,
+      payMethod: 'CARD',
+    })))
+    expect(startPayment).toHaveBeenCalledExactlyOnceWith(5_000, method, expect.stringMatching(/^[\da-f-]{36}$/))
+  }
+
+  it('should open the TossPayments card window with the returned channel key when the member selects TossPayments and submits', async () => {
+    await payWithCard('TOSSPAYMENTS', '토스페이먼츠', 'channel-toss')
+  })
+
+  it('should open the NicePayments card window with the returned channel key when the member selects NicePayments and submits', async () => {
+    await payWithCard('NICEPAYMENTS', '나이스페이먼츠', 'channel-nice')
+  })
+
+  it('should show NicePayments and hide TossPayments when charge options exclude TossPayments', async () => {
+    fetchChargeOptionsMock.mockResolvedValue({ methods: ['NICEPAYMENTS'], freeCharge: false })
+    renderModal()
+
+    expect(await screen.findByLabelText('나이스페이먼츠')).not.toBeNull()
+    expect(screen.queryByLabelText('토스페이먼츠')).toBeNull()
+  })
+
+  it('should show TossPayments and hide NicePayments when charge options exclude NicePayments', async () => {
+    fetchChargeOptionsMock.mockResolvedValue({ methods: ['TOSSPAYMENTS'], freeCharge: false })
+    renderModal()
+
+    expect(await screen.findByLabelText('토스페이먼츠')).not.toBeNull()
+    expect(screen.queryByLabelText('나이스페이먼츠')).toBeNull()
+  })
+
   it('should offer 무료 충전하기 and charge when free charging is available', async () => {
     chargePointsMock.mockResolvedValue({ amount: 1_000, balance: 3_000 })
     const onCharged = vi.fn()
