@@ -5,12 +5,15 @@ import com.livestream.common.error.ErrorCode;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -22,24 +25,35 @@ class PaymentService {
     private static final int CANCELLATION_ALERT_ATTEMPTS = 5;
 
     private final String storeId;
-    private final String kakaoChannelKey;
-    private final boolean kakaoAvailable;
+    private final Map<PaymentMethod, String> channelKeys;
+    private final List<PaymentMethod> availableMethods;
     private final ChargePaymentMapper payments;
     private final PointService points;
     private final PaymentGateway gateway;
     private final PaymentSettlement settlement;
 
     PaymentService(ChargePaymentMapper payments, PointService points, PaymentGateway gateway,
+                   PaymentSettlement settlement, String apiSecret, String storeId, String kakaoChannelKey) {
+        this(payments, points, gateway, settlement, apiSecret, storeId, kakaoChannelKey, "", "");
+    }
+
+    @Autowired
+    PaymentService(ChargePaymentMapper payments, PointService points, PaymentGateway gateway,
                    PaymentSettlement settlement, @Value("${app.portone.api-secret}") String apiSecret,
                    @Value("${app.portone.store-id}") String storeId,
-                   @Value("${app.portone.kakaopay-channel-key}") String kakaoChannelKey) {
+                   @Value("${app.portone.kakaopay-channel-key}") String kakaoChannelKey,
+                   @Value("${app.portone.tosspayments-channel-key}") String tossChannelKey,
+                   @Value("${app.portone.nicepayments-channel-key}") String niceChannelKey) {
         this.payments = payments;
         this.points = points;
         this.gateway = gateway;
         this.settlement = settlement;
         this.storeId = storeId;
-        this.kakaoChannelKey = kakaoChannelKey;
-        this.kakaoAvailable = !PaymentMethod.available(apiSecret, kakaoChannelKey).isEmpty();
+        this.channelKeys = Map.of(
+                PaymentMethod.KAKAOPAY, kakaoChannelKey,
+                PaymentMethod.TOSSPAYMENTS, tossChannelKey,
+                PaymentMethod.NICEPAYMENTS, niceChannelKey);
+        this.availableMethods = PaymentMethod.available(apiSecret, channelKeys);
     }
 
     StartPaymentResponse start(long memberId, StartPaymentRequest request) {
@@ -47,7 +61,7 @@ class PaymentService {
         if (amount < PointService.CHARGE_MIN || amount > PointService.CHARGE_MAX || amount % PointService.CHARGE_UNIT != 0) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        if (request.method() != PaymentMethod.KAKAOPAY || !kakaoAvailable || storeId.isBlank()) {
+        if (request.method() == null || !availableMethods.contains(request.method()) || storeId.isBlank()) {
             throw new BusinessException(ErrorCode.PAYMENT_METHOD_UNAVAILABLE);
         }
         if (!points.canCharge(memberId, amount)) {
@@ -55,7 +69,7 @@ class PaymentService {
         }
         String paymentId = UUID.randomUUID().toString().replace("-", "");
         payments.insert(memberId, paymentId, request);
-        return new StartPaymentResponse(paymentId, amount, "포인트 충전", storeId, kakaoChannelKey);
+        return new StartPaymentResponse(paymentId, amount, "포인트 충전", storeId, channelKeys.get(request.method()));
     }
 
     void ensureRegistered(String paymentId) {
