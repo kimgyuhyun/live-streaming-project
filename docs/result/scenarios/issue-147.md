@@ -93,9 +93,16 @@ Redis는 기존 `viewers:current`와 판별 `rank`·`count`를 읽고, DB는 기
 - [x] [예외] `searchBroadcasts` — should return a search failure when Redis cannot connect
 - [x] [예외] `searchBroadcasts` — should return a search failure when Redis times out
 
+### AC 검증 후 추가
+
+- [ ] [경계] `searchBroadcasts` — should return HTTP 400 and INVALID_INPUT for a missing, blank, or thirty one character query
+- [ ] [정상] `readSearchCounts` — should batch counts by candidate ID and distinguish zero viewers from a missing candidate
+- [ ] [경계] `searchBroadcasts` — should continue fallback with a later broadcast whose ID precedes the last broadcast on the first page
+- [ ] [예외] `searchBroadcasts` — should return HTTP 503 without a database fallback when Redis fails during a ranked continuation
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
-없음
+AC 검증 후 추가한 네 시나리오는 Green에서 구현한 입력 오류 매핑, Redis 일괄 조회, 폴백 커서와 방송 더 보기의 오류 처리를 확인한다.
 
 ## AC 대조
 
@@ -150,3 +157,113 @@ Redis는 기존 `viewers:current`와 판별 `rank`·`count`를 읽고, DB는 기
 - 기존 `ThumbnailRoundRedisTest`의 잠금 교체 테스트도 조건을 2초 이내 충족하지 못했다. 해당 메서드를 단독 재실행했을 때는 1개가 통과했다. 최초 시간 초과의 원인은 확인하지 않았다.
 - 준비 데이터를 격리한 Red 커밋을 기준으로 Green을 다시 실행했다. 이슈 파일은 Gradle 31개, Vitest 24개 모두 통과했다. 동일 인접 회귀 묶음은 Gradle 314개, Vitest 442개 모두 통과했다.
 - `check-scenarios.mjs 147 main`은 시나리오 40개와 추가 테스트 40개가 일치한다고 보고했다. `check-green-tests.mjs`는 종료 코드 0이었다. 하네스에 커버리지 명령이 없어 라인 커버리지는 측정하지 않았다.
+
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-17). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+아래 Java 파일 이름은 `backend/src/{main,test}/java/com/livestream/broadcast/` 기준이다. 매퍼 XML은 `backend/src/main/resources/mapper/broadcast/`, SearchPage와 Header는 각각 `frontend/src/pages/`와 `frontend/src/components/` 기준이다. 테스트와 제품 코드를 읽어 판정했다. 테스트와 변이 검사는 이번 검증에서 실행하지 않았다.
+
+### AC 1 — 비로그인 검색, 채널 위 방송 카드 및 이동, 잘못된 검색어는 400 INVALID_INPUT
+
+⚠️ 부분 충족
+- 테스트 — `servesAnonymousSearch` (BroadcastSearchIntegrationTest.java:45), 서비스의 1·2·3자와 29·30·31자 및 누락·공백 검증 (BroadcastSearchServiceTest.java:145, 247, 332), 카드 순서·클릭·목적지 (SearchPage.test.tsx:205), 헤더 문구·정규화 요청 (Header.test.tsx:55).
+- 구현 — 공개 GET (SecurityConfig.java:61, BroadcastSearchController.java:15), 채널 검색과 같은 길이·끝 공백 검사 (BroadcastSearchService.java:24, 41, ChannelSearchService.java:12), HTTP 매핑 (GlobalExceptionHandler.java:15, ErrorCode.java:8), 공통 LiveCard 재사용 (SearchPage.tsx:46, 52, 96, HomePage.tsx:62).
+- 근거 — 비로그인 성공과 1자에 대한 HTTP 400·오류 코드를 단언한다. 누락·공백·31자는 서비스에서 BusinessException 코드까지 확인한다. 검증 명령 7과 10의 통합 테스트 출력에서 HTTP 오류 단언은 1자 요청 한 건이었다.
+
+### AC 2 — 제목·채널명 대소문자 무시, 중복 및 종료 제외, 기본 제목 검색
+
+✅ 충족
+- 테스트 — `searchesActiveCandidates`, `matchesDefaultTitle` (BroadcastSearchIntegrationTest.java:74, 86).
+- 구현 — `findLiveSearchCandidates` (BroadcastMapper.xml:24), 응답 기본 제목 조립 (BroadcastSearchService.java:124).
+- 근거 — 실제 Oracle 매퍼에 대소문자를 바꾼 검색어를 넘겨 제목만·이름만·둘 다 일치하는 세 ID를 정확히 한 번씩 단언하고 종료된 ID를 제외한다. 제목을 생략한 별도 방송에서 해당 채널의 기본 제목 전체로 일치 여부를 확인한다.
+
+### AC 3 — 전역 21위 단독 일치와 0건, DB 조회 각각 2회와 1회
+
+✅ 충족
+- 테스트 — `findsGlobalTail`, `skipsEmptyDetails` (BroadcastSearchServiceTest.java:53, 170), 두 독립 빈 안내 (SearchPage.test.tsx:330).
+- 구현 — DB 후보 선조회 (BroadcastSearchService.java:49), 후보 한정 판 조회 (BroadcastSearchService.java:71), 상세 한 번 조회 (BroadcastSearchService.java:108), 빈 안내 (SearchPage.tsx:69, 111).
+- 근거 — 서비스 단위 테스트는 전역 순위 목록을 읽지 않고 일치 후보 ID 21을 첫 요청에 반환하는 경로에서 후보·상세 각 1회, 일치 없음에서 후보 1회와 상세 0회를 단언한다. 전역 21위는 시나리오 대조표의 예시값이다. UI는 방송과 채널을 번갈아 비워 안내가 해당 묶음에만 나타나는지 확인한다.
+
+### AC 4 — 한 판의 후보 시청자 수 일괄 조회, V2 동률·0명 순서, 신규 방송 제외
+
+⚠️ 부분 충족
+- 테스트 — `ranksCandidates` (BroadcastSearchServiceTest.java:65), 배치 도중 만료 실패 (BroadcastSearchServiceTest.java:298).
+- 구현 — 후보 순서와 필터 (BroadcastSearchService.java:28, 71), 배치 해시 읽기와 위치 대응 (ViewerSnapshot.java:232), V2의 동일 rankMember (ViewerSnapshot.java:138, 249, 273).
+- 근거 — 서비스 테스트가 전체 후보를 넘겨 조회 포트를 한 번 호출하고, 정수 시청자 수와 순서가 고정 기대값과 일치하는지 확인한다. 0명과 판에 없는 후보도 구별한다. 검증 명령 5, 6, 10에서 성공 테스트는 ViewerSnapshot을 목으로 대체했다. 실제 배치 경로를 타는 만료 테스트는 성공 시 해시 결과의 0과 누락 구분 및 후보 ID 대응을 확인하지 않는다.
+
+### AC 5 — 현재 판이 갱신돼도 기존 판의 마지막 한 건, 두 더 보기 독립
+
+✅ 충족
+- 테스트 — `continuesOriginalRank`, `returnsNineteen`, `returnsTwenty` (BroadcastSearchServiceTest.java:81, 179, 185), 양방향 독립 요청 (SearchPage.test.tsx:217).
+- 구현 — 이전 판 우선 선택 및 같은 판 위치 적용 (BroadcastSearchService.java:56, 64, 79), 묶음별 쿼리와 버튼 (SearchPage.tsx:12, 21, 89, 125).
+- 근거 — 20건 뒤 현재 판을 갱신하고 판 7에서 21번째 ID만 반환하며 다음 커서가 null인지 확인한다. 19·20 후보 테스트가 끝 경계를 덮는다. UI는 버튼을 순서대로 눌러 기존 방송 카드와 새 방송 카드를 함께 확인하고 채널 및 방송의 전체 요청 URL을 각각 단언한다.
+
+### AC 6 — 상세 전에 첫 20건 종료, 추가 조회와 빈 안내 없이 21번째 방송으로 이어 읽기
+
+✅ 충족
+- 테스트 — `keepsCursorWhenAllFirstDetailsEnd` (BroadcastSearchServiceTest.java:191), 빈 상세 페이지의 더 보기 (SearchPage.test.tsx:321).
+- 구현 — 상세 조회 전 후보 21번째와 커서 확정 (BroadcastSearchService.java:79, 83), 현재 진행 중 상세만 조회 (BroadcastMapper.xml:34), 빈 안내와 더 보기 조건 (SearchPage.tsx:69, 84).
+- 근거 — 첫 상세 호출이 0건이어도 추가 상세 조회 없이 hasMore가 true이고, 커서로 다음 요청을 보내면 21번째 ID만 남는다. 두 요청의 후보·상세 각 2회와 UI 빈 안내 부재를 단언한다.
+
+### AC 7 — 이전 판 만료 시 새 판의 첫 페이지로 방송만 교체, 판이 없으면 시작 순 폴백
+
+✅ 충족
+- 테스트 — `restartsOnCurrentRank`, `fallsBackAfterExpiry`, `treatsPointerWithoutKeysAsNoSnapshot`, `rejectsExpiryDuringBatch` (BroadcastSearchServiceTest.java:98, 214, 233, 298), 판 변경 시 교체 (SearchPage.test.tsx:238).
+- 구현 — 판 선택과 이전 위치 폐기 (BroadcastSearchService.java:53, 64), 시각·ID 비교와 시청자 수 없는 상세 (BroadcastSearchService.java:30, 92, 105), 두 키 및 배치 후 판 생존 확인 (ViewerSnapshot.java:223, 232), 방송에서 새 판 구간만 표시 (SearchPage.tsx:32).
+- 근거 — 기존 판이 살아 있는 AC 5와 함께, 만료된 판에 새 판이 있는 경우 및 없는 경우를 덮는다. 폴백은 더 이른 시각의 ID 11을 같은 시각의 ID 2·9보다 먼저 반환하고 시청자 수가 모두 null인지 확인한다. UI는 이전 방송을 제거하면서 채널 목록과 최초 채널 요청 횟수를 보존한다. 키 생존 경계는 실제 시간을 기다리는 대신 읽기 전·도중·후의 키 상태를 설정한다.
+
+### AC 8 — 판 없는 21건은 마지막 시각·ID 다음부터, 새 판이 생기면 첫 페이지로 교체
+
+⚠️ 부분 충족
+- 테스트 — `continuesFallback`, `switchesFromFallbackToRank` (BroadcastSearchServiceTest.java:116, 131), null 판에서 새 판으로 방송만 교체 (SearchPage.test.tsx:251).
+- 구현 — 시각·ID 커서 필터 및 직렬화 (BroadcastSearchService.java:30, 92, 145), 새 판이 선택되면 첫 순위 탐색 (BroadcastSearchService.java:53, 56).
+- 근거 — 현재 21건 테스트는 같은 시각의 ID 경계를 확인한다. 검증 명령 5와 6의 출력에서 `twentyOne`이 모든 후보에 같은 START를 넣는 것을 확인했다. 따라서 후속 조회가 시작 시각을 무시하고 ID만 사용해도 이 테스트의 마지막 한 건은 같다. 새 판으로의 교체는 서버와 UI 양쪽에 단언이 있다.
+
+### AC 9 — Redis 연결 실패·시간 초과, 두 목록 보존 및 같은 방송 위치 재시도
+
+⚠️ 부분 충족
+- 테스트 — `handlesConnectionError`, `handlesTimeout` (BroadcastSearchServiceTest.java:312, 320), 재시도 중 두 목록 보존과 URL 일치 (SearchPage.test.tsx:261).
+- 구현 — Redis 오류 공통 처리 (BroadcastSearchService.java:46, 59), 요청한 판 우선 조회 (BroadcastSearchService.java:64), 방송 더 보기 전용 재시도 (SearchPage.tsx:71, 77).
+- 근거 — UI는 더 보기의 HTTP 503 이후 기존 방송·채널을 보존하고 같은 방송 커서를 다시 보내며 채널 요청은 한 번뿐인지 단언한다. 검증 명령 6과 10의 출력에서 서버의 두 Redis 예외 테스트는 현재 포인터 조회와 null 커서만 사용한다. 이전 판이 담긴 커서로 판 검사 또는 일괄 조회 중 실패하는 경로에서 두 Redis 예외가 503으로 이어지는지는 직접 단언하지 않는다.
+
+### AC 10 — 새 검색어에서 두 위치 초기화, 늦은 이전 응답 배제
+
+✅ 충족
+- 테스트 — 두 묶음에서 더 보기 성공 뒤 양쪽 후속 응답을 지연시키는 테스트 (SearchPage.test.tsx:282).
+- 구현 — 요청 묶음별 검색어·탐색 키, 첫 방송 커서 null 및 첫 채널 오프셋 0 (SearchPage.tsx:9, 12, 21), 요청 취소 신호 전달 (api/search.ts:23 및 SearchPage.tsx:14, 23).
+- 근거 — 이전 검색이 방송 커서와 채널 오프셋을 실제로 사용했는지, 새 검색의 두 URL이 각 초기 위치인지, 지연 응답을 해소한 뒤 화면에 새 방송·채널만 남는지 확인한다.
+
+### 요약
+
+AC 10개 중 — ✅ 6 / ⚠️ 4 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] AC 1 `searchBroadcasts` — 비로그인 GET에서 q 누락·공백·31자를 각각 요청하면 HTTP 400과 응답의 `INVALID_INPUT`을 반환한다.
+- [ ] [정상] AC 4 `readSearchCounts` — 같은 판의 키에서 순서가 섞인 후보 ID들을 한 번의 해시 다중 조회로 읽고, 양수·0·미등록 값을 해당 ID에 정확히 대응시키며 미등록 ID만 제외한다.
+- [ ] [경계] AC 8 `searchBroadcasts` — 폴백 20번째보다 나중에 시작한 방송의 ID가 20번째보다 작을 때, 같은 판 없는 상태의 후속 요청은 해당 방송만 반환한다.
+- [ ] [예외] AC 9 `searchBroadcasts` — 첫 페이지에서 받은 순위 커서로 더 볼 때 Redis 연결 실패와 시간 초과를 각각 일으켜 HTTP 503을 확인하고, 요청 중 DB 폴백이 없는지 확인한다.
+
+### 가짜 테스트 목록
+
+확인한 AC 증거에서 가짜 테스트는 발견하지 않았다.
+
+### 실행한 명령 목록
+
+아래의 파일 읽기는 `Get-Content -Encoding UTF8`에 행 번호 출력과 범위 제한을 적용했다.
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 기준, 경계 검토, 문서 기록 형식을 확인했다.
+2. `rg -n '^## |^### ' docs/result/scenarios/issue-147.md`, 하네스 `test-scenarios/SKILL.md`의 6절·② 검색, `git status --short --branch`, `git diff --name-only main` → 브랜치와 변경 파일, 시나리오 절 및 경계 지침을 확인했다.
+3. 시나리오 문서 100행 이후 읽기 → AC 대조표와 Green의 기존 실행 기록을 확인했다.
+4. `rg -n`으로 Search·ViewerSnapshot·BroadcastMapper·SecurityConfig·Header의 테스트·구현 식별자 검색 → 근거 파일 및 위치를 찾았다. 가운데가 잘린 서비스 테스트 부분은 5와 6의 범위 읽기로 확인했다.
+5. BroadcastSearchService.java 전체와 BroadcastSearchServiceTest.java 49–171행 읽기 → 검색 및 두 커서 경로, 전역 후보와 순위·폴백 테스트 단언을 확인했다.
+6. BroadcastSearchServiceTest.java 172행 이후와 ViewerSnapshot.java 160–280행 읽기 → 길이·판 전이·Redis 오류 단언, 두 키와 일괄 읽기 구현을 확인했다.
+7. SearchPage.test.tsx 204행 이후와 BroadcastSearchIntegrationTest.java 39–110행 읽기 → UI 독립 동작과 익명 HTTP·Oracle 테스트의 단언을 확인했다.
+8. SearchPage.tsx 전체, BroadcastMapper.xml 1–78행 읽기 및 `rg -n`으로 viewer PRD와 관련 채널·오류·홈 파일 검색 → UI 및 SQL 경로, PRD와 기존 진입점과의 연결을 확인했다.
+9. GlobalExceptionHandler.java 전체와 BroadcastSearchServiceTest.java 1–48행 읽기 → 오류 응답 매핑과 서비스 테스트의 목 범위를 확인했다.
+10. `rg -n`으로 방송 테스트의 `findsGlobalTail|readSearchCounts|rejectsMissingQuery|rejectsBlankQuery|rejectsTooLong|handlesConnectionError|handlesTimeout|continuesFallback|doesNotExist` 등과 API 함수를 검색 → 서비스 테스트와 HTTP 단언 위치를 대조했다.
+11. `rg -n`으로 헤더 문구·기존 AC 검증 절 검색 및 ViewerSnapshot.java 126–152행 읽기 → 헤더 테스트, 이전 검증 절 부재, 0을 포함하는 집계 저장 경로를 확인했다.
