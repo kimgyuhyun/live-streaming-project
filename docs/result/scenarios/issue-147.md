@@ -450,3 +450,17 @@ AC 10개 중 — ✅ 10 / ⚠️ 0 / ❌ 0
 - 고친 것 — `SearchPage.tsx`의 채널 조회 상태와 화면 항목을 `channelResult`, `channelItems`로 명명했다. API 응답의 `items` 필드는 유지했다.
 - 손대지 않은 것 — 🟡 1 검색어 검증 공유와 🟡 2 카드 응답 조립 공유는 두 사용처의 중복이다. 각각 채널 검색 서비스와 메인 방송 목록 서비스가 이슈 변경 범위 밖이다.
 - 테스트 — 기준선은 결함 수정 뒤 방송 검색 39개와 방송 패키지 308개 통과였다. 이름 변경 뒤 방송 검색 백엔드 39개와 `SearchPage.test.tsx`·`Header.test.tsx` 24개가 통과했다.
+
+## 보안 점검
+
+- 🔴 즉시 수정 필요 0건. Gradle `compileJava compileTestJava`와 프런트엔드 `tsc -b`가 통과했다. `npm audit` 및 Trivy 0.70.0의 `gradle.lockfile` 감사에서 예외 적용 후 취약점 0건을 보고했다.
+- 🟡 권장 수정 0건. 공개 경로는 `SecurityConfig.java:61`의 방송 검색 GET이다. `BroadcastSearchService.java:41`에서 검색어 길이와 커서를 검증하고, `BroadcastMapper.xml:24`에서 검색어를 SQL 파라미터로 바인딩한다. Redis 예외는 `BroadcastSearchService.java:60`에서 이유 문자열 없는 503으로 처리한다. 운영 소스 비밀값 패턴 검색과 브랜치의 `.env` 변경 검사는 일치 0건이었다. 변경한 소스에 브라우저 공개 환경변수, 신규 로그 또는 HTML 직접 삽입이 없었다.
+- ⚪ `backend/.trivyignore.yaml`의 기존 예외 6건을 적용했다. Spring MVC·Web의 HTML/XSLT/SSE 뷰 경로 3건, 사용하지 않는 Log4j JSON 직렬화 경로 1건, 테스트 의존성 `commons-compress` 2건이다. 대장에 기록된 재검토일은 2027-03-10이다. 이 이슈에서는 의존성, 인증 쿠키, 뷰 렌더링·로깅 경로를 변경하지 않았다.
+
+- 전체 빌드와 테스트에서 백엔드 1,184개, 프런트엔드 446개가 통과했다. Oxlint는 `OverlayTtsPage.tsx`와 `MyPointsPage.tsx`에서 경고 3개를 기록했고 Vite는 번들 크기 경고를 기록했다. 측정 규칙 검사 위반은 0건이었다.
+- 전체 검증: {verify} 통과, 코드 지문 b6a56a6e047521e868f09e9c77b88a2cc50fcdcd
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 장부
+- 코드 리뷰 🟡 2: 장부
