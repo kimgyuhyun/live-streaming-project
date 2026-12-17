@@ -2,12 +2,21 @@ package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.channel.ChannelService;
+import com.livestream.channel.UpdateTitleRequest;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -22,7 +31,9 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -40,6 +51,12 @@ class BroadcastSearchIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redis;
+
+    @Autowired
+    private ChannelService channels;
+
+    @Autowired
+    private TransactionTemplate transactions;
 
     @Nested
     @DisplayName("searchBroadcasts")
@@ -82,6 +99,48 @@ class BroadcastSearchIntegrationTest {
             mvc.perform(request)
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+
+        @Test
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
+        @DisplayName("should omit the live broadcast when a latch pauses the search after candidate selection, the streamer commits a title that no longer matches, and detail lookup resumes")
+        void omitsBroadcastWithRenamedTitle() throws Exception {
+            String query = UUID.randomUUID().toString().substring(0, 12);
+            long id = transactions.execute(status -> broadcast("방송 채널", "게임 " + query, false));
+            long memberId = jdbc.queryForObject("""
+                    SELECT c.member_id FROM channel c JOIN broadcast b ON b.channel_id = c.id WHERE b.id = ?
+                    """, Long.class, id);
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                CountDownLatch candidatesRead = new CountDownLatch(1);
+                CountDownLatch titleCommitted = new CountDownLatch(1);
+                BroadcastMapper pausedMapper = mock(BroadcastMapper.class, delegatesTo(mapper));
+                doAnswer(call -> {
+                    List<BroadcastSearchCandidate> candidates = mapper.findLiveSearchCandidates(query);
+                    assertThat(candidates).extracting(BroadcastSearchCandidate::broadcastId).containsExactly(id);
+                    candidatesRead.countDown();
+                    assertThat(titleCommitted.await(10, TimeUnit.SECONDS)).as("title committed before detail lookup").isTrue();
+                    return candidates;
+                }).when(pausedMapper).findLiveSearchCandidates(query);
+                var search = new BroadcastSearchService(mock(ViewerSnapshot.class), pausedMapper);
+                var result = executor.submit(() -> search.searchBroadcasts(query, null));
+
+                try {
+                    assertThat(candidatesRead.await(10, TimeUnit.SECONDS)).as("candidate lookup completed").isTrue();
+                    transactions.executeWithoutResult(status -> channels.updateTitle(memberId, new UpdateTitleRequest("음악")));
+                    assertThat(jdbc.queryForObject("SELECT title FROM channel WHERE member_id = ?", String.class, memberId))
+                            .isEqualTo("음악");
+                } finally {
+                    titleCommitted.countDown();
+                }
+
+                assertThat(result.get(10, TimeUnit.SECONDS).items()).isEmpty();
+            } finally {
+                transactions.executeWithoutResult(status -> {
+                    jdbc.update("DELETE FROM broadcast WHERE id = ?", id);
+                    jdbc.update("DELETE FROM channel WHERE member_id = ?", memberId);
+                    jdbc.update("DELETE FROM member WHERE id = ?", memberId);
+                });
+            }
         }
     }
 
