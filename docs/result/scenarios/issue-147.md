@@ -102,7 +102,7 @@ Redis는 기존 `viewers:current`와 판별 `rank`·`count`를 읽고, DB는 기
 
 ### 리뷰 후 추가
 
-- [ ] [동시성] `searchBroadcasts` — should omit the live broadcast when a latch pauses the search after candidate selection, the streamer commits a title that no longer matches, and detail lookup resumes
+- [x] [동시성] `searchBroadcasts` — should omit the live broadcast when a latch pauses the search after candidate selection, the streamer commits a title that no longer matches, and detail lookup resumes
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -172,6 +172,7 @@ AC 검증 후 추가한 네 시나리오의 7개 실행이 기존 단언과 함�
 - 준비 데이터를 격리한 Red 커밋을 기준으로 Green을 다시 실행했다. 이슈 파일은 Gradle 31개, Vitest 24개 모두 통과했다. 동일 인접 회귀 묶음은 Gradle 314개, Vitest 442개 모두 통과했다.
 - `check-scenarios.mjs 147 main`은 시나리오 40개와 추가 테스트 40개가 일치한다고 보고했다. `check-green-tests.mjs`는 종료 코드 0이었다. 하네스에 커버리지 명령이 없어 라인 커버리지는 측정하지 않았다.
 - AC 보완 후 방송 검색 테스트 38개와 같은 `broadcast` 패키지의 전체 테스트 307개가 통과했다. `check-green-tests.mjs`의 종료 코드는 0이었다. 보완 과정에서 운영 코드는 변경하지 않았다.
+- 리뷰 결함 수정 후 동일 재현에서 검색어와 일치하지 않는 카드가 1건에서 0건으로 줄었다. 방송 검색 테스트 39개와 같은 `broadcast` 패키지의 전체 테스트 308개가 통과했다. `check-green-tests.mjs`의 종료 코드는 0이었고, 시나리오와 추가 테스트 45개의 불일치는 0이었다.
 
 
 ---
@@ -439,3 +440,7 @@ AC 10개 중 — ✅ 10 / ⚠️ 0 / ❌ 0
 6. `Get-Content -Encoding UTF8`로 디자인 문서 38–76행과 `ChannelSearchService.java`를 읽었다. `git diff --diff-filter=M -U3 main...HEAD`로 기존 프론트 테스트 두 파일의 단언 변경을 확인하고, 해당 diff의 중간 잘린 부분을 `Select-String`으로 다시 확인했다. `git log -6 --oneline`과 `git diff --numstat`으로 보완 커밋 및 변경량을 확인했다.
 7. `rg -n`으로 `BroadcastListService.java`의 카드 조립, `ChannelMapper.xml`의 제목 변경 SQL, 기존 방송 DDL과 확정 사양의 검색 규칙을 확인했다. `Get-Content -Encoding UTF8`로 메인 카드 그리드, 제목 저장 컴포넌트와 `ChannelService.java`의 관련 범위를 읽고 `rg -n`으로 초기화 스타일과 `LiveCard` 제목 표시를 확인했다.
 8. `git diff --check main...HEAD`는 출력 없이 종료했고, `git diff main...HEAD --name-only -- backend/src/main/resources/db/migration .github nginx compose.yml`의 변경 목록은 비어 있었다. `rg -n`으로 기존 코드 리뷰 절을 찾고, 문서 끝과 작업 상태를 확인한 뒤 이 절을 붙였다.
+
+### 결함 처리
+
+- 🔴 1 — 고침: Oracle에서 후보 조회, 제목 변경 커밋, 상세 조회 재개 순서를 확인하고 실패를 재현했다. 방송 검색의 상세 SQL에 후보 조회와 동일한 제목·채널명 조건을 적용했다. 같은 재현 테스트가 통과했다.

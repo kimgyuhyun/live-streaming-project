@@ -51,11 +51,11 @@ class BroadcastSearchService {
                 return new BroadcastSearchPage(snapshot, List.of(), false, null);
             }
             if (snapshot == null) {
-                return byStart(candidates, position instanceof StartCursor start ? start : null);
+                return byStart(candidates, position instanceof StartCursor start ? start : null, query);
             }
             RankPosition after = position instanceof RankedCursor rank && rank.snapshot() == snapshot
                     ? rank.position() : null;
-            return byRank(snapshot, candidates, after);
+            return byRank(snapshot, candidates, after, query);
         } catch (RedisConnectionFailureException | QueryTimeoutException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, e);
         }
@@ -68,7 +68,7 @@ class BroadcastSearchService {
         return viewerSnapshot.currentSnapshot().filter(viewerSnapshot::isSearchSnapshotAlive).orElse(null);
     }
 
-    private BroadcastSearchPage byRank(long snapshot, List<BroadcastSearchCandidate> candidates, RankPosition after) {
+    private BroadcastSearchPage byRank(long snapshot, List<BroadcastSearchCandidate> candidates, RankPosition after, String query) {
         Map<Long, Long> counts = viewerSnapshot.readSearchCounts(snapshot,
                 candidates.stream().map(BroadcastSearchCandidate::broadcastId).toList());
         List<RankedCandidate> window = candidates.stream()
@@ -86,10 +86,10 @@ class BroadcastSearchService {
             nextCursor = "rank:" + snapshot + ":" + last.viewerCount() + ":" + last.member();
         }
         List<Long> ids = window.stream().limit(PAGE_SIZE).map(RankedCandidate::broadcastId).toList();
-        return page(snapshot, ids, counts, nextCursor);
+        return page(snapshot, ids, counts, nextCursor, query);
     }
 
-    private BroadcastSearchPage byStart(List<BroadcastSearchCandidate> candidates, StartCursor after) {
+    private BroadcastSearchPage byStart(List<BroadcastSearchCandidate> candidates, StartCursor after, String query) {
         List<StartCursor> window = candidates.stream()
                 .map(candidate -> new StartCursor(candidate.startedAt(), candidate.broadcastId()))
                 .filter(candidate -> after == null || START_ORDER.compare(candidate, after) > 0)
@@ -102,14 +102,14 @@ class BroadcastSearchService {
             nextCursor = "start:" + last.startedAt() + ":" + last.broadcastId();
         }
         List<Long> ids = window.stream().limit(PAGE_SIZE).map(StartCursor::broadcastId).toList();
-        return page(null, ids, Map.of(), nextCursor);
+        return page(null, ids, Map.of(), nextCursor, query);
     }
 
-    private BroadcastSearchPage page(Long snapshot, List<Long> ids, Map<Long, Long> counts, String nextCursor) {
+    private BroadcastSearchPage page(Long snapshot, List<Long> ids, Map<Long, Long> counts, String nextCursor, String query) {
         if (ids.isEmpty()) {
             return new BroadcastSearchPage(snapshot, List.of(), false, null);
         }
-        Map<Long, BroadcastListRow> rows = broadcastMapper.findLiveRows(ids).stream()
+        Map<Long, BroadcastListRow> rows = broadcastMapper.findLiveSearchRows(ids, query).stream()
                 .collect(Collectors.toMap(BroadcastListRow::broadcastId, Function.identity()));
         List<BroadcastListItem> items = ids.stream()
                 .filter(rows::containsKey)
