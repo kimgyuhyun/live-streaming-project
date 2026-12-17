@@ -61,8 +61,8 @@ V3의 LOWER와 INSTR로 채널 이름의 부분 일치를 찾는다. 진행 중�
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `SearchPage` — should show connection feedback when the online manager is set offline before the first channel search
-- [ ] [예외] `searchChannels` — should reject a one-character query padded with a nonbreaking space
+- [x] [예외] `SearchPage` — should show connection feedback when the online manager is set offline before the first channel search
+- [x] [예외] `searchChannels` — should reject a one-character query padded with a nonbreaking space
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -273,3 +273,8 @@ AC 9개 중 — ✅ 9 / ⚠️ 0 / ❌ 0
 6. `rg -n`으로 `docs/result/spec-fixed.md`와 `docs/design.md`에서 검색·화면 규칙 위치 확인. `Get-Content -Encoding UTF8`로 `docs/design.md` 2~5절, `frontend/src/api/client.ts`, `frontend/src/components/Header.module.css`를 읽어 레이아웃, 전송과 포커스 처리 확인. `git diff --name-status main...HEAD` 및 `git diff main...HEAD -- docs/result/issues.md` → 마이그레이션 변경 없음과 허용 파일 목록 갱신 확인.
 7. `rg -n`으로 운영 경로의 `QueryClient`, 정규화, 검색 상태 분기, 기존 매퍼·오류 변환, nginx 경로, CSS 변수와 포커스 선택자를 추적. `Get-Content -Encoding UTF8 frontend/package.json | Select-String 'tanstack'` 및 `rg -n`으로 설치된 `query-core/src/{query,retryer,queryObserver,onlineManager}.ts`의 초기 상태와 오프라인 분기 확인.
 8. `git diff --check main...HEAD` → 커밋된 변경에 공백 오류 없음. `rg -n '^## ' docs/result/scenarios/issue-146.md`, `Get-Content -Encoding UTF8 docs/result/scenarios/issue-146.md -Tail 26`, `Get-Date -Format yyyy-MM-dd`, `git ls-files --eol -- docs/result/scenarios/issue-146.md` → 기존 AC 검증 기록과 리뷰 절 작성 위치, 날짜와 LF 확인.
+
+### 결함 처리
+
+- 🔴 1 고침. Red에서 오프라인 전환을 먼저 단언한 뒤 연결 안내를 찾지 못했다. 대기 상태에 연결 안내를 표시하고 신규 테스트와 프런트엔드 인접 테스트 422건이 통과했다.
+- 🔴 2 고침. Red에서 400 대신 200이 반환됐다. API와 브라우저가 같은 앞뒤 공백을 제거하도록 맞추고 채널 패키지 테스트가 통과했다.

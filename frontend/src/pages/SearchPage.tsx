@@ -38,6 +38,7 @@ export default function SearchPage() {
             </ul>
           )}
           {result.isFetching && <p role="status">채널을 불러오는 중입니다.</p>}
+          {result.isPaused && <p role="status">인터넷 연결을 기다리는 중입니다.</p>}
           {result.isSuccess && items.length === 0 && !result.hasNextPage && <p>검색 결과가 없습니다.</p>}
           {result.isError ? (
             <div className={styles.action}>
