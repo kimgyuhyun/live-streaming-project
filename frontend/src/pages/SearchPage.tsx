@@ -18,7 +18,7 @@ export default function SearchPage() {
     retry: false,
     staleTime: Infinity,
   })
-  const result = useInfiniteQuery({
+  const channelResult = useInfiniteQuery({
     queryKey: ['channel-search', q, key],
     queryFn: ({ pageParam, signal }) => fetchChannelSearch(q, pageParam, signal),
     initialPageParam: 0,
@@ -28,7 +28,7 @@ export default function SearchPage() {
     retry: false,
     staleTime: Infinity,
   })
-  const items = result.data?.pages.flatMap((page) => page.items) ?? []
+  const channelItems = channelResult.data?.pages.flatMap((page) => page.items) ?? []
   const broadcastPages = broadcastResult.data?.pages ?? []
   let firstPageOfSnapshot = broadcastPages.length - 1
   while (firstPageOfSnapshot > 0 &&
@@ -95,9 +95,9 @@ export default function SearchPage() {
           </section>
           <section className={styles.group} aria-labelledby="channel-search-heading">
             <h2 id="channel-search-heading">채널</h2>
-            {items.length > 0 && (
+            {channelItems.length > 0 && (
               <ul className={styles.results}>
-                {items.map((channel, index) => (
+                {channelItems.map((channel, index) => (
                   <li className={styles.result} key={`${channel.channelId}-${index}`}>
                     <Link to={`/channels/${channel.channelId}`}>{channel.name}</Link>
                     <span>팔로워 {channel.followerCount.toLocaleString('ko-KR')}명</span>
@@ -106,23 +106,23 @@ export default function SearchPage() {
                 ))}
               </ul>
             )}
-            {result.isFetching && <p role="status">채널을 불러오는 중입니다.</p>}
-            {result.isPaused && <p role="status">인터넷 연결을 기다리는 중입니다.</p>}
-            {result.isSuccess && items.length === 0 && !result.hasNextPage && <p>검색 결과가 없습니다.</p>}
-            {result.isError ? (
+            {channelResult.isFetching && <p role="status">채널을 불러오는 중입니다.</p>}
+            {channelResult.isPaused && <p role="status">인터넷 연결을 기다리는 중입니다.</p>}
+            {channelResult.isSuccess && channelItems.length === 0 && !channelResult.hasNextPage && <p>검색 결과가 없습니다.</p>}
+            {channelResult.isError ? (
               <div className={styles.action}>
                 <p role="alert">채널을 불러오지 못했습니다.</p>
                 <button
                   type="button"
-                  disabled={result.isFetching}
-                  onClick={() => void (result.isFetchNextPageError ? result.fetchNextPage() : result.refetch())}
+                  disabled={channelResult.isFetching}
+                  onClick={() => void (channelResult.isFetchNextPageError ? channelResult.fetchNextPage() : channelResult.refetch())}
                 >
                   재시도
                 </button>
               </div>
-            ) : result.hasNextPage && (
+            ) : channelResult.hasNextPage && (
               <div className={styles.action}>
-                <button type="button" disabled={result.isFetching} onClick={() => void result.fetchNextPage()}>
+                <button type="button" disabled={channelResult.isFetching} onClick={() => void channelResult.fetchNextPage()}>
                   더 보기
                 </button>
               </div>
