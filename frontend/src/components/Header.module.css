@@ -103,8 +103,13 @@
   cursor: pointer;
 }
 
-.iconButton:hover {
+.iconButton:hover,
+.searchToggle:focus-visible {
   background: var(--color-surface-raised);
+}
+
+.searchToggle:focus-visible {
+  outline-color: var(--color-focus);
 }
 
 /* 좁은 화면에서는 숨기는 아이콘 버튼 (지갑·알림·키·테마) */
