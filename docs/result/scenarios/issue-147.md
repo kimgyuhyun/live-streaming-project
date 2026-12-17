@@ -95,10 +95,14 @@ Redis는 기존 `viewers:current`와 판별 `rank`·`count`를 읽고, DB는 기
 
 ### AC 검증 후 추가
 
-- [ ] [경계] `searchBroadcasts` — should return HTTP 400 and INVALID_INPUT for a missing, blank, or thirty one character query
-- [ ] [정상] `readSearchCounts` — should batch counts by candidate ID and distinguish zero viewers from a missing candidate
-- [ ] [경계] `searchBroadcasts` — should continue fallback with a later broadcast whose ID precedes the last broadcast on the first page
-- [ ] [예외] `searchBroadcasts` — should return HTTP 503 without a database fallback when Redis fails during a ranked continuation
+- [x] [경계] `searchBroadcasts` — should return HTTP 400 and INVALID_INPUT for a missing, blank, or thirty one character query
+- [x] [정상] `readSearchCounts` — should batch counts by candidate ID and distinguish zero viewers from a missing candidate
+- [x] [경계] `searchBroadcasts` — should continue fallback with a later broadcast whose ID precedes the last broadcast on the first page
+- [x] [예외] `searchBroadcasts` — should return HTTP 503 without a database fallback when Redis fails during a ranked continuation
+
+### 리뷰 후 추가
+
+- [ ] [동시성] `searchBroadcasts` — should omit the live broadcast when a latch pauses the search after candidate selection, the streamer commits a title that no longer matches, and detail lookup resumes
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -119,7 +123,7 @@ AC 검증 후 추가한 네 시나리오는 Green에서 구현한 입력 오류 
 | Redis 연결 실패·시간 초과, 재시도 시 목록과 같은 위치 | 테스트 | 두 Redis 실패의 HTTP 응답과 두 목록을 유지하면서 같은 방송 커서만 보내는 UI 테스트. |
 | 새 검색 제출 때 두 위치 초기화, 늦은 응답 배제 | 테스트 | 양쪽 다음 묶음까지 표시한 뒤 이전 검색의 요청을 지연시키고 새 검색의 두 첫 요청 및 최종 화면을 확인한다. |
 
-**커버리지:** AC 10개 / 시나리오 40개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 10개 / 시나리오 45개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 ## 놓치기 쉬운 위험
 
@@ -162,6 +166,7 @@ AC 검증 후 추가한 네 시나리오의 7개 실행이 기존 단언과 함�
 - 기존 `ThumbnailRoundRedisTest`의 잠금 교체 테스트도 조건을 2초 이내 충족하지 못했다. 해당 메서드를 단독 재실행했을 때는 1개가 통과했다. 최초 시간 초과의 원인은 확인하지 않았다.
 - 준비 데이터를 격리한 Red 커밋을 기준으로 Green을 다시 실행했다. 이슈 파일은 Gradle 31개, Vitest 24개 모두 통과했다. 동일 인접 회귀 묶음은 Gradle 314개, Vitest 442개 모두 통과했다.
 - `check-scenarios.mjs 147 main`은 시나리오 40개와 추가 테스트 40개가 일치한다고 보고했다. `check-green-tests.mjs`는 종료 코드 0이었다. 하네스에 커버리지 명령이 없어 라인 커버리지는 측정하지 않았다.
+- AC 보완 후 방송 검색 테스트 38개와 같은 `broadcast` 패키지의 전체 테스트 307개가 통과했다. `check-green-tests.mjs`의 종료 코드는 0이었다. 보완 과정에서 운영 코드는 변경하지 않았다.
 
 
 ---
@@ -272,3 +277,160 @@ AC 10개 중 — ✅ 6 / ⚠️ 4 / ❌ 0
 9. GlobalExceptionHandler.java 전체와 BroadcastSearchServiceTest.java 1–48행 읽기 → 오류 응답 매핑과 서비스 테스트의 목 범위를 확인했다.
 10. `rg -n`으로 방송 테스트의 `findsGlobalTail|readSearchCounts|rejectsMissingQuery|rejectsBlankQuery|rejectsTooLong|handlesConnectionError|handlesTimeout|continuesFallback|doesNotExist` 등과 API 함수를 검색 → 서비스 테스트와 HTTP 단언 위치를 대조했다.
 11. `rg -n`으로 헤더 문구·기존 AC 검증 절 검색 및 ViewerSnapshot.java 126–152행 읽기 → 헤더 테스트, 이전 검증 절 부재, 0을 포함하는 집계 저장 경로를 확인했다.
+
+### 보완 후 재검증
+
+> `harness:ac-verifier` 재검증 원문 (2026-12-17). 보완 커밋 `15301bd`와 네 가지 추가 시나리오를 검토했다. 테스트 본문과 구현을 읽어 판정했다. 이번 검증에서 테스트와 변이 검사는 실행하지 않았다.
+
+Java 파일 경로는 `backend/src/{main,test}/java/com/livestream/broadcast/` 기준이다. 화면 테스트는 `frontend/src/pages/SearchPage.test.tsx`다.
+
+#### AC 1 — 비로그인 접근, 카드 배치·이동, 잘못된 검색어 응답
+
+✅ 충족
+
+- 테스트 — `servesAnonymousSearch`와 `rejectsInvalidQueries` (BroadcastSearchIntegrationTest.java:49, 76), 입력 길이 경계 (BroadcastSearchServiceTest.java:177, 183, 189, 195, 290, 296), 카드 순서 및 이동 (SearchPage.test.tsx:205).
+- 구현 — 공개 GET (SecurityConfig.java:61), 검색어 검증 (BroadcastSearchService.java:41), HTTP 오류 매핑 (GlobalExceptionHandler.java:15), 공통 LiveCard (SearchPage.tsx:96).
+- 근거 — 기존 비로그인 성공 및 1자 오류에 더해 익명 GET에서 q 누락·공백·31자를 각각 요청하고 HTTP 400과 본문 `INVALID_INPUT`을 함께 단언한다.
+
+#### AC 2 — 제목·채널명 일치, 중복·종료 제외, 기본 제목
+
+✅ 충족 유지
+
+- 근거 — 기존 Oracle 통합 테스트와 매퍼의 근거를 유지한다 (BroadcastSearchIntegrationTest.java의 `searchesActiveCandidates`·`matchesDefaultTitle`, BroadcastMapper.xml:24). 보완 커밋은 이 테스트와 매퍼를 변경하지 않았다.
+
+#### AC 3 — 전역 21위 단독 일치와 0건, 조회 횟수
+
+✅ 충족 유지
+
+- 근거 — 후보·상세 횟수는 `findsGlobalTail`·`skipsEmptyDetails`가 확인하고, 독립 빈 안내는 화면 테스트가 확인한다 (BroadcastSearchService.java:49, 108, SearchPage.test.tsx:330). 기존 근거에 동작 변경이 없다.
+
+#### AC 4 — 후보 시청자 수 일괄 조회, 동률·0명 순서, 신규 방송 제외
+
+✅ 충족
+
+- 테스트 — `mapsBatchResultsToCandidates`, `ranksCandidates` (BroadcastSearchServiceTest.java:385, 77).
+- 구현 — 실제 후보 단위 `multiGet`과 값 대응 (ViewerSnapshot.java:232), 카운트 보유 후보 필터와 V2 순서 비교 (BroadcastSearchService.java:28, 71).
+- 근거 — 실제 ViewerSnapshot에 후보 순서 42·8·19를 넣고 Redis 해시 다중 조회가 한 번인지 확인한다. 조회 응답 `0`·누락·`23`이 정확히 42→0과 19→23에 대응하는지 단언한다. 기존 서비스 테스트가 0명 포함, 동률 순서, 판에 없는 신규 방송 제외를 확인한다.
+
+#### AC 5 — 원래 판 마지막 한 건, 두 더 보기 독립
+
+✅ 충족 유지
+
+- 근거 — `continuesOriginalRank`·`returnsNineteen`·`returnsTwenty`의 19·20·21건 경계와 원래 판 선택 (BroadcastSearchService.java:56, 64), 화면에서 양방향 조회 독립 (SearchPage.test.tsx:217)을 기존 판정 근거로 유지한다.
+
+#### AC 6 — 첫 20건 종료 후 추가 조회·빈 안내 없이 이어 읽기
+
+✅ 충족 유지
+
+- 근거 — `keepsCursorWhenAllFirstDetailsEnd`의 조회 횟수와 21번째 응답 단언, 상세를 읽기 전 후보 위치 확정 (BroadcastSearchService.java:79, 83), 빈 안내 부재와 더 보기 유지 (SearchPage.test.tsx:321)의 기존 근거를 유지한다.
+
+#### AC 7 — 만료된 판 교체, 판이 없으면 시각·ID 폴백
+
+✅ 충족 유지
+
+- 근거 — `restartsOnCurrentRank`·`fallsBackAfterExpiry`·`treatsPointerWithoutKeysAsNoSnapshot`·`rejectsExpiryDuringBatch`의 판 전이 검증과 구현 (BroadcastSearchService.java:53, 64, 92, ViewerSnapshot.java:223, 232), 방송만 화면에서 교체하는 테스트 (SearchPage.test.tsx:238)의 기존 근거를 유지한다.
+
+#### AC 8 — 폴백 시각·ID 이어 읽기, 새 판이 생기면 교체
+
+✅ 충족
+
+- 테스트 — `continuesFallback`, `comparesStartTimeBeforeIdOnContinuation`, `switchesFromFallbackToRank` (BroadcastSearchServiceTest.java:128, 143, 162), null 판에서 방송만 바꾸는 화면 테스트 (SearchPage.test.tsx:251).
+- 구현 — 시작 시각을 먼저, 같은 시각에서 ID를 비교하고 첫 묶음의 마지막 후보 위치로 이어 읽는다 (BroadcastSearchService.java:30, 92). 판이 생기면 그 판의 첫 위치부터 조회한다 (BroadcastSearchService.java:53, 56).
+- 근거 — 기존 테스트는 같은 시각의 ID 경계를 확인한다. 새 테스트는 첫 20건의 끝이 ID 21이고 그보다 늦은 방송의 ID가 1일 때, 실제 반환받은 커서로 이어 읽어 ID 1만 남는지 단언한다.
+
+#### AC 9 — Redis 연결 실패·시간 초과 후 두 목록 유지와 같은 위치 재시도
+
+✅ 충족
+
+- 테스트 — `handlesRankedContinuationFailure`, `redisReadFailures` (BroadcastSearchServiceTest.java:360, 402), 동일 방송 커서 재시도 (SearchPage.test.tsx:261).
+- 구현 — 원래 판 선택 및 순위 묶음 읽기에서 두 Redis 오류를 503으로 응답한다 (BroadcastSearchService.java:46, 59, 64, 71). 화면은 해당 방송 묶음의 다음 요청만 재시도한다 (SearchPage.tsx:71, 77).
+- 근거 — 첫 조회에서 받은 순위 커서를 컨트롤러에 보내고 해당 판의 배치 읽기에 연결 실패와 시간 초과를 각각 적용한다. 두 경우 모두 HTTP 503, 후보 조회 1회, 추가 DB 접근 0회를 단언한다. 기존 화면 테스트에서 두 목록이 남고 같은 방송 위치만 재요청하는 것을 확인한다.
+
+#### AC 10 — 새 검색에서 두 위치 초기화와 지연 응답 배제
+
+✅ 충족 유지
+
+- 근거 — 두 묶음을 읽은 뒤 새 검색을 제출하고 늦은 기존 응답을 해소해도 새 결과만 보이는 화면 테스트 (SearchPage.test.tsx:282)와 검색어별 요청 키·초기 위치 (SearchPage.tsx:9, 12, 21)의 기존 근거를 유지한다.
+
+#### 요약
+
+AC 10개 중 — ✅ 10 / ⚠️ 0 / ❌ 0
+
+#### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+#### 가짜 테스트 목록
+
+검토한 보완 테스트에서 발견하지 않았다. 실제 HTTP 진입 응답, ViewerSnapshot의 결과 및 해시 호출, 실제 서비스가 반환한 커서의 다음 페이지를 단언한다.
+
+#### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 기준과 기록 형식을 확인했다.
+2. `rg -n`으로 시나리오 문서의 절 및 하네스 test-scenarios 문서 6절의 ②를 검색하고, `git status --short --branch`와 `git show --stat --oneline 15301bd` 실행 → 작업 브랜치와 보완 범위, 경계 기준을 확인했다.
+3. 시나리오 문서 96–123행을 `Get-Content -Encoding UTF8`로 읽음 → 추가 시나리오 네 개와 AC 대조표를 확인했다.
+4. 시나리오 문서 170행 이후를 같은 방식으로 읽음 → 기존 열 개 판정과 네 갭을 확인했다.
+5. `git show --format= 15301bd -- '*.java'` 및 `rg -n`으로 검증 절과 방송 구현 관련 식별자 검색 → 보완 테스트의 실제 단언과 대응하는 구현 경로를 확인했다.
+6. BroadcastSearchService.java 1–115행, ViewerSnapshot.java 223–261행을 `Get-Content -Encoding UTF8`로 읽고 `rg -n`으로 보완 테스트 줄 번호를 검색했다. `git diff --name-status 15301bd`, `git log -4 --oneline`, 헤더 테스트의 보완 커밋 변경 범위를 확인했다 → 현재 코드가 보완 커밋과 같고 미커밋 차이는 시나리오 문서뿐이었다.
+7. PowerShell에서 테스트 검색의 중괄호 파일 경로가 파싱되지 않아, `rg -n`의 `-g 'BroadcastSearch*Test.java'` 옵션으로 다시 검색했다 → 기존 검색어 길이 경계 및 Redis 오류 테스트 줄을 확인했다.
+8. `rg -n`으로 SearchPage 테스트 위치를 확인하고 `git diff --name-only main -- frontend/src/components/Header.test.tsx`, `git diff --check` 실행 → 화면 시나리오 위치와 기존 승인 범위 헤더 테스트, 당시 문서 diff를 확인했다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-17). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 저장 구조 유지, 기존 판의 순위·시청자 수 읽기 — `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java`
+- ✅ 비로그인 공개 GET과 방송 검색 응답 — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchController.java`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchPage.java`
+- ✅ 검색 후보 조회와 페이지 구성 — `backend/src/main/java/com/livestream/broadcast/BroadcastMapper.java`, `backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchCandidate.java`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java`
+- ✅ 검색 조회와 카드 표시, 헤더 안내 — `frontend/src/api/search.ts`, `frontend/src/pages/SearchPage.tsx`, `frontend/src/pages/SearchPage.module.css`, `frontend/src/components/Header.tsx`
+- ✅ 채널 조회의 URL·호출 순서 단언을 채널 요청에 적용하고 두 묶음의 독립 요청 단언 추가 — `frontend/src/pages/SearchPage.test.tsx`
+- ✅ 승인된 헤더 테스트 범위에서 유효 제출 시 두 경로를 확인하고 미제출·잘못된 입력의 0회 단언 유지 — `frontend/src/components/Header.test.tsx`
+
+목록에 있으나 바뀌지 않음:
+
+- 기존 `LiveCard`는 `SearchPage.tsx`에서 재사용한다.
+
+### 🔴 1 — 검색 도중 제목이 바뀌면 검색어가 없는 방송 카드가 표시된다
+
+- 위치: `backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml:24`, `backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml:34`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:112`
+- 상황: 제목만 ‘게임’과 일치하는 진행 중 방송을 후보로 읽은 직후 송출자가 스튜디오에서 제목을 ‘음악’으로 바꿔 저장한다. 방송은 계속 진행 중이다. 상세 조회가 새 제목을 읽어 ‘게임’ 검색에 제목과 채널 이름 모두 ‘게임’을 포함하지 않는 카드를 반환한다.
+- 근거: 후보 SQL에만 V3의 제목·채널명 조건이 있다. 상세 SQL은 후보 ID와 진행 여부만 확인한 뒤 최신 `c.title`을 가져오며 서비스는 받은 상세를 그대로 카드에 넣는다. 방송 중 제목 저장은 `frontend/src/pages/StudioBroadcastPage.tsx:267`에서 호출되고 `backend/src/main/java/com/livestream/channel/ChannelService.java:51`에서 반영된다. 확정 사양 9절은 방송 묶음에서 제목 또는 채널 이름에 검색어가 들어간 방송을 표시하도록 정한다.
+- 제안 시나리오:
+  - [ ] [동시성] `searchBroadcasts` — should omit the live broadcast when a latch pauses the search after candidate selection, the streamer commits a title that no longer matches, and detail lookup resumes
+
+### 🟡 1 — 두 검색 서비스가 같은 검색어 검증 규칙을 각각 구현한다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:24`, `backend/src/main/java/com/livestream/channel/ChannelSearchService.java:12`
+- ADR viewer V3 및 #50 화면과 조회 규칙은 두 API에 같은 공백 제거와 2~30자 제약을 둔다. 정규식과 길이 단언을 복제해 이후 한쪽만 바뀔 수 있다. 범위를 승인받아 검색어 정규화·검증을 공유하는 방향을 검토한다.
+
+### 🟡 2 — 방송 카드 응답 조립이 메인 목록과 검색에 복제됐다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:121`, `backend/src/main/java/com/livestream/broadcast/BroadcastListService.java:70`
+- 카테고리, 태그, 기본 제목을 조립하는 코드가 같다. V4의 검색과 V2의 메인 목록이 공통 `BroadcastListItem`을 반환하므로 카드 필드의 기본값을 한 곳에서 유지할 수 있다. 메인 목록 파일을 건드리는 경우 범위를 승인받는다.
+
+### ⚪ 1 — 순위 커서의 역순 시작 시각에 숫자 범위 검사가 빠져 있다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:27`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:136`
+- 서버가 만든 역순 시각은 Java `long` 범위다. 입력 검사는 역순 시각 부분의 19자리 형태만 확인하므로 `Long.MAX_VALUE`보다 큰 19자리 수를 직접 넣으면 `INVALID_INPUT` 대신 그 값을 페이지 위치로 사용한다. 정상 클라이언트에 전달된 커서에서는 생기지 않고 저장 상태에도 영향이 없다.
+
+**요약** — `🔴 1 / 🟡 2 / ⚪ 1 · 범위 ❌ 0`
+
+**판단하지 않은 것**
+
+- AC 충족과 테스트의 재실행은 선행 AC 검증 단계가 맡았다. 이 리뷰의 지적은 정적 코드 판독 결과다.
+- 비밀값·의존성 취약점·로그 개인정보는 하네스 보안 점검 단계에서 담당한다.
+
+**실행한 명령 목록**
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md`로 리뷰 기준과 산출물 형식을 확인했다.
+2. `git status --short --branch`, `git diff main...HEAD --stat`, `git diff main...HEAD --name-status`로 브랜치와 전체 변경 범위를 확인했다. `rg -n '^## '`로 시나리오·PRD·컨벤션의 절을 찾고, `Get-Content -Encoding UTF8 .claude/harness.json`의 해당 키에서 소스 및 생성 파일 범위를 확인했다.
+3. `Get-Content -Encoding UTF8`로 시나리오 7–38행과 124–132행, 뷰어 PRD 25–141행, 컨벤션 5–94행을 읽어 시그니처, 위험, V1–V4, 트래픽과 계층 규칙을 대조했다.
+4. 같은 방식으로 `BroadcastSearchService.java`, `SearchPage.tsx`, `ViewerSnapshot.java`, `BroadcastMapper.xml`을 줄 번호와 함께 읽어 후보·상세 조회, 커서, Redis 읽기, 화면 교체·재시도 흐름을 확인했다.
+5. `git diff -U4 main...HEAD`로 매퍼 인터페이스, 검색 DTO·컨트롤러, 보안 설정을 읽고, `git diff -U5 main...HEAD`로 검색 API·헤더·스타일을 읽었다. `rg -n`으로 기존 채널 제목 수정, 프론트 쿼리 설정, 예외 매핑 및 디자인 문서 절을 찾았다.
+6. `Get-Content -Encoding UTF8`로 디자인 문서 38–76행과 `ChannelSearchService.java`를 읽었다. `git diff --diff-filter=M -U3 main...HEAD`로 기존 프론트 테스트 두 파일의 단언 변경을 확인하고, 해당 diff의 중간 잘린 부분을 `Select-String`으로 다시 확인했다. `git log -6 --oneline`과 `git diff --numstat`으로 보완 커밋 및 변경량을 확인했다.
+7. `rg -n`으로 `BroadcastListService.java`의 카드 조립, `ChannelMapper.xml`의 제목 변경 SQL, 기존 방송 DDL과 확정 사양의 검색 규칙을 확인했다. `Get-Content -Encoding UTF8`로 메인 카드 그리드, 제목 저장 컴포넌트와 `ChannelService.java`의 관련 범위를 읽고 `rg -n`으로 초기화 스타일과 `LiveCard` 제목 표시를 확인했다.
+8. `git diff --check main...HEAD`는 출력 없이 종료했고, `git diff main...HEAD --name-only -- backend/src/main/resources/db/migration .github nginx compose.yml`의 변경 목록은 비어 있었다. `rg -n`으로 기존 코드 리뷰 절을 찾고, 문서 끝과 작업 상태를 확인한 뒤 이 절을 붙였다.
