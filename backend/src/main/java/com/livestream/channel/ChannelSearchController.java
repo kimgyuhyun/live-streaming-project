@@ -6,9 +6,15 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class ChannelSearchController {
+    private final ChannelSearchService searchService;
+
+    ChannelSearchController(ChannelSearchService searchService) {
+        this.searchService = searchService;
+    }
+
     @GetMapping("/api/search/channels")
     ChannelSearchPage searchChannels(@RequestParam(required = false) String q,
                                      @RequestParam(defaultValue = "0") int offset) {
-        throw new UnsupportedOperationException("not implemented");
+        return searchService.searchChannels(q, offset);
     }
 }

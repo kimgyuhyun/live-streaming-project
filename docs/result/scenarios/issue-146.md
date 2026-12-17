@@ -37,27 +37,27 @@ V3의 LOWER와 INSTR로 채널 이름의 부분 일치를 찾는다. 진행 중�
 
 ### 정상
 
-- [ ] [정상] `Header` — should load trimmed search only after enter or button submission
-- [ ] [정상] `Header` — should open search from the icon and submit from the opened form
-- [ ] [정상] `searchChannels` — should find an offline channel by name and exclude a title-only match
-- [ ] [정상] `searchChannels` — should match Hangul and wildcard characters literally
-- [ ] [정상] `SearchPage` — should preserve Hangul and literal wildcard characters in the URL and API
-- [ ] [정상] `SearchPage` — should show offline channel details and link to the channel
-- [ ] [정상] `SearchPage` — should append one item at offset twenty and hide load more
-- [ ] [정상] `SearchPage` — should clear old items and restart at offset zero after a new submission
+- [x] [정상] `Header` — should load trimmed search only after enter or button submission
+- [x] [정상] `Header` — should open search from the icon and submit from the opened form
+- [x] [정상] `searchChannels` — should find an offline channel by name and exclude a title-only match
+- [x] [정상] `searchChannels` — should match Hangul and wildcard characters literally
+- [x] [정상] `SearchPage` — should preserve Hangul and literal wildcard characters in the URL and API
+- [x] [정상] `SearchPage` — should show offline channel details and link to the channel
+- [x] [정상] `SearchPage` — should append one item at offset twenty and hide load more
+- [x] [정상] `SearchPage` — should clear old items and restart at offset zero after a new submission
 
 ### 경계
 
-- [ ] [경계] `searchChannels` — should accept query lengths two three twenty-nine and thirty
-- [ ] [경계] `searchChannels` — should split ordered results at twenty and flag only when another row exists
+- [x] [경계] `searchChannels` — should accept query lengths two three twenty-nine and thirty
+- [x] [경계] `searchChannels` — should split ordered results at twenty and flag only when another row exists
 
 ### 예외
 
-- [ ] [예외] `Header` — should keep the current location and show guidance for invalid submissions
-- [ ] [예외] `SearchPage` — should show guidance without fetching for an invalid direct URL
-- [ ] [예외] `searchChannels` — should reject missing and invalid queries and a negative offset
-- [ ] [예외] `SearchPage` — should retry the first failed request at offset zero
-- [ ] [예외] `SearchPage` — should keep items and retry a failed load more at the same offset
+- [x] [예외] `Header` — should keep the current location and show guidance for invalid submissions
+- [x] [예외] `SearchPage` — should show guidance without fetching for an invalid direct URL
+- [x] [예외] `searchChannels` — should reject missing and invalid queries and a negative offset
+- [x] [예외] `SearchPage` — should retry the first failed request at offset zero
+- [x] [예외] `SearchPage` — should keep items and retry a failed load more at the same offset
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -106,4 +106,11 @@ V3의 LOWER와 INSTR로 채널 이름의 부분 일치를 찾는다. 진행 중�
 
 ### Red에서 고친 테스트
 
-없음
+- SearchPage의 첫 요청이 렌더에서 시작되므로 fetch 응답을 렌더 전에 등록한다.
+- 페이지 경계 테스트가 같은 트랜잭션에서 JDBC로 행을 추가한 다음 다시 조회할 때 MyBatis 세션 캐시를 비운다.
+- 두 수정 뒤에도 신규 백엔드 5건과 프런트엔드 10건이 미구현 동작에서 실패한다.
+
+## Green 기록
+
+- 신규 검색 시나리오 15건 통과. 같은 영역의 Oracle·백엔드 테스트 272건과 프런트엔드 테스트 432건 통과.
+- 설정에 커버리지 명령이 없어 커버리지는 측정하지 않았다. 767px·768px 브라우저 확인은 AC 검증에서 수행한다.
