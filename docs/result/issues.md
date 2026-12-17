@@ -1356,7 +1356,7 @@ PRD: docs/result/prd/viewer.md (하지 않을 것 "시청자 수 기록·그래�
 ## 건드리는 것
 - 저장 구조: 변경 없음. 기존 채널 이름·팔로워 수와 진행 중 방송 여부를 읽는다.
 - API: 공개 `GET /api/search/channels?q=...&offset=0` → `{items: [{channelId, name, followerCount, live}], hasMore}`. offset은 건너뛸 건수이며 기본값은 0이다.
-- 고칠 기존 파일: `SecurityConfig.java`, `ChannelMapper.java`, `ChannelMapper.xml`, `Header.tsx`, `Header.module.css`, `Header.test.tsx`, `router.tsx`. 새 결과 화면은 `SearchPage.tsx`, 조회는 `api/search.ts`에 둔다.
+- 고칠 기존 파일: `SecurityConfig.java`, `ChannelMapper.java`, `ChannelMapper.xml`, `StreamerApplicationReviewIntegrationTest.java` (익명 `ChannelMapper`의 `searchChannels` 실제 매퍼 위임만), `Header.tsx`, `Header.module.css`, `Header.test.tsx`, `router.tsx`. 새 결과 화면은 `SearchPage.tsx`, 조회는 `api/search.ts`에 둔다.
 
 ## 이 이슈에서 정한 것
 - 헤더 안내 문구는 지원하는 검색 대상만 표시한다. 결과 주소는 `/search?q=...`로 두고 URL에 검색어를 인코딩한다. (기획 판단)

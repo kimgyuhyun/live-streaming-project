@@ -31,7 +31,7 @@ V3의 LOWER와 INSTR로 채널 이름의 부분 일치를 찾는다. 진행 중�
 
 ## 범위 확인
 
-저장 구조는 그대로 사용한다. 기존 파일은 SecurityConfig, ChannelMapper(인터페이스와 매퍼 XML), Header(컴포넌트·CSS·테스트), router를 변경한다. 채널 검색 컨트롤러·서비스·응답 타입·통합 테스트, SearchPage·스타일·테스트, api/search를 추가한다. 방송 묶음, 상세 조회, 방송 목록, 집계, 캐시에는 범위가 이어지지 않는다.
+저장 구조는 그대로 사용한다. 기존 파일은 SecurityConfig, ChannelMapper(인터페이스와 매퍼 XML), StreamerApplicationReviewIntegrationTest(익명 ChannelMapper의 searchChannels 실제 매퍼 위임만), Header(컴포넌트·CSS·테스트), router를 변경한다. 채널 검색 컨트롤러·서비스·응답 타입·통합 테스트, SearchPage·스타일·테스트, api/search를 추가한다. 방송 묶음, 상세 조회, 방송 목록, 집계, 캐시에는 범위가 이어지지 않는다.
 
 ## 테스트 시나리오
 
