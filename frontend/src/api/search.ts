@@ -1,4 +1,5 @@
 import { api } from './client.ts'
+import type { BroadcastItem } from './broadcasts.ts'
 
 export type ChannelSearchItem = {
   channelId: number
@@ -10,6 +11,17 @@ export type ChannelSearchItem = {
 export type ChannelSearchPage = {
   items: ChannelSearchItem[]
   hasMore: boolean
+}
+
+export type BroadcastSearchPage = {
+  snapshot: number | null
+  items: BroadcastItem[]
+  hasMore: boolean
+  nextCursor: string | null
+}
+
+export function fetchBroadcastSearch(_q: string, _cursor: string | null, _signal?: AbortSignal): Promise<BroadcastSearchPage> {
+  throw new Error('not implemented')
 }
 
 export const SEARCH_QUERY_GUIDANCE = '검색어를 2~30자로 입력해 주세요.'

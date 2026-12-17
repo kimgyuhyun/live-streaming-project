@@ -217,6 +217,14 @@ class ViewerSnapshot implements ViewerCountReader {
         return Boolean.TRUE.equals(redis.hasKey(rankKey(snapshot)));
     }
 
+    boolean isSearchSnapshotAlive(long snapshot) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    Map<Long, Long> readSearchCounts(long snapshot, List<Long> broadcastIds) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     // 시청자 수 많은 순으로 offset부터 count개. 같은 수면 값의 사전 역순 = 먼저 시작한 방송이 앞(rankMember)
     List<RankedBroadcast> rank(long snapshot, int offset, int count) {
         return redis.opsForZSet().reverseRangeWithScores(rankKey(snapshot), offset, offset + count - 1L).stream()
