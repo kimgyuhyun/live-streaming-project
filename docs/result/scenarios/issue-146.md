@@ -89,3 +89,21 @@ V3의 LOWER와 INSTR로 채널 이름의 부분 일치를 찾는다. 진행 중�
 | --- | --- | --- |
 | 주소 직접 입력이 헤더 검증을 우회한다 | 시나리오 | should show guidance without fetching for an invalid direct URL |
 | 특수 문자가 주소 또는 쿼리 전송 과정에서 바뀐다 | 시나리오 | should preserve Hangul and literal wildcard characters in the URL and API |
+
+## Red 기록
+
+- Gradle 종료 1. 신규 5건 모두 공개 권한 미구현으로 기대한 200·400 대신 401에서 실패했다.
+- Vitest 종료 1. 신규 10건은 헤더의 이동·검색 아이콘·안내 미구현 또는 SearchPage의 `not implemented`로 실패했다. 기존 Header 4건은 통과했다.
+- 시나리오 15건과 신규 테스트 15건의 이름 대조에서 불일치 0건.
+
+### 기존 구현으로 통과
+
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
