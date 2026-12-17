@@ -3,7 +3,9 @@ package com.livestream.broadcast;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
@@ -51,7 +53,7 @@ class BroadcastSearchServiceTest {
 
     @BeforeEach
     void detailsAreReturnedInDatabaseOrder() {
-        given(mapper.findLiveRows(anyList())).willAnswer(call -> {
+        given(mapper.findLiveSearchRows(anyList(), eq(QUERY))).willAnswer(call -> {
             List<Long> ids = call.getArgument(0);
             return ids.stream().sorted().map(BroadcastSearchServiceTest::row).toList();
         });
@@ -69,7 +71,7 @@ class BroadcastSearchServiceTest {
 
             assertThat(ids(service.searchBroadcasts(QUERY, null))).containsExactly(21L);
             verify(mapper).findLiveSearchCandidates(QUERY);
-            verify(mapper).findLiveRows(List.of(21L));
+            verify(mapper).findLiveSearchRows(List.of(21L), QUERY);
         }
 
         @Test
@@ -202,7 +204,7 @@ class BroadcastSearchServiceTest {
             assertThat(service.searchBroadcasts(QUERY, null))
                     .isEqualTo(new BroadcastSearchPage(null, List.of(), false, null));
             verify(mapper).findLiveSearchCandidates(QUERY);
-            verify(mapper, never()).findLiveRows(anyList());
+            verify(mapper, never()).findLiveSearchRows(anyList(), any());
         }
 
         @Test
@@ -223,21 +225,21 @@ class BroadcastSearchServiceTest {
             twentyOne();
             current(7);
             ranked(7);
-            given(mapper.findLiveRows(range(20))).willReturn(List.of());
+            given(mapper.findLiveSearchRows(range(20), QUERY)).willReturn(List.of());
 
             BroadcastSearchPage first = service.searchBroadcasts(QUERY, null);
 
             assertThat(first.items()).isEmpty();
             assertThat(first.hasMore()).isTrue();
             assertThat(first.nextCursor()).isNotBlank();
-            verify(mapper).findLiveRows(range(20));
-            verify(mapper, times(1)).findLiveRows(anyList());
+            verify(mapper).findLiveSearchRows(range(20), QUERY);
+            verify(mapper, times(1)).findLiveSearchRows(anyList(), any());
 
             BroadcastSearchPage next = service.searchBroadcasts(QUERY, first.nextCursor());
             assertThat(ids(next)).containsExactly(21L);
             assertThat(next.hasMore()).isFalse();
             verify(mapper, times(2)).findLiveSearchCandidates(QUERY);
-            verify(mapper, times(2)).findLiveRows(anyList());
+            verify(mapper, times(2)).findLiveSearchRows(anyList(), any());
         }
 
         @Test
@@ -335,7 +337,7 @@ class BroadcastSearchServiceTest {
 
             unavailable(redisSearch(redis));
             verify(mapper).findLiveSearchCandidates(QUERY);
-            verify(mapper, never()).findLiveRows(anyList());
+            verify(mapper, never()).findLiveSearchRows(anyList(), any());
         }
 
         @Test
@@ -427,7 +429,7 @@ class BroadcastSearchServiceTest {
         given(redis.hasKey("viewers:7:rank")).willReturn(rank);
         given(redis.hasKey("viewers:7:count")).willReturn(count);
         unavailable(redisSearch(redis));
-        verify(mapper, never()).findLiveRows(anyList());
+        verify(mapper, never()).findLiveSearchRows(anyList(), any());
     }
 
     private static void unavailable(BroadcastSearchService target) {

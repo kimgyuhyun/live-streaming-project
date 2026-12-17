@@ -15,7 +15,7 @@ V2의 스냅샷(한 집계 회차의 순위와 시청자 수)을 읽는다. V3�
 - `BroadcastSearchController.searchBroadcasts(String q, String cursor): BroadcastSearchPage` — 공개 GET `/api/search/broadcasts`. 첫 요청에는 cursor(다음 묶음을 읽을 위치)를 생략한다.
 - `BroadcastSearchService.searchBroadcasts(String q, String cursor): BroadcastSearchPage` — #146과 같은 공백 제거 및 2~30자 검증을 적용한다.
 - `BroadcastSearchPage(Long snapshot, List<BroadcastListItem> items, boolean hasMore, String nextCursor)` — 살아 있는 판이 없으면 `snapshot`은 null이다. 더 볼 후보가 없으면 `nextCursor`는 null이다. 항목은 #41과 같은 타입이다.
-- `BroadcastMapper.findLiveSearchCandidates(String q): List<BroadcastSearchCandidate>`, `BroadcastSearchCandidate(long broadcastId, LocalDateTime startedAt)` — 진행 중이며 조건에 일치하는 후보들이다. 상세 조회는 기존 `findLiveRows(List<Long> broadcastIds)`를 재사용한다.
+- `BroadcastMapper.findLiveSearchCandidates(String q): List<BroadcastSearchCandidate>`, `BroadcastSearchCandidate(long broadcastId, LocalDateTime startedAt)` — 진행 중이며 조건에 일치하는 후보들이다. `findLiveSearchRows(List<Long> broadcastIds, String q)`는 해당 후보 중 진행 상태와 검색 조건이 여전히 맞는 방송의 상세를 읽는다.
 - `ViewerSnapshot.isSearchSnapshotAlive(long snapshot): boolean`, `ViewerSnapshot.readSearchCounts(long snapshot, List<Long> broadcastIds): Map<Long, Long>` — 같은 판의 후보 시청자 수를 일괄 조회한다. 해시에 0으로 기록된 후보는 포함하며 판에 없는 후보는 제외한다.
 - `fetchBroadcastSearch(q: string, cursor: string | null, signal?: AbortSignal): Promise<BroadcastSearchPage>` — `api/search.ts`. 응답 필드는 `snapshot: number | null`, `items: BroadcastItem[]`, `hasMore: boolean`, `nextCursor: string | null`이다.
 

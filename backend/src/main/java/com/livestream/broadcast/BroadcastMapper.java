@@ -33,6 +33,8 @@ public interface BroadcastMapper {
 
     List<BroadcastSearchCandidate> findLiveSearchCandidates(@Param("q") String q);
 
+    List<BroadcastListRow> findLiveSearchRows(@Param("broadcastIds") List<Long> broadcastIds, @Param("q") String q);
+
     // 진행 중 방송을 시작 순(같으면 id 순)으로 offset부터 limit개(#41 집계가 멈춘 폴백)
     List<BroadcastListRow> findLiveRowsByStart(@Param("offset") int offset, @Param("limit") int limit);
 
