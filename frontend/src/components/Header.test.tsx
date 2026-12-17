@@ -31,7 +31,8 @@ describe('Header', () => {
       submit()
       expect(screen.getByTestId('location').textContent).toBe('/search?q=rank')
       await screen.findByText('검색 결과가 없습니다.')
-      expect(fetchSearch.mock.calls.map(([url]) => url)).toEqual(['/api/search/channels?q=rank&offset=0'])
+      expect(fetchSearch.mock.calls.map(([url]) => url).filter((url) => url.includes('/search/channels?')))
+        .toEqual(['/api/search/channels?q=rank&offset=0'])
       cleanup()
     }
   })
@@ -47,7 +48,20 @@ describe('Header', () => {
     fireEvent.click(screen.getByRole('button', { name: '검색' }))
     expect(screen.getByTestId('location').textContent).toBe('/search?q=rank')
     await screen.findByText('검색 결과가 없습니다.')
-    expect(fetchSearch).toHaveBeenCalledTimes(1)
+    expect(fetchSearch.mock.calls.map(([url]) => url).filter((url) => url.includes('/search/channels?')))
+      .toEqual(['/api/search/channels?q=rank&offset=0'])
+  })
+
+  it('should describe channel and broadcast search and submit the same normalized query to both endpoints when the viewer submits a valid search', async () => {
+    const fetchSearch = renderAnonymousSearch()
+    const input = screen.getByRole('searchbox')
+    fireEvent.change(input, { target: { value: '  rank  ' } })
+    fireEvent.submit(screen.getByRole('search'))
+    await screen.findByText('검색 결과가 없습니다.')
+    expect(fetchSearch.mock.calls.map(([url]) => url).sort()).toEqual([
+      '/api/search/broadcasts?q=rank', '/api/search/channels?q=rank&offset=0',
+    ])
+    expect(input.getAttribute('placeholder')).toMatch(/방송.*채널|채널.*방송/)
   })
 
   it('should keep the current location and show guidance for invalid submissions', async () => {
@@ -108,7 +122,9 @@ function Location() {
 
 function renderAnonymousSearch() {
   vi.mocked(fetchMe).mockRejectedValueOnce(new Error('401'))
-  const fetchSearch = vi.fn(async (_url: string) => Response.json({ items: [], hasMore: false }))
+  const fetchSearch = vi.fn(async (url: string) => Response.json(url.startsWith('/api/search/broadcasts?')
+    ? { snapshot: null, items: [], hasMore: false, nextCursor: null }
+    : { items: [], hasMore: false }))
   vi.stubGlobal('fetch', fetchSearch)
   render(
     <QueryClientProvider client={new QueryClient()}>

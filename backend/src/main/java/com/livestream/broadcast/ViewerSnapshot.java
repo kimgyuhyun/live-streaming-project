@@ -2,6 +2,7 @@ package com.livestream.broadcast;
 
 import com.livestream.channel.ViewerCountReader;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,7 +14,9 @@ import java.util.Set;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 // 시청자 수 집계의 Redis 키 묶음(#39, PRD viewer V1·V2). 키 이름을 이 클래스 한 곳에 둔다.
 //   viewers:lock         이번 회차 소유자 토큰(SET NX, 2초 만료). 토큰이 일치할 때만 판을 공개한다
@@ -217,6 +220,31 @@ class ViewerSnapshot implements ViewerCountReader {
         return Boolean.TRUE.equals(redis.hasKey(rankKey(snapshot)));
     }
 
+    boolean isSearchSnapshotAlive(long snapshot) {
+        boolean hasRank = isAlive(snapshot);
+        boolean hasCounts = Boolean.TRUE.equals(redis.hasKey(countKey(String.valueOf(snapshot))));
+        if (hasRank != hasCounts) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        return hasRank;
+    }
+
+    Map<Long, Long> readSearchCounts(long snapshot, List<Long> broadcastIds) {
+        List<String> fields = broadcastIds.stream().map(String::valueOf).toList();
+        List<String> counts = redis.<String, String>opsForHash().multiGet(countKey(String.valueOf(snapshot)), fields);
+        if (!isSearchSnapshotAlive(snapshot)) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        Map<Long, Long> byId = new HashMap<>();
+        for (int index = 0; index < broadcastIds.size(); index++) {
+            String count = counts.get(index);
+            if (count != null) {
+                byId.put(broadcastIds.get(index), Long.valueOf(count));
+            }
+        }
+        return byId;
+    }
+
     // 시청자 수 많은 순으로 offset부터 count개. 같은 수면 값의 사전 역순 = 먼저 시작한 방송이 앞(rankMember)
     List<RankedBroadcast> rank(long snapshot, int offset, int count) {
         return redis.opsForZSet().reverseRangeWithScores(rankKey(snapshot), offset, offset + count - 1L).stream()
@@ -239,8 +267,12 @@ class ViewerSnapshot implements ViewerCountReader {
     // {역순 시작 시각}:{방송ID}. 역순 시작 시각 = Long.MAX_VALUE − 시작 시각(epoch ms), 19자리 0채움 — 먼저 시작할수록 값이 크다.
     // 시작 시각은 DB 값(시간대 없음)을 UTC로 읽는다. 순서만 쓰므로 어느 시간대든 같다
     private static String rankMember(LiveBroadcast broadcast) {
-        long startedAtMillis = broadcast.startedAt().toInstant(ZoneOffset.UTC).toEpochMilli();
-        return String.format("%019d:%d", Long.MAX_VALUE - startedAtMillis, broadcast.id());
+        return rankMember(broadcast.id(), broadcast.startedAt());
+    }
+
+    static String rankMember(long broadcastId, LocalDateTime startedAt) {
+        long startedAtMillis = startedAt.toInstant(ZoneOffset.UTC).toEpochMilli();
+        return String.format("%019d:%d", Long.MAX_VALUE - startedAtMillis, broadcastId);
     }
 
     private static long broadcastIdOf(String rankMember) {

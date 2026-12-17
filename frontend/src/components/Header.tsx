@@ -103,7 +103,7 @@ function Header({ menuExpanded, onMenuClick }: Props) {
           ref={searchInput}
           className={styles.searchInput}
           type="search"
-          placeholder="채널 이름 검색"
+          placeholder="방송·채널 검색"
           aria-label="검색"
           aria-invalid={invalidSearch}
           aria-describedby={invalidSearch ? searchErrorId : undefined}
