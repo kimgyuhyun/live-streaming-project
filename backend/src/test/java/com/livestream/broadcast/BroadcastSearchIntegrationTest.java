@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,9 @@ class BroadcastSearchIntegrationTest {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private StringRedisTemplate redis;
+
     @Nested
     @DisplayName("searchBroadcasts")
     class SearchBroadcasts {
@@ -41,17 +45,24 @@ class BroadcastSearchIntegrationTest {
         void servesAnonymousSearch() throws Exception {
             long id = broadcast("CaseSearchFixture", "진행 중", false);
 
-            mvc.perform(get("/api/search/broadcasts").param("q", "  CAseSEARCHFixture  "))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.snapshot").value(nullValue()))
-                    .andExpect(jsonPath("$.items[0].broadcastId").value(id))
-                    .andExpect(jsonPath("$.items[0].title").value("진행 중"))
-                    .andExpect(jsonPath("$.items[0].viewerCount").doesNotExist())
-                    .andExpect(jsonPath("$.hasMore").value(false))
-                    .andExpect(jsonPath("$.nextCursor").value(nullValue()));
-            mvc.perform(get("/api/search/broadcasts").param("q", "a"))
-                    .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            String previous = redis.opsForValue().getAndDelete(ViewerSnapshot.CURRENT_KEY);
+            try {
+                mvc.perform(get("/api/search/broadcasts").param("q", "  CAseSEARCHFixture  "))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.snapshot").value(nullValue()))
+                        .andExpect(jsonPath("$.items[0].broadcastId").value(id))
+                        .andExpect(jsonPath("$.items[0].title").value("진행 중"))
+                        .andExpect(jsonPath("$.items[0].viewerCount").doesNotExist())
+                        .andExpect(jsonPath("$.hasMore").value(false))
+                        .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+                mvc.perform(get("/api/search/broadcasts").param("q", "a"))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            } finally {
+                if (previous != null) {
+                    redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, previous);
+                }
+            }
         }
     }
 
@@ -73,10 +84,11 @@ class BroadcastSearchIntegrationTest {
         @Test
         @DisplayName("should match the default broadcast title when the channel has no configured title")
         void matchesDefaultTitle() {
-            long match = broadcast("기본 제목 후보", null, false);
-            broadcast("설정한 제목 후보", "다른 제목", false);
+            String channelName = "기본 " + UUID.randomUUID().toString().substring(0, 8);
+            long match = broadcast(channelName, null, false);
+            broadcast("설정 " + channelName, "다른 제목", false);
 
-            assertThat(mapper.findLiveSearchCandidates("의 방송")).extracting(BroadcastSearchCandidate::broadcastId)
+            assertThat(mapper.findLiveSearchCandidates(channelName + "의 방송")).extracting(BroadcastSearchCandidate::broadcastId)
                     .containsExactly(match);
         }
 
