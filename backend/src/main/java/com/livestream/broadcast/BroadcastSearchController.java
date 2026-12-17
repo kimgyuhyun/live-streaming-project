@@ -15,6 +15,6 @@ class BroadcastSearchController {
     @GetMapping("/api/search/broadcasts")
     BroadcastSearchPage searchBroadcasts(@RequestParam(required = false) String q,
                                          @RequestParam(required = false) String cursor) {
-        throw new UnsupportedOperationException("not implemented");
+        return searchService.searchBroadcasts(q, cursor);
     }
 }

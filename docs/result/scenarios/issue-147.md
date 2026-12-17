@@ -46,52 +46,52 @@ Redis는 기존 `viewers:current`와 판별 `rank`·`count`를 읽고, DB는 기
 
 ### 정상
 
-- [ ] [정상] `searchBroadcasts` — should serve anonymous broadcast search with a trimmed valid query when the first request omits the cursor
-- [ ] [정상] `findLiveSearchCandidates` — should return each active title or channel match once when the query differs in case and ended rows also match
-- [ ] [정상] `findLiveSearchCandidates` — should match the default broadcast title when the channel has no configured title
-- [ ] [정상] `findLiveSearchCandidates` — should treat percent and underscore as literal characters when the query contains SQL wildcard characters
-- [ ] [정상] `searchBroadcasts` — should return the only match with one candidate and one detail query when that broadcast ranks twenty first globally
-- [ ] [정상] `searchBroadcasts` — should use one batch of counts and preserve V2 order including zero viewers when ranks tie and a newer broadcast is absent from the snapshot
-- [ ] [정상] `searchBroadcasts` — should return just the last match from the original snapshot when the current snapshot changes before load more
-- [ ] [정상] `searchBroadcasts` — should restart from the first page of the current snapshot when the requested snapshot has expired
-- [ ] [정상] `searchBroadcasts` — should continue after the last start time and ID when no live snapshot exists across both requests
-- [ ] [정상] `searchBroadcasts` — should restart from the first ranked page when a snapshot appears after a fallback page
-- [ ] [정상] `SearchPage` — should show the broadcast card above channels and navigate to that channel when the card is clicked
-- [ ] [정상] `SearchPage` — should append the old snapshot continuation without fetching channels and load more channels without fetching broadcasts when the two controls are used
-- [ ] [정상] `SearchPage` — should replace only broadcasts when a load more response carries a different snapshot
-- [ ] [정상] `SearchPage` — should retain both result groups and retry only the same broadcast cursor when broadcast load more fails
-- [ ] [정상] `SearchPage` — should reset both positions and ignore late old responses when a new query is submitted after loading both groups
-- [ ] [정상] `Header` — should describe channel and broadcast search and submit the same normalized query to both endpoints when the viewer submits a valid search
+- [x] [정상] `searchBroadcasts` — should serve anonymous broadcast search with a trimmed valid query when the first request omits the cursor
+- [x] [정상] `findLiveSearchCandidates` — should return each active title or channel match once when the query differs in case and ended rows also match
+- [x] [정상] `findLiveSearchCandidates` — should match the default broadcast title when the channel has no configured title
+- [x] [정상] `findLiveSearchCandidates` — should treat percent and underscore as literal characters when the query contains SQL wildcard characters
+- [x] [정상] `searchBroadcasts` — should return the only match with one candidate and one detail query when that broadcast ranks twenty first globally
+- [x] [정상] `searchBroadcasts` — should use one batch of counts and preserve V2 order including zero viewers when ranks tie and a newer broadcast is absent from the snapshot
+- [x] [정상] `searchBroadcasts` — should return just the last match from the original snapshot when the current snapshot changes before load more
+- [x] [정상] `searchBroadcasts` — should restart from the first page of the current snapshot when the requested snapshot has expired
+- [x] [정상] `searchBroadcasts` — should continue after the last start time and ID when no live snapshot exists across both requests
+- [x] [정상] `searchBroadcasts` — should restart from the first ranked page when a snapshot appears after a fallback page
+- [x] [정상] `SearchPage` — should show the broadcast card above channels and navigate to that channel when the card is clicked
+- [x] [정상] `SearchPage` — should append the old snapshot continuation without fetching channels and load more channels without fetching broadcasts when the two controls are used
+- [x] [정상] `SearchPage` — should replace only broadcasts when a load more response carries a different snapshot
+- [x] [정상] `SearchPage` — should retain both result groups and retry only the same broadcast cursor when broadcast load more fails
+- [x] [정상] `SearchPage` — should reset both positions and ignore late old responses when a new query is submitted after loading both groups
+- [x] [정상] `Header` — should describe channel and broadcast search and submit the same normalized query to both endpoints when the viewer submits a valid search
 
 ### 경계
 
-- [ ] [경계] `searchBroadcasts` — should accept a two character query when edge whitespace is removed
-- [ ] [경계] `searchBroadcasts` — should accept a three character query when it is just above the minimum
-- [ ] [경계] `searchBroadcasts` — should accept a twenty nine character query when it is just below the maximum
-- [ ] [경계] `searchBroadcasts` — should accept a thirty character query when it reaches the maximum
-- [ ] [경계] `searchBroadcasts` — should return an empty page without a detail query when no candidate matches
-- [ ] [경계] `searchBroadcasts` — should return all nineteen matches with no next cursor when the candidate count is just below the page size
-- [ ] [경계] `searchBroadcasts` — should return all twenty matches with no next cursor when the candidate count equals the page size
-- [ ] [경계] `searchBroadcasts` — should keep the cursor of candidate twenty and return candidate twenty one on continuation when the first twenty end before details are read
-- [ ] [경계] `searchBroadcasts` — should restart in start time and ID order without viewer counts when the requested snapshot expires and no live snapshot remains
-- [ ] [경계] `searchBroadcasts` — should include broadcasts started after the current pointer was published when neither key of that snapshot exists
-- [ ] [경계] `SearchPage` — should keep broadcast load more and omit its empty message when the current page has no details but has a next cursor
-- [ ] [경계] `SearchPage` — should show an empty message only for the exhausted group when it has no accumulated items
-- [ ] [경계] `SearchPage` — should retain earlier cards without showing an empty message when the final broadcast page has no items
+- [x] [경계] `searchBroadcasts` — should accept a two character query when edge whitespace is removed
+- [x] [경계] `searchBroadcasts` — should accept a three character query when it is just above the minimum
+- [x] [경계] `searchBroadcasts` — should accept a twenty nine character query when it is just below the maximum
+- [x] [경계] `searchBroadcasts` — should accept a thirty character query when it reaches the maximum
+- [x] [경계] `searchBroadcasts` — should return an empty page without a detail query when no candidate matches
+- [x] [경계] `searchBroadcasts` — should return all nineteen matches with no next cursor when the candidate count is just below the page size
+- [x] [경계] `searchBroadcasts` — should return all twenty matches with no next cursor when the candidate count equals the page size
+- [x] [경계] `searchBroadcasts` — should keep the cursor of candidate twenty and return candidate twenty one on continuation when the first twenty end before details are read
+- [x] [경계] `searchBroadcasts` — should restart in start time and ID order without viewer counts when the requested snapshot expires and no live snapshot remains
+- [x] [경계] `searchBroadcasts` — should include broadcasts started after the current pointer was published when neither key of that snapshot exists
+- [x] [경계] `SearchPage` — should keep broadcast load more and omit its empty message when the current page has no details but has a next cursor
+- [x] [경계] `SearchPage` — should show an empty message only for the exhausted group when it has no accumulated items
+- [x] [경계] `SearchPage` — should retain earlier cards without showing an empty message when the final broadcast page has no items
 
 ### 예외
 
-- [ ] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query parameter is missing
-- [ ] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query becomes blank after trimming
-- [ ] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query has one character after trimming
-- [ ] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query has thirty one characters after trimming
-- [ ] [예외] `searchBroadcasts` — should return INVALID_INPUT when a supplied cursor is empty
-- [ ] [예외] `searchBroadcasts` — should return INVALID_INPUT when a cursor uses an unknown format or invalid position fields
-- [ ] [예외] `searchBroadcasts` — should fail without a fallback read when the selected snapshot has a rank key but no count key
-- [ ] [예외] `searchBroadcasts` — should fail without a fallback read when the selected snapshot has a count key but no rank key
-- [ ] [예외] `searchBroadcasts` — should fail without a fallback read when the selected snapshot is gone during the batch read
-- [ ] [예외] `searchBroadcasts` — should return a search failure when Redis cannot connect
-- [ ] [예외] `searchBroadcasts` — should return a search failure when Redis times out
+- [x] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query parameter is missing
+- [x] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query becomes blank after trimming
+- [x] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query has one character after trimming
+- [x] [예외] `searchBroadcasts` — should return INVALID_INPUT when the query has thirty one characters after trimming
+- [x] [예외] `searchBroadcasts` — should return INVALID_INPUT when a supplied cursor is empty
+- [x] [예외] `searchBroadcasts` — should return INVALID_INPUT when a cursor uses an unknown format or invalid position fields
+- [x] [예외] `searchBroadcasts` — should fail without a fallback read when the selected snapshot has a rank key but no count key
+- [x] [예외] `searchBroadcasts` — should fail without a fallback read when the selected snapshot has a count key but no rank key
+- [x] [예외] `searchBroadcasts` — should fail without a fallback read when the selected snapshot is gone during the batch read
+- [x] [예외] `searchBroadcasts` — should return a search failure when Redis cannot connect
+- [x] [예외] `searchBroadcasts` — should return a search failure when Redis times out
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -139,4 +139,14 @@ Redis는 기존 `viewers:current`와 판별 `rank`·`count`를 읽고, DB는 기
 
 ### Red에서 고친 테스트
 
-없음
+- 익명 첫 요청 — 커밋된 Red로 돌아가 테스트 실행 동안 현재 판 포인터만 비우고 종료 시 복원하도록 준비했다. 기존 단언을 유지했고, 재실행에서도 응답 401이 기대한 200과 달라 실패했다.
+- 기본 제목 검색 — 테스트 전용 채널 이름을 포함한 기본 제목을 검색어로 사용하도록 준비했다. 기존 단언을 유지했고, 재실행에서도 매퍼의 `UnsupportedOperationException("not implemented")`으로 실패했다.
+
+## Green 기록
+
+- 이슈 파일만 실행했을 때 Gradle 31개, Vitest 24개가 통과했다. 두 러너의 종료 코드는 0이다.
+- 인접 영역과 함께 실행했을 때 Vitest 442개가 통과했다. Gradle은 314개 중 3개 실패로 종료 코드 1을 반환했다.
+- 방송 검색 통합 테스트의 익명 첫 요청은 빈 Redis를 전제로 했으나 공유 Redis의 판 19를 읽었다. 기본 제목 테스트는 공유 DB에 이미 일치하는 진행 중 방송이 있어 기대 ID 1개 대신 3개를 받았다.
+- 기존 `ThumbnailRoundRedisTest`의 잠금 교체 테스트도 조건을 2초 이내 충족하지 못했다. 해당 메서드를 단독 재실행했을 때는 1개가 통과했다. 최초 시간 초과의 원인은 확인하지 않았다.
+- 준비 데이터를 격리한 Red 커밋을 기준으로 Green을 다시 실행했다. 이슈 파일은 Gradle 31개, Vitest 24개 모두 통과했다. 동일 인접 회귀 묶음은 Gradle 314개, Vitest 442개 모두 통과했다.
+- `check-scenarios.mjs 147 main`은 시나리오 40개와 추가 테스트 40개가 일치한다고 보고했다. `check-green-tests.mjs`는 종료 코드 0이었다. 하네스에 커버리지 명령이 없어 라인 커버리지는 측정하지 않았다.
