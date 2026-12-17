@@ -1,5 +1,6 @@
 package com.livestream.channel;
 
+import java.util.List;
 import java.util.Optional;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -17,6 +18,8 @@ public interface ChannelMapper {
     Optional<Channel> findById(long id);
 
     Optional<Channel> findByMemberId(long memberId);
+
+    List<ChannelSearchItem> searchChannels(@Param("q") String q, @Param("offset") int offset);
 
     void update(@Param("id") long id, @Param("name") String name, @Param("description") String description);
 

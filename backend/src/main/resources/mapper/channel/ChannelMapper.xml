@@ -12,6 +12,15 @@
         </association>
     </resultMap>
 
+    <resultMap id="channelSearchItem" type="com.livestream.channel.ChannelSearchItem">
+        <constructor>
+            <idArg column="channel_id" javaType="_long"/>
+            <arg column="name" javaType="String"/>
+            <arg column="follower_count" javaType="_long"/>
+            <arg column="live" javaType="_boolean"/>
+        </constructor>
+    </resultMap>
+
     <!-- 빈 소개("")는 Oracle이 NULL로 저장한다 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO channel (member_id, name, description)
@@ -63,6 +72,14 @@
         FROM channel c
         LEFT JOIN category cat ON cat.id = c.category_id
         WHERE c.member_id = #{memberId}
+    </select>
+
+    <select id="searchChannels" resultMap="channelSearchItem">
+        SELECT c.id AS channel_id, c.name, c.follower_count, <include refid="live"/> AS live
+        FROM channel c
+        WHERE INSTR(LOWER(c.name), LOWER(#{q})) > 0
+        ORDER BY c.follower_count DESC, c.id ASC
+        OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
     </select>
 
     <update id="update">

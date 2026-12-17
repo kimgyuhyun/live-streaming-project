@@ -15,6 +15,7 @@ import NotFoundPage from './pages/NotFoundPage.tsx'
 import OverlayChatPage from './pages/OverlayChatPage.tsx'
 import OverlayDonationsPage from './pages/OverlayDonationsPage.tsx'
 import OverlayTtsPage from './pages/OverlayTtsPage.tsx'
+import SearchPage from './pages/SearchPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
 import StudioAlertsPage from './pages/StudioAlertsPage.tsx'
 import StudioBroadcastPage from './pages/StudioBroadcastPage.tsx'
@@ -35,6 +36,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'lives', element: <LivesPage /> },
+      { path: 'search', element: <SearchPage /> },
       { path: 'signup', element: <SignUpPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'me', element: <MyChannelPage /> },

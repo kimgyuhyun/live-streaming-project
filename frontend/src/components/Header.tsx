@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
 import { logout } from '../api/auth.ts'
 import { fetchMe } from '../api/members.ts'
+import { isValidSearchQuery, SEARCH_QUERY_GUIDANCE } from '../api/search.ts'
 import tip from '../styles/tooltip.module.css'
 import styles from './Header.module.css'
 import { useStudioEntry } from './useStudioEntry.tsx'
@@ -17,8 +18,6 @@ import {
   WalletIcon,
 } from './icons.tsx'
 
-// 검색·지갑·알림·키·테마는 아직 기능이 없어 모양만 있다
-
 type Props = {
   // 사이드바가 펼쳐져(좁은 화면에서는 열려) 있는지. ☰의 안내 문구를 바꾼다
   menuExpanded: boolean
@@ -30,6 +29,12 @@ function Header({ menuExpanded, onMenuClick }: Props) {
   // 401이면 비로그인으로 본다. 다시 시도해도 결과가 같다
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const [menuOpen, setMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [invalidSearch, setInvalidSearch] = useState(false)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const searchFormId = useId()
+  const searchErrorId = useId()
+  const navigate = useNavigate()
   const { enterStudio, termsModal } = useStudioEntry()
   // 운영자에게도 보인다. 개발 편의상 운영자도 스튜디오를 스트리머와 똑같이 쓴다
   const canStream = me.data?.role === 'STREAMER' || me.data?.role === 'OPERATOR'
@@ -53,8 +58,21 @@ function Header({ menuExpanded, onMenuClick }: Props) {
     return () => document.removeEventListener('mousedown', closeOnOutside)
   }, [menuOpen])
 
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus()
+  }, [searchOpen])
+
   function handleSearch(e: FormEvent) {
     e.preventDefault()
+    const q = searchInput.current?.value.trim() ?? ''
+    if (!isValidSearchQuery(q)) {
+      setInvalidSearch(true)
+      return
+    }
+
+    setInvalidSearch(false)
+    setSearchOpen(false)
+    void navigate(`/search?${new URLSearchParams({ q })}`)
   }
 
   return (
@@ -75,19 +93,42 @@ function Header({ menuExpanded, onMenuClick }: Props) {
         </Link>
       </div>
 
-      <form className={styles.search} role="search" onSubmit={handleSearch}>
+      <form
+        id={searchFormId}
+        className={`${styles.search} ${searchOpen ? styles.searchOpen : ''}`}
+        role="search"
+        onSubmit={handleSearch}
+      >
         <input
+          ref={searchInput}
           className={styles.searchInput}
           type="search"
-          placeholder="채널, 라이브, 동영상 검색"
+          placeholder="채널 이름 검색"
           aria-label="검색"
+          aria-invalid={invalidSearch}
+          aria-describedby={invalidSearch ? searchErrorId : undefined}
+          onChange={() => setInvalidSearch(false)}
         />
         <button className={styles.searchButton} type="submit" aria-label="검색">
           <SearchIcon className={styles.icon} />
         </button>
+        {invalidSearch && <p id={searchErrorId} className={styles.searchError} role="alert">{SEARCH_QUERY_GUIDANCE}</p>}
       </form>
 
       <div className={styles.right}>
+        <button
+          className={`${styles.iconButton} ${styles.searchToggle}`}
+          type="button"
+          aria-label={searchOpen ? '검색창 닫기' : '검색창 열기'}
+          aria-expanded={searchOpen}
+          aria-controls={searchFormId}
+          onClick={() => {
+            setSearchOpen((open) => !open)
+            setInvalidSearch(false)
+          }}
+        >
+          <SearchIcon className={styles.icon} />
+        </button>
         {me.data ? (
           <>
             {/* 운영자에게도 보인다. 개발 편의상 운영자도 스튜디오를 스트리머와 똑같이 쓴다 */}

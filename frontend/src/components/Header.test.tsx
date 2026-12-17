@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchStudioTerms } from '../api/studioTerms.ts'
+import { fetchMe } from '../api/members.ts'
+import SearchPage from '../pages/SearchPage.tsx'
 import Header from './Header.tsx'
 
 vi.mock('../api/members.ts', () => ({
@@ -17,6 +19,48 @@ vi.mock('../api/studioTerms.ts', () => ({
 afterEach(cleanup)
 
 describe('Header', () => {
+  it('should load trimmed search only after enter or button submission', async () => {
+    for (const submit of [
+      () => fireEvent.submit(screen.getByRole('search')),
+      () => fireEvent.click(screen.getByRole('button', { name: '검색' })),
+    ]) {
+      const fetchSearch = renderAnonymousSearch()
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '  rank  ' } })
+      expect(screen.getByTestId('location').textContent).toBe('/')
+      expect(fetchSearch).not.toHaveBeenCalled()
+      submit()
+      expect(screen.getByTestId('location').textContent).toBe('/search?q=rank')
+      await screen.findByText('검색 결과가 없습니다.')
+      expect(fetchSearch.mock.calls.map(([url]) => url)).toEqual(['/api/search/channels?q=rank&offset=0'])
+      cleanup()
+    }
+  })
+
+  it('should open search from the icon and submit from the opened form', async () => {
+    const fetchSearch = renderAnonymousSearch()
+    const opener = screen.getByRole('button', { name: '검색창 열기' })
+    expect(opener.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(opener)
+    const input = screen.getByRole('searchbox')
+    expect(document.activeElement).toBe(input)
+    fireEvent.change(input, { target: { value: 'rank' } })
+    fireEvent.click(screen.getByRole('button', { name: '검색' }))
+    expect(screen.getByTestId('location').textContent).toBe('/search?q=rank')
+    await screen.findByText('검색 결과가 없습니다.')
+    expect(fetchSearch).toHaveBeenCalledTimes(1)
+  })
+
+  it('should keep the current location and show guidance for invalid submissions', async () => {
+    const fetchSearch = renderAnonymousSearch()
+    for (const q of ['  ', ' a ', 'x'.repeat(31)]) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } })
+      fireEvent.submit(screen.getByRole('search'))
+      expect(screen.getByRole('alert').textContent).toContain('2~30자')
+      expect(screen.getByTestId('location').textContent).toBe('/')
+      expect(fetchSearch).not.toHaveBeenCalled()
+    }
+  })
+
   it('should show the terms popup when a streamer who has not agreed clicks 스튜디오', async () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
@@ -56,6 +100,32 @@ describe('Header', () => {
     expect(await screen.findByText('스튜디오 화면')).not.toBeNull()
   })
 })
+
+function Location() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="location">{pathname + search}</output>
+}
+
+function renderAnonymousSearch() {
+  vi.mocked(fetchMe).mockRejectedValueOnce(new Error('401'))
+  const fetchSearch = vi.fn(async (_url: string) => Response.json({ items: [], hasMore: false }))
+  vi.stubGlobal('fetch', fetchSearch)
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Header menuExpanded onMenuClick={() => {}} />
+        <Location />
+        <Routes>
+          <Route path="/" element={null} />
+          <Route path="/search" element={<SearchPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+  return fetchSearch
+}
+
+afterEach(() => vi.unstubAllGlobals())
 
 function renderWithRoutes() {
   render(
