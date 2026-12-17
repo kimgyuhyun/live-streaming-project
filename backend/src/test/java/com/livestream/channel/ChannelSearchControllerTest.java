@@ -10,6 +10,7 @@ import com.livestream.TestcontainersConfiguration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,9 @@ class ChannelSearchControllerTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private SqlSessionTemplate sqlSession;
 
     @Nested
     @DisplayName("searchChannels")
@@ -87,10 +91,13 @@ class ChannelSearchControllerTest {
                     .andExpect(jsonPath("$.items", hasSize(19)))
                     .andExpect(jsonPath("$.hasMore").value(false));
             ids.add(channel("페이지검사19", "제목", 1));
+            // JdbcTemplate writes leave the MyBatis session cache intact within this test transaction.
+            sqlSession.clearCache();
             search("페이지검사", 0).andExpect(status().isOk())
                     .andExpect(jsonPath("$.items", hasSize(20)))
                     .andExpect(jsonPath("$.hasMore").value(false));
             int mostFollowed = channel("페이지검사20", "제목", 2);
+            sqlSession.clearCache();
             List<Integer> firstPage = new ArrayList<>();
             firstPage.add(mostFollowed);
             firstPage.addAll(ids.subList(0, 19));
