@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -115,6 +115,20 @@ describe('SearchPage', () => {
       expect(screen.getByRole('alert').textContent).toContain('2~30자')
       expect(fetchSearch).not.toHaveBeenCalled()
       cleanup()
+    }
+  })
+
+  it('should show connection feedback when the online manager is set offline before the first channel search', async () => {
+    const wasOnline = onlineManager.isOnline()
+    onlineManager.setOnline(false)
+    try {
+      const fetchSearch = setup()
+      expect(onlineManager.isOnline()).toBe(false)
+      await screen.findByText('인터넷 연결을 기다리는 중입니다.')
+      expect(fetchSearch).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+      onlineManager.setOnline(wasOnline)
     }
   })
 

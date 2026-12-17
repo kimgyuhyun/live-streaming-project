@@ -122,6 +122,12 @@ class ChannelSearchControllerTest {
             }
             invalid(search("rank", -1));
         }
+
+        @Test
+        @DisplayName("should reject a one-character query padded with a nonbreaking space")
+        void rejectsQueryPaddedWithNonbreakingSpace() throws Exception {
+            invalid(search("나\u00a0", 0));
+        }
     }
 
     private ResultActions search(String q, int offset) throws Exception {
