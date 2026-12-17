@@ -376,6 +376,11 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public List<ChannelSearchItem> searchChannels(String q, int offset) {
+                    return channelMapper.searchChannels(q, offset);
+                }
+
+                @Override
                 public void update(long id, String name, String description) {
                     channelMapper.update(id, name, description);
                 }

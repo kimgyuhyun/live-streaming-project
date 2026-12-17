@@ -22,8 +22,11 @@ function Location() {
   return <output data-testid="location">{pathname + search}</output>
 }
 
-function setup(entry = '/search?q=rank') {
+function setup(responses: Response[] = [], entry = '/search?q=rank') {
   const fetchSearch = vi.fn<(_url: string) => Promise<Response>>()
+  for (const response of responses) {
+    fetchSearch.mockResolvedValueOnce(response)
+  }
   vi.stubGlobal('fetch', fetchSearch)
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -48,9 +51,10 @@ function submit(q: string) {
 
 describe('SearchPage', () => {
   it('should preserve Hangul and literal wildcard characters in the URL and API', async () => {
-    const fetchSearch = setup('/')
-    fetchSearch.mockResolvedValueOnce(Response.json({ items: [], hasMore: false }))
-      .mockResolvedValueOnce(Response.json({ items: [], hasMore: false }))
+    const fetchSearch = setup([
+      Response.json({ items: [], hasMore: false }),
+      Response.json({ items: [], hasMore: false }),
+    ], '/')
     submit('나다')
     await screen.findByText('검색 결과가 없습니다.')
     expect(screen.getByTestId('location').textContent).toBe('/search?q=%EB%82%98%EB%8B%A4')
@@ -64,8 +68,7 @@ describe('SearchPage', () => {
   })
 
   it('should show offline channel details and link to the channel', async () => {
-    const fetchSearch = setup()
-    fetchSearch.mockResolvedValueOnce(Response.json({ items: [offline], hasMore: false }))
+    setup([Response.json({ items: [offline], hasMore: false })])
     const channel = await screen.findByRole('link', { name: 'MyRank' })
     expect(screen.getByText('팔로워 17명')).toBeTruthy()
     expect(screen.getByText('오프라인')).toBeTruthy()
@@ -75,9 +78,10 @@ describe('SearchPage', () => {
   })
 
   it('should append one item at offset twenty and hide load more', async () => {
-    const fetchSearch = setup()
-    fetchSearch.mockResolvedValueOnce(Response.json({ items: twenty, hasMore: true }))
-      .mockResolvedValueOnce(Response.json({ items: [offline], hasMore: false }))
+    const fetchSearch = setup([
+      Response.json({ items: twenty, hasMore: true }),
+      Response.json({ items: [offline], hasMore: false }),
+    ])
     const more = await screen.findByRole('button', { name: '더 보기' })
     expect(screen.getAllByRole('link', { name: /^채널 \d/ })).toHaveLength(20)
     fireEvent.click(more)
@@ -91,10 +95,11 @@ describe('SearchPage', () => {
   })
 
   it('should clear old items and restart at offset zero after a new submission', async () => {
-    const fetchSearch = setup()
-    fetchSearch.mockResolvedValueOnce(Response.json({ items: twenty, hasMore: true }))
-      .mockResolvedValueOnce(Response.json({ items: [offline], hasMore: false }))
-      .mockResolvedValueOnce(Response.json({ items: [], hasMore: false }))
+    const fetchSearch = setup([
+      Response.json({ items: twenty, hasMore: true }),
+      Response.json({ items: [offline], hasMore: false }),
+      Response.json({ items: [], hasMore: false }),
+    ])
     fireEvent.click(await screen.findByRole('button', { name: '더 보기' }))
     await screen.findByRole('link', { name: 'MyRank' })
     submit('missing')
@@ -106,7 +111,7 @@ describe('SearchPage', () => {
 
   it('should show guidance without fetching for an invalid direct URL', () => {
     for (const entry of ['/search', '/search?q=++', '/search?q=a', `/search?q=${'x'.repeat(31)}`]) {
-      const fetchSearch = setup(entry)
+      const fetchSearch = setup([], entry)
       expect(screen.getByRole('alert').textContent).toContain('2~30자')
       expect(fetchSearch).not.toHaveBeenCalled()
       cleanup()
@@ -114,9 +119,10 @@ describe('SearchPage', () => {
   })
 
   it('should retry the first failed request at offset zero', async () => {
-    const fetchSearch = setup()
-    fetchSearch.mockResolvedValueOnce(new Response(null, { status: 500 }))
-      .mockResolvedValueOnce(Response.json({ items: [offline], hasMore: false }))
+    const fetchSearch = setup([
+      new Response(null, { status: 500 }),
+      Response.json({ items: [offline], hasMore: false }),
+    ])
     fireEvent.click(await screen.findByRole('button', { name: '재시도' }))
     await screen.findByRole('link', { name: 'MyRank' })
     expect(fetchSearch.mock.calls.map(([url]) => url)).toEqual([
@@ -125,10 +131,11 @@ describe('SearchPage', () => {
   })
 
   it('should keep items and retry a failed load more at the same offset', async () => {
-    const fetchSearch = setup()
-    fetchSearch.mockResolvedValueOnce(Response.json({ items: twenty, hasMore: true }))
-      .mockResolvedValueOnce(new Response(null, { status: 500 }))
-      .mockResolvedValueOnce(Response.json({ items: [offline], hasMore: false }))
+    const fetchSearch = setup([
+      Response.json({ items: twenty, hasMore: true }),
+      new Response(null, { status: 500 }),
+      Response.json({ items: [offline], hasMore: false }),
+    ])
     fireEvent.click(await screen.findByRole('button', { name: '더 보기' }))
     const retry = await screen.findByRole('button', { name: '재시도' })
     expect(screen.getAllByRole('link', { name: /^채널 \d/ })).toHaveLength(20)
