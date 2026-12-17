@@ -46,7 +46,7 @@ function setup(responses: Response[] = [], entry = '/search?q=rank') {
 
 function submit(q: string) {
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } })
-  fireEvent.click(screen.getByRole('button', { name: '검색', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: '검색' }))
 }
 
 describe('SearchPage', () => {

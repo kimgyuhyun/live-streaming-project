@@ -22,7 +22,7 @@ describe('Header', () => {
   it('should load trimmed search only after enter or button submission', async () => {
     for (const submit of [
       () => fireEvent.submit(screen.getByRole('search')),
-      () => fireEvent.click(screen.getByRole('button', { name: '검색', exact: true })),
+      () => fireEvent.click(screen.getByRole('button', { name: '검색' })),
     ]) {
       const fetchSearch = renderAnonymousSearch()
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: '  rank  ' } })
@@ -44,7 +44,7 @@ describe('Header', () => {
     const input = screen.getByRole('searchbox')
     expect(document.activeElement).toBe(input)
     fireEvent.change(input, { target: { value: 'rank' } })
-    fireEvent.click(screen.getByRole('button', { name: '검색', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: '검색' }))
     expect(screen.getByTestId('location').textContent).toBe('/search?q=rank')
     await screen.findByText('검색 결과가 없습니다.')
     expect(fetchSearch).toHaveBeenCalledTimes(1)
