@@ -5,26 +5,38 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatus;
@@ -123,6 +135,25 @@ class BroadcastSearchServiceTest {
 
             assertThat(next.snapshot()).isNull();
             assertThat(ids(next)).containsExactly(21L);
+            assertThat(next.nextCursor()).isNull();
+        }
+
+        @Test
+        @DisplayName("should continue fallback with a later broadcast whose ID precedes the last broadcast on the first page")
+        void comparesStartTimeBeforeIdOnContinuation() {
+            List<BroadcastSearchCandidate> candidates = new ArrayList<>();
+            candidates.add(new BroadcastSearchCandidate(1L, START.plusSeconds(1)));
+            LongStream.rangeClosed(2, 21).mapToObj(BroadcastSearchServiceTest::candidate).forEach(candidates::add);
+            given(mapper.findLiveSearchCandidates(QUERY)).willReturn(candidates);
+
+            BroadcastSearchPage first = service.searchBroadcasts(QUERY, null);
+            assertThat(ids(first)).doesNotContain(1L).hasSize(20).last().isEqualTo(21L);
+            assertThat(first.nextCursor()).isNotBlank();
+
+            BroadcastSearchPage next = service.searchBroadcasts(QUERY, first.nextCursor());
+
+            assertThat(next.snapshot()).isNull();
+            assertThat(ids(next)).containsExactly(1L);
             assertThat(next.nextCursor()).isNull();
         }
 
@@ -322,6 +353,54 @@ class BroadcastSearchServiceTest {
             unavailable(service);
             verifyNoInteractions(mapper);
         }
+
+        @ParameterizedTest
+        @MethodSource("com.livestream.broadcast.BroadcastSearchServiceTest#redisReadFailures")
+        @DisplayName("should return HTTP 503 without a database fallback when Redis fails during a ranked continuation")
+        void handlesRankedContinuationFailure(DataAccessException failure) throws Exception {
+            current(7);
+            twentyOne();
+            ranked(7);
+            String cursor = service.searchBroadcasts(QUERY, null).nextCursor();
+            assertThat(cursor).isNotBlank();
+            clearInvocations(mapper, snapshots);
+            given(snapshots.readSearchCounts(7, range(21))).willThrow(failure);
+
+            standaloneSetup(new BroadcastSearchController(service)).build()
+                    .perform(get("/api/search/broadcasts").param("q", QUERY).param("cursor", cursor))
+                    .andExpect(status().isServiceUnavailable());
+
+            verify(snapshots).readSearchCounts(7, range(21));
+            verify(mapper).findLiveSearchCandidates(QUERY);
+            verifyNoMoreInteractions(mapper);
+        }
+    }
+
+    @Nested
+    @DisplayName("readSearchCounts")
+    class ReadSearchCounts {
+        @Test
+        @DisplayName("should batch counts by candidate ID and distinguish zero viewers from a missing candidate")
+        @SuppressWarnings("unchecked")
+        void mapsBatchResultsToCandidates() {
+            StringRedisTemplate redis = mock(StringRedisTemplate.class);
+            HashOperations<String, String, String> counts = mock(HashOperations.class);
+            given(redis.<String, String>opsForHash()).willReturn(counts);
+            given(redis.hasKey("viewers:7:rank")).willReturn(true);
+            given(redis.hasKey("viewers:7:count")).willReturn(true);
+            List<String> fields = List.of("42", "8", "19");
+            given(counts.multiGet("viewers:7:count", fields)).willReturn(Arrays.asList("0", null, "23"));
+
+            Map<Long, Long> byId = new ViewerSnapshot(redis).readSearchCounts(7, List.of(42L, 8L, 19L));
+
+            assertThat(byId).containsExactlyInAnyOrderEntriesOf(Map.of(42L, 0L, 19L, 23L));
+            verify(counts).multiGet("viewers:7:count", fields);
+            verifyNoMoreInteractions(counts);
+        }
+    }
+
+    private static Stream<DataAccessException> redisReadFailures() {
+        return Stream.of(new RedisConnectionFailureException("offline"), new QueryTimeoutException("timed out"));
     }
 
     private void accepts(String untrimmed, String expected) {

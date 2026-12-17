@@ -11,6 +11,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -63,6 +67,21 @@ class BroadcastSearchIntegrationTest {
                     redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, previous);
                 }
             }
+        }
+
+        @ParameterizedTest
+        @NullSource
+        @ValueSource(strings = {"   ", "1234567890123456789012345678901"})
+        @DisplayName("should return HTTP 400 and INVALID_INPUT for a missing, blank, or thirty one character query")
+        void rejectsInvalidQueries(String query) throws Exception {
+            MockHttpServletRequestBuilder request = get("/api/search/broadcasts");
+            if (query != null) {
+                request.param("q", query);
+            }
+
+            mvc.perform(request)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
         }
     }
 

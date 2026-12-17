@@ -138,7 +138,12 @@ AC 검증 후 추가한 네 시나리오는 Green에서 구현한 입력 오류 
 
 ### 기존 구현으로 통과
 
-없음
+- `rejectsInvalidQueries` — `BroadcastSearchIntegrationTest.java`에서 누락·공백·31자의 HTTP 400을 확인했다.
+- `mapsBatchResultsToCandidates` — `BroadcastSearchServiceTest.java`에서 한 번의 해시 조회와 양수·0·미등록 값의 ID 대응을 확인했다.
+- `comparesStartTimeBeforeIdOnContinuation` — `BroadcastSearchServiceTest.java`에서 시작 시각이 늦고 ID가 작은 후보까지 이어 읽는 것을 확인했다.
+- `handlesRankedContinuationFailure` — `BroadcastSearchServiceTest.java`에서 순위 커서로 더 볼 때 Redis 연결 실패·시간 초과 각각의 HTTP 503과 DB 폴백 부재를 확인했다.
+
+AC 검증 후 추가한 네 시나리오의 7개 실행이 기존 단언과 함께 통과했다. 방송 검색 테스트 38개, Gradle 종료 코드 0. `check-scenarios.mjs 147 main`은 시나리오 44개와 추가 테스트 44개의 이름 및 개수 불일치 0을 보고했다.
 
 ### 선언했지만 실패 (일반 Red로 처리)
 
