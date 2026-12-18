@@ -125,3 +125,20 @@ LivesPage(): ReactElement
 | 판 없는 최신순에서 시작 시각과 ID를 모두 역전하여 동점 순서를 틀림 | 시나리오 | [경계] `exploreBroadcasts` — should preserve numeric ID tie order without a snapshot when latest pagination crosses equal start times |
 | 필터 없는 시청자순이 기존 캐시 경로를 우회 | 시나리오 및 기존 검사 | AC4 화면 테스트 및 #150 BroadcastSearchIntegrationTest의 emptyFilters |
 | 정렬 매개변수 중복 또는 지원하지 않는 값 | 이미 막힘 | `BroadcastExploreController.java:20`, `BroadcastSearchService.java:44`. 지원 목록은 확장하고 #150의 badSort에서 신규 두 값은 정상 입력으로 검증한다. |
+
+## Red 기록
+
+- 백엔드: 종료 코드 1, 50개 중 신규 9개 실패 (미지원 정렬 INVALID_INPUT 또는 HTTP 200 기대에 400).
+- 프론트: 종료 코드 1, 22개 중 신규 4개 실패 (정렬 선택 상자 없음).
+
+### 기존 구현으로 통과
+
+- `should send ascending or latest sort with filters and cursor when requesting another page` — `frontend/src/api/broadcasts.ts:51`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
