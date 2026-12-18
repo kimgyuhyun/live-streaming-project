@@ -96,65 +96,65 @@ LiveCard(props: {
 
 ### 정상
 
-- [ ] [정상] `search` — should return each title name or exact tag match once and only named channels when searching 롤 including overlapping matches and a 롤토체스 decoy
-- [ ] [정상] `searchBroadcasts` — should find a LoL tag alone when searching lol
-- [ ] [정상] `LivesPage` — should use the default list including uncategorized cards on entry and reset when switching from all to one category and back
-- [ ] [정상] `explore` — should return only live broadcasts in the selected category when a guest requests category one or two alone
-- [ ] [정상] `LivesPage` — should filter games by 롤 on Enter and 솔랭 on card click without navigation then remove each tag when using the filters and navigate on card body click
-- [ ] [정상] `explore` — should return only games with both exact tags ignoring case when category and two tags are combined
-- [ ] [정상] `fetchBroadcastExplore` — should send repeated tag values and the selected category sort and cursor when requesting more
-- [ ] [정상] `LivesPage` — should restart with twenty new cards and ignore late pages when category or tags change during load more
-- [ ] [정상] `explore` — should continue from the same position when tag order case duplicates or explicit default sort change
+- [x] [정상] `search` — should return each title name or exact tag match once and only named channels when searching 롤 including overlapping matches and a 롤토체스 decoy
+- [x] [정상] `searchBroadcasts` — should find a LoL tag alone when searching lol
+- [x] [정상] `LivesPage` — should use the default list including uncategorized cards on entry and reset when switching from all to one category and back
+- [x] [정상] `explore` — should return only live broadcasts in the selected category when a guest requests category one or two alone
+- [x] [정상] `LivesPage` — should filter games by 롤 on Enter and 솔랭 on card click without navigation then remove each tag when using the filters and navigate on card body click
+- [x] [정상] `explore` — should return only games with both exact tags ignoring case when category and two tags are combined
+- [x] [정상] `fetchBroadcastExplore` — should send repeated tag values and the selected category sort and cursor when requesting more
+- [x] [정상] `LivesPage` — should restart with twenty new cards and ignore late pages when category or tags change during load more
+- [x] [정상] `explore` — should continue from the same position when tag order case duplicates or explicit default sort change
 
 ### 경계
 
-- [ ] [경계] `Header` — should search both groups as a guest when submitting one trimmed character
-- [ ] [경계] `Header` — should search both groups as a guest when submitting two trimmed characters
-- [ ] [경계] `Header` — should search both groups as a guest when submitting twenty nine trimmed characters
-- [ ] [경계] `Header` — should search both groups as a guest when submitting thirty trimmed characters
-- [ ] [경계] `search` — should accept both public searches when one character remains after trimming including nonbreaking spaces
-- [ ] [경계] `search` — should accept both public searches when two characters remain after trimming
-- [ ] [경계] `search` — should accept both public searches when twenty nine characters remain after trimming
-- [ ] [경계] `search` — should accept both public searches when thirty characters remain after trimming
-- [ ] [경계] `searchBroadcasts` — should drop the tag only match and keep the title match once when both lose the matching tag before details
-- [ ] [경계] `LivesPage` — should accept 1 selected tags when the trimmed tag length is one
-- [ ] [경계] `LivesPage` — should accept 2 selected tags when the trimmed tag length is two
-- [ ] [경계] `LivesPage` — should accept 3 selected tags when the trimmed tag length is fourteen
-- [ ] [경계] `LivesPage` — should accept 4 selected tags when the trimmed tag length is fifteen
-- [ ] [경계] `LivesPage` — should preserve five selections without duplicates when adding a fifth tag then a case variant
-- [ ] [경계] `explore` — should accept 1 selected tags when the trimmed tag length is one
-- [ ] [경계] `explore` — should accept 2 selected tags when the trimmed tag length is two
-- [ ] [경계] `explore` — should accept 3 selected tags when the trimmed tag length is fourteen
-- [ ] [경계] `explore` — should accept 4 selected tags when the trimmed tag length is fifteen
-- [ ] [경계] `explore` — should accept five distinct tags when a sixth raw tag differs only by case
-- [ ] [경계] `exploreBroadcasts` — should return only global rank twenty one with two database reads and one count batch when it alone matches
-- [ ] [경계] `exploreBroadcasts` — should return no items after one database read without count lookup when nothing matches
-- [ ] [경계] `LivesPage` — should show the single matching card then an empty notice when changing from one result to no matches
-- [ ] [경계] `exploreBroadcasts` — should return nineteen cards without continuation when nineteen candidates match
-- [ ] [경계] `exploreBroadcasts` — should return twenty cards without continuation when twenty candidates match
-- [ ] [경계] `exploreBroadcasts` — should read counts together and continue after twenty without refilling when the first twenty of twenty one end or lose tags before details
-- [ ] [경계] `LivesPage` — should skip the empty notice then append only the last card and hide load more when the first page loses every detail
-- [ ] [경계] `explore` — should return 200 with no items when positive category ID does not exist
-- [ ] [경계] `exploreBroadcasts` — should keep zero counts and rank ties in snapshot order when a new broadcast is absent from the snapshot
-- [ ] [경계] `exploreBroadcasts` — should hide counts and continue by start time and numeric ID when no snapshot exists
-- [ ] [경계] `exploreBroadcasts` — should restart from the first page when a snapshot expires or recovers
-- [ ] [경계] `LivesPage` — should replace accumulated cards when the snapshot changes during pagination
+- [x] [경계] `Header` — should search both groups as a guest when submitting one trimmed character
+- [x] [경계] `Header` — should search both groups as a guest when submitting two trimmed characters
+- [x] [경계] `Header` — should search both groups as a guest when submitting twenty nine trimmed characters
+- [x] [경계] `Header` — should search both groups as a guest when submitting thirty trimmed characters
+- [x] [경계] `search` — should accept both public searches when one character remains after trimming including nonbreaking spaces
+- [x] [경계] `search` — should accept both public searches when two characters remain after trimming
+- [x] [경계] `search` — should accept both public searches when twenty nine characters remain after trimming
+- [x] [경계] `search` — should accept both public searches when thirty characters remain after trimming
+- [x] [경계] `searchBroadcasts` — should drop the tag only match and keep the title match once when both lose the matching tag before details
+- [x] [경계] `LivesPage` — should accept 1 selected tags when the trimmed tag length is one
+- [x] [경계] `LivesPage` — should accept 2 selected tags when the trimmed tag length is two
+- [x] [경계] `LivesPage` — should accept 3 selected tags when the trimmed tag length is fourteen
+- [x] [경계] `LivesPage` — should accept 4 selected tags when the trimmed tag length is fifteen
+- [x] [경계] `LivesPage` — should preserve five selections without duplicates when adding a fifth tag then a case variant
+- [x] [경계] `explore` — should accept 1 selected tags when the trimmed tag length is one
+- [x] [경계] `explore` — should accept 2 selected tags when the trimmed tag length is two
+- [x] [경계] `explore` — should accept 3 selected tags when the trimmed tag length is fourteen
+- [x] [경계] `explore` — should accept 4 selected tags when the trimmed tag length is fifteen
+- [x] [경계] `explore` — should accept five distinct tags when a sixth raw tag differs only by case
+- [x] [경계] `exploreBroadcasts` — should return only global rank twenty one with two database reads and one count batch when it alone matches
+- [x] [경계] `exploreBroadcasts` — should return no items after one database read without count lookup when nothing matches
+- [x] [경계] `LivesPage` — should show the single matching card then an empty notice when changing from one result to no matches
+- [x] [경계] `exploreBroadcasts` — should return nineteen cards without continuation when nineteen candidates match
+- [x] [경계] `exploreBroadcasts` — should return twenty cards without continuation when twenty candidates match
+- [x] [경계] `exploreBroadcasts` — should read counts together and continue after twenty without refilling when the first twenty of twenty one end or lose tags before details
+- [x] [경계] `LivesPage` — should skip the empty notice then append only the last card and hide load more when the first page loses every detail
+- [x] [경계] `explore` — should return 200 with no items when positive category ID does not exist
+- [x] [경계] `exploreBroadcasts` — should keep zero counts and rank ties in snapshot order when a new broadcast is absent from the snapshot
+- [x] [경계] `exploreBroadcasts` — should hide counts and continue by start time and numeric ID when no snapshot exists
+- [x] [경계] `exploreBroadcasts` — should restart from the first page when a snapshot expires or recovers
+- [x] [경계] `LivesPage` — should replace accumulated cards when the snapshot changes during pagination
 
 ### 예외
 
-- [ ] [예외] `Header` — should block navigation and both requests with one to thirty guidance when submitting whitespace or thirty one characters
-- [ ] [예외] `search` — should return 400 INVALID_INPUT from both searches when q is missing blank or thirty one characters
-- [ ] [예외] `LivesPage` — should keep broadcasts and tag filtering usable and retry only categories when category loading fails
-- [ ] [예외] `LivesPage` — should explain each rejection and preserve selections when adding blank special jamo sixteen character or sixth distinct tags
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when a tag is blank special jamo sixteen characters or a sixth distinct value
-- [ ] [예외] `LivesPage` — should retry the same filters when the first request fails
-- [ ] [예외] `LivesPage` — should preserve cards and retry the same cursor when filtered load more fails
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when no filter accompanies implicit or explicit viewer order
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when categoryId sort or cursor repeats even identically
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when category is blank negative zero fractional nonnumeric or overflowing
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when sort is empty unsupported or reserved for later
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when a cursor is empty malformed or from another category or tag set
-- [ ] [예외] `exploreBroadcasts` — should return 503 when Redis disconnects or times out
+- [x] [예외] `Header` — should block navigation and both requests with one to thirty guidance when submitting whitespace or thirty one characters
+- [x] [예외] `search` — should return 400 INVALID_INPUT from both searches when q is missing blank or thirty one characters
+- [x] [예외] `LivesPage` — should keep broadcasts and tag filtering usable and retry only categories when category loading fails
+- [x] [예외] `LivesPage` — should explain each rejection and preserve selections when adding blank special jamo sixteen character or sixth distinct tags
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when a tag is blank special jamo sixteen characters or a sixth distinct value
+- [x] [예외] `LivesPage` — should retry the same filters when the first request fails
+- [x] [예외] `LivesPage` — should preserve cards and retry the same cursor when filtered load more fails
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when no filter accompanies implicit or explicit viewer order
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when categoryId sort or cursor repeats even identically
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when category is blank negative zero fractional nonnumeric or overflowing
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when sort is empty unsupported or reserved for later
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when a cursor is empty malformed or from another category or tag set
+- [x] [예외] `exploreBroadcasts` — should return 503 when Redis disconnects or times out
 
 태그 길이 1·2·14·15자는 한글·영문·숫자를 섞어 네 번째까지 누적한다. 공백·16자는 각각 하한 직전·상한 직후다. 후보 21개 중 앞 20개는 일부 종료하고 나머지는 태그가 바뀌는 조건으로 검증한다.
 
@@ -277,3 +277,10 @@ LiveCard(props: {
 - should replace accumulated cards when the snapshot changes during pagination
 
 check-scenarios.mjs 대조 결과 시나리오 53개, 더한 테스트 53개, 불일치 0개.
+
+
+## Green 기록
+
+- 같은 영역의 통합 테스트를 함께 실행했을 때 Redis 판 19에 새 방송이 없어 Explore 테스트 10개가 실패했다. Explore 테스트마다 현재 판 번호를 임시 보관하고 종료 시 복원하도록 격리했다. 기존 단언은 유지했다.
+- 기본 목록과 필터 조회의 공통 응답 타입에 선택적 nextCursor를 명시해 타입 검사에서 발견된 unknown 추론을 해결했다.
+- 시나리오 53개 전부 수집·통과. 같은 영역의 Gradle 611개, Vitest 463개 통과. 커버리지 명령은 미설정이다.

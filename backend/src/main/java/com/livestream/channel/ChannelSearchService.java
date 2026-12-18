@@ -22,7 +22,7 @@ class ChannelSearchService {
 
     ChannelSearchPage searchChannels(String q, int offset) {
         String query = q == null ? "" : EDGE_WHITESPACE.matcher(q).replaceAll("");
-        if (query.length() < 2 || query.length() > 30 || offset < 0) {
+        if (query.isEmpty() || query.length() > 30 || offset < 0) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 

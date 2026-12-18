@@ -45,5 +45,10 @@ export type BroadcastExploreRequest = {
 }
 
 export function fetchBroadcastExplore(request: BroadcastExploreRequest, signal?: AbortSignal): Promise<BroadcastSearchPage> {
-  throw new Error('not implemented')
+  const params = new URLSearchParams()
+  if (request.categoryId !== undefined) params.set('categoryId', String(request.categoryId))
+  for (const tag of request.tags) params.append('tag', tag)
+  if (request.sort) params.set('sort', request.sort)
+  if (request.cursor) params.set('cursor', request.cursor)
+  return api<BroadcastSearchPage>(`/broadcasts/explore?${params}`, { signal })
 }

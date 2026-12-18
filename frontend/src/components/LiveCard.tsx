@@ -16,14 +16,19 @@ export interface LiveCardData {
 }
 
 // 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
-// to가 있으면 카드 전체가 그 주소로 가는 링크다
-function LiveCard({ live, to, channelId }: { live: LiveCardData; to?: string; channelId?: number }): ReactElement {
+// 전체 방송에서 태그 버튼은 채널 링크 밖에 둔다.
+function LiveCard({ live, to, channelId, onTagClick }: {
+  live: LiveCardData
+  to?: string
+  channelId?: number
+  onTagClick?: (tag: string) => void
+}): ReactElement {
   const thumbnailUrl = channelId === undefined ? undefined : `/thumbnails/live/${channelId}.jpg`
   const [image, setImage] = useState<{ url: string; status: 'loaded' | 'failed' }>()
   const status = image?.url === thumbnailUrl ? image?.status : undefined
 
-  const card = (
-    <article className={styles.card}>
+  const body = (
+    <>
       <div className={styles.thumbnail}>
         {status !== 'loaded' && (
           <span className={styles.thumbnailImage} role="img" aria-label="기본 썸네일">
@@ -51,20 +56,29 @@ function LiveCard({ live, to, channelId }: { live: LiveCardData; to?: string; ch
           <h3 className={styles.title}>{live.title}</h3>
           <p className={styles.channelName}>{live.channelName}</p>
           {live.category && <p className={styles.channelName}>{live.category.name}</p>}
-          {live.tags && live.tags.length > 0 && (
-            <ul className={styles.tags}>
-              {live.tags.map((tag) => (
-                <li key={tag} className={styles.tag}>
-                  {tag}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       </div>
+    </>
+  )
+  const card = (
+    <article className={styles.card}>
+      {to && onTagClick ? <Link className={styles.card} to={to}>{body}</Link> : body}
+      {live.tags && live.tags.length > 0 && (
+        <ul className={styles.tags}>
+          {live.tags.map((tag) => (
+            <li key={tag}>
+              {onTagClick ? (
+                <button type="button" className={styles.tag} aria-label={tag + ' 추가'} onClick={() => onTagClick(tag)}>
+                  {tag}
+                </button>
+              ) : <span className={styles.tag}>{tag}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </article>
   )
-  return to ? <Link to={to}>{card}</Link> : card
+  return to && !onTagClick ? <Link to={to}>{card}</Link> : card
 }
 
 export default LiveCard

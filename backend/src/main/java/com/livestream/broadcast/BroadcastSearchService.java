@@ -7,7 +7,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -24,6 +26,7 @@ class BroadcastSearchService {
     private static final String WHITESPACE = "[\\s\\p{Z}\\uFEFF]";
     private static final Pattern EDGE_WHITESPACE =
             Pattern.compile("\\A" + WHITESPACE + "+|(?<!" + WHITESPACE + ")" + WHITESPACE + "+\\z");
+    private static final Pattern TAG = Pattern.compile("[가-힣a-zA-Z0-9]{1,15}");
     private static final Pattern RANK_MEMBER = Pattern.compile("[0-9]{19}:[1-9][0-9]{0,18}");
     private static final Comparator<RankPosition> RANK_ORDER =
             Comparator.comparingLong(RankPosition::viewerCount).thenComparing(RankPosition::member).reversed();
@@ -39,27 +42,79 @@ class BroadcastSearchService {
     }
 
     BroadcastSearchPage exploreBroadcasts(BroadcastExploreRequest request) {
-        throw new UnsupportedOperationException("not implemented");
+        String sort = Objects.requireNonNullElse(request.sort(), "VIEWERS_DESC");
+        if (!sort.equals("VIEWERS_DESC")) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        Long categoryId = parseCategory(request.categoryId());
+        var tags = new TreeSet<String>();
+        for (String raw : request.tags()) {
+            String tag = EDGE_WHITESPACE.matcher(raw).replaceAll("");
+            if (!TAG.matcher(tag).matches()) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+            tags.add(tag.toLowerCase(Locale.ROOT));
+            if (tags.size() > 5) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+        }
+        if (categoryId == null && tags.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        var filter = new BroadcastExploreFilter(categoryId, List.copyOf(tags), sort);
+        // 태그에는 구분자(쉼표와 콜론)가 들어갈 수 없다.
+        String prefix = sort + ":" + categoryId + ":" + String.join(",", tags) + ":";
+        String token = request.cursor();
+        if (token != null && !token.startsWith(prefix)) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        Cursor position = parseCursor(token == null ? null : token.substring(prefix.length()));
+        var result = search(position, null, filter);
+        return new BroadcastSearchPage(result.snapshot(), result.items(), result.hasMore(),
+                result.hasMore() ? prefix + result.nextCursor() : null);
+    }
+
+    private static Long parseCategory(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            long id = Long.parseLong(value);
+            if (id > 0 && value.matches("[0-9]+")) {
+                return id;
+            }
+        } catch (NumberFormatException e) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        throw new BusinessException(ErrorCode.INVALID_INPUT);
     }
 
     BroadcastSearchPage searchBroadcasts(String q, String cursor) {
         String query = q == null ? "" : EDGE_WHITESPACE.matcher(q).replaceAll("");
-        if (query.length() < 2 || query.length() > 30) {
+        if (query.isEmpty() || query.length() > 30) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        Cursor position = parseCursor(cursor);
+        return search(parseCursor(cursor), query, null);
+    }
+
+    private BroadcastSearchPage search(Cursor position, String query, BroadcastExploreFilter filter) {
         try {
             Long snapshot = chooseSnapshot(position);
-            List<BroadcastSearchCandidate> candidates = broadcastMapper.findLiveSearchCandidates(query);
+            List<BroadcastSearchCandidate> candidates = filter == null
+                    ? broadcastMapper.findLiveSearchCandidates(query)
+                    : broadcastMapper.findLiveExploreCandidates(filter);
+            Function<List<Long>, List<BroadcastListRow>> details = filter == null
+                    ? ids -> broadcastMapper.findLiveSearchRows(ids, query)
+                    : ids -> broadcastMapper.findLiveExploreRows(ids, filter);
             if (candidates.isEmpty()) {
                 return new BroadcastSearchPage(snapshot, List.of(), false, null);
             }
             if (snapshot == null) {
-                return byStart(candidates, position instanceof StartCursor start ? start : null, query);
+                return byStart(candidates, position instanceof StartCursor start ? start : null, details);
             }
             RankPosition after = position instanceof RankedCursor rank && rank.snapshot() == snapshot
                     ? rank.position() : null;
-            return byRank(snapshot, candidates, after, query);
+            return byRank(snapshot, candidates, after, details);
         } catch (RedisConnectionFailureException | QueryTimeoutException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, e);
         }
@@ -72,7 +127,8 @@ class BroadcastSearchService {
         return viewerSnapshot.currentSnapshot().filter(viewerSnapshot::isSearchSnapshotAlive).orElse(null);
     }
 
-    private BroadcastSearchPage byRank(long snapshot, List<BroadcastSearchCandidate> candidates, RankPosition after, String query) {
+    private BroadcastSearchPage byRank(long snapshot, List<BroadcastSearchCandidate> candidates, RankPosition after,
+                                       Function<List<Long>, List<BroadcastListRow>> details) {
         Map<Long, Long> counts = viewerSnapshot.readSearchCounts(snapshot,
                 candidates.stream().map(BroadcastSearchCandidate::broadcastId).toList());
         List<RankedCandidate> window = candidates.stream()
@@ -90,10 +146,11 @@ class BroadcastSearchService {
             nextCursor = "rank:" + snapshot + ":" + last.viewerCount() + ":" + last.member();
         }
         List<Long> ids = window.stream().limit(PAGE_SIZE).map(RankedCandidate::broadcastId).toList();
-        return page(snapshot, ids, counts, nextCursor, query);
+        return page(snapshot, ids, counts, nextCursor, details);
     }
 
-    private BroadcastSearchPage byStart(List<BroadcastSearchCandidate> candidates, StartCursor after, String query) {
+    private BroadcastSearchPage byStart(List<BroadcastSearchCandidate> candidates, StartCursor after,
+                                       Function<List<Long>, List<BroadcastListRow>> details) {
         List<StartCursor> window = candidates.stream()
                 .map(candidate -> new StartCursor(candidate.startedAt(), candidate.broadcastId()))
                 .filter(candidate -> after == null || START_ORDER.compare(candidate, after) > 0)
@@ -106,14 +163,15 @@ class BroadcastSearchService {
             nextCursor = "start:" + last.startedAt() + ":" + last.broadcastId();
         }
         List<Long> ids = window.stream().limit(PAGE_SIZE).map(StartCursor::broadcastId).toList();
-        return page(null, ids, Map.of(), nextCursor, query);
+        return page(null, ids, Map.of(), nextCursor, details);
     }
 
-    private BroadcastSearchPage page(Long snapshot, List<Long> ids, Map<Long, Long> counts, String nextCursor, String query) {
+    private BroadcastSearchPage page(Long snapshot, List<Long> ids, Map<Long, Long> counts, String nextCursor,
+                                       Function<List<Long>, List<BroadcastListRow>> details) {
         if (ids.isEmpty()) {
             return new BroadcastSearchPage(snapshot, List.of(), false, null);
         }
-        Map<Long, BroadcastListRow> rows = broadcastMapper.findLiveSearchRows(ids, query).stream()
+        Map<Long, BroadcastListRow> rows = details.apply(ids).stream()
                 .collect(Collectors.toMap(BroadcastListRow::broadcastId, Function.identity()));
         List<BroadcastListItem> items = ids.stream()
                 .filter(rows::containsKey)
