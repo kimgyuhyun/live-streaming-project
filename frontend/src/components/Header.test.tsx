@@ -64,12 +64,49 @@ describe('Header', () => {
     expect(input.getAttribute('placeholder')).toMatch(/방송.*채널|채널.*방송/)
   })
 
-  it('should keep the current location and show guidance for invalid submissions', async () => {
+  async function submitGuestQuery(q: string) {
     const fetchSearch = renderAnonymousSearch()
-    for (const q of ['  ', ' a ', 'x'.repeat(31)]) {
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: `  ${q}  ` } })
+    fireEvent.submit(screen.getByRole('search'))
+    await screen.findByText('검색 결과가 없습니다.')
+    expect(fetchSearch.mock.calls.map(([url]) => url).sort()).toEqual([
+      `/api/search/broadcasts?q=${encodeURIComponent(q)}`, `/api/search/channels?q=${encodeURIComponent(q)}&offset=0`,
+    ])
+  }
+
+  it('should search both groups as a guest when submitting one trimmed character', async () => {
+    await submitGuestQuery('롤'.repeat(1))
+  })
+
+  it('should search both groups as a guest when submitting two trimmed characters', async () => {
+    await submitGuestQuery('롤'.repeat(2))
+  })
+
+  it('should search both groups as a guest when submitting twenty nine trimmed characters', async () => {
+    await submitGuestQuery('롤'.repeat(29))
+  })
+
+  it('should search both groups as a guest when submitting thirty trimmed characters', async () => {
+    await submitGuestQuery('롤'.repeat(30))
+  })
+
+  it('should block navigation and both requests with one to thirty guidance when submitting whitespace or thirty one characters', () => {
+    const fetchSearch = renderAnonymousSearch()
+    for (const q of ['   ', 'x'.repeat(31)]) {
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } })
       fireEvent.submit(screen.getByRole('search'))
-      expect(screen.getByRole('alert').textContent).toContain('2~30자')
+      expect(screen.getByRole('alert').textContent).toContain('1~30자')
+      expect(screen.getByTestId('location').textContent).toBe('/')
+      expect(fetchSearch).not.toHaveBeenCalled()
+    }
+  })
+
+  it('should keep the current location and show guidance for invalid submissions', async () => {
+    const fetchSearch = renderAnonymousSearch()
+    for (const q of ['  ', 'x'.repeat(31)]) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } })
+      fireEvent.submit(screen.getByRole('search'))
+      expect(screen.getByRole('alert').textContent).toContain('1~30자')
       expect(screen.getByTestId('location').textContent).toBe('/')
       expect(fetchSearch).not.toHaveBeenCalled()
     }

@@ -1,38 +1,79 @@
 import { useEffect, useState } from 'react'
-import { fetchBroadcasts } from '../api/broadcasts.ts'
+import { fetchCategories, type Category } from '../api/categories.ts'
+import form from '../styles/form.module.css'
+import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastListResponse } from '../api/broadcasts.ts'
 import LiveCard from '../components/LiveCard.tsx'
 import { mergeBroadcastPage, nextBroadcastRequest, type BroadcastListState } from './broadcastList.ts'
+import { isValidChannelTag } from './channelTags.ts'
 import styles from './LivesPage.module.css'
 
 type Tab = 'live' | 'video'
 
-// 전체 방송(메인 인기 LIVE의 전체보기, 사이드바 "전체 방송"). 탭: 라이브 / 동영상.
-// 라이브는 메인 인기 LIVE와 같은 방송 목록(시청자 수 많은 순, 20개씩 "더 보기")이다.
-// 동영상(다시보기)은 확장으로 만들 기능이라 빈 화면이다
+type Continuation = { nextCursor?: string | null }
+type Page = BroadcastListState & Continuation
+
 function LivesPage() {
   const [tab, setTab] = useState<Tab>('live')
-  const [lives, setLives] = useState<BroadcastListState | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const [categories, setCategories] = useState<Category[]>()
+  const [categoryError, setCategoryError] = useState(false)
+  const [categoryId, setCategoryId] = useState<number>()
+  const [tags, setTags] = useState<string[]>([])
+  const [tagError, setTagError] = useState('')
+  const [lives, setLives] = useState<Page | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [request, setRequest] = useState<{ previous: Page | null }>({ previous: null })
+  const [loading, setLoading] = useState(true)
+
+  function loadCategories() {
+    fetchCategories().then(setCategories, () => setCategoryError(true))
+  }
 
   useEffect(() => {
-    let active = true
-    fetchBroadcasts().then((response) => {
-      if (active) setLives(mergeBroadcastPage(null, null, response))
-    })
-    return () => {
-      active = false
-    }
+    loadCategories()
   }, [])
 
-  async function loadMore(current: BroadcastListState) {
-    const request = nextBroadcastRequest(current)
-    setLoadingMore(true)
-    try {
-      const response = await fetchBroadcasts(request)
-      setLives((state) => mergeBroadcastPage(state, request, response))
-    } finally {
-      setLoadingMore(false)
-    }
+  function load(previous: Page | null) {
+    setFailed(false)
+    setLoading(true)
+    setLives(previous)
+    setRequest({ previous })
+  }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const { previous } = request
+    const position = previous && nextBroadcastRequest(previous)
+    const response: Promise<BroadcastListResponse & Continuation> = categoryId !== undefined || tags.length > 0
+      ? fetchBroadcastExplore({ categoryId, tags, cursor: previous?.nextCursor }, signal)
+      : position ? fetchBroadcasts(position) : fetchBroadcasts()
+
+    response.then((data) => {
+      if (signal.aborted) return
+      const page = mergeBroadcastPage(previous, position, data)
+      setLives({ ...page, nextCursor: data.nextCursor })
+      setLoading(false)
+    }, () => {
+      if (signal.aborted) return
+      setFailed(true)
+      setLoading(false)
+    })
+    return () => controller.abort()
+  }, [categoryId, tags, request])
+
+  function changeTags(next: string[]) {
+    setTagError('')
+    setTags(next)
+    load(null)
+  }
+
+  function addTag(value: string) {
+    const tag = value.trim()
+    if (!tag) return setTagError('태그를 입력해 주세요.')
+    if (!isValidChannelTag(tag)) return setTagError('완성형 한글·영문·숫자 1~15자로 입력해 주세요.')
+    if (tags.some((selected) => selected.toLowerCase() === tag.toLowerCase())) return setTagError('')
+    if (tags.length >= 5) return setTagError('태그는 최대 5개까지 선택할 수 있습니다.')
+    changeTags([...tags, tag])
   }
 
   return (
@@ -55,6 +96,33 @@ function LivesPage() {
 
       {tab === 'live' ? (
         <div className={styles.panel} role="tabpanel" aria-label="라이브">
+          <div className={styles.filters}>
+            {categoryError ? (
+              <button className={styles.loadMoreButton} type="button" onClick={() => {
+                setCategoryError(false)
+                loadCategories()
+              }}>카테고리 다시 시도</button>
+            ) : (
+              <select className={form.input} aria-label="카테고리" value={categoryId ?? ''} onChange={(event) => {
+                setCategoryId(event.target.value ? Number(event.target.value) : undefined)
+                load(null)
+              }}>
+                <option value="">전체</option>
+                {categories?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            )}
+            <input className={form.input} aria-label="태그" placeholder="태그 입력 후 Enter" onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                addTag(event.currentTarget.value)
+                event.currentTarget.value = ''
+              }
+            }} />
+            {tags.map((tag) => (
+              <button key={tag} className={styles.loadMoreButton} type="button" aria-label={tag + ' 해제'}
+                onClick={() => changeTags(tags.filter((value) => value !== tag))}>{tag} ×</button>
+            ))}
+          </div>
+          {tagError && <p className={form.error} role="alert">{tagError}</p>}
           {lives &&
             (lives.items.length > 0 ? (
               <ul className={styles.grid}>
@@ -70,22 +138,23 @@ function LivesPage() {
                       }}
                       to={`/channels/${live.channelId}`}
                       channelId={live.channelId}
+                      onTagClick={addTag}
                     />
                   </li>
                 ))}
               </ul>
-            ) : (
+            ) : lives.hasMore ? null : (
               <p className={styles.empty}>지금 방송 중인 채널이 없습니다</p>
             ))}
-          {lives?.hasMore && (
+          {(failed || lives?.hasMore) && (
             <div className={styles.loadMore}>
               <button
                 className={styles.loadMoreButton}
                 type="button"
-                onClick={() => loadMore(lives)}
-                disabled={loadingMore}
+                onClick={() => load(lives)}
+                disabled={loading}
               >
-                더 보기
+                {failed ? '다시 시도' : '더 보기'}
               </button>
             </div>
           )}

@@ -118,3 +118,16 @@
   outline: none;
   background: var(--color-surface-raised);
 }
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filters > * {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--filter-control-height);
+}

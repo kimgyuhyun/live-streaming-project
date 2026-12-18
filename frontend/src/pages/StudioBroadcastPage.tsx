@@ -27,6 +27,7 @@ import {
 import { useChat } from '../components/useChat.ts'
 import form from '../styles/form.module.css'
 import { hlsUrl } from './broadcastView.ts'
+import { isValidChannelTag } from './channelTags.ts'
 import { HlsPlayer } from './LivePlayer.tsx'
 import styles from './StudioBroadcastPage.module.css'
 // 버튼·스위치·라디오·안내 글은 설정 화면과 같은 모양을 쓴다
@@ -339,7 +340,7 @@ function BroadcastInfo({ title: savedTitle, category, tags, channelKey }: {
 }
 
 function validateTag(tag: string, tags: string[]): string | null {
-  if (tag.length < 1 || tag.length > 15 || /[^가-힣A-Za-z0-9]/.test(tag)) {
+  if (!isValidChannelTag(tag)) {
     return '태그는 공백·특수문자 없이 15자까지 입력할 수 있습니다'
   }
   if (tags.some((saved) => saved.toLowerCase() === tag.toLowerCase())) {

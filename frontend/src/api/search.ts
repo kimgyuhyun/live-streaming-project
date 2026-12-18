@@ -26,10 +26,10 @@ export function fetchBroadcastSearch(q: string, cursor: string | null, signal?: 
   return api<BroadcastSearchPage>(`/search/broadcasts?${params}`, { signal })
 }
 
-export const SEARCH_QUERY_GUIDANCE = '검색어를 2~30자로 입력해 주세요.'
+export const SEARCH_QUERY_GUIDANCE = '검색어를 1~30자로 입력해 주세요.'
 
 export function isValidSearchQuery(query: string) {
-  return query.length >= 2 && query.length <= 30
+  return query.length >= 1 && query.length <= 30
 }
 
 export function fetchChannelSearch(q: string, offset: number, signal?: AbortSignal): Promise<ChannelSearchPage> {

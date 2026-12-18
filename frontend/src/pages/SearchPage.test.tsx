@@ -149,9 +149,9 @@ describe('SearchPage', () => {
   })
 
   it('should show guidance without fetching for an invalid direct URL', () => {
-    for (const entry of ['/search', '/search?q=++', '/search?q=a', `/search?q=${'x'.repeat(31)}`]) {
+    for (const entry of ['/search', '/search?q=++', `/search?q=${'x'.repeat(31)}`]) {
       const fetchSearch = setup([], entry)
-      expect(screen.getByRole('alert').textContent).toContain('2~30자')
+      expect(screen.getByRole('alert').textContent).toContain('1~30자')
       expect(fetchSearch).not.toHaveBeenCalled()
       cleanup()
     }

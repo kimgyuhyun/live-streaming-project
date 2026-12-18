@@ -177,6 +177,7 @@ class BroadcastSearchServiceTest {
         @Test
         @DisplayName("should accept a two character query when edge whitespace is removed")
         void acceptsMinimum() {
+            accepts(" a ", "a");
             accepts("\u00a0AB\ufeff", "AB");
         }
 
@@ -286,12 +287,6 @@ class BroadcastSearchServiceTest {
         @DisplayName("should return INVALID_INPUT when the query becomes blank after trimming")
         void rejectsBlankQuery() {
             invalid(" \u00a0\t", null);
-        }
-
-        @Test
-        @DisplayName("should return INVALID_INPUT when the query has one character after trimming")
-        void rejectsTooShort() {
-            invalid(" a ", null);
         }
 
         @Test

@@ -23,7 +23,8 @@
 
     <sql id="liveSearchMatch">
         (INSTR(LOWER(c.name), LOWER(#{q})) &gt; 0
-         OR INSTR(LOWER(COALESCE(c.title, c.name || '의 방송')), LOWER(#{q})) &gt; 0)
+         OR INSTR(LOWER(COALESCE(c.title, c.name || '의 방송')), LOWER(#{q})) &gt; 0
+         OR EXISTS (SELECT 1 FROM channel_tag t WHERE t.channel_id = c.id AND LOWER(t.name) = LOWER(#{q})))
     </sql>
 
     <select id="findLiveSearchCandidates" resultType="com.livestream.broadcast.BroadcastSearchCandidate">
@@ -32,6 +33,28 @@
         JOIN channel c ON c.id = b.channel_id
         WHERE b.ended_at IS NULL
           AND <include refid="liveSearchMatch"/>
+    </select>
+
+    <sql id="exploreConditions">
+        <if test="filter.categoryId != null">
+            AND c.category_id = #{filter.categoryId}
+        </if>
+        <foreach collection="filter.tags" item="tag">
+            AND EXISTS (SELECT 1 FROM channel_tag t WHERE t.channel_id = c.id AND LOWER(t.name) = #{tag})
+        </foreach>
+    </sql>
+
+    <select id="findLiveExploreCandidates" resultType="com.livestream.broadcast.BroadcastSearchCandidate">
+        SELECT b.id AS broadcast_id, b.started_at
+        FROM broadcast b
+        JOIN channel c ON c.id = b.channel_id
+        WHERE b.ended_at IS NULL
+        <include refid="exploreConditions"/>
+    </select>
+
+    <select id="findLiveExploreRows" resultType="com.livestream.broadcast.BroadcastListRow">
+        <include refid="liveRowsByIds"/>
+        <include refid="exploreConditions"/>
     </select>
 
     <sql id="liveRowsByIds">

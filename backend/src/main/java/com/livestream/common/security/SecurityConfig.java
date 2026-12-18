@@ -60,7 +60,7 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/channels/*", "/api/channels/*/alert-settings").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/search/channels", "/api/search/broadcasts").permitAll()
                         // 메인 화면 방송 목록(#41)도 비로그인으로 본다
-                        .requestMatchers(HttpMethod.GET, "/api/broadcasts", "/api/categories").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/broadcasts", "/api/broadcasts/explore", "/api/categories").permitAll()
                         // 운영자도 개발 편의상 스튜디오를 쓴다(채널은 OperatorChannelInitializer가 만든다)
                         .requestMatchers("/api/studio/**").hasAnyRole("STREAMER", "OPERATOR")
                         .anyRequest().authenticated());

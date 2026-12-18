@@ -117,3 +117,16 @@
 .thumbnailPhoto[hidden] {
   display: none;
 }
+
+button.tag {
+  min-height: var(--filter-control-height);
+  background: transparent;
+  cursor: pointer;
+}
+
+button.tag:hover,
+button.tag:focus-visible {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  outline: none;
+}
