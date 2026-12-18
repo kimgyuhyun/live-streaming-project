@@ -302,3 +302,19 @@ AC 7개 중 — ✅ 7 / ⚠️ 0 / ❌ 0
 24. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-151.md | Select-Object -Skip 146 -First 12` — 기존 테스트 기대값 보정 승인 기록 확인.
 25. `Get-Date -Format yyyy-MM-dd` — 기록 날짜 확인.
 
+
+## 리팩터
+
+- 점검 파일: BroadcastSearchService.java, broadcasts.ts, LivesPage.tsx.
+- 점검 기준: 중복, 네이밍, 단일 책임, 복잡도, 컨벤션. 정렬별 비교기는 기존 비교 기준을 유지하고 페이지 경계와 정렬에서 공유한다. API 정렬 타입과 화면 선택값도 일치한다.
+- 리팩토링 대상 없음. 코드 리뷰 🟡 없음. 고친 것·포기한 것 없음.
+- 테스트: Green 기준선 15개 시나리오, 방송 패키지 349개 및 프론트 관련 351개 통과. 소스 변경 없음으로 영향 테스트 재실행 생략.
+
+## 보안 점검
+
+- 🔴 즉시 수정 필요 0건. 백엔드 compileJava·compileTestJava, 프론트 tsc -b 종료 코드 0.
+- 🟡 권장 수정 0건.
+- ⚪ 무시 가능: backend/.trivyignore.yaml의 기존 CVE 예외 6건(3건 초과). 2027-03-10 재검토 예정이며 Spring MVC XSLT/SSE·Spring Web HTML 오류 렌더링·Log4j JSON 직렬화 미사용 4건, Testcontainers 전용 commons-compress 2건의 근거 및 해소 조건을 대장에서 관리한다. npm audit 0건, Trivy 0건(기존 예외 적용), 감사 종료 코드 0.
+- 비밀값 패턴 및 알려진 접두사 확인, .env 추가·변경 및 커밋 대조에서 발견 없음. 클라이언트 비밀값 접두사, 운영 코드 개인정보 로그 추가, 인증·쿠키 관련 변경 없음. perf의 로그는 기존 측정 출력이다.
+- BroadcastExploreController.java:20 및 BroadcastSearchService.java:51,209에서 중복 매개변수·정렬·조건·커서를 검사한다. BroadcastMapper.xml:38-69에서 SQL 매개변수 바인딩을 사용한다. Redis 통신 실패는 메시지 없는 503으로 매핑하고 잘못된 입력은 GlobalExceptionHandler.java:17에서 정해진 오류 응답으로 처리한다.
+- 전체 검증: {verify} 통과, 코드 지문 85e5c5b7e9ca7677ab3d723390e0e5daa040f012. 백엔드 build 통과(1224개, 실패·오류·skip 0), 프론트 lint·build 통과 및 Vitest 46개 파일 472개 통과, perf lint 위반 0(허용 목록 12). 기존 OverlayTtsPage/MyPointsPage React lint 경고 3개와 Vite 청크 크기 경고가 출력되었으나 검증 종료 코드 0.
