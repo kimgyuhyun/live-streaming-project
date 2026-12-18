@@ -90,6 +90,7 @@ LivesPage(): ReactElement
 - [ ] [예외] `exploreBroadcasts` — should return 503 and allow the same cursor to succeed when Redis fails during ascending or latest continuation
 - [ ] [예외] `LivesPage` — should retain cards and append a successful page once when retrying ascending or latest pagination with the same filters and cursor
 - [ ] [예외] `explore` — should reject a cursor from another sort or malformed latest cursor when requesting sorted pagination
+- [ ] [예외] `explore` — should return 400 INVALID_INPUT when sort is empty or unsupported
 
 ---
 
@@ -113,7 +114,7 @@ LivesPage(): ReactElement
 | 6. 판 없음 세 정렬 20+1, 인원 숨김, 복구 시 교체 | 테스트 | hide counts and paginate twenty plus one / replace accumulated cards when a sorted continuation returns a different snapshot |
 | 7. 역순·최신순 Redis 실패 재시도 같은 조건 및 커서, 한 번만 추가 | 테스트 | return 503 and allow the same cursor to succeed / retain cards and append a successful page once |
 
-**커버리지: AC 7개 / 시나리오 14개 / 미커버 0개 / 테스트 아닌 확인 0개**
+**커버리지: AC 7개 / 시나리오 15개 / 미커버 0개 / 테스트 아닌 확인 0개**
 
 ---
 
@@ -124,7 +125,7 @@ LivesPage(): ReactElement
 | 정렬이 다른 커서 또는 잘못된 최신순 커서를 받으면 누락·중복 발생 | 시나리오 | [예외] `explore` — should reject a cursor from another sort or malformed latest cursor when requesting sorted pagination |
 | 판 없는 최신순에서 시작 시각과 ID를 모두 역전하여 동점 순서를 틀림 | 시나리오 | [경계] `exploreBroadcasts` — should preserve numeric ID tie order without a snapshot when latest pagination crosses equal start times |
 | 필터 없는 시청자순이 기존 캐시 경로를 우회 | 시나리오 및 기존 검사 | AC4 화면 테스트 및 #150 BroadcastSearchIntegrationTest의 emptyFilters |
-| 정렬 매개변수 중복 또는 지원하지 않는 값 | 이미 막힘 | `BroadcastExploreController.java:20`, `BroadcastSearchService.java:44`. 지원 목록은 확장하고 #150의 badSort에서 신규 두 값은 정상 입력으로 검증한다. |
+| 정렬 매개변수 중복 또는 지원하지 않는 값 | 이미 막힘 | `BroadcastExploreController.java:20`, `BroadcastSearchService.java:44`. 지원 목록을 확장하고 잘못된 정렬 값은 기존 badSort의 단언으로 계속 검사한다. |
 
 ## Red 기록
 
@@ -142,3 +143,7 @@ LivesPage(): ReactElement
 ### Red에서 고친 테스트
 
 없음
+
+### 동작 변경에 따른 기존 테스트 보정
+
+- 승인 후 기존 badSort의 지원하지 않는 값 목록에서 VIEWERS_ASC와 LATEST만 제외하고 이름을 실제 검증 범위와 맞췄다. 빈 값과 미지원 값의 400 INVALID_INPUT 단언은 그대로이며, 신규 두 값은 세 정렬 정상 응답 시나리오에서 확인한다. 최초 Red에서 이 기존 테스트는 통과했다.

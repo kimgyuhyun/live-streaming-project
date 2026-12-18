@@ -321,9 +321,9 @@ class BroadcastSearchIntegrationTest {
         }
 
         @Test
-        @DisplayName("should return 400 INVALID_INPUT when sort is empty unsupported or reserved for later")
+        @DisplayName("should return 400 INVALID_INPUT when sort is empty or unsupported")
         void badSort() throws Exception {
-            for (String sort : List.of("", "popular", "VIEWERS_ASC", "LATEST")) {
+            for (String sort : List.of("", "popular")) {
                 invalid(get(EXPLORE).param("tag", "롤").param("sort", sort));
             }
         }
