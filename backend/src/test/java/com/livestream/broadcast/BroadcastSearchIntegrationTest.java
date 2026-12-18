@@ -321,13 +321,57 @@ class BroadcastSearchIntegrationTest {
         }
 
         @Test
-        @DisplayName("should return 400 INVALID_INPUT when sort is empty unsupported or reserved for later")
+        @DisplayName("should return 400 INVALID_INPUT when sort is empty or unsupported")
         void badSort() throws Exception {
-            for (String sort : List.of("", "popular", "VIEWERS_ASC", "LATEST")) {
+            for (String sort : List.of("", "popular")) {
                 invalid(get(EXPLORE).param("tag", "롤").param("sort", sort));
             }
         }
 
+
+        @Test
+        @DisplayName("should return A C B then B A C then C B A when each sort is requested for three broadcasts with counts three zero three")
+        void threeSorts() throws Exception {
+            long a = tagged("A", "제목", 1, "게임");
+            long b = tagged("B", "제목", 1, "게임");
+            long c = tagged("C", "제목", 1, "게임");
+            List<Long> ids = List.of(a, b, c);
+            LocalDateTime start = LocalDateTime.of(2026, 1, 1, 0, 0);
+            long snapshot = System.currentTimeMillis();
+            String rank = "viewers:" + snapshot + ":rank";
+            String count = "viewers:" + snapshot + ":count";
+            try {
+                for (int i = 0; i < ids.size(); i++) {
+                    long id = ids.get(i);
+                    var started = start.plusSeconds(i);
+                    jdbc.update("UPDATE broadcast SET started_at = ? WHERE id = ?", started, id);
+                    int viewers = i == 1 ? 0 : 3;
+                    redis.opsForZSet().add(rank, ViewerSnapshot.rankMember(id, started), viewers);
+                    redis.opsForHash().put(count, String.valueOf(id), String.valueOf(viewers));
+                }
+                redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, String.valueOf(snapshot));
+                mvc.perform(get(EXPLORE).param("tag", "게임").param("sort", "VIEWERS_DESC"))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].broadcastId", contains((int) a, (int) c, (int) b)));
+                mvc.perform(get(EXPLORE).param("tag", "게임").param("sort", "VIEWERS_ASC"))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].broadcastId", contains((int) b, (int) a, (int) c)));
+                mvc.perform(get(EXPLORE).param("tag", "게임").param("sort", "LATEST"))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].broadcastId", contains((int) c, (int) b, (int) a)));
+            } finally {
+                redis.delete(List.of(rank, count, ViewerSnapshot.CURRENT_KEY));
+            }
+        }
+
+        @Test
+        @DisplayName("should reject a cursor from another sort or malformed latest cursor when requesting sorted pagination")
+        void wrongSortCursor() throws Exception {
+            String cursor = firstCursor();
+            invalid(filtered().param("sort", "LATEST").param("cursor", cursor));
+            String json = mvc.perform(filtered().param("sort", "LATEST")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.nextCursor").isNotEmpty()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            String latest = JsonPath.read(json, "$.nextCursor");
+            invalid(filtered().param("sort", "VIEWERS_ASC").param("cursor", latest));
+            invalid(filtered().param("sort", "LATEST").param("cursor", latest + "x"));
+        }
         private MockHttpServletRequestBuilder filtered() {
             return get(EXPLORE).param("categoryId", "1").param("tag", "솔랭", "LoL");
         }
@@ -369,6 +413,37 @@ class BroadcastSearchIntegrationTest {
 
     @Nested
     class ExploreBroadcasts {
+        @Test
+        @DisplayName("should choose the first twenty of all matching candidates with category and tags retained when changing to ascending or latest order")
+        void combinedSorted() {
+            List<Long> ids = IntStream.rangeClosed(1, 21)
+                    .mapToObj(i -> tagged("방송" + i, "제목", 1, "전설게임", "솔랭")).toList();
+            long wrongTag = tagged("태그 밖", "제목", 1, "솔랭");
+            long wrongCategory = tagged("카테고리 밖", "제목", 2, "전설게임", "솔랭");
+            LocalDateTime start = LocalDateTime.of(2026, 1, 1, 0, 0);
+            for (int i = 0; i < ids.size(); i++) {
+                jdbc.update("UPDATE broadcast SET started_at = ? WHERE id = ?", start.plusSeconds(i), ids.get(i));
+            }
+            jdbc.update("UPDATE broadcast SET started_at = ? WHERE id IN (?, ?)", start.plusMinutes(1), wrongTag, wrongCategory);
+            ViewerSnapshot snapshot = mock(ViewerSnapshot.class);
+            when(snapshot.currentSnapshot()).thenReturn(Optional.of(7L));
+            when(snapshot.isSearchSnapshotAlive(7L)).thenReturn(true);
+            when(snapshot.readSearchCounts(eq(7L), anyList())).thenAnswer(call -> {
+                List<Long> candidates = call.getArgument(1);
+                return candidates.stream().collect(Collectors.toMap(id -> id, id -> (long) ids.indexOf(id) + 1));
+            });
+            var service = new BroadcastSearchService(snapshot, mapper);
+            for (String sort : List.of("VIEWERS_ASC", "LATEST")) {
+                var first = service.exploreBroadcasts(new BroadcastExploreRequest("1", List.of("전설게임", "솔랭"), sort, null));
+                List<Long> expected = sort.equals("LATEST") ? ids.reversed() : ids;
+                assertThat(first.items()).extracting(BroadcastListItem::broadcastId)
+                        .containsExactlyElementsOf(expected.subList(0, 20));
+                assertThat(first.hasMore()).isTrue();
+                var next = service.exploreBroadcasts(new BroadcastExploreRequest("1", List.of("전설게임", "솔랭"), sort, first.nextCursor()));
+                assertThat(next.items()).extracting(BroadcastListItem::broadcastId).containsExactly(expected.getLast());
+            }
+        }
+
         @Test
         @DisplayName("should return the sole globally ranked twenty-first matching broadcast from an actual snapshot when the top twenty live broadcasts fail the filter, with one candidate query, one detail query and one count batch")
         void sparseSnapshot() {

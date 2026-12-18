@@ -31,8 +31,14 @@ class BroadcastSearchService {
     private static final Pattern RANK_MEMBER = Pattern.compile("[0-9]{19}:[1-9][0-9]{0,18}");
     private static final Comparator<RankPosition> RANK_ORDER =
             Comparator.comparingLong(RankPosition::viewerCount).thenComparing(RankPosition::member).reversed();
+    private static final Comparator<RankPosition> ASC_RANK_ORDER =
+            Comparator.comparingLong(RankPosition::viewerCount).thenComparing(RankPosition::member, Comparator.reverseOrder());
+    private static final Comparator<RankPosition> LATEST_RANK_ORDER =
+            Comparator.comparing(RankPosition::startedAt).thenComparing(RankPosition::member).reversed();
     private static final Comparator<StartCursor> START_ORDER =
             Comparator.comparing(StartCursor::startedAt).thenComparingLong(StartCursor::broadcastId);
+    private static final Comparator<StartCursor> LATEST_START_ORDER =
+            Comparator.comparing(StartCursor::startedAt).reversed().thenComparingLong(StartCursor::broadcastId);
 
     private final ViewerSnapshot viewerSnapshot;
     private final BroadcastMapper broadcastMapper;
@@ -44,7 +50,7 @@ class BroadcastSearchService {
 
     BroadcastSearchPage exploreBroadcasts(BroadcastExploreRequest request) {
         String sort = Objects.requireNonNullElse(request.sort(), "VIEWERS_DESC");
-        if (!sort.equals("VIEWERS_DESC")) {
+        if (!List.of("VIEWERS_DESC", "VIEWERS_ASC", "LATEST").contains(sort)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         Long categoryId = parseCategory(request.categoryId());
@@ -59,7 +65,7 @@ class BroadcastSearchService {
                 throw new BusinessException(ErrorCode.INVALID_INPUT);
             }
         }
-        if (categoryId == null && tags.isEmpty()) {
+        if (sort.equals("VIEWERS_DESC") && categoryId == null && tags.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         var filter = new BroadcastExploreFilter(categoryId, List.copyOf(tags), sort);
@@ -69,7 +75,7 @@ class BroadcastSearchService {
         if (token != null && !token.startsWith(prefix)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        Cursor position = parseCursor(token == null ? null : token.substring(prefix.length()));
+        Cursor position = parseCursor(token == null ? null : token.substring(prefix.length()), sort.equals("LATEST"));
         var result = search(position, null, filter);
         return new BroadcastSearchPage(result.snapshot(), result.items(), result.hasMore(),
                 result.hasMore() ? prefix + result.nextCursor() : null);
@@ -95,7 +101,7 @@ class BroadcastSearchService {
         if (query.isEmpty() || query.length() > 30) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        return search(parseCursor(cursor), query, null);
+        return search(parseCursor(cursor, false), query, null);
     }
 
     private BroadcastSearchPage search(Cursor position, String query, BroadcastExploreFilter filter) {
@@ -110,12 +116,19 @@ class BroadcastSearchService {
             if (candidates.isEmpty()) {
                 return new BroadcastSearchPage(snapshot, List.of(), false, null);
             }
+            String sort = filter == null ? "VIEWERS_DESC" : filter.sort();
             if (snapshot == null) {
-                return byStart(candidates, position instanceof StartCursor start ? start : null, details);
+                return byStart(candidates, position instanceof StartCursor start ? start : null, details,
+                        sort.equals("LATEST") ? LATEST_START_ORDER : START_ORDER);
             }
             RankPosition after = position instanceof RankedCursor rank && rank.snapshot() == snapshot
                     ? rank.position() : null;
-            return byRank(snapshot, candidates, after, details);
+            Comparator<RankPosition> order = switch (sort) {
+                case "VIEWERS_ASC" -> ASC_RANK_ORDER;
+                case "LATEST" -> LATEST_RANK_ORDER;
+                default -> RANK_ORDER;
+            };
+            return byRank(snapshot, candidates, after, details, order, sort.equals("LATEST"));
         } catch (RedisConnectionFailureException | QueryTimeoutException e) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, e);
         }
@@ -129,33 +142,37 @@ class BroadcastSearchService {
     }
 
     private BroadcastSearchPage byRank(long snapshot, List<BroadcastSearchCandidate> candidates, RankPosition after,
-                                       Function<List<Long>, List<BroadcastListRow>> details) {
+                                       Function<List<Long>, List<BroadcastListRow>> details,
+                                       Comparator<RankPosition> order, boolean latest) {
         Map<Long, Long> counts = viewerSnapshot.readSearchCounts(snapshot,
                 candidates.stream().map(BroadcastSearchCandidate::broadcastId).toList());
         List<RankedCandidate> window = candidates.stream()
                 .filter(candidate -> counts.containsKey(candidate.broadcastId()))
                 .map(candidate -> new RankedCandidate(candidate.broadcastId(),
                         new RankPosition(counts.get(candidate.broadcastId()),
-                                ViewerSnapshot.rankMember(candidate.broadcastId(), candidate.startedAt()))))
-                .filter(candidate -> after == null || RANK_ORDER.compare(candidate.position(), after) > 0)
-                .sorted(Comparator.comparing(RankedCandidate::position, RANK_ORDER))
+                                ViewerSnapshot.rankMember(candidate.broadcastId(), candidate.startedAt()), candidate.startedAt())))
+                .filter(candidate -> after == null || order.compare(candidate.position(), after) > 0)
+                .sorted(Comparator.comparing(RankedCandidate::position, order))
                 .limit(PAGE_SIZE + 1)
                 .toList();
         String nextCursor = null;
         if (window.size() > PAGE_SIZE) {
             RankPosition last = window.get(PAGE_SIZE - 1).position();
-            nextCursor = "rank:" + snapshot + ":" + last.viewerCount() + ":" + last.member();
+            nextCursor = latest
+                    ? "latest:" + snapshot + ":" + last.member() + ":" + last.startedAt()
+                    : "rank:" + snapshot + ":" + last.viewerCount() + ":" + last.member();
         }
         List<Long> ids = window.stream().limit(PAGE_SIZE).map(RankedCandidate::broadcastId).toList();
         return page(snapshot, ids, counts, nextCursor, details);
     }
 
     private BroadcastSearchPage byStart(List<BroadcastSearchCandidate> candidates, StartCursor after,
-                                       Function<List<Long>, List<BroadcastListRow>> details) {
+                                       Function<List<Long>, List<BroadcastListRow>> details,
+                                       Comparator<StartCursor> order) {
         List<StartCursor> window = candidates.stream()
                 .map(candidate -> new StartCursor(candidate.startedAt(), candidate.broadcastId()))
-                .filter(candidate -> after == null || START_ORDER.compare(candidate, after) > 0)
-                .sorted(START_ORDER)
+                .filter(candidate -> after == null || order.compare(candidate, after) > 0)
+                .sorted(order)
                 .limit(PAGE_SIZE + 1)
                 .toList();
         String nextCursor = null;
@@ -189,19 +206,31 @@ class BroadcastSearchService {
                 category, tags);
     }
 
-    private static Cursor parseCursor(String token) {
+    private static Cursor parseCursor(String token, boolean latest) {
         if (token == null) {
             return null;
         }
         try {
-            if (token.length() <= 100 && token.startsWith("rank:")) {
+            if (!latest && token.length() <= 100 && token.startsWith("rank:")) {
                 String[] parts = token.split(":", 4);
                 if (parts.length == 4 && RANK_MEMBER.matcher(parts[3]).matches()) {
                     long snapshot = Long.parseLong(parts[1]);
                     long count = Long.parseLong(parts[2]);
                     Long.parseLong(parts[3].substring(20));
                     if (snapshot > 0 && count >= 0) {
-                        return new RankedCursor(snapshot, new RankPosition(count, parts[3]));
+                        return new RankedCursor(snapshot, new RankPosition(count, parts[3], null));
+                    }
+                }
+            }
+            if (latest && token.length() <= 100 && token.startsWith("latest:")) {
+                String[] parts = token.split(":", 5);
+                if (parts.length == 5 && RANK_MEMBER.matcher(parts[2] + ":" + parts[3]).matches()) {
+                    long snapshot = Long.parseLong(parts[1]);
+                    long broadcastId = Long.parseLong(parts[3]);
+                    LocalDateTime startedAt = LocalDateTime.parse(parts[4]);
+                    String member = parts[2] + ":" + parts[3];
+                    if (snapshot > 0 && member.equals(ViewerSnapshot.rankMember(broadcastId, startedAt))) {
+                        return new RankedCursor(snapshot, new RankPosition(0, member, startedAt));
                     }
                 }
             }
@@ -215,7 +244,7 @@ class BroadcastSearchService {
                     }
                 }
             }
-        } catch (NumberFormatException | DateTimeParseException e) {
+        } catch (NumberFormatException | DateTimeParseException | ArithmeticException e) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         throw new BusinessException(ErrorCode.INVALID_INPUT);
@@ -230,7 +259,7 @@ class BroadcastSearchService {
     private record StartCursor(LocalDateTime startedAt, long broadcastId) implements Cursor {
     }
 
-    private record RankPosition(long viewerCount, String member) {
+    private record RankPosition(long viewerCount, String member, LocalDateTime startedAt) {
     }
 
     private record RankedCandidate(long broadcastId, RankPosition position) {

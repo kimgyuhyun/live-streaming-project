@@ -37,10 +37,12 @@ export function fetchBroadcasts(request?: BroadcastPageRequest): Promise<Broadca
   return api<BroadcastListResponse>(`/broadcasts?${params}`)
 }
 
+export type BroadcastSort = 'VIEWERS_DESC' | 'VIEWERS_ASC' | 'LATEST'
+
 export type BroadcastExploreRequest = {
   categoryId?: number
   tags: string[]
-  sort?: 'VIEWERS_DESC'
+  sort?: BroadcastSort
   cursor?: string | null
 }
 

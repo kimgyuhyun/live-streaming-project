@@ -266,3 +266,113 @@ describe('LivesPage filters', () => {
     expect(screen.queryByText(game.title)).toBeNull()
   })
 })
+function chooseSort(sort: string) {
+  fireEvent.change(screen.getByRole('combobox', { name: '정렬' }), { target: { value: sort } })
+}
+
+function titles() {
+  return screen.getAllByRole('article').map((card) => within(card).getByRole('heading').textContent)
+}
+
+describe('LivesPage sort', () => {
+  beforeEach(() => {
+    fetchBroadcastsMock.mockResolvedValue(page([all, game]))
+    categories.mockReset().mockResolvedValue([{ id: 1, name: '게임' }])
+    explore.mockReset().mockResolvedValue(page([game]))
+  })
+
+  it('should default to viewer order and use explore only for ascending and latest then return to the original list first page when switching unfiltered sorts', async () => {
+    await open()
+    const sort = screen.getByRole<HTMLSelectElement>('combobox', { name: '정렬' })
+    expect(sort.value).toBe('VIEWERS_DESC')
+    expect(Array.from(sort.options, (option) => option.text)).toEqual(['시청자순', '시청자역순', '최신순'])
+    expect(fetchBroadcastsMock.mock.calls).toEqual([[]])
+    expect(explore).not.toHaveBeenCalled()
+    explore.mockResolvedValueOnce(page([game, all], 'ascending'))
+      .mockResolvedValueOnce(page([item(3, '최신 방송', 4)]))
+    chooseSort('VIEWERS_ASC')
+    await waitFor(() => expect(titles()).toEqual([game.title, all.title]))
+    expect(explore.mock.calls[0][0]).toMatchObject({ tags: [], sort: 'VIEWERS_ASC' })
+    expect(explore.mock.calls[0][0].cursor ?? null).toBeNull()
+    chooseSort('LATEST')
+    await screen.findByText('최신 방송')
+    expect(explore.mock.calls[1][0]).toMatchObject({ tags: [], sort: 'LATEST' })
+    expect(explore.mock.calls[1][0].cursor ?? null).toBeNull()
+    chooseSort('VIEWERS_DESC')
+    await waitFor(() => expect(titles()).toEqual([all.title, game.title]))
+    expect(fetchBroadcastsMock.mock.calls).toEqual([[], []])
+    expect(explore).toHaveBeenCalledTimes(2)
+  })
+
+  it('should retain filters reset the cursor and ignore late pages when sort changes during load more', async () => {
+    await open()
+    choose('1')
+    enter('솔랭')
+    await screen.findByText(game.title)
+    for (const [oldSort, newSort] of [['VIEWERS_DESC', 'VIEWERS_ASC'], ['VIEWERS_ASC', 'LATEST']]) {
+      let finish!: (value: ReturnType<typeof page>) => void
+      const late = new Promise<ReturnType<typeof page>>((resolve) => { finish = resolve })
+      if (oldSort === 'VIEWERS_DESC') {
+        explore.mockResolvedValueOnce(page([game], 'old'))
+        chooseSort('LATEST')
+        await screen.findByRole('button', { name: '더 보기' })
+        explore.mockResolvedValueOnce(page([game], 'old'))
+        chooseSort(oldSort)
+      }
+      await screen.findByRole('button', { name: '더 보기' })
+      const fresh = Array.from({ length: 20 }, (_, i) => item(30 + i, '새 방송' + i, i))
+      explore.mockReturnValueOnce(late).mockResolvedValueOnce(page(fresh, 'new'))
+      click('더 보기')
+      expect(explore.mock.calls.at(-1)![0].cursor).toBe(oldSort === 'VIEWERS_DESC' ? 'old' : 'new')
+      chooseSort(newSort)
+      await screen.findByText('새 방송19')
+      const last = explore.mock.calls.at(-1)![0]
+      expect(last).toMatchObject({ categoryId: 1, tags: ['솔랭'], sort: newSort })
+      expect(last.cursor ?? null).toBeNull()
+      await act(async () => finish(page([item(90, '늦은 방송', 2)])))
+      expect(titles()).toEqual(fresh.map((live) => live.title))
+      expect(screen.getByRole<HTMLSelectElement>('combobox', { name: '카테고리' }).value).toBe('1')
+      expect(screen.getByRole('button', { name: '솔랭 해제' })).toBeTruthy()
+    }
+  })
+
+  it('should replace accumulated cards when a sorted continuation returns a different snapshot including recovery from fallback', async () => {
+    await open()
+    for (const sort of ['VIEWERS_ASC', 'LATEST']) {
+      explore.mockResolvedValueOnce({ ...page([game], 'old'), snapshot: null })
+        .mockResolvedValueOnce(page([item(4, '복구 판', 2)], 'recovered', 8))
+        .mockResolvedValueOnce(page([item(5, '만료 후 새 판', 3)], null, 9))
+      chooseSort(sort)
+      await screen.findByRole('button', { name: '더 보기' })
+      click('더 보기')
+      await screen.findByText('복구 판')
+      expect(titles()).toEqual(['복구 판'])
+      click('더 보기')
+      await screen.findByText('만료 후 새 판')
+      expect(titles()).toEqual(['만료 후 새 판'])
+    }
+  })
+
+  it('should retain cards and append a successful page once when retrying ascending or latest pagination with the same filters and cursor', async () => {
+    await open()
+    choose('1')
+    enter('솔랭')
+    await screen.findByText(game.title)
+    for (const sort of ['VIEWERS_ASC', 'LATEST']) {
+      explore.mockResolvedValueOnce(page([game], 'next')).mockRejectedValueOnce(new Error('503'))
+        .mockResolvedValueOnce(page([item(8, '다음 방송', 1)]))
+      chooseSort(sort)
+      await screen.findByRole('button', { name: '더 보기' })
+      click('더 보기')
+      await screen.findByRole('button', { name: '다시 시도' })
+      expect(titles()).toEqual([game.title])
+      const failed = explore.mock.calls.at(-1)![0]
+      expect(failed).toMatchObject({ categoryId: 1, tags: ['솔랭'], sort, cursor: 'next' })
+      click('다시 시도')
+      await screen.findByText('다음 방송')
+      expect(explore.mock.calls.at(-1)![0]).toEqual(failed)
+      expect(titles()).toEqual([game.title, '다음 방송'])
+      expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
+    }
+  })
+})

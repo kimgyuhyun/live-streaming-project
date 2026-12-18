@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { fetchCategories, type Category } from '../api/categories.ts'
 import form from '../styles/form.module.css'
-import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastListResponse } from '../api/broadcasts.ts'
+import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastListResponse, type BroadcastSort } from '../api/broadcasts.ts'
 import LiveCard from '../components/LiveCard.tsx'
 import { mergeBroadcastPage, nextBroadcastRequest, type BroadcastListState } from './broadcastList.ts'
 import { isValidChannelTag } from './channelTags.ts'
@@ -18,6 +18,7 @@ function LivesPage() {
   const [categoryError, setCategoryError] = useState(false)
   const [categoryId, setCategoryId] = useState<number>()
   const [tags, setTags] = useState<string[]>([])
+  const [sort, setSort] = useState<BroadcastSort>('VIEWERS_DESC')
   const [tagError, setTagError] = useState('')
   const [lives, setLives] = useState<Page | null>(null)
   const [failed, setFailed] = useState(false)
@@ -44,8 +45,8 @@ function LivesPage() {
     const { signal } = controller
     const { previous } = request
     const position = previous && nextBroadcastRequest(previous)
-    const response: Promise<BroadcastListResponse & Continuation> = categoryId !== undefined || tags.length > 0
-      ? fetchBroadcastExplore({ categoryId, tags, cursor: previous?.nextCursor }, signal)
+    const response: Promise<BroadcastListResponse & Continuation> = categoryId !== undefined || tags.length > 0 || sort !== 'VIEWERS_DESC'
+      ? fetchBroadcastExplore({ categoryId, tags, cursor: previous?.nextCursor, ...(sort !== 'VIEWERS_DESC' && { sort }) }, signal)
       : position ? fetchBroadcasts(position) : fetchBroadcasts()
 
     response.then((data) => {
@@ -59,7 +60,7 @@ function LivesPage() {
       setLoading(false)
     })
     return () => controller.abort()
-  }, [categoryId, tags, request])
+  }, [categoryId, tags, sort, request])
 
   function changeTags(next: string[]) {
     setTagError('')
@@ -111,6 +112,14 @@ function LivesPage() {
                 {categories?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               </select>
             )}
+            <select className={form.input} aria-label="정렬" value={sort} onChange={(event) => {
+              setSort(event.target.value as BroadcastSort)
+              load(null)
+            }}>
+              <option value="VIEWERS_DESC">시청자순</option>
+              <option value="VIEWERS_ASC">시청자역순</option>
+              <option value="LATEST">최신순</option>
+            </select>
             <input className={form.input} aria-label="태그" placeholder="태그 입력 후 Enter" onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                 addTag(event.currentTarget.value)
