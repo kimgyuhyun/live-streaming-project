@@ -129,5 +129,5 @@
 .filters > * {
   min-width: 0;
   max-width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--filter-control-height);
 }

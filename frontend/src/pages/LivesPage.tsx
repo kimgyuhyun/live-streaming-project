@@ -4,6 +4,7 @@ import form from '../styles/form.module.css'
 import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastListResponse } from '../api/broadcasts.ts'
 import LiveCard from '../components/LiveCard.tsx'
 import { mergeBroadcastPage, nextBroadcastRequest, type BroadcastListState } from './broadcastList.ts'
+import { isValidChannelTag } from './channelTags.ts'
 import styles from './LivesPage.module.css'
 
 type Tab = 'live' | 'video'
@@ -69,7 +70,7 @@ function LivesPage() {
   function addTag(value: string) {
     const tag = value.trim()
     if (!tag) return setTagError('태그를 입력해 주세요.')
-    if (!/^[가-힣a-zA-Z0-9]{1,15}$/.test(tag)) return setTagError('완성형 한글·영문·숫자 1~15자로 입력해 주세요.')
+    if (!isValidChannelTag(tag)) return setTagError('완성형 한글·영문·숫자 1~15자로 입력해 주세요.')
     if (tags.some((selected) => selected.toLowerCase() === tag.toLowerCase())) return setTagError('')
     if (tags.length >= 5) return setTagError('태그는 최대 5개까지 선택할 수 있습니다.')
     changeTags([...tags, tag])

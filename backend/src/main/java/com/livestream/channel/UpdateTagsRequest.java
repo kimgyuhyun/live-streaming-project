@@ -12,7 +12,7 @@ public record UpdateTagsRequest(
         @NotNull(message = "태그 목록을 보내 주세요")
         @Size(max = 5, message = "태그는 5개까지 넣을 수 있습니다")
         List<@NotNull(message = INVALID_TAG)
-             @Pattern(regexp = "^[가-힣A-Za-z0-9]{1,15}$", message = INVALID_TAG) String> tags) {
+             @Pattern(regexp = ChannelTagRules.NAME_PATTERN, message = INVALID_TAG) String> tags) {
 
     private static final String INVALID_TAG = "태그는 공백·특수문자 없이 15자까지 입력할 수 있습니다";
 

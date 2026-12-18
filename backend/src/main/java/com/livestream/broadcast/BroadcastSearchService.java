@@ -1,6 +1,7 @@
 package com.livestream.broadcast;
 
 import com.livestream.category.Category;
+import com.livestream.channel.ChannelTagRules;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.time.LocalDateTime;
@@ -26,7 +27,7 @@ class BroadcastSearchService {
     private static final String WHITESPACE = "[\\s\\p{Z}\\uFEFF]";
     private static final Pattern EDGE_WHITESPACE =
             Pattern.compile("\\A" + WHITESPACE + "+|(?<!" + WHITESPACE + ")" + WHITESPACE + "+\\z");
-    private static final Pattern TAG = Pattern.compile("[가-힣a-zA-Z0-9]{1,15}");
+    private static final Pattern TAG = Pattern.compile(ChannelTagRules.NAME_PATTERN);
     private static final Pattern RANK_MEMBER = Pattern.compile("[0-9]{19}:[1-9][0-9]{0,18}");
     private static final Comparator<RankPosition> RANK_ORDER =
             Comparator.comparingLong(RankPosition::viewerCount).thenComparing(RankPosition::member).reversed();

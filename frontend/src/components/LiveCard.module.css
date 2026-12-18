@@ -119,7 +119,7 @@
 }
 
 button.tag {
-  min-height: 2.75rem;
+  min-height: var(--filter-control-height);
   background: transparent;
   cursor: pointer;
 }
