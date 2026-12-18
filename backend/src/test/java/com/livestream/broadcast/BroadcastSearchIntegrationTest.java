@@ -14,6 +14,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Collectors;
 import java.util.Optional;
 import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import com.jayway.jsonpath.JsonPath;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -192,6 +193,20 @@ class BroadcastSearchIntegrationTest {
 
     @Nested
     class Explore {
+        private String previousSnapshot;
+
+        @BeforeEach
+        void isolateSnapshot() {
+            previousSnapshot = redis.opsForValue().getAndDelete(ViewerSnapshot.CURRENT_KEY);
+        }
+
+        @AfterEach
+        void restoreSnapshot() {
+            if (previousSnapshot != null) {
+                redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, previousSnapshot);
+            }
+        }
+
         private final String[] tags = {"롤", "Ab", "한글123456789012", "게임1234567890123", "Solo"};
 
         private void matchesTags(int count, boolean duplicate) throws Exception {
