@@ -1,5 +1,21 @@
 package com.livestream.broadcast;
 
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.anyList;
+import static org.mockito.Mockito.argThat;
+import static org.hamcrest.Matchers.hasItems;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.not;
+import java.util.stream.IntStream;
+import java.util.stream.Collectors;
+import java.util.Optional;
+import java.nio.charset.StandardCharsets;
+import org.junit.jupiter.api.BeforeEach;
+import com.jayway.jsonpath.JsonPath;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.AdditionalAnswers.delegatesTo;
@@ -58,6 +74,327 @@ class BroadcastSearchIntegrationTest {
     @Autowired
     private TransactionTemplate transactions;
 
+    private BroadcastSearchService search;
+
+    @BeforeEach
+    void setupSearch() {
+        search = new BroadcastSearchService(mock(ViewerSnapshot.class), mapper);
+    }
+
+    @Nested
+    class Search {
+        private void accepts(int length) throws Exception {
+            for (String group : List.of("channels", "broadcasts")) {
+                mvc.perform(get("/api/search/" + group).param("q", " " + "나".repeat(length) + "\u00a0"))
+                        .andExpect(status().isOk());
+            }
+        }
+
+        @Test
+        @DisplayName("should accept both public searches when one character remains after trimming including nonbreaking spaces")
+        void length1() throws Exception {
+            accepts(1);
+        }
+
+        @Test
+        @DisplayName("should accept both public searches when two characters remain after trimming")
+        void length2() throws Exception {
+            accepts(2);
+        }
+
+        @Test
+        @DisplayName("should accept both public searches when twenty nine characters remain after trimming")
+        void length29() throws Exception {
+            accepts(29);
+        }
+
+        @Test
+        @DisplayName("should accept both public searches when thirty characters remain after trimming")
+        void length30() throws Exception {
+            accepts(30);
+        }
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT from both searches when q is missing blank or thirty one characters")
+        void invalidQueries() throws Exception {
+            for (String group : List.of("channels", "broadcasts")) {
+                String path = "/api/search/" + group;
+                invalid(get(path));
+                invalid(get(path).param("q", "  "));
+                invalid(get(path).param("q", "x".repeat(31)));
+            }
+        }
+
+        @Test
+        @DisplayName("should return each title name or exact tag match once and only named channels when searching 롤 including overlapping matches and a 롤토체스 decoy")
+        void matchOnce() throws Exception {
+            long title = broadcast("가", "오늘 롤 한판", false);
+            long name = broadcast("롤채널", "나", false);
+            long tag = tagged("다", "제목", 1, "롤");
+            long all = tagged("다른롤", "롤", 1, "롤", "롤토체스");
+            long partial = tagged("라", "제목", 1, "롤토체스");
+
+            assertThat(search.searchBroadcasts("롤", null).items()).extracting(BroadcastListItem::broadcastId)
+                    .containsOnlyOnce(title, name, tag, all).doesNotContain(partial);
+            mvc.perform(get("/api/search/channels").param("q", "롤"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[*].name", hasItems("롤채널", "다른롤")))
+                    .andExpect(jsonPath("$.items[*].name", not(hasItems("가"))))
+                    .andExpect(jsonPath("$.items[*].name", not(hasItems("다"))));
+        }
+
+        @Test
+        @DisplayName("should find a LoL tag alone when searching lol")
+        void englishTag() throws Exception {
+            long id = tagged("첫째", "기타", 1, "LoL");
+            assertThat(search.searchBroadcasts("lol", null).items()).extracting(BroadcastListItem::broadcastId)
+                    .containsOnlyOnce(id);
+        }
+
+        @Test
+        @DisplayName("should drop the tag only match and keep the title match once when both lose the matching tag before details")
+        void recheckTag() throws Exception {
+            long drop = tagged("첫째", "기타", 1, "롤");
+            long keep = tagged("둘째", "롤 방송", 1, "롤");
+            BroadcastMapper changing = mock(BroadcastMapper.class, delegatesTo(mapper));
+            doAnswer(call -> {
+                var candidates = mapper.findLiveSearchCandidates("롤");
+                assertThat(candidates).extracting(BroadcastSearchCandidate::broadcastId).contains(drop, keep);
+                removeTags(drop);
+                removeTags(keep);
+                return candidates;
+            }).when(changing).findLiveSearchCandidates("롤");
+            assertThat(new BroadcastSearchService(mock(ViewerSnapshot.class), changing).searchBroadcasts("롤", null)
+                    .items()).extracting(BroadcastListItem::broadcastId).containsOnlyOnce(keep).doesNotContain(drop);
+        }
+
+    }
+
+    private static final String EXPLORE = "/api/broadcasts/explore";
+
+    private void invalid(MockHttpServletRequestBuilder request) throws Exception {
+        mvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    private void removeTags(long id) {
+        jdbc.update("DELETE FROM channel_tag WHERE channel_id = (SELECT channel_id FROM broadcast WHERE id = ?)", id);
+    }
+
+    private long tagged(String name, String title, long category, String... tags) {
+        long id = broadcast(name, title, false);
+        long channel = jdbc.queryForObject("SELECT channel_id FROM broadcast WHERE id = ?", Long.class, id);
+        jdbc.update("UPDATE channel SET category_id = ? WHERE id = ?", category, channel);
+        for (int i = 0; i < tags.length; i++) {
+            jdbc.update("INSERT INTO channel_tag (channel_id, sort_order, name) VALUES (?, ?, ?)", channel, i, tags[i]);
+        }
+        return id;
+    }
+
+    @Nested
+    class Explore {
+        private final String[] tags = {"롤", "Ab", "한글123456789012", "게임1234567890123", "Solo"};
+
+        private void matchesTags(int count, boolean duplicate) throws Exception {
+            long id = tagged("게임", "방송", 1, tags);
+            var request = get(EXPLORE);
+            for (int i = 0; i < count; i++) {
+                request.param("tag", " " + tags[i] + " ");
+            }
+            if (duplicate) request.param("tag", "solo");
+            mvc.perform(request).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[*].broadcastId", hasItem((int) id)));
+        }
+
+        @Test
+        @DisplayName("should return only live broadcasts in the selected category when a guest requests category one or two alone")
+        void category() throws Exception {
+            long one = tagged("첫째", "제목", 1);
+            long two = tagged("둘째", "제목", 2);
+            broadcast("셋째", "제목", false);
+            long ended = tagged("종료", "제목", 1);
+            jdbc.update("UPDATE broadcast SET ended_at = SYSTIMESTAMP WHERE id = ?", ended);
+            for (int category : List.of(1, 2)) {
+                mvc.perform(get(EXPLORE).param("categoryId", String.valueOf(category)))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.items[*].broadcastId", contains((int) (category == 1 ? one : two))))
+                        .andExpect(jsonPath("$.items[0].category.id").value(category));
+            }
+        }
+
+        @Test
+        @DisplayName("should return only games with both exact tags ignoring case when category and two tags are combined")
+        void combined() throws Exception {
+            long id = tagged("첫째", "제목", 1, "롤", "솔랭", "LoL");
+            tagged("둘째", "제목", 1, "롤", "솔랭");
+            tagged("셋째", "제목", 1, "롤토체스", "LoL");
+            tagged("넷째", "제목", 2, "롤", "LoL");
+            mvc.perform(get(EXPLORE).param("categoryId", "1").param("tag", "롤", "lol"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items[*].broadcastId", contains((int) id)));
+        }
+
+        @Test
+        @DisplayName("should accept 1 selected tags when the trimmed tag length is one")
+        void validTags1() throws Exception {
+            matchesTags(1, false);
+        }
+
+        @Test
+        @DisplayName("should accept 2 selected tags when the trimmed tag length is two")
+        void validTags2() throws Exception {
+            matchesTags(2, false);
+        }
+
+        @Test
+        @DisplayName("should accept 3 selected tags when the trimmed tag length is fourteen")
+        void validTags3() throws Exception {
+            matchesTags(3, false);
+        }
+
+        @Test
+        @DisplayName("should accept 4 selected tags when the trimmed tag length is fifteen")
+        void validTags4() throws Exception {
+            matchesTags(4, false);
+        }
+
+        @Test
+        @DisplayName("should accept five distinct tags when a sixth raw tag differs only by case")
+        void validTags5() throws Exception {
+            matchesTags(5, true);
+        }
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT when a tag is blank special jamo sixteen characters or a sixth distinct value")
+        void invalidTags() throws Exception {
+            for (String tag : List.of("", " ", "!", "ㄱ", "a".repeat(16), "a,b")) {
+                invalid(get(EXPLORE).param("tag", tag));
+            }
+            invalid(get(EXPLORE).param("tag", tags).param("tag", "six"));
+        }
+
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT when no filter accompanies implicit or explicit viewer order")
+        void emptyFilters() throws Exception {
+            invalid(get(EXPLORE));
+            invalid(get(EXPLORE).param("sort", "VIEWERS_DESC"));
+        }
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT when categoryId sort or cursor repeats even identically")
+        void repeatParameters() throws Exception {
+            String cursor = firstCursor();
+            invalid(get(EXPLORE).param("categoryId", "1", "1"));
+            invalid(get(EXPLORE).param("tag", "롤").param("sort", "VIEWERS_DESC", "VIEWERS_DESC"));
+            invalid(filtered().param("cursor", cursor, cursor));
+        }
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT when category is blank negative zero fractional nonnumeric or overflowing")
+        void badCategory() throws Exception {
+            for (String value : List.of("", "-1", "0", "1.5", "문자", "9223372036854775808")) {
+                invalid(get(EXPLORE).param("categoryId", value));
+            }
+        }
+
+        @Test
+        @DisplayName("should return 200 with no items when positive category ID does not exist")
+        void missingCategory() throws Exception {
+            mvc.perform(get(EXPLORE).param("categoryId", "999999999"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty())
+                    .andExpect(jsonPath("$.hasMore").value(false)).andExpect(jsonPath("$.nextCursor").value(nullValue()));
+        }
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT when sort is empty unsupported or reserved for later")
+        void badSort() throws Exception {
+            for (String sort : List.of("", "popular", "VIEWERS_ASC", "LATEST")) {
+                invalid(get(EXPLORE).param("tag", "롤").param("sort", sort));
+            }
+        }
+
+        private MockHttpServletRequestBuilder filtered() {
+            return get(EXPLORE).param("categoryId", "1").param("tag", "솔랭", "LoL");
+        }
+
+        private String firstCursor() throws Exception {
+            for (int i = 0; i < 21; i++) {
+                tagged("방송" + i, "제목", 1, "LoL", "솔랭");
+            }
+            String json = mvc.perform(filtered()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items.length()").value(20))
+                    .andExpect(jsonPath("$.hasMore").value(true))
+                    .andExpect(jsonPath("$.nextCursor").isNotEmpty())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            return JsonPath.read(json, "$.nextCursor");
+        }
+
+        @Test
+        @DisplayName("should return 400 INVALID_INPUT when a cursor is empty malformed or from another category or tag set")
+        void badCursor() throws Exception {
+            String cursor = firstCursor();
+            for (String malformed : List.of("", "invalid", cursor + "x")) {
+                invalid(filtered().param("cursor", malformed));
+            }
+            invalid(get(EXPLORE).param("categoryId", "2").param("tag", "솔랭", "LoL").param("cursor", cursor));
+            invalid(get(EXPLORE).param("categoryId", "1").param("tag", "LoL").param("cursor", cursor));
+        }
+
+        @Test
+        @DisplayName("should continue from the same position when tag order case duplicates or explicit default sort change")
+        void equivalentFilters() throws Exception {
+            String cursor = firstCursor();
+            mvc.perform(get(EXPLORE).param("categoryId", "1").param("tag", "lol", "솔랭", "LOL")
+                            .param("sort", "VIEWERS_DESC").param("cursor", cursor))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.hasMore").value(false));
+        }
+
+    }
+
+    @Nested
+    class ExploreBroadcasts {
+        @Test
+        @DisplayName("should read counts together and continue after twenty without refilling when the first twenty of twenty one end or lose tags before details")
+        void lostDetails() throws Exception {
+            List<Long> ids = IntStream.rangeClosed(1, 21)
+                    .mapToObj(i -> tagged("방송" + i, "제목", 1, "전설게임")).toList();
+            ViewerSnapshot snapshot = mock(ViewerSnapshot.class);
+            when(snapshot.currentSnapshot()).thenReturn(Optional.of(7L));
+            when(snapshot.isSearchSnapshotAlive(7L)).thenReturn(true);
+            when(snapshot.readSearchCounts(eq(7L), anyList()))
+                    .thenAnswer(call -> {
+                        List<Long> candidates = call.getArgument(1);
+                        return candidates.stream().collect(Collectors.toMap(id -> id,
+                                id -> 21L - ids.indexOf(id)));
+                    });
+            BroadcastMapper changing = mock(BroadcastMapper.class, delegatesTo(mapper));
+            var filter = new BroadcastExploreFilter(1L, List.of("전설게임"), "VIEWERS_DESC");
+            doAnswer(call -> {
+                for (long id : ids.subList(0, 10)) {
+                    jdbc.update("UPDATE broadcast SET ended_at = SYSTIMESTAMP WHERE id = ?", id);
+                }
+                ids.subList(10, 20).forEach(BroadcastSearchIntegrationTest.this::removeTags);
+                return mapper.findLiveExploreRows(ids.subList(0, 20), filter);
+            }).when(changing).findLiveExploreRows(ids.subList(0, 20), filter);
+
+            var service = new BroadcastSearchService(snapshot, changing);
+            var first = service.exploreBroadcasts(new BroadcastExploreRequest("1", filter.tags(), null, null));
+            assertThat(first.items()).isEmpty();
+            assertThat(first.hasMore()).isTrue();
+            assertThat(first.nextCursor()).isNotBlank();
+            verify(snapshot).readSearchCounts(eq(7L),
+                    argThat(batch -> batch.size() == 21 && batch.containsAll(ids)));
+            verify(changing).findLiveExploreCandidates(filter);
+            verify(changing).findLiveExploreRows(ids.subList(0, 20), filter);
+            verifyNoMoreInteractions(changing);
+            var next = service.exploreBroadcasts(new BroadcastExploreRequest("1", filter.tags(), null, first.nextCursor()));
+            assertThat(next.items()).extracting(BroadcastListItem::broadcastId).containsExactly(ids.get(20));
+            assertThat(next.hasMore()).isFalse();
+            assertThat(next.nextCursor()).isNull();
+        }
+
+    }
+
     @Nested
     @DisplayName("searchBroadcasts")
     class SearchBroadcasts {
@@ -77,8 +414,8 @@ class BroadcastSearchIntegrationTest {
                         .andExpect(jsonPath("$.hasMore").value(false))
                         .andExpect(jsonPath("$.nextCursor").value(nullValue()));
                 mvc.perform(get("/api/search/broadcasts").param("q", "a"))
-                        .andExpect(status().isBadRequest())
-                        .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.items[*].broadcastId", hasItem((int) id)));
             } finally {
                 if (previous != null) {
                     redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, previous);

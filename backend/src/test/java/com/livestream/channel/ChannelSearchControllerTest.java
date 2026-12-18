@@ -75,6 +75,7 @@ class ChannelSearchControllerTest {
         @Test
         @DisplayName("should accept query lengths two three twenty-nine and thirty")
         void acceptsBoundaryLengths() throws Exception {
+            search("나\u00a0", 0).andExpect(status().isOk());
             for (int length : List.of(2, 3, 29, 30)) {
                 search("  " + "x".repeat(length) + "  ", 0).andExpect(status().isOk());
             }
@@ -117,16 +118,10 @@ class ChannelSearchControllerTest {
         @DisplayName("should reject missing and invalid queries and a negative offset")
         void rejectsInvalidInput() throws Exception {
             invalid(mvc.perform(get(PATH)));
-            for (String query : List.of("", "   ", " a ", "x".repeat(31))) {
+            for (String query : List.of("", "   ", "x".repeat(31))) {
                 invalid(search(query, 0));
             }
             invalid(search("rank", -1));
-        }
-
-        @Test
-        @DisplayName("should reject a one-character query padded with a nonbreaking space")
-        void rejectsQueryPaddedWithNonbreakingSpace() throws Exception {
-            invalid(search("나\u00a0", 0));
         }
     }
 

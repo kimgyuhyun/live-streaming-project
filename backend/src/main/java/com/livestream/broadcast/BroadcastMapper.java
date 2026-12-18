@@ -45,4 +45,9 @@ public interface BroadcastMapper {
 
     List<LiveAnalyticsRow> findLiveAnalytics(@Param("memberId") long memberId, @Param("startAt") LocalDateTime startAt,
                                               @Param("endAt") LocalDateTime endAt);
+
+    List<BroadcastSearchCandidate> findLiveExploreCandidates(@Param("filter") BroadcastExploreFilter filter);
+
+    List<BroadcastListRow> findLiveExploreRows(@Param("broadcastIds") List<Long> broadcastIds,
+                                               @Param("filter") BroadcastExploreFilter filter);
 }

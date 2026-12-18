@@ -1,3 +1,4 @@
+import type { BroadcastSearchPage } from './search.ts'
 import type { Category } from './categories.ts'
 import { api } from './client.ts'
 
@@ -34,4 +35,15 @@ export function fetchBroadcasts(request?: BroadcastPageRequest): Promise<Broadca
   if (request.snapshot !== null) params.set('snapshot', String(request.snapshot))
   params.set('offset', String(request.offset))
   return api<BroadcastListResponse>(`/broadcasts?${params}`)
+}
+
+export type BroadcastExploreRequest = {
+  categoryId?: number
+  tags: string[]
+  sort?: 'VIEWERS_DESC'
+  cursor?: string | null
+}
+
+export function fetchBroadcastExplore(request: BroadcastExploreRequest, signal?: AbortSignal): Promise<BroadcastSearchPage> {
+  throw new Error('not implemented')
 }

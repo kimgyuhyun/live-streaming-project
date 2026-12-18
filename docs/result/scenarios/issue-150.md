@@ -199,3 +199,81 @@ LiveCard(props: {
 | 만료·복구 후 이전 위치로 건너뜀 | 시나리오 | [경계] `exploreBroadcasts` — should restart from the first page when a snapshot expires or recovers |
 | 다른 판의 카드 중복 | 시나리오 | [경계] `LivesPage` — should replace accumulated cards when the snapshot changes during pagination |
 | 통신 장애를 빈 결과로 표시 | 시나리오 | [예외] `exploreBroadcasts` — should return 503 when Redis disconnects or times out |
+
+## Red 기록
+
+### 기존 구현으로 통과
+
+- `should search both groups as a guest when submitting two trimmed characters` — `frontend/src/components/Header.tsx:67-75`, `frontend/src/api/search.ts:31-32`, `frontend/src/pages/SearchPage.tsx:10-23`
+- `should search both groups as a guest when submitting twenty nine trimmed characters` — `frontend/src/components/Header.tsx:67-75`, `frontend/src/api/search.ts:31-32`, `frontend/src/pages/SearchPage.tsx:10-23`
+- `should search both groups as a guest when submitting thirty trimmed characters` — `frontend/src/components/Header.tsx:67-75`, `frontend/src/api/search.ts:31-32`, `frontend/src/pages/SearchPage.tsx:10-23`
+- `should accept both public searches when two characters remain after trimming` — `backend/src/main/java/com/livestream/channel/ChannelSearchService.java:24-29`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:42-49`
+- `should accept both public searches when twenty nine characters remain after trimming` — `backend/src/main/java/com/livestream/channel/ChannelSearchService.java:24-29`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:42-49`
+- `should accept both public searches when thirty characters remain after trimming` — `backend/src/main/java/com/livestream/channel/ChannelSearchService.java:24-29`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:42-49`
+- `should return 400 INVALID_INPUT from both searches when q is missing blank or thirty one characters` — `backend/src/main/java/com/livestream/channel/ChannelSearchService.java:24-29`, `backend/src/main/java/com/livestream/broadcast/BroadcastSearchService.java:42-49`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
+
+### Gradle 종료 코드 1
+
+75개 중 실패 31개. 새 시나리오 28개가 한 글자 거부·태그 누락·비로그인 접근 거부·서비스 미구현으로 실패했다. 기존 3개는 한 글자 거부를 허용으로 바꾼 검색 API·서비스 테스트다.
+
+- should accept both public searches when one character remains after trimming including nonbreaking spaces
+- should return each title name or exact tag match once and only named channels when searching 롤 including overlapping matches and a 롤토체스 decoy
+- should find a LoL tag alone when searching lol
+- should drop the tag only match and keep the title match once when both lose the matching tag before details
+- should return only live broadcasts in the selected category when a guest requests category one or two alone
+- should return only games with both exact tags ignoring case when category and two tags are combined
+- should accept 1 selected tags when the trimmed tag length is one
+- should accept 2 selected tags when the trimmed tag length is two
+- should accept 3 selected tags when the trimmed tag length is fourteen
+- should accept 4 selected tags when the trimmed tag length is fifteen
+- should accept five distinct tags when a sixth raw tag differs only by case
+- should return 400 INVALID_INPUT when a tag is blank special jamo sixteen characters or a sixth distinct value
+- should return only global rank twenty one with two database reads and one count batch when it alone matches
+- should return no items after one database read without count lookup when nothing matches
+- should return nineteen cards without continuation when nineteen candidates match
+- should return twenty cards without continuation when twenty candidates match
+- should read counts together and continue after twenty without refilling when the first twenty of twenty one end or lose tags before details
+- should return 400 INVALID_INPUT when no filter accompanies implicit or explicit viewer order
+- should return 400 INVALID_INPUT when categoryId sort or cursor repeats even identically
+- should return 400 INVALID_INPUT when category is blank negative zero fractional nonnumeric or overflowing
+- should return 200 with no items when positive category ID does not exist
+- should return 400 INVALID_INPUT when sort is empty unsupported or reserved for later
+- should return 400 INVALID_INPUT when a cursor is empty malformed or from another category or tag set
+- should continue from the same position when tag order case duplicates or explicit default sort change
+- should keep zero counts and rank ties in snapshot order when a new broadcast is absent from the snapshot
+- should hide counts and continue by start time and numeric ID when no snapshot exists
+- should restart from the first page when a snapshot expires or recovers
+- should return 503 when Redis disconnects or times out
+
+### Vitest 종료 코드 1
+
+46개 중 실패 20개. 새 시나리오 18개가 검색 길이·필터 부재·API 미구현으로 실패했다. 기존 2개는 헤더와 검색 결과 화면의 길이 안내를 1~30자로 바꾼 테스트다.
+
+- should search both groups as a guest when submitting one trimmed character
+- should block navigation and both requests with one to thirty guidance when submitting whitespace or thirty one characters
+- should use the default list including uncategorized cards on entry and reset when switching from all to one category and back
+- should keep broadcasts and tag filtering usable and retry only categories when category loading fails
+- should filter games by 롤 on Enter and 솔랭 on card click without navigation then remove each tag when using the filters and navigate on card body click
+- should send repeated tag values and the selected category sort and cursor when requesting more
+- should accept 1 selected tags when the trimmed tag length is one
+- should accept 2 selected tags when the trimmed tag length is two
+- should accept 3 selected tags when the trimmed tag length is fourteen
+- should accept 4 selected tags when the trimmed tag length is fifteen
+- should preserve five selections without duplicates when adding a fifth tag then a case variant
+- should explain each rejection and preserve selections when adding blank special jamo sixteen character or sixth distinct tags
+- should show the single matching card then an empty notice when changing from one result to no matches
+- should skip the empty notice then append only the last card and hide load more when the first page loses every detail
+- should restart with twenty new cards and ignore late pages when category or tags change during load more
+- should retry the same filters when the first request fails
+- should preserve cards and retry the same cursor when filtered load more fails
+- should replace accumulated cards when the snapshot changes during pagination
+
+check-scenarios.mjs 대조 결과 시나리오 53개, 더한 테스트 53개, 불일치 0개.

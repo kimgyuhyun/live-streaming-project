@@ -38,6 +38,10 @@ class BroadcastSearchService {
         this.broadcastMapper = broadcastMapper;
     }
 
+    BroadcastSearchPage exploreBroadcasts(BroadcastExploreRequest request) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     BroadcastSearchPage searchBroadcasts(String q, String cursor) {
         String query = q == null ? "" : EDGE_WHITESPACE.matcher(q).replaceAll("");
         if (query.length() < 2 || query.length() > 30) {
