@@ -14,6 +14,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Collectors;
 import java.util.Optional;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import com.jayway.jsonpath.JsonPath;
@@ -368,6 +369,59 @@ class BroadcastSearchIntegrationTest {
 
     @Nested
     class ExploreBroadcasts {
+        @Test
+        @DisplayName("should return the sole globally ranked twenty-first matching broadcast from an actual snapshot when the top twenty live broadcasts fail the filter, with one candidate query, one detail query and one count batch")
+        void sparseSnapshot() {
+            List<Long> ids = IntStream.rangeClosed(1, 20)
+                    .mapToObj(i -> tagged("상위" + i, "제목", 1, "다른게임")).toList();
+            long matching = tagged("일치", "제목", 1, "전설게임");
+            long snapshotId = System.currentTimeMillis();
+            String rankKey = "viewers:" + snapshotId + ":rank";
+            String countKey = "viewers:" + snapshotId + ":count";
+            String previous = redis.opsForValue().get(ViewerSnapshot.CURRENT_KEY);
+            ViewerSnapshot actualSnapshot = new ViewerSnapshot(redis);
+            LocalDateTime startedAt = LocalDateTime.of(2026, 1, 1, 0, 0);
+            try {
+                for (int i = 0; i < ids.size(); i++) {
+                    long id = ids.get(i);
+                    long count = 21 - i;
+                    redis.opsForZSet().add(rankKey, ViewerSnapshot.rankMember(id, startedAt), count);
+                    redis.opsForHash().put(countKey, String.valueOf(id), String.valueOf(count));
+                }
+                redis.opsForZSet().add(rankKey, ViewerSnapshot.rankMember(matching, startedAt), 1);
+                redis.opsForHash().put(countKey, String.valueOf(matching), "1");
+                redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, String.valueOf(snapshotId));
+                assertThat(actualSnapshot.rank(snapshotId, 0, 20))
+                        .extracting(RankedBroadcast::broadcastId).containsExactlyElementsOf(ids);
+                assertThat(actualSnapshot.rank(snapshotId, 20, 1))
+                        .extracting(RankedBroadcast::broadcastId).containsExactly(matching);
+
+                ViewerSnapshot snapshot = mock(ViewerSnapshot.class, delegatesTo(actualSnapshot));
+                BroadcastMapper queried = mock(BroadcastMapper.class, delegatesTo(mapper));
+                var filter = new BroadcastExploreFilter(1L, List.of("전설게임"), "VIEWERS_DESC");
+                var service = new BroadcastSearchService(snapshot, queried);
+                var result = service.exploreBroadcasts(new BroadcastExploreRequest("1", filter.tags(), null, null));
+
+                assertThat(result.snapshot()).isEqualTo(snapshotId);
+                assertThat(result.items()).extracting(BroadcastListItem::broadcastId).containsExactly(matching);
+                assertThat(result.items()).extracting(BroadcastListItem::viewerCount).containsExactly(1L);
+                assertThat(result.hasMore()).isFalse();
+                assertThat(result.nextCursor()).isNull();
+                verify(queried).findLiveExploreCandidates(filter);
+                verify(queried).findLiveExploreRows(List.of(matching), filter);
+                verifyNoMoreInteractions(queried);
+                verify(snapshot).readSearchCounts(eq(snapshotId), anyList());
+                verify(snapshot).readSearchCounts(snapshotId, List.of(matching));
+            } finally {
+                redis.delete(List.of(rankKey, countKey));
+                if (previous == null) {
+                    redis.delete(ViewerSnapshot.CURRENT_KEY);
+                } else {
+                    redis.opsForValue().set(ViewerSnapshot.CURRENT_KEY, previous);
+                }
+            }
+        }
+
         @Test
         @DisplayName("should read counts together and continue after twenty without refilling when the first twenty of twenty one end or lose tags before details")
         void lostDetails() throws Exception {
