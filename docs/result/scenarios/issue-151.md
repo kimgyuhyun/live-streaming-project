@@ -70,27 +70,27 @@ LivesPage(): ReactElement
 
 ### 정상
 
-- [ ] [정상] `explore` — should return A C B then B A C then C B A when each sort is requested for three broadcasts with counts three zero three
-- [ ] [정상] `exploreBroadcasts` — should choose the first twenty of all matching candidates with category and tags retained when changing to ascending or latest order
-- [ ] [정상] `exploreBroadcasts` — should use at most two database reads per page when ascending or latest order has no filters
-- [ ] [정상] `LivesPage` — should default to viewer order and use explore only for ascending and latest then return to the original list first page when switching unfiltered sorts
-- [ ] [정상] `fetchBroadcastExplore` — should send ascending or latest sort with filters and cursor when requesting another page
+- [x] [정상] `explore` — should return A C B then B A C then C B A when each sort is requested for three broadcasts with counts three zero three
+- [x] [정상] `exploreBroadcasts` — should choose the first twenty of all matching candidates with category and tags retained when changing to ascending or latest order
+- [x] [정상] `exploreBroadcasts` — should use at most two database reads per page when ascending or latest order has no filters
+- [x] [정상] `LivesPage` — should default to viewer order and use explore only for ascending and latest then return to the original list first page when switching unfiltered sorts
+- [x] [정상] `fetchBroadcastExplore` — should send ascending or latest sort with filters and cursor when requesting another page
 
 ### 경계
 
-- [ ] [경계] `exploreBroadcasts` — should follow V2 tie order without duplicates or omissions when each sort paginates nineteen twenty or twenty one equal candidates
-- [ ] [경계] `exploreBroadcasts` — should continue the old snapshot order excluding newcomers and restart on the new snapshot when the old snapshot expires for each sort
-- [ ] [경계] `exploreBroadcasts` — should hide counts and paginate twenty plus one in start order for each sort then restart when a snapshot recovers
-- [ ] [경계] `exploreBroadcasts` — should preserve numeric ID tie order without a snapshot when latest pagination crosses equal start times
-- [ ] [경계] `LivesPage` — should retain filters reset the cursor and ignore late pages when sort changes during load more
-- [ ] [경계] `LivesPage` — should replace accumulated cards when a sorted continuation returns a different snapshot including recovery from fallback
+- [x] [경계] `exploreBroadcasts` — should follow V2 tie order without duplicates or omissions when each sort paginates nineteen twenty or twenty one equal candidates
+- [x] [경계] `exploreBroadcasts` — should continue the old snapshot order excluding newcomers and restart on the new snapshot when the old snapshot expires for each sort
+- [x] [경계] `exploreBroadcasts` — should hide counts and paginate twenty plus one in start order for each sort then restart when a snapshot recovers
+- [x] [경계] `exploreBroadcasts` — should preserve numeric ID tie order without a snapshot when latest pagination crosses equal start times
+- [x] [경계] `LivesPage` — should retain filters reset the cursor and ignore late pages when sort changes during load more
+- [x] [경계] `LivesPage` — should replace accumulated cards when a sorted continuation returns a different snapshot including recovery from fallback
 
 ### 예외
 
-- [ ] [예외] `exploreBroadcasts` — should return 503 and allow the same cursor to succeed when Redis fails during ascending or latest continuation
-- [ ] [예외] `LivesPage` — should retain cards and append a successful page once when retrying ascending or latest pagination with the same filters and cursor
-- [ ] [예외] `explore` — should reject a cursor from another sort or malformed latest cursor when requesting sorted pagination
-- [ ] [예외] `explore` — should return 400 INVALID_INPUT when sort is empty or unsupported
+- [x] [예외] `exploreBroadcasts` — should return 503 and allow the same cursor to succeed when Redis fails during ascending or latest continuation
+- [x] [예외] `LivesPage` — should retain cards and append a successful page once when retrying ascending or latest pagination with the same filters and cursor
+- [x] [예외] `explore` — should reject a cursor from another sort or malformed latest cursor when requesting sorted pagination
+- [x] [예외] `explore` — should return 400 INVALID_INPUT when sort is empty or unsupported
 
 ---
 
@@ -147,3 +147,9 @@ LivesPage(): ReactElement
 ### 동작 변경에 따른 기존 테스트 보정
 
 - 승인 후 기존 badSort의 지원하지 않는 값 목록에서 VIEWERS_ASC와 LATEST만 제외하고 이름을 실제 검증 범위와 맞췄다. 빈 값과 미지원 값의 400 INVALID_INPUT 단언은 그대로이며, 신규 두 값은 세 정렬 정상 응답 시나리오에서 확인한다. 최초 Red에서 이 기존 테스트는 통과했다.
+
+## Green 기록
+
+- 15개 시나리오 모두 통과. 백엔드 방송 패키지 전체 349개, 프론트 pages·api 33개 파일 351개 테스트 통과.
+- TypeScript 타입 검사 통과. Green에서 보정 커밋 이후 테스트 변경 없음. 커버리지 명령 미설정으로 수치 측정 생략.
+- 첫 Green 실행의 #150 기존 정렬 오류 테스트 1개는 신규 정렬 허용으로 인해 실패했다. 승인된 테스트 기대값 보정 커밋 뒤 재검증했다.
