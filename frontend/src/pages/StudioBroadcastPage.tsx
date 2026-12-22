@@ -34,6 +34,7 @@ import styles from './StudioBroadcastPage.module.css'
 import parts from './StudioSettingsPage.module.css'
 
 const OBS_GUIDE_PATH = '/studio/guide/obs'
+const ALERTS_PATH = '/studio/broadcast/alerts'
 const BROADCAST_REFETCH_INTERVAL = 5000
 type MyChannelKey = readonly ['myChannel', number]
 
@@ -646,7 +647,7 @@ function ChatMenu({ settings }: { settings: ChatSettings }) {
   )
 }
 
-// 설정 화면의 채팅 설정을 방송 중에 빨리 바꾸는 칸. 저장할 API가 아직 없어 모양만 있다
+// 설정 화면의 채팅 설정을 방송 중에 빨리 바꾸는 칸. 저장할 API가 아직 없어 모양만 있고, 알림 설정만 이동한다
 function QuickSettings({ settings, onChange }: { settings: ChatSettings; onChange: (settings: ChatSettings) => void }) {
   const [firstChatHighlight, setFirstChatHighlight] = useState(true)
 
@@ -694,10 +695,10 @@ function QuickSettings({ settings, onChange }: { settings: ChatSettings; onChang
           </li>
         ))}
         <li>
-          <button className={`${styles.quickItem} ${styles.quickButton}`} type="button">
+          <Link className={`${styles.quickItem} ${styles.quickButton}`} to={ALERTS_PATH}>
             알림 설정
             <ChevronRightIcon className={styles.iconSvg} />
-          </button>
+          </Link>
         </li>
       </ul>
     </section>

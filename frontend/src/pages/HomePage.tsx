@@ -92,10 +92,9 @@ function HomePage() {
       <Section
         title="이런 카테고리는 어때요?"
         more={
-          // 모양만 있다: 카테고리 목록 화면이 아직 없다
-          <button className={styles.moreButton} type="button">
+          <Link className={styles.moreButton} to="/categories">
             전체보기
-          </button>
+          </Link>
         }
       >
         <ul className={styles.categoryRow}>

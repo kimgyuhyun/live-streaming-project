@@ -202,6 +202,13 @@ describe('HomePage', () => {
     expect(within(section).getByRole('link', { name: '전체보기' }).getAttribute('href')).toBe('/lives')
   })
 
+  it('should link 이런 카테고리는 어때요? 전체보기 to the categories page', () => {
+    renderPage()
+
+    const section = screen.getByRole('region', { name: '이런 카테고리는 어때요?' })
+    expect(within(section).getByRole('link', { name: '전체보기' }).getAttribute('href')).toBe('/categories')
+  })
+
   it('should show each category with its live count', () => {
     renderPage()
 

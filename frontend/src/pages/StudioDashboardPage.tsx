@@ -29,8 +29,8 @@ const BROADCAST_GUIDE: { title: string; description: string; Icon: ComponentType
   },
 ]
 
-// 스튜디오 첫 화면. 방송하기·방송 관리 > 설정만 이동한다.
-// 동영상 업로드·기념일·채팅 설정·금칙어 설정은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
+// 스튜디오 첫 화면. 방송하기·채팅 설정·방송 관리 > 설정만 이동한다.
+// 동영상 업로드·기념일·금칙어 설정은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
 function StudioDashboardPage() {
   return (
     <div className={styles.dashboard}>
@@ -136,9 +136,9 @@ function StudioDashboardPage() {
               </div>
             </div>
             <div className={styles.buttons}>
-              <button className={styles.secondaryButton} type="button">
+              <Link className={styles.secondaryButton} to={SETTINGS_PATH}>
                 채팅 설정
-              </button>
+              </Link>
               <button className={styles.secondaryButton} type="button">
                 금칙어 설정
               </button>

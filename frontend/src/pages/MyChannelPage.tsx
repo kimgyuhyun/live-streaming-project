@@ -1,17 +1,27 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { fetchMyChannel } from '../api/channels.ts'
 import { fetchMe } from '../api/members.ts'
 import { BroadcastIcon, ChevronRightIcon, SettingsIcon, UserIcon, VideoIcon } from '../components/icons.tsx'
 import { useStudioEntry } from '../components/useStudioEntry.tsx'
 import styles from './MyChannelPage.module.css'
 
-// 아직 올린 콘텐츠·팔로우·배너 기능이 없어 모든 탭이 빈 화면이다. 배너 설정하기는 모양만 있다
+// 아직 올린 콘텐츠·배너 기능이 없어 모든 탭이 빈 화면이다. 배너 설정하기는 모양만 있다
 const TABS = ['홈', '동영상', '커뮤니티', '정보']
 
 function MyChannelPage() {
   // RootLayout과 같은 쿼리를 쓴다. 401이면 비로그인으로 본다
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
+  // 헤더의 스튜디오 버튼과 같은 조건(운영자도 편의상 보인다)
+  const canStream = me.data?.role === 'STREAMER' || me.data?.role === 'OPERATOR'
+  // 팔로워 수. 채널이 없는 회원은 요청하지 않는다. 스튜디오 약관에 동의하지 않았으면 403이라 다시 시도하지 않고 숨긴다
+  const channel = useQuery({
+    queryKey: ['myChannel', me.data?.id],
+    queryFn: fetchMyChannel,
+    enabled: canStream,
+    retry: false,
+  })
   // ?tab=동영상처럼 들어오면 그 탭을 연 채로 시작한다(방송 화면의 "전체보기")
   const requestedTab = useSearchParams()[0].get('tab')
   const [tab, setTab] = useState(requestedTab && TABS.includes(requestedTab) ? requestedTab : TABS[0])
@@ -27,9 +37,6 @@ function MyChannelPage() {
     )
   }
 
-  // 헤더의 스튜디오 버튼과 같은 조건(운영자도 편의상 보인다)
-  const canStream = me.data.role === 'STREAMER' || me.data.role === 'OPERATOR'
-
   return (
     <div className={styles.page}>
       <section className={styles.profile}>
@@ -37,8 +44,12 @@ function MyChannelPage() {
         <div className={styles.identity}>
           <h1 className={styles.nickname}>{me.data.nickname}</h1>
           <p className={styles.meta}>
-            <span>팔로워 0명</span>
-            <span aria-hidden="true">·</span>
+            {channel.isSuccess && (
+              <>
+                <span>팔로워 {channel.data.followerCount.toLocaleString('ko-KR')}명</span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <Link className={styles.metaLink} to="/me/profile">
               프로필 보기
               <ChevronRightIcon className={styles.metaIcon} />
