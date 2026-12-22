@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,7 +85,7 @@ class ThumbnailLifecycleTest {
             CountDownLatch tookSnapshot = new CountDownLatch(1);
             CountDownLatch resumeReconcile = new CountDownLatch(1);
             when(mediaMtxClient.findAvailablePaths()).thenReturn(List.of());
-            when(mapper.findLiveChannelIds()).thenReturn(List.of()).thenAnswer(invocation -> {
+            when(mapper.findLiveChannelIds()).thenAnswer(invocation -> {
                 List<Long> snapshot = live.get() ? List.of(25L) : List.of();
                 assertThat(snapshot).isEmpty();
                 tookSnapshot.countDown();
@@ -118,6 +119,8 @@ class ThumbnailLifecycleTest {
             Path live = Files.writeString(directory.resolve("22.jpg"), "live JPEG");
             Path offline = Files.writeString(directory.resolve("23.jpg"), "offline JPEG");
             when(mediaMtxClient.findAvailablePaths()).thenReturn(List.of("live/22"));
+            when(mapper.findLiveBroadcasts()).thenReturn(
+                    List.of(new LiveBroadcast(1022L, 22L, LocalDateTime.of(2026, 12, 1, 0, 0))));
             when(mapper.findLiveChannelIds()).thenReturn(List.of(22L));
 
             service.reconcile();

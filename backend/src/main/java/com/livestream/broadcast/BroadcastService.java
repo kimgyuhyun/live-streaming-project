@@ -5,6 +5,7 @@ import com.livestream.chat.ChatService;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -87,21 +88,24 @@ public class BroadcastService {
     }
 
     // 알림을 놓쳐도 1분 안에 맞춘다. MediaMTX API 오류는 그대로 던진다 —
-    // 응답이 없는 것을 "송출이 하나도 없다"로 읽으면 진행 중 방송을 모두 끝내 버린다
+    // 응답이 없는 것을 "송출이 하나도 없다"로 읽으면 진행 중 방송을 모두 끝내 버린다.
+    // DB를 먼저 읽는다. 송출 목록을 먼저 읽으면 그 직후 시작한 방송이 "DB에만 있는 방송"으로 보여 끝나 버린다.
+    // DB를 읽은 뒤 시작한 방송은 목록에만 있어 start를 부르지만 uk_broadcast_live_channel이 막는다
     public void reconcile() {
+        List<LiveBroadcast> live = broadcastMapper.findLiveBroadcasts();
+        Set<Long> liveChannelIds = live.stream().map(LiveBroadcast::channelId).collect(Collectors.toSet());
         Set<Long> available = new HashSet<>();
         for (String path : mediaMtxClient.findAvailablePaths()) {
             LivePath.channelIdOf(path).ifPresent(available::add);
         }
-        List<Long> live = broadcastMapper.findLiveChannelIds();
         for (long channelId : available) {
-            if (!live.contains(channelId)) {
+            if (!liveChannelIds.contains(channelId)) {
                 start(channelId);
             }
         }
-        for (long channelId : live) {
-            if (!available.contains(channelId)) {
-                end(channelId);
+        for (LiveBroadcast broadcast : live) {
+            if (!available.contains(broadcast.channelId())) {
+                end(broadcast.channelId(), broadcast.id());
             }
         }
         if (thumbnailFiles != null) {
@@ -134,7 +138,11 @@ public class BroadcastService {
             closeChatIfOffline(channelId);
             return;
         }
-        long broadcastId = liveId.get();
+        end(channelId, liveId.get());
+    }
+
+    // 채널이 아니라 방송 ID로 끝낸다. 그사이 같은 채널이 다시 시작한 방송은 건드리지 않는다
+    private void end(long channelId, long broadcastId) {
         ViewerSnapshot.ViewerTotals totals = viewerSnapshot == null
                 ? new ViewerSnapshot.ViewerTotals(null, null) : viewerSnapshot.readViewerTotals(broadcastId);
         Long chatParticipants = readChatParticipants(channelId, broadcastId);

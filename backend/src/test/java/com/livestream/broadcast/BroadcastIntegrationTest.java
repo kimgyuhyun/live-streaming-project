@@ -6,6 +6,7 @@ import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -25,6 +26,7 @@ import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -208,6 +210,58 @@ class BroadcastIntegrationTest {
             return delegate.answer(invocation);
         });
         return new BroadcastService(pausingMapper, mediaMtxClient, redis);
+    }
+
+    // 대조가 두 곳(DB·MediaMTX)을 읽는 사이에 훅이 끼어드는 순서를 매번 만든다. 송출 목록을 읽는 순간 duringListing을 실행한다
+    private BroadcastService reconcilingWhile(Runnable duringListing, List<String> availablePaths) {
+        MediaMtxClient listing = mock(MediaMtxClient.class);
+        when(listing.findAvailablePaths()).thenAnswer(invocation -> {
+            duringListing.run();
+            return availablePaths;
+        });
+        return new BroadcastService(broadcastMapper, listing, redis);
+    }
+
+    @Nested
+    @DisplayName("reconcile racing with hooks")
+    class ReconcileRace {
+
+        @Test
+        @DisplayName("should keep a broadcast live when its start hook arrives right after MediaMTX was listed without it")
+        void keepsBroadcastStartedAfterListing() throws Exception {
+            long channelId = newChannel();
+
+            reconcilingWhile(() -> broadcastService.onAvailable("live/" + channelId), List.of()).reconcile();
+
+            assertThat(liveCount(channelId)).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("should keep the next broadcast live when the channel reconnects while reconcile is reading")
+        void keepsReconnectedBroadcast() throws Exception {
+            long channelId = newChannel();
+            long previousId = startBroadcast(channelId);
+
+            reconcilingWhile(() -> {
+                broadcastService.onUnavailable("live/" + channelId);
+                broadcastService.onAvailable("live/" + channelId);
+            }, List.of()).reconcile();
+
+            assertThat(broadcastMapper.findLiveIdByChannelId(channelId)).get().isNotEqualTo(previousId);
+        }
+
+        // 대조가 하나 더 만들려 해도 uk_broadcast_live_channel이 막는다
+        @Test
+        @DisplayName("should keep a single broadcast when the start hook arrives before the listing that already contains it")
+        void keepsOneBroadcastWhenListingContainsIt() throws Exception {
+            long channelId = newChannel();
+            String path = "live/" + channelId;
+
+            reconcilingWhile(() -> broadcastService.onAvailable(path), List.of(path)).reconcile();
+
+            assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM broadcast WHERE channel_id = ?",
+                    Integer.class, channelId)).isEqualTo(1);
+        }
     }
 
     @Nested
