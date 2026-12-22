@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
@@ -15,6 +16,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
 class BroadcastServiceTest {
 
@@ -83,6 +86,48 @@ class BroadcastServiceTest {
         @DisplayName("should end the live broadcast of the channel when live and the channel id becomes unavailable")
         void endsBroadcast() {
             given(broadcastMapper.findLiveIdByChannelId(7L)).willReturn(Optional.of(71L));
+            service.onUnavailable("live/7");
+
+            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));
+        }
+
+        // 재연결한 뒤 이전 연결의 종료 알림이 늦게 온 경우다. 알림은 끝났다고 하지만 MediaMTX는 새 송출을 받고 있다
+        @Test
+        @DisplayName("should keep the broadcast live when MediaMTX still has the path available")
+        void keepsReconnectedBroadcast() {
+            given(broadcastMapper.findLiveIdByChannelId(7L)).willReturn(Optional.of(72L));
+            given(mediaMtxClient.isAvailable("live/7")).willReturn(true);
+
+            service.onUnavailable("live/7");
+
+            verify(broadcastMapper, never()).endLive(anyLong(), any());
+        }
+
+        // 확인하는 사이에 다시 시작한 방송까지 끝내지 않도록, 확인 전에 읽은 방송만 끝낸다
+        @Test
+        @DisplayName("should end only the broadcast read before the check when the next one starts during the check")
+        void endsOnlyBroadcastReadBeforeCheck() {
+            AtomicLong liveId = new AtomicLong(71L);
+            given(broadcastMapper.findLiveIdByChannelId(7L)).willAnswer(invocation -> Optional.of(liveId.get()));
+            given(mediaMtxClient.isAvailable("live/7")).willAnswer(invocation -> {
+                liveId.set(72L);
+                return false;
+            });
+
+            service.onUnavailable("live/7");
+
+            verify(mediaMtxClient).isAvailable("live/7");
+            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));
+            verify(broadcastMapper, never()).endLive(eq(72L), any());
+        }
+
+        // MediaMTX를 내리면 종료 알림은 오지만 API는 이미 닫혀 있다
+        @Test
+        @DisplayName("should end the broadcast when MediaMTX does not answer the check")
+        void endsWhenCheckFails() {
+            given(broadcastMapper.findLiveIdByChannelId(7L)).willReturn(Optional.of(71L));
+            given(mediaMtxClient.isAvailable("live/7")).willThrow(new ResourceAccessException("connection refused"));
+
             service.onUnavailable("live/7");
 
             verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));

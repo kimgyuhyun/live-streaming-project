@@ -346,6 +346,32 @@ class BroadcastIntegrationTest {
     @DisplayName("onUnavailable")
     class OnUnavailable {
 
+        // 재연결 뒤 이전 연결의 종료 훅이 늦게 온다. 그때 MediaMTX는 새 연결로 송출을 받고 있다
+        @Test
+        @DisplayName("should keep the broadcast live when the unavailable hook of the previous connection arrives after the reconnect")
+        void keepsReconnectedBroadcast() throws Exception {
+            long channelId = newChannel();
+            startBroadcast(channelId);
+            endBroadcast(channelId);
+            long reconnectedId = startBroadcast(channelId);
+            byte[] body = availablePath("live/" + channelId).getBytes(StandardCharsets.UTF_8);
+            HttpServer fakeMediaMtx = HttpServer.create(new InetSocketAddress("localhost", FAKE_MEDIAMTX_PORT), 0);
+            fakeMediaMtx.createContext("/v3/paths/get/live/" + channelId, exchange -> {
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            fakeMediaMtx.start();
+            try {
+                endBroadcast(channelId);
+            } finally {
+                fakeMediaMtx.stop(0);
+            }
+
+            assertThat(broadcastMapper.findLiveIdByChannelId(channelId)).contains(reconnectedId);
+        }
+
         @Test
         @DisplayName("should save peak twelve rounded average eight and three chat participants when the unavailable hook ends a broadcast")
         void savesStatsOnHook() throws Exception {
