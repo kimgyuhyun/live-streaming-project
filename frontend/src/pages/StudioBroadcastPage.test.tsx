@@ -86,6 +86,7 @@ function renderPage(withChannelChat = false, client = new QueryClient(), member 
         <Routes>
           <Route element={<Outlet context={member} />}>
             <Route index element={<StudioBroadcastPage />} />
+            <Route path="studio/broadcast/alerts" element={<p>알림 화면</p>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -564,6 +565,17 @@ describe('StudioBroadcastPage', () => {
     fireEvent.click(visibility)
 
     expect(screen.getByText('후원수').nextElementSibling?.textContent).toBe('•')
+  })
+})
+
+describe('QuickSettings', () => {
+  it('should open the alerts page when 알림 설정 is clicked', async () => {
+    renderPage()
+    const quickSettings = await screen.findByRole('region', { name: '빠른 설정' })
+
+    fireEvent.click(within(quickSettings).getByText('알림 설정'))
+
+    expect(await screen.findByText('알림 화면')).not.toBeNull()
   })
 })
 
