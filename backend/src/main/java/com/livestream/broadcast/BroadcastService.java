@@ -6,16 +6,20 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 
 // 방송 시작·종료(PRD channel C2). MediaMTX 훅과 1분 대조가 같은 처리 함수(start·end)를 쓰고, 둘 다 멱등이다
 @Service
 public class BroadcastService {
 
+    private static final Logger log = LoggerFactory.getLogger(BroadcastService.class);
     private static final String CHAT_LIVE_KEY_PREFIX = "chat:live:";
     private static final String CHAT_LIVE_KEY_PATTERN = CHAT_LIVE_KEY_PREFIX + "*";
 
@@ -82,9 +86,28 @@ public class BroadcastService {
         LivePath.channelIdOf(path).ifPresent(this::start);
     }
 
-    // runOnUnavailable
+    // runOnUnavailable. 재연결한 뒤에 이전 연결의 알림이 늦게 올 수 있어, 지금 송출 중이면 끝내지 않는다.
+    // 방송 ID를 먼저 읽는다. 확인한 뒤에 읽으면 그사이 시작한 방송을 끝낼 수 있다
     public void onUnavailable(String path) {
-        LivePath.channelIdOf(path).ifPresent(this::end);
+        LivePath.channelIdOf(path).ifPresent(channelId -> {
+            var liveId = broadcastMapper.findLiveIdByChannelId(channelId);
+            if (liveId.isEmpty()) {
+                closeChatIfOffline(channelId);
+            } else if (!isStillAvailable(path)) {
+                end(channelId, liveId.get());
+            }
+        });
+    }
+
+    // 확인하지 못하면 알림을 믿고 끝낸다. MediaMTX를 내릴 때는 API가 먼저 닫히고 종료 알림이 온다.
+    // 이때 끝내지 않으면 MediaMTX가 다시 뜰 때까지 대조도 실패해 방송 중으로 남는다. 잘못 끝낸 방송은 1분 대조가 다시 시작한다
+    private boolean isStillAvailable(String path) {
+        try {
+            return mediaMtxClient.isAvailable(path);
+        } catch (RestClientException e) {
+            log.warn("종료 알림의 송출 확인 실패 path={} cause={}", path, e.getClass().getSimpleName());
+            return false;
+        }
     }
 
     // 알림을 놓쳐도 1분 안에 맞춘다. MediaMTX API 오류는 그대로 던진다 —
@@ -131,15 +154,6 @@ public class BroadcastService {
                 openChat(channelId, broadcastId.get(), started);
             }
         }
-    }
-
-    private void end(long channelId) {
-        var liveId = broadcastMapper.findLiveIdByChannelId(channelId);
-        if (liveId.isEmpty()) {
-            closeChatIfOffline(channelId);
-            return;
-        }
-        end(channelId, liveId.get());
     }
 
     // 채널이 아니라 방송 ID로 끝낸다. 그사이 같은 채널이 다시 시작한 방송은 건드리지 않는다
