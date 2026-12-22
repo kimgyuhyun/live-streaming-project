@@ -31,6 +31,9 @@ public interface BroadcastMapper {
     // 주어진 방송 중 아직 진행 중인 것의 목록 한 줄(#41). 순서는 정하지 않는다. 빈 목록으로 부르지 않는다
     List<BroadcastListRow> findLiveRows(@Param("broadcastIds") List<Long> broadcastIds);
 
+    // 카테고리가 있는 진행 중 방송 전부(#165)
+    List<LiveCategoryRow> findLiveCategoryRows();
+
     List<BroadcastSearchCandidate> findLiveSearchCandidates(@Param("q") String q);
 
     List<BroadcastListRow> findLiveSearchRows(@Param("broadcastIds") List<Long> broadcastIds, @Param("q") String q);

@@ -54,3 +54,16 @@ export function fetchBroadcastExplore(request: BroadcastExploreRequest, signal?:
   if (request.cursor) params.set('cursor', request.cursor)
   return api<BroadcastSearchPage>(`/broadcasts/explore?${params}`, { signal })
 }
+
+// 방송이 있는 카테고리 한 줄(#165). 서버가 인기순으로 준다
+export interface LiveCategory {
+  categoryId: number
+  name: string
+  // 시청자 수 집계가 멈췄으면 없다(방송 수가 많은 순)
+  viewerCount?: number
+  liveCount: number
+}
+
+export function fetchLiveCategories(_signal?: AbortSignal): Promise<LiveCategory[]> {
+  throw new Error('not implemented')
+}
