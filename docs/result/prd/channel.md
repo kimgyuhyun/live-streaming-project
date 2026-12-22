@@ -52,7 +52,7 @@
 
 **Decision**
 - MediaMTX가 `live/{채널ID}` 경로의 방송이 준비되면(`runOnAvailable`) / 끊기면(`runOnUnavailable`) `wget`으로 Spring 내부 주소(`/internal/`)에 알린다. 알림이 실패해도 MediaMTX는 다시 시도하지 않는다.
-- Spring은 1분마다 MediaMTX API(`/v3/paths/list`)로 지금 송출 중인 경로를 가져와 DB의 진행 중 방송과 맞춘다(없는데 진행 중이면 종료, 있는데 기록이 없으면 시작).
+- Spring은 1분마다 DB의 진행 중 방송을 먼저 읽고, MediaMTX API(`/v3/paths/list`, 모든 페이지)로 지금 송출 중인 경로를 가져와 맞춘다(없는데 진행 중이면 종료, 있는데 기록이 없으면 시작). 종료는 읽어 둔 방송 ID로 하고, 직전에 그 경로를 한 번 더 확인한다(`/v3/paths/get/live/{채널ID}`). 한 페이지라도 못 읽으면 그 회차는 아무것도 끝내지 않는다.
 - 알림과 대조는 **같은 처리 함수**를 쓰고 멱등(같은 알림을 두 번 받아도 결과가 같은 성질)이다. "채널당 진행 중인 방송은 하나"를 DB 제약으로 건다 — 서버 2대가 동시에 대조해도 방송이 두 번 시작되지 않는다.
 - 훅 명령에 셸과 `wget`이 필요하므로 MediaMTX 이미지를 `bluenviron/mediamtx:1.21.4-ffmpeg`(Alpine 기반)로 바꾼다.
 

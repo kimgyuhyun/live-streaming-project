@@ -1,6 +1,7 @@
 package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -158,6 +159,31 @@ class BroadcastServiceTest {
             service.reconcile();
 
             verify(broadcastMapper).insertLive(8L);
+        }
+
+        @Test
+        @DisplayName("should keep a broadcast live when it is missing from the list but still available right before ending")
+        void keepsBroadcastStillAvailable() {
+            given(mediaMtxClient.findAvailablePaths()).willReturn(List.of());
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(live(8L, 81L)));
+            given(mediaMtxClient.isAvailable("live/8")).willReturn(true);
+
+            service.reconcile();
+
+            verify(broadcastMapper, never()).endLive(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("should not end a broadcast when checking it right before ending fails")
+        void keepsBroadcastWhenLastCheckFails() {
+            given(mediaMtxClient.findAvailablePaths()).willReturn(List.of());
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(live(8L, 81L)));
+            given(mediaMtxClient.isAvailable("live/8"))
+                    .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
+
+            assertThatThrownBy(() -> service.reconcile()).isInstanceOf(HttpServerErrorException.class);
+
+            verify(broadcastMapper, never()).endLive(anyLong(), any());
         }
 
         // 응답하지 않는 MediaMTX를 "송출이 하나도 없다"로 읽으면 진행 중 방송을 모두 끝내 버린다
