@@ -39,6 +39,7 @@ function renderWithSidebar() {
           >
             <Route index element={<p>홈 화면</p>} />
             <Route path="following" element={<FollowingPage />} />
+            <Route path="categories" element={<p>카테고리 화면</p>} />
             <Route path="login" element={<p>로그인 화면</p>} />
           </Route>
         </Routes>
@@ -80,6 +81,14 @@ describe('Sidebar', () => {
     fireEvent.click(followingMenu())
 
     expect(await screen.findByText('로그인 화면')).not.toBeNull()
+  })
+
+  it('should open the categories page when 카테고리 is clicked', async () => {
+    renderWithSidebar()
+
+    fireEvent.click(screen.getAllByText('카테고리')[0])
+
+    expect(await screen.findByText('카테고리 화면')).not.toBeNull()
   })
 
   it('should list followed channels in server order with the title of a live channel', async () => {

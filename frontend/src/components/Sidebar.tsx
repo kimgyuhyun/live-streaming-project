@@ -11,13 +11,13 @@ type Item = {
   label: string
   shortLabel: string
   Icon: ComponentType<{ className?: string }>
-  to?: string
+  to: string
 }
 
-// 카테고리는 아직 기능이 없어 모양만 있다. 팔로잉은 비로그인이면 팔로잉 화면이 로그인 화면으로 보낸다(#38)
+// 팔로잉은 비로그인이면 팔로잉 화면이 로그인 화면으로 보낸다(#38)
 const ITEMS: Item[] = [
   { label: '전체 방송', shortLabel: '방송', Icon: BroadcastIcon, to: '/lives' },
-  { label: '카테고리', shortLabel: '카테고리', Icon: GridIcon },
+  { label: '카테고리', shortLabel: '카테고리', Icon: GridIcon, to: '/categories' },
   { label: '팔로잉', shortLabel: '팔로잉', Icon: HeartIcon, to: '/following' },
 ]
 
@@ -37,30 +37,19 @@ function Sidebar({ collapsed, open, onClose }: Props) {
       {open && <button className={styles.backdrop} type="button" aria-label="메뉴 닫기" onClick={onClose} />}
       <aside className={className} aria-label="사이드 메뉴">
         <nav className={styles.list}>
-          {ITEMS.map(({ label, shortLabel, Icon, to }) => {
-            const content = (
-              <>
-                <Icon className={styles.icon} />
-                <span className={styles.label}>{label}</span>
-                <span className={styles.shortLabel}>{shortLabel}</span>
-              </>
-            )
-            return to ? (
-              <NavLink
-                key={label}
-                to={to}
-                end
-                className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}
-                onClick={onClose}
-              >
-                {content}
-              </NavLink>
-            ) : (
-              <button key={label} className={styles.item} type="button">
-                {content}
-              </button>
-            )
-          })}
+          {ITEMS.map(({ label, shortLabel, Icon, to }) => (
+            <NavLink
+              key={label}
+              to={to}
+              end
+              className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}
+              onClick={onClose}
+            >
+              <Icon className={styles.icon} />
+              <span className={styles.label}>{label}</span>
+              <span className={styles.shortLabel}>{shortLabel}</span>
+            </NavLink>
+          ))}
         </nav>
         <FollowingChannels onNavigate={onClose} />
         <PopularCategories />
@@ -161,7 +150,7 @@ function FollowingChannels({ onNavigate }: { onNavigate: () => void }) {
 const CATEGORIES_FIRST = 3
 
 // 인기 카테고리: 카테고리별 시청자 수·방송 수 API가 아직 없어 예시 데이터(sampleHome.ts)를 시청자 많은 순으로 보인다.
-// 카테고리 화면이 아직 없어 줄은 눌리지 않고, 새로고침은 모양만 있다
+// 줄은 눌리지 않고, 새로고침은 모양만 있다
 function PopularCategories() {
   const [folded, setFolded] = useState(false)
   const [expanded, setExpanded] = useState(false)

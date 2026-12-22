@@ -2,6 +2,7 @@ import { createBrowserRouter } from 'react-router'
 import AccountLayout from './layouts/AccountLayout.tsx'
 import RootLayout from './layouts/RootLayout.tsx'
 import StudioLayout from './layouts/StudioLayout.tsx'
+import CategoriesPage from './pages/CategoriesPage.tsx'
 import ChannelManagePage from './pages/ChannelManagePage.tsx'
 import ChannelPage from './pages/ChannelPage.tsx'
 import FollowingPage from './pages/FollowingPage.tsx'
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: 'lives', element: <LivesPage /> },
+      { path: 'categories', element: <CategoriesPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'signup', element: <SignUpPage /> },
       { path: 'login', element: <LoginPage /> },

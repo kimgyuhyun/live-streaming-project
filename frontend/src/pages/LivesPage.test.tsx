@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { createMemoryRouter, Link, MemoryRouter, Route, RouterProvider, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchCategories } from '../api/categories.ts'
 import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastItem } from '../api/broadcasts.ts'
@@ -374,5 +374,106 @@ describe('LivesPage sort', () => {
       expect(titles()).toEqual([game.title, '다음 방송'])
       expect(screen.queryByRole('button', { name: '더 보기' })).toBeNull()
     }
+  })
+})
+
+describe('LivesPage category address', () => {
+  beforeEach(() => {
+    fetchBroadcastsMock.mockResolvedValue(page([all, game]))
+    categories.mockReset().mockResolvedValue([{ id: 1, name: '게임' }, { id: 2, name: '음악' }])
+    explore.mockReset().mockResolvedValue(page([game]))
+  })
+
+  // 사이드바의 "전체 방송"처럼 /lives로 가는 링크를 같이 둔다
+  function openAt(...addresses: string[]) {
+    const router = createMemoryRouter(
+      [
+        { path: '/categories', element: <p>카테고리 화면</p> },
+        { path: '/lives', element: <><Link to="/lives">사이드바 전체 방송</Link><LivesPage /></> },
+      ],
+      { initialEntries: addresses },
+    )
+    render(<RouterProvider router={router} />)
+    return router
+  }
+
+  function selectedCategory() {
+    return screen.getByRole<HTMLSelectElement>('combobox', { name: '카테고리' }).value
+  }
+
+  it('should start filtered by the category in the address', async () => {
+    openAt('/lives?categoryId=1')
+
+    await screen.findByText(game.title)
+    await waitFor(() => expect(selectedCategory()).toBe('1'))
+    expect(explore.mock.calls.map(([query]) => query.categoryId)).toEqual([1])
+    expect(fetchBroadcastsMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['', '0', '-1', '1.5', '1e2', 'abc', '99999999999999999999'])(
+    'should show every broadcast when categoryId in the address is "%s"',
+    async (value) => {
+      openAt('/lives?categoryId=' + value)
+
+      await screen.findByText(all.title)
+      expect(selectedCategory()).toBe('')
+      expect(fetchBroadcastsMock.mock.calls).toEqual([[]])
+      expect(explore).not.toHaveBeenCalled()
+    },
+  )
+
+  it('should show every broadcast from the first page when the plain address is opened from a filtered one', async () => {
+    explore.mockResolvedValue(page([game], 'next'))
+    openAt('/lives?categoryId=1')
+    await screen.findByText(game.title)
+
+    fireEvent.click(screen.getByText('사이드바 전체 방송'))
+
+    await screen.findByText(all.title)
+    expect(selectedCategory()).toBe('')
+    expect(fetchBroadcastsMock.mock.calls).toEqual([[]])
+    expect(explore).toHaveBeenCalledTimes(1)
+  })
+
+  it('should filter by the category again when going back to its address', async () => {
+    const router = openAt('/lives?categoryId=1')
+    await screen.findByText(game.title)
+    fireEvent.click(screen.getByText('사이드바 전체 방송'))
+    await screen.findByText(all.title)
+
+    await act(() => router.navigate(-1))
+
+    await waitFor(() => expect(screen.queryByText(all.title)).toBeNull())
+    await screen.findByText(game.title)
+    expect(selectedCategory()).toBe('1')
+  })
+
+  it('should keep the address in step with the chosen category without adding history', async () => {
+    const router = openAt('/categories', '/lives?categoryId=1')
+    await screen.findByRole('option', { name: '음악' })
+
+    choose('2')
+    await waitFor(() => expect(router.state.location.search).toBe('?categoryId=2'))
+    choose('')
+    await waitFor(() => expect(router.state.location.search).toBe(''))
+    await screen.findByText(all.title)
+
+    await act(() => router.navigate(-1))
+    expect(screen.getByText('카테고리 화면')).toBeTruthy()
+  })
+
+  it('should keep the tags and sort when the category in the address changes', async () => {
+    openAt('/lives?categoryId=1')
+    await screen.findByText(game.title)
+    enter('솔랭')
+    chooseSort('LATEST')
+
+    fireEvent.click(screen.getByText('사이드바 전체 방송'))
+
+    await waitFor(() => expect(selectedCategory()).toBe(''))
+    await screen.findByText(game.title)
+    const last = explore.mock.calls.at(-1)![0]
+    expect(last).toMatchObject({ tags: ['솔랭'], sort: 'LATEST' })
+    expect(last.categoryId).toBeUndefined()
   })
 })

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { fetchCategories, type Category } from '../api/categories.ts'
 import form from '../styles/form.module.css'
 import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastListResponse, type BroadcastSort } from '../api/broadcasts.ts'
@@ -12,11 +13,20 @@ type Tab = 'live' | 'video'
 type Continuation = { nextCursor?: string | null }
 type Page = BroadcastListState & Continuation
 
+// 주소의 categoryId. 양의 정수가 아니면 전체로 본다
+function parseCategoryId(value: string | null): number | undefined {
+  const id = Number(value)
+  return value !== null && /^\d+$/.test(value) && id > 0 && Number.isSafeInteger(id) ? id : undefined
+}
+
 function LivesPage() {
   const [tab, setTab] = useState<Tab>('live')
   const [categories, setCategories] = useState<Category[]>()
   const [categoryError, setCategoryError] = useState(false)
-  const [categoryId, setCategoryId] = useState<number>()
+  // 고른 카테고리는 주소에만 둔다. 링크·뒤로 가기로 주소가 바뀌어도 필터가 같이 바뀐다
+  const [searchParams, setSearchParams] = useSearchParams()
+  const categoryId = parseCategoryId(searchParams.get('categoryId'))
+  const [loadedCategoryId, setLoadedCategoryId] = useState(categoryId)
   const [tags, setTags] = useState<string[]>([])
   const [sort, setSort] = useState<BroadcastSort>('VIEWERS_DESC')
   const [tagError, setTagError] = useState('')
@@ -38,6 +48,12 @@ function LivesPage() {
     setLoading(true)
     setLives(previous)
     setRequest({ previous })
+  }
+
+  // 주소의 카테고리가 바뀌면 이전 카테고리의 목록을 비우고 첫 묶음부터 받는다
+  if (categoryId !== loadedCategoryId) {
+    setLoadedCategoryId(categoryId)
+    load(null)
   }
 
   useEffect(() => {
@@ -105,8 +121,8 @@ function LivesPage() {
               }}>카테고리 다시 시도</button>
             ) : (
               <select className={form.input} aria-label="카테고리" value={categoryId ?? ''} onChange={(event) => {
-                setCategoryId(event.target.value ? Number(event.target.value) : undefined)
-                load(null)
+                const { value } = event.target
+                setSearchParams(value ? { categoryId: value } : {}, { replace: true })
               }}>
                 <option value="">전체</option>
                 {categories?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
