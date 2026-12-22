@@ -4,7 +4,9 @@ import com.livestream.channel.PublisherDisconnector;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -22,6 +24,9 @@ class MediaMtxClient implements PublisherDisconnector {
     // 넘으면 일부만 돌려주지 않고 API 오류와 같은 예외를 던진다
     private static final int PATHS_PER_PAGE = 1000;
     private static final int MAX_PATH_PAGES = 5;
+    // 연결 1,000개까지는 호출 한 번이다. 상한 5페이지면 첫 페이지를 두 번 읽어 6번, 재발급이 최대 12초(호출당 2초) 기다린다
+    private static final int CONNECTIONS_PER_PAGE = 1000;
+    private static final int MAX_CONNECTION_PAGES = 5;
 
     private final RestClient restClient;
     private final RestClient pathStatsClient;
@@ -43,13 +48,38 @@ class MediaMtxClient implements PublisherDisconnector {
     @Override
     public void disconnect(long channelId) {
         String path = "live/" + channelId;
-        RtmpConnections connections = restClient.get().uri("/v3/rtmpconns/list")
-                .retrieve().body(RtmpConnections.class);
-        for (RtmpConnection connection : connections.items()) {
+        Set<String> publisherIds = new LinkedHashSet<>();
+        for (RtmpConnection connection : rtmpConnections()) {
             if ("publish".equals(connection.state()) && path.equals(connection.path())) {
-                restClient.post().uri("/v3/rtmpconns/kick/{id}", connection.id()).retrieve().toBodilessEntity();
+                publisherIds.add(connection.id());
             }
         }
+        for (String id : publisherIds) {
+            restClient.post().uri("/v3/rtmpconns/kick/{id}", id).retrieve().toBodilessEntity();
+        }
+    }
+
+    // 뒤 페이지부터 읽는다. 목록은 연결된 순서라 읽는 사이 앞쪽 연결이 끊기면 뒤쪽 연결이 앞 페이지로 당겨진다.
+    // 앞에서부터 읽으면 이미 읽은 페이지로 당겨진 연결이 빠진다. 뒤에서부터 읽으면 같은 연결이 두 번 나올 수는 있다
+    private List<RtmpConnection> rtmpConnections() {
+        RtmpConnections first = rtmpConnectionPage(0);
+        if (first.pageCount() > MAX_CONNECTION_PAGES) {
+            throw new RestClientException("MediaMTX 연결 목록이 " + MAX_CONNECTION_PAGES + "페이지를 넘는다");
+        }
+        if (first.pageCount() <= 1) {
+            return first.items();
+        }
+        List<RtmpConnection> connections = new ArrayList<>();
+        for (int page = first.pageCount() - 1; page >= 0; page--) {
+            connections.addAll(rtmpConnectionPage(page).items());
+        }
+        return connections;
+    }
+
+    private RtmpConnections rtmpConnectionPage(int page) {
+        return restClient.get()
+                .uri("/v3/rtmpconns/list?itemsPerPage={size}&page={page}", CONNECTIONS_PER_PAGE, page)
+                .retrieve().body(RtmpConnections.class);
     }
 
     // 지금 읽을 수 있는(available) 경로 이름. 1.21에서 ready의 새 이름이 available이다.
@@ -104,7 +134,7 @@ class MediaMtxClient implements PublisherDisconnector {
     }
 
     // 필요한 필드만 읽는다. query(키가 들어 있다)는 받지 않는다
-    record RtmpConnections(List<RtmpConnection> items) {
+    record RtmpConnections(int pageCount, List<RtmpConnection> items) {
     }
 
     record RtmpConnection(String id, String state, String path) {
