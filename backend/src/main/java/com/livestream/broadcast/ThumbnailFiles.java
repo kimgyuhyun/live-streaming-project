@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongPredicate;
@@ -86,16 +87,21 @@ class ThumbnailFiles {
         }
     }
 
-    void end(long channelId, BooleanSupplier endBroadcast) {
+    // 이 호출이 방송을 끝냈으면 true
+    boolean end(long channelId, BooleanSupplier endBroadcast) {
+        AtomicBoolean ended = new AtomicBoolean();
         if (!updateFiles(() -> {
-            if (endBroadcast.getAsBoolean()) {
+            ended.set(endBroadcast.getAsBoolean());
+            if (ended.get()) {
                 deleteFile(thumbnail(channelId));
             }
             return true;
         })) {
             // 볼륨을 쓸 수 없어도 종료는 DB에 반영한다. 남은 파일은 다음 대조에서 정리한다.
-            endBroadcast.getAsBoolean();
+            // 끝낸 뒤 잠금을 푸는 데 실패한 경우도 여기로 온다. 다시 부르면 0행이라 앞의 결과를 쓴다
+            return ended.get() || endBroadcast.getAsBoolean();
         }
+        return ended.get();
     }
 
     void deleteOffline(Set<Long> liveChannelIds, LongPredicate currentlyLive) {

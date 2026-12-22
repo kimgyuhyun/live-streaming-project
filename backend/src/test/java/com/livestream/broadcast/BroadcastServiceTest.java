@@ -1,9 +1,11 @@
 package com.livestream.broadcast;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -14,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
@@ -25,6 +28,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -141,6 +146,49 @@ class BroadcastServiceTest {
             service.onUnavailable(path);
 
             verifyNoInteractions(broadcastMapper);
+        }
+    }
+
+    // 훅과 대조, 서버 2대가 같은 방송을 함께 끝내면 UPDATE가 1행인 쪽은 하나뿐이다
+    @Nested
+    @DisplayName("BroadcastService.end follow-up")
+    class EndFollowUp {
+
+        private StringRedisTemplate redis;
+        private final List<String> scripts = new ArrayList<>();
+
+        @BeforeEach
+        void setUpRedis() {
+            redis = mock(StringRedisTemplate.class);
+            ViewerSnapshot viewerSnapshot = mock(ViewerSnapshot.class);
+            given(viewerSnapshot.readViewerTotals(71L)).willReturn(new ViewerSnapshot.ViewerTotals(null, null));
+            given(redis.execute(any(RedisScript.class), anyList(), any())).willAnswer(invocation -> {
+                scripts.add(invocation.<RedisScript<?>>getArgument(0).getScriptAsString());
+                return 3L;
+            });
+            service = new BroadcastService(broadcastMapper, mediaMtxClient, redis, null, viewerSnapshot);
+            given(broadcastMapper.findLiveIdByChannelId(7L)).willReturn(Optional.of(71L));
+        }
+
+        @Test
+        @DisplayName("should close the chat when this call ended the broadcast")
+        void closesChatWhenEnded() {
+            given(broadcastMapper.endLive(eq(71L), any())).willReturn(1);
+
+            service.onUnavailable("live/7");
+
+            assertThat(scripts).filteredOn(script -> script.contains("'DEL'")).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should not close the chat when another call already ended the broadcast")
+        void leavesChatWhenAlreadyEnded() {
+            given(broadcastMapper.endLive(eq(71L), any())).willReturn(0);
+
+            service.onUnavailable("live/7");
+
+            verify(broadcastMapper).endLive(eq(71L), any());
+            assertThat(scripts).filteredOn(script -> script.contains("'DEL'")).isEmpty();
         }
     }
 

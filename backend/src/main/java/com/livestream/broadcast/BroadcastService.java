@@ -5,6 +5,7 @@ import com.livestream.chat.ChatService;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -156,16 +157,18 @@ public class BroadcastService {
         }
     }
 
-    // 채널이 아니라 방송 ID로 끝낸다. 그사이 같은 채널이 다시 시작한 방송은 건드리지 않는다
+    // 채널이 아니라 방송 ID로 끝낸다. 그사이 같은 채널이 다시 시작한 방송은 건드리지 않는다.
+    // 훅과 대조가 함께 불러도 실제로 끝낸(UPDATE 1행) 쪽만 썸네일을 지우고 채팅을 닫는다.
+    // 그쪽이 채팅을 닫기 전에 죽으면 1분 대조가 남은 키를 지운다
     private void end(long channelId, long broadcastId) {
         ViewerSnapshot.ViewerTotals totals = viewerSnapshot == null
                 ? new ViewerSnapshot.ViewerTotals(null, null) : viewerSnapshot.readViewerTotals(broadcastId);
         Long chatParticipants = readChatParticipants(channelId, broadcastId);
         var metrics = new BroadcastMapper.EndMetrics(totals.peakViewers(), totals.averageViewers(), chatParticipants);
-        if (thumbnailFiles == null) {
-            broadcastMapper.endLive(broadcastId, metrics);
-        } else {
-            thumbnailFiles.end(channelId, () -> broadcastMapper.endLive(broadcastId, metrics) == 1);
+        BooleanSupplier endLive = () -> broadcastMapper.endLive(broadcastId, metrics) == 1;
+        boolean ended = thumbnailFiles == null ? endLive.getAsBoolean() : thumbnailFiles.end(channelId, endLive);
+        if (!ended) {
+            return;
         }
         if (chatParticipants == null) {
             closeChatIfOffline(channelId);
