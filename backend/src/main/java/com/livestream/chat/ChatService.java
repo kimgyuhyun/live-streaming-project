@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
+import com.livestream.member.MemberService;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,7 +28,12 @@ public class ChatService {
             if redis.call('exists', KEYS[1]) == 0 then return 0 end
             if redis.call('exists', KEYS[2]) == 0 then return 1 end
             local nickname = redis.call('get', KEYS[3])
-            if not nickname then return 2 end
+            if not nickname then
+                if ARGV[7] == '' then return 2 end
+                -- DB에서 읽은 닉네임은 캐시가 비었을 때만 쓴다. 그사이 변경이 쓴 새 닉네임을 덮지 않는다
+                nickname = ARGV[7]
+                redis.call('SET', KEYS[3], nickname, 'EX', ARGV[8])
+            end
             local rateKey = KEYS[4]
             local time = redis.call('TIME')
             local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
@@ -62,7 +68,7 @@ public class ChatService {
         if (nickname == null) {
             Member member = memberMapper.findById(Objects.requireNonNull(memberId)).orElseThrow();
             nickname = member.getNickname();
-            redis.opsForValue().set(NICKNAME_KEY_PREFIX + memberId, nickname);
+            redis.opsForValue().setIfAbsent(NICKNAME_KEY_PREFIX + memberId, nickname, MemberService.NICKNAME_CACHE_TTL);
         }
         publish(channelId, nickname, text);
     }
@@ -72,12 +78,10 @@ public class ChatService {
             return ChatSendResult.LOGIN_REQUIRED;
         }
 
-        String nicknameKey = NICKNAME_KEY_PREFIX + memberId;
-        Long result = sendScript(channelId, memberId, sessionId, text, streamer);
+        Long result = sendScript(channelId, memberId, sessionId, text, streamer, "");
         if (result != null && result == 2) {
             Member member = memberMapper.findById(memberId).orElseThrow();
-            redis.opsForValue().set(nicknameKey, member.getNickname());
-            result = sendScript(channelId, memberId, sessionId, text, streamer);
+            result = sendScript(channelId, memberId, sessionId, text, streamer, member.getNickname());
         }
         if (result == null || result == 0) {
             return ChatSendResult.LOGIN_REQUIRED;
@@ -99,13 +103,16 @@ public class ChatService {
         return PARTICIPANTS_KEY_PREFIX + channelId;
     }
 
-    private Long sendScript(long channelId, long memberId, String sessionId, String text, boolean streamer) {
+    // nicknameFromDb는 캐시가 비었을 때 채울 값. 빈 문자열이면 채우지 않고 2를 돌려준다
+    private Long sendScript(long channelId, long memberId, String sessionId, String text, boolean streamer,
+                            String nicknameFromDb) {
         return redis.execute(SEND_SCRIPT,
                 List.of("spring:session:sessions:" + sessionId,
                         LIVE_CHANNEL_KEY_PREFIX + channelId, NICKNAME_KEY_PREFIX + memberId, RATE_KEY_PREFIX + memberId,
                         participantsKey(channelId)),
                 "chat:" + channelId, text, String.valueOf(System.currentTimeMillis()), String.valueOf(streamer),
-                UUID.randomUUID().toString(), String.valueOf(memberId));
+                UUID.randomUUID().toString(), String.valueOf(memberId), nicknameFromDb,
+                String.valueOf(MemberService.NICKNAME_CACHE_TTL.toSeconds()));
     }
 
     private void publish(long channelId, String nickname, String text) {

@@ -2,6 +2,7 @@ package com.livestream.member;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +18,8 @@ import org.springframework.stereotype.Service;
 public class MemberService {
 
     private static final String NICKNAME_KEY_PREFIX = "member:nickname:";
+    // 채팅이 읽는 닉네임 캐시의 만료. 변경 뒤 Redis 쓰기가 실패해도 옛 닉네임이 이 시간을 넘겨 남지 않는다
+    public static final Duration NICKNAME_CACHE_TTL = Duration.ofMinutes(10);
 
     private final MemberMapper memberMapper;
     private final PasswordEncoder passwordEncoder;
@@ -104,7 +107,8 @@ public class MemberService {
         }
         member.setNickname(nickname);
         if (redis != null) {
-            redis.opsForValue().set(NICKNAME_KEY_PREFIX + memberId, nickname);
+            // 지우지 않고 덮어쓴다. 지우면 변경 전에 읽은 옛 닉네임을 채팅이 빈 캐시에 채울 수 있다
+            redis.opsForValue().set(NICKNAME_KEY_PREFIX + memberId, nickname, NICKNAME_CACHE_TTL);
         }
         return toResponse(member);
     }
