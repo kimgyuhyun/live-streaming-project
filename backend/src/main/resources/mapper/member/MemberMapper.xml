@@ -32,7 +32,7 @@
     </update>
 
     <update id="updatePasswordHash">
-        UPDATE member SET password_hash = #{passwordHash} WHERE id = #{id}
+        UPDATE member SET password_hash = #{newHash} WHERE id = #{id} AND password_hash = #{currentHash}
     </update>
 
     <update id="updateRole">

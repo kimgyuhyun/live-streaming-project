@@ -121,7 +121,12 @@ public class MemberService {
         }
         loginAttemptLimiter.succeeded(member.getEmail(), clientIp);
 
-        memberMapper.updatePasswordHash(memberId, passwordEncoder.encode(request.newPassword()));
+        // 확인한 뒤 다른 요청이 먼저 바꿨으면 입력한 현재 비밀번호는 이제 틀린 값이다. 그 변경을 덮지 않고 세션도 지우지 않는다
+        int updated = memberMapper.updatePasswordHash(memberId, member.getPasswordHash(),
+                passwordEncoder.encode(request.newPassword()));
+        if (updated == 0) {
+            throw new BusinessException(ErrorCode.MEMBER_PASSWORD_MISMATCH);
+        }
         sessionRepository.findByPrincipalName(String.valueOf(memberId)).keySet().stream()
                 .filter(sessionId -> !sessionId.equals(currentSessionId))
                 .forEach(sessionRepository::deleteById);

@@ -346,16 +346,20 @@ class MemberServiceTest {
                     CURRENT_SESSION, mock(Session.class),
                     "other-1", mock(Session.class),
                     "other-2", mock(Session.class)));
+            given(memberMapper.updatePasswordHash(eq(MEMBER_ID), anyString(), anyString())).willReturn(1);
         }
 
         @Test
         @DisplayName("should save a bcrypt hash of the new password when current password matches")
         void savesNewPasswordHash() {
+            Member saved = savedMember();
+            given(memberMapper.findById(MEMBER_ID)).willReturn(Optional.of(saved));
+
             memberService.changePassword(MEMBER_ID, new ChangePasswordRequest(CURRENT_PASSWORD, NEW_PASSWORD),
                     CURRENT_SESSION, IP);
 
             ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
-            verify(memberMapper).updatePasswordHash(eq(MEMBER_ID), hash.capture());
+            verify(memberMapper).updatePasswordHash(eq(MEMBER_ID), eq(saved.getPasswordHash()), hash.capture());
             assertThat(new BCryptPasswordEncoder().matches(NEW_PASSWORD, hash.getValue())).isTrue();
         }
 
@@ -395,7 +399,20 @@ class MemberServiceTest {
             catchThrowable(() -> memberService.changePassword(MEMBER_ID,
                     new ChangePasswordRequest("wrong1234", NEW_PASSWORD), CURRENT_SESSION, IP));
 
-            verify(memberMapper, never()).updatePasswordHash(anyLong(), anyString());
+            verify(memberMapper, never()).updatePasswordHash(anyLong(), anyString(), anyString());
+        }
+
+        @Test
+        @DisplayName("should throw MEMBER_PASSWORD_MISMATCH and keep every session when another request changed the password after the check")
+        void rejectsWhenPasswordChangedAfterCheck() {
+            given(memberMapper.updatePasswordHash(eq(MEMBER_ID), anyString(), anyString())).willReturn(0);
+
+            assertThatThrownBy(() -> memberService.changePassword(MEMBER_ID,
+                    new ChangePasswordRequest(CURRENT_PASSWORD, NEW_PASSWORD), CURRENT_SESSION, IP))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ErrorCode.MEMBER_PASSWORD_MISMATCH);
+            verify(sessionRepository, never()).deleteById(anyString());
         }
 
         // 로그인과 같은 시도 제한을 건다. 비교 전에 세야 대입을 막는다 (PRD member M3)

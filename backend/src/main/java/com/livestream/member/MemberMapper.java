@@ -22,7 +22,9 @@ public interface MemberMapper {
 
     void updateNickname(@Param("id") long id, @Param("nickname") String nickname);
 
-    void updatePasswordHash(@Param("id") long id, @Param("passwordHash") String passwordHash);
+    // 저장된 해시가 아직 currentHash일 때만 바꾼다. 그사이 다른 요청이 바꿨으면 0
+    int updatePasswordHash(@Param("id") long id, @Param("currentHash") String currentHash,
+                           @Param("newHash") String newHash);
 
     void updateRole(@Param("id") long id, @Param("role") Role role);
 }

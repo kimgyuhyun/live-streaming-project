@@ -136,8 +136,8 @@ class OperatorAccountIntegrationTest {
             }
 
             @Override
-            public void updatePasswordHash(long id, String passwordHash) {
-                memberMapper.updatePasswordHash(id, passwordHash);
+            public int updatePasswordHash(long id, String currentHash, String newHash) {
+                return memberMapper.updatePasswordHash(id, currentHash, newHash);
             }
 
             @Override
