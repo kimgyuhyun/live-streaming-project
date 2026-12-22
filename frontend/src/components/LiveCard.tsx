@@ -1,7 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import { Link } from 'react-router'
 import type { Category } from '../api/categories.ts'
-import { formatViewers } from '../pages/sampleHome.ts'
+import { formatViewers } from '../pages/formatViewers.ts'
 import { BroadcastIcon, UserIcon } from './icons.tsx'
 import styles from './LiveCard.module.css'
 

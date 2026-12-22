@@ -64,6 +64,6 @@ export interface LiveCategory {
   liveCount: number
 }
 
-export function fetchLiveCategories(_signal?: AbortSignal): Promise<LiveCategory[]> {
-  throw new Error('not implemented')
+export function fetchLiveCategories(signal?: AbortSignal): Promise<LiveCategory[]> {
+  return api<LiveCategory[]>('/broadcasts/categories', { signal })
 }

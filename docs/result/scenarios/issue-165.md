@@ -100,57 +100,57 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 
 ### 정상
 
-- [ ] [정상] `GET /api/broadcasts/categories` — should return only 음악 with 7 viewers and 2 broadcasts then 공부 with 3 viewers and 1 broadcast to a guest when an uncategorized broadcast with 10 viewers is also live
-- [ ] [정상] `GET /api/broadcasts/categories` — should leave out the ended and the newly started broadcast and count the moved one in 공부 when broadcasts change after the snapshot
-- [ ] [정상] `findLiveCategories` — should query the database once and read every viewer count in one batch when 30 broadcasts are live
-- [ ] [정상] `nginx live category cache` — should answer from the cache when the categories are requested again within 1 second
-- [ ] [정상] `nginx live category cache` — should answer from the same cache entry when ?x=1 is added to the categories request
-- [ ] [정상] `nginx live category cache` — should get a new answer from Spring when the categories are requested 3 seconds later
-- [ ] [정상] `nginx live category cache` — should keep the cached answers of /api/broadcasts and /api/broadcasts/categories apart when both are cached
-- [ ] [정상] `fetchLiveCategories` — should request /api/broadcasts/categories with the given abort signal when called
-- [ ] [정상] `HomePage` — should show the first 10 categories in server order with name, viewer count and live count when 12 are live
-- [ ] [정상] `HomePage` — should open the lives filtered by that category when a category card is clicked
-- [ ] [정상] `Sidebar` — should show the first three categories in server order with viewer count and live count when 12 are live
-- [ ] [정상] `Sidebar` — should show ten categories when 더보기 is clicked and 12 are live
-- [ ] [정상] `Sidebar` — should open the lives filtered by that category and close the drawer when a category row is clicked
-- [ ] [정상] `useLiveCategories` — should request once when the home page and the sidebar open together
-- [ ] [정상] `useLiveCategories` — should request once more and update both sections when the sidebar refresh button is clicked
-- [ ] [정상] `useLiveCategories` — should request again when the home page is opened again while the sidebar stays
-- [ ] [정상] `useLiveCategories` — should remove the failure notice from both sections when a retry succeeds
+- [x] [정상] `GET /api/broadcasts/categories` — should return only 음악 with 7 viewers and 2 broadcasts then 공부 with 3 viewers and 1 broadcast to a guest when an uncategorized broadcast with 10 viewers is also live
+- [x] [정상] `GET /api/broadcasts/categories` — should leave out the ended and the newly started broadcast and count the moved one in 공부 when broadcasts change after the snapshot
+- [x] [정상] `findLiveCategories` — should query the database once and read every viewer count in one batch when 30 broadcasts are live
+- [x] [정상] `nginx live category cache` — should answer from the cache when the categories are requested again within 1 second
+- [x] [정상] `nginx live category cache` — should answer from the same cache entry when ?x=1 is added to the categories request
+- [x] [정상] `nginx live category cache` — should get a new answer from Spring when the categories are requested 3 seconds later
+- [x] [정상] `nginx live category cache` — should keep the cached answers of /api/broadcasts and /api/broadcasts/categories apart when both are cached
+- [x] [정상] `fetchLiveCategories` — should request /api/broadcasts/categories with the given abort signal when called
+- [x] [정상] `HomePage` — should show the first 10 categories in server order with name, viewer count and live count when 12 are live
+- [x] [정상] `HomePage` — should open the lives filtered by that category when a category card is clicked
+- [x] [정상] `Sidebar` — should show the first three categories in server order with viewer count and live count when 12 are live
+- [x] [정상] `Sidebar` — should show ten categories when 더보기 is clicked and 12 are live
+- [x] [정상] `Sidebar` — should open the lives filtered by that category and close the drawer when a category row is clicked
+- [x] [정상] `useLiveCategories` — should request once when the home page and the sidebar open together
+- [x] [정상] `useLiveCategories` — should request once more and update both sections when the sidebar refresh button is clicked
+- [x] [정상] `useLiveCategories` — should request again when the home page is opened again while the sidebar stays
+- [x] [정상] `useLiveCategories` — should remove the failure notice from both sections when a retry succeeds
 
 ### 경계
 
-- [ ] [경계] `findLiveCategories` — should put a category with 6 viewers and 1 broadcast before one with 5 viewers and 2 broadcasts when ordering
-- [ ] [경계] `findLiveCategories` — should order 공부, 저스트 채팅, 음악 when all have 5 viewers and 공부 has 2 broadcasts and the others 1
-- [ ] [경계] `findLiveCategories` — should return an empty list without reading viewer counts when no categorized broadcast is live
-- [ ] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount ordered by live count then fixed order when no snapshot is alive
-- [ ] [경계] `HomePage` — should leave out only the viewer count of a category card when the response has no viewerCount
-- [ ] [경계] `HomePage` — should show only the section title when the first category response has not arrived
-- [ ] [경계] `Sidebar` — should leave out only the viewer count of a category row when the response has no viewerCount
-- [ ] [경계] `Sidebar` — should not show 더보기 when exactly three categories are live
-- [ ] [경계] `Sidebar` — should show the fourth category after 더보기 is clicked when four categories are live
-- [ ] [경계] `useLiveCategories` — should show 지금 방송 중인 카테고리가 없습니다 in both sections when no category is live
-- [ ] [경계] `useLiveCategories` — should not request when the window gets focus again
-- [ ] [경계] `useLiveCategories` — should not request when the network reconnects
-- [ ] [경계] `useLiveCategories` — should send no extra request when refresh is clicked again while one is in flight
-- [ ] [경계] `useLiveCategories` — should show the categories when the response arrives at 2,999 ms
-- [ ] [경계] `useLiveCategories` — should show the failure notice when there is no response at 3,000 ms
+- [x] [경계] `findLiveCategories` — should put a category with 6 viewers and 1 broadcast before one with 5 viewers and 2 broadcasts when ordering
+- [x] [경계] `findLiveCategories` — should order 공부, 저스트 채팅, 음악 when all have 5 viewers and 공부 has 2 broadcasts and the others 1
+- [x] [경계] `findLiveCategories` — should return an empty list without reading viewer counts when no categorized broadcast is live
+- [x] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount ordered by live count then fixed order when no snapshot is alive
+- [x] [경계] `HomePage` — should leave out only the viewer count of a category card when the response has no viewerCount
+- [x] [경계] `HomePage` — should show only the section title when the first category response has not arrived
+- [x] [경계] `Sidebar` — should leave out only the viewer count of a category row when the response has no viewerCount
+- [x] [경계] `Sidebar` — should not show 더보기 when exactly three categories are live
+- [x] [경계] `Sidebar` — should show the fourth category after 더보기 is clicked when four categories are live
+- [x] [경계] `useLiveCategories` — should show 지금 방송 중인 카테고리가 없습니다 in both sections when no category is live
+- [x] [경계] `useLiveCategories` — should not request when the window gets focus again
+- [x] [경계] `useLiveCategories` — should not request when the network reconnects
+- [x] [경계] `useLiveCategories` — should send no extra request when refresh is clicked again while one is in flight
+- [x] [경계] `useLiveCategories` — should show the categories when the response arrives at 2,999 ms
+- [x] [경계] `useLiveCategories` — should show the failure notice when there is no response at 3,000 ms
 
 ### 예외
 
-- [ ] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE without a database query when Redis cannot connect
-- [ ] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when Redis times out while reading viewer counts
-- [ ] [예외] `findLiveCategories` — should pass on the 503 of the snapshot when it expires while viewer counts are read
-- [ ] [예외] `GET /api/broadcasts/categories` — should answer 503 with code VIEWER_COUNT_UNAVAILABLE to a guest when viewer counts cannot be read
-- [ ] [예외] `nginx live category cache` — should not store a 503 when Spring fails
-- [ ] [예외] `nginx rate limit` — should answer 429 to some of 60 category requests when one IP sends them at once
-- [ ] [예외] `useLiveCategories` — should show the notice with 다시 시도 in both sections and keep 인기 LIVE when the request fails with 503
-- [ ] [예외] `useLiveCategories` — should not retry by itself when the request fails
-- [ ] [예외] `useLiveCategories` — should keep the previous numbers and add the notice when a refresh fails
-- [ ] [예외] `useLiveCategories` — should keep the notice and disable only 다시 시도 while retrying when nothing was received before
-- [ ] [예외] `useLiveCategories` — should keep the numbers and the notice and disable only 다시 시도 while retrying when numbers were received before
-- [ ] [예외] `useLiveCategories` — should show the failure notice instead of waiting for a connection when the browser is offline
-- [ ] [예외] `Sidebar` — should hide the failure notice when 인기 카테고리 is folded
+- [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE without a database query when Redis cannot connect
+- [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when Redis times out while reading viewer counts
+- [x] [예외] `findLiveCategories` — should pass on the 503 of the snapshot when it expires while viewer counts are read
+- [x] [예외] `GET /api/broadcasts/categories` — should answer 503 with code VIEWER_COUNT_UNAVAILABLE to a guest when viewer counts cannot be read
+- [x] [예외] `nginx live category cache` — should not store a 503 when Spring fails
+- [x] [예외] `nginx rate limit` — should answer 429 to some of 60 category requests when one IP sends them at once
+- [x] [예외] `useLiveCategories` — should show the notice with 다시 시도 in both sections and keep 인기 LIVE when the request fails with 503
+- [x] [예외] `useLiveCategories` — should not retry by itself when the request fails
+- [x] [예외] `useLiveCategories` — should keep the previous numbers and add the notice when a refresh fails
+- [x] [예외] `useLiveCategories` — should keep the notice and disable only 다시 시도 while retrying when nothing was received before
+- [x] [예외] `useLiveCategories` — should keep the numbers and the notice and disable only 다시 시도 while retrying when numbers were received before
+- [x] [예외] `useLiveCategories` — should show the failure notice instead of waiting for a connection when the browser is offline
+- [x] [예외] `Sidebar` — should hide the failure notice when 인기 카테고리 is folded
 
 ---
 
@@ -241,3 +241,10 @@ AC 6의 배치, AC 10, AC 11의 절차와 결과를 여기에 남긴다. 사용�
 
 ### Red에서 고친 테스트
 - `should show each category with its live count` — 원인: 예시 데이터의 "게임"도 `라이브 171개`라 구현 없이 통과함 / 고친 것: 가짜 응답에만 있는 "저스트 채팅" 카드 안에서 `라이브 171개`를 찾는다 / 고친 뒤 실패: "저스트 채팅"을 찾지 못함
+
+---
+
+## Green 기록
+
+- 백엔드 `com.livestream.broadcast`·`com.livestream.common` 패키지와 `NginxRateLimitTest`: 전부 통과, 종료 코드 0. 프론트 전체(Vitest): 520개 통과, 종료 코드 0. 타입 검사와 lint 통과.
+- 이슈의 목록에 없는 새 파일: `LiveCategoriesError.module.css`(안내의 스타일)

@@ -16,6 +16,6 @@ class LiveCategoryController {
 
     @GetMapping("/api/broadcasts/categories")
     List<LiveCategory> liveCategories() {
-        throw new UnsupportedOperationException("not implemented");
+        return liveCategoryService.findLiveCategories();
     }
 }
