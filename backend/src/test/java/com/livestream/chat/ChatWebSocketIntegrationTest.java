@@ -20,6 +20,7 @@ import com.livestream.broadcast.BroadcastService;
 import com.livestream.donation.DonationService;
 import com.livestream.member.ChangeNicknameRequest;
 import com.livestream.member.ChangePasswordRequest;
+import com.livestream.member.MemberMapper;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
 import java.io.BufferedReader;
@@ -115,6 +116,9 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private MemberService memberService;
+
+    @Autowired
+    private MemberMapper memberMapper;
 
     @Autowired
     private DonationService donationService;
@@ -743,6 +747,53 @@ class ChatWebSocketIntegrationTest {
 
             assertThat(takeMessage(sender).path("nickname").asText()).isEqualTo(expectedNickname);
             assertThat(redis.opsForValue().get("member:nickname:" + memberId)).isEqualTo(expectedNickname);
+        }
+
+        // DB에서 옛 닉네임을 읽은 뒤, 캐시에 쓰기 전에 변경이 끝나는 순서를 매번 만든다
+        @Test
+        @DisplayName("should keep the changed nickname in the cache when a chat read the old nickname before the change finished")
+        void keepsChangedNicknameWhenChatReadTheOldOne() {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            String changedNickname = "변경" + UUID.randomUUID().toString().substring(0, 6);
+            redis.opsForValue().set("chat:live:" + channelId, "1");
+            redis.delete("member:nickname:" + memberId);
+            MemberMapper readsBeforeChange = mock(MemberMapper.class);
+            when(readsBeforeChange.findById(memberId)).thenAnswer(invocation -> {
+                var beforeChange = memberMapper.findById(memberId);
+                memberService.changeNickname(memberId, new ChangeNicknameRequest(changedNickname));
+                return beforeChange;
+            });
+            ChatService service = new ChatService(readsBeforeChange, redis, objectMapper, sessionRepository);
+
+            assertThat(service.send(channelId, memberId, createActiveSession(), "변경 중 채팅", false))
+                    .isEqualTo(ChatSendResult.SENT);
+
+            assertThat(redis.opsForValue().get("member:nickname:" + memberId)).isEqualTo(changedNickname);
+        }
+
+        @Test
+        @DisplayName("should expire the nickname cache when a chat fills it")
+        void expiresNicknameFilledByChat() {
+            long channelId = newChannelId();
+            long memberId = newMemberId();
+            redis.opsForValue().set("chat:live:" + channelId, "1");
+            redis.delete("member:nickname:" + memberId);
+
+            firstChatService.send(channelId, memberId, createActiveSession(), "캐시 채우기", false);
+
+            assertThat(redis.getExpire("member:nickname:" + memberId)).isBetween(1L, 600L);
+        }
+
+        @Test
+        @DisplayName("should expire the nickname cache when a nickname change overwrites it")
+        void expiresNicknameWrittenByChange() {
+            long memberId = newMemberId();
+
+            memberService.changeNickname(memberId,
+                    new ChangeNicknameRequest("만료" + UUID.randomUUID().toString().substring(0, 6)));
+
+            assertThat(redis.getExpire("member:nickname:" + memberId)).isBetween(1L, 600L);
         }
 
         @Test
