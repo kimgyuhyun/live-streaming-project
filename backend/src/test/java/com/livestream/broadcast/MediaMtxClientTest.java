@@ -15,6 +15,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.livestream.broadcast.MediaMtxClient.HlsSession;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntFunction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -27,12 +29,14 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 // 실제 MediaMTX를 부르지 않는다. MockRestServiceServer가 RestClient의 요청을 받아 정해 둔 응답을 준다
 class MediaMtxClientTest {
 
     private static final String API = "http://mediamtx.test:9997";
     private static final String LIST = API + "/v3/rtmpconns/list";
+    private static final String LIST_FIRST_PAGE = LIST + "?itemsPerPage=1000&page=0";
     private static final String INTERNAL_PASSWORD = "internal-Pw_123";
     // Basic 인증 값은 "사용자:비밀번호"의 Base64
     private static final String BASIC_AUTH = "Basic " + Base64.getEncoder()
@@ -51,6 +55,10 @@ class MediaMtxClientTest {
     // 1.21 응답 모양(스파이크 1절 E). 실제 응답에는 query에 키가 그대로 있다
     private static String connections(String... items) {
         return "{\"pageCount\":1,\"itemCount\":" + items.length + ",\"items\":[" + String.join(",", items) + "]}";
+    }
+
+    private static String connectionPage(int pageCount, String... items) {
+        return "{\"itemCount\":101,\"pageCount\":" + pageCount + ",\"items\":[" + String.join(",", items) + "]}";
     }
 
     private static String connection(String id, String state, String path) {
@@ -275,10 +283,22 @@ class MediaMtxClientTest {
     @DisplayName("MediaMtxClient.disconnect")
     class Disconnect {
 
+        // 연결 목록 요청에 몇 번이든 페이지 번호대로 답한다(page가 없으면 0)
+        private void serveConnectionPages(IntFunction<String> pages) {
+            RestClient.Builder builder = RestClient.builder();
+            server = MockRestServiceServer.bindTo(builder).ignoreExpectOrder(true).build();
+            client = new MediaMtxClient(builder, API, INTERNAL_PASSWORD);
+            server.expect(ExpectedCount.manyTimes(), requestTo(startsWith(LIST))).andRespond(request -> {
+                String page = UriComponentsBuilder.fromUri(request.getURI()).build().getQueryParams().getFirst("page");
+                return withSuccess(pages.apply(page == null ? 0 : Integer.parseInt(page)), MediaType.APPLICATION_JSON)
+                        .createResponse(request);
+            });
+        }
+
         @Test
         @DisplayName("should kick the connection publishing to live and the channel id")
         void kicksPublisher() {
-            server.expect(requestTo(LIST)).andExpect(method(HttpMethod.GET))
+            server.expect(requestTo(LIST_FIRST_PAGE)).andExpect(method(HttpMethod.GET))
                     .andRespond(withSuccess(connections(
                             connection("other", "publish", "live/70"),
                             connection("target", "publish", "live/7")), MediaType.APPLICATION_JSON));
@@ -293,7 +313,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should send the internal user and password as basic auth when listing and kicking connections")
         void sendsBasicAuthWhenListingAndKicking() {
-            server.expect(requestTo(LIST)).andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            server.expect(requestTo(LIST_FIRST_PAGE)).andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
                     .andRespond(withSuccess(connections(connection("target", "publish", "live/7")),
                             MediaType.APPLICATION_JSON));
             server.expect(requestTo(API + "/v3/rtmpconns/kick/target"))
@@ -305,11 +325,66 @@ class MediaMtxClientTest {
             server.verify();
         }
 
+        // 실제 1.21.4에 연결 101개를 열면 첫 응답은 itemCount 101, pageCount 2이고 가장 늦게 붙은 연결은 둘째 페이지에 있다
+        @Test
+        @DisplayName("should kick the publisher when it is on the second page of the connection list")
+        void kicksPublisherOnSecondPage() {
+            serveConnectionPages(page -> page == 1
+                    ? connectionPage(2, connection("target", "publish", "live/7"))
+                    : connectionPage(2, connection("other", "publish", "live/8")));
+            server.expect(requestTo(API + "/v3/rtmpconns/kick/target")).andExpect(method(HttpMethod.POST))
+                    .andRespond(withSuccess());
+
+            client.disconnect(7);
+
+            server.verify();
+        }
+
+        // 첫 응답 뒤에 앞쪽 연결이 끊겨, 둘째 페이지에 있던 송출이 첫 페이지로 당겨진다
+        @Test
+        @DisplayName("should kick the publisher when it moves to the previous page while the list is being read")
+        void kicksPublisherMovedToPreviousPage() {
+            AtomicBoolean firstRead = new AtomicBoolean(true);
+            serveConnectionPages(page -> {
+                if (firstRead.getAndSet(false)) {
+                    return connectionPage(2, connection("closing", "publish", "live/8"));
+                }
+                return page == 0 ? connectionPage(1, connection("target", "publish", "live/7")) : connectionPage(1);
+            });
+            server.expect(requestTo(API + "/v3/rtmpconns/kick/target")).andExpect(method(HttpMethod.POST))
+                    .andRespond(withSuccess());
+
+            client.disconnect(7);
+
+            server.verify();
+        }
+
+        // 둘째 페이지에서 읽은 송출이 첫 페이지로 당겨져 한 번 더 보인다. 이미 끊은 연결을 또 끊으면 MediaMTX가 404를 준다
+        @Test
+        @DisplayName("should kick the publisher once when it appears on two pages")
+        void kicksPublisherSeenTwiceOnce() {
+            serveConnectionPages(page -> connectionPage(2, connection("target", "publish", "live/7")));
+            server.expect(ExpectedCount.once(), requestTo(API + "/v3/rtmpconns/kick/target"))
+                    .andRespond(withSuccess());
+
+            client.disconnect(7);
+
+            server.verify();
+        }
+
+        @Test
+        @DisplayName("should throw when the connection list has more than 5 pages")
+        void throwsWhenTooManyPages() {
+            serveConnectionPages(page -> connectionPage(6, connection("other", "publish", "live/8")));
+
+            assertThatThrownBy(() -> client.disconnect(7)).isInstanceOf(RestClientException.class);
+        }
+
         @Test
         @DisplayName("should kick nothing when no connection publishes to that path")
         void kicksNothingWithoutPublisher() {
             // 같은 경로의 시청 연결(read)과 다른 경로의 송출은 끊지 않는다. 기대하지 않은 요청이 오면 실패한다
-            server.expect(requestTo(LIST)).andExpect(method(HttpMethod.GET))
+            server.expect(requestTo(LIST_FIRST_PAGE)).andExpect(method(HttpMethod.GET))
                     .andRespond(withSuccess(connections(
                             connection("reader", "read", "live/7"),
                             connection("other", "publish", "live/8")), MediaType.APPLICATION_JSON));
@@ -322,7 +397,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should throw when the MediaMTX API responds with an error")
         void throwsOnApiError() {
-            server.expect(requestTo(LIST)).andRespond(withServerError());
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withServerError());
 
             assertThatThrownBy(() -> client.disconnect(7)).isInstanceOf(HttpServerErrorException.class);
         }
