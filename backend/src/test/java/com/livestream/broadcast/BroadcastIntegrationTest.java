@@ -2,6 +2,7 @@ package com.livestream.broadcast;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -50,6 +51,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.client.HttpServerErrorException;
 
 // 훅은 MediaMTX가 보내는 그대로(Origin·세션 없음) 보안 필터를 모두 거쳐 부른다. 채널 상태는 공개 채널 API로 본다.
 // 대조는 1분을 기다리지 않고 reconcile()을 직접 부른다. 그때 MediaMTX API는 테스트 설정의 주소(:19997)에 띄운 가짜다.
@@ -133,6 +135,27 @@ class BroadcastIntegrationTest {
         fakeMediaMtx.createContext("/v3/paths/list", exchange -> {
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        fakeMediaMtx.start();
+        try {
+            broadcastService.reconcile();
+        } finally {
+            fakeMediaMtx.stop(0);
+        }
+    }
+
+    // 경로 목록이 두 페이지인 가짜 MediaMTX로 대조를 한 번 돌린다. secondPage가 null이면 둘째 페이지는 500이다
+    private void reconcileWithTwoPages(String firstPage, String secondPage) throws Exception {
+        HttpServer fakeMediaMtx = HttpServer.create(new InetSocketAddress("localhost", FAKE_MEDIAMTX_PORT), 0);
+        fakeMediaMtx.createContext("/v3/paths/list", exchange -> {
+            boolean second = String.valueOf(exchange.getRequestURI().getQuery()).matches("(.*&)?page=1(&.*)?");
+            String items = second ? secondPage : firstPage;
+            byte[] body = ("{\"itemCount\":101,\"pageCount\":2,\"items\":[" + items + "]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(items == null ? 500 : 200, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -731,6 +754,29 @@ class BroadcastIntegrationTest {
             reconcileWith(availablePath("720/" + channelId));
 
             assertThat(liveCount(channelId)).isZero();
+        }
+
+        @Test
+        @DisplayName("should keep a broadcast live when reconcile finds it on the second page of the MediaMTX list")
+        void reconcileReadsSecondPage() throws Exception {
+            long channelId = newChannel();
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+
+            reconcileWithTwoPages(availablePath("720/1"), availablePath("live/" + channelId));
+
+            assertThat(liveCount(channelId)).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("should end nothing when a later page of the MediaMTX list fails")
+        void reconcileEndsNothingWhenLaterPageFails() throws Exception {
+            long channelId = newChannel();
+            hook("available", "live/" + channelId).andExpect(status().isNoContent());
+
+            assertThatThrownBy(() -> reconcileWithTwoPages(availablePath("720/1"), null))
+                    .isInstanceOf(HttpServerErrorException.class);
+
+            assertThat(liveCount(channelId)).isEqualTo(1);
         }
 
         // defect-repro 골격: 모든 스레드가 준비된 뒤 한꺼번에 시작 처리 함수를 부른다(서버 2대 이상이 같은 채널을 동시에 시작 처리).

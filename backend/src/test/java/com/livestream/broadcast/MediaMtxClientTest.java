@@ -63,6 +63,10 @@ class MediaMtxClientTest {
                 + "\"source\":{\"type\":\"rtmpConn\",\"id\":\"x\"},\"tracks\":[\"H264\"],\"readers\":[]}";
     }
 
+    private static String pathPage(int pageCount, String... items) {
+        return "{\"itemCount\":101,\"pageCount\":" + pageCount + ",\"items\":[" + String.join(",", items) + "]}";
+    }
+
     // 1.21 /v3/hlssessions/list 모양(로컬 도커 실측, #39). 페이지 번호는 0부터, 세션이 없으면 pageCount 0
     private static String sessionPage(int pageCount, String... items) {
         return "{\"itemCount\":" + items.length + ",\"pageCount\":" + pageCount + ",\"items\":["
@@ -153,7 +157,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should return the names of the available paths")
         void returnsAvailablePaths() {
-            server.expect(requestTo(PATHS)).andExpect(method(HttpMethod.GET))
+            server.expect(requestTo(startsWith(PATHS))).andExpect(method(HttpMethod.GET))
                     .andRespond(withSuccess(connections(path("live/7", true), path("live/8", true)),
                             MediaType.APPLICATION_JSON));
 
@@ -163,7 +167,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should send the internal user and password as basic auth when listing paths")
         void sendsBasicAuthWhenListingPaths() {
-            server.expect(requestTo(PATHS)).andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            server.expect(requestTo(startsWith(PATHS))).andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
                     .andRespond(withSuccess(connections(), MediaType.APPLICATION_JSON));
 
             client.findAvailablePaths();
@@ -171,10 +175,33 @@ class MediaMtxClientTest {
             server.verify();
         }
 
+        // 실제 1.21.4에 방송 101개를 띄우면 첫 응답은 itemCount 101, pageCount 2, items 100개다
+        @Test
+        @DisplayName("should return the paths of every page when the path list has 2 pages")
+        void readsEveryPage() {
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "0"))
+                    .andRespond(withSuccess(pathPage(2, path("live/7", true)), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "1"))
+                    .andRespond(withSuccess(pathPage(2, path("live/8", true)), MediaType.APPLICATION_JSON));
+
+            assertThat(client.findAvailablePaths()).containsExactly("live/7", "live/8");
+        }
+
+        @Test
+        @DisplayName("should throw instead of returning a partial list when a later page fails")
+        void throwsWhenLaterPageFails() {
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "0"))
+                    .andRespond(withSuccess(pathPage(2, path("live/7", true)), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "1"))
+                    .andRespond(withServerError());
+
+            assertThatThrownBy(() -> client.findAvailablePaths()).isInstanceOf(HttpServerErrorException.class);
+        }
+
         @Test
         @DisplayName("should leave out paths that are not available")
         void leavesOutUnavailablePaths() {
-            server.expect(requestTo(PATHS))
+            server.expect(requestTo(startsWith(PATHS)))
                     .andRespond(withSuccess(connections(path("live/7", false), path("live/8", true)),
                             MediaType.APPLICATION_JSON));
 
@@ -184,7 +211,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should throw when the MediaMTX API responds with an error")
         void throwsOnApiError() {
-            server.expect(requestTo(PATHS)).andRespond(withServerError());
+            server.expect(requestTo(startsWith(PATHS))).andRespond(withServerError());
 
             assertThatThrownBy(() -> client.findAvailablePaths()).isInstanceOf(HttpServerErrorException.class);
         }
