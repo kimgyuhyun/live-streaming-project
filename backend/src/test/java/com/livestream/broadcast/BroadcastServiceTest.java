@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,10 @@ class BroadcastServiceTest {
         broadcastMapper = mock(BroadcastMapper.class);
         mediaMtxClient = mock(MediaMtxClient.class);
         service = new BroadcastService(broadcastMapper, mediaMtxClient);
+    }
+
+    private static LiveBroadcast live(long channelId, long broadcastId) {
+        return new LiveBroadcast(broadcastId, channelId, LocalDateTime.of(2026, 12, 1, 0, 0));
     }
 
     @Nested
@@ -101,7 +106,7 @@ class BroadcastServiceTest {
         @DisplayName("should start broadcasts for channels available in MediaMTX but not live in the database")
         void startsMissingBroadcasts() {
             given(mediaMtxClient.findAvailablePaths()).willReturn(List.of("live/7"));
-            given(broadcastMapper.findLiveChannelIds()).willReturn(List.of());
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of());
 
             service.reconcile();
 
@@ -112,8 +117,7 @@ class BroadcastServiceTest {
         @DisplayName("should end broadcasts live in the database but not available in MediaMTX")
         void endsStaleBroadcasts() {
             given(mediaMtxClient.findAvailablePaths()).willReturn(List.of());
-            given(broadcastMapper.findLiveChannelIds()).willReturn(List.of(8L));
-            given(broadcastMapper.findLiveIdByChannelId(8L)).willReturn(Optional.of(81L));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(live(8L, 81L)));
 
             service.reconcile();
 
@@ -124,7 +128,7 @@ class BroadcastServiceTest {
         @DisplayName("should leave channels that are both available and live untouched")
         void leavesMatchingChannels() {
             given(mediaMtxClient.findAvailablePaths()).willReturn(List.of("live/7"));
-            given(broadcastMapper.findLiveChannelIds()).willReturn(List.of(7L));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(live(7L, 71L)));
 
             service.reconcile();
 
@@ -136,7 +140,7 @@ class BroadcastServiceTest {
         @DisplayName("should ignore available paths that are not live followed by a channel id")
         void ignoresOtherPaths() {
             given(mediaMtxClient.findAvailablePaths()).willReturn(List.of("720/7", "live/007", "live/abc"));
-            given(broadcastMapper.findLiveChannelIds()).willReturn(List.of());
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of());
 
             service.reconcile();
 
@@ -148,7 +152,7 @@ class BroadcastServiceTest {
         @DisplayName("should keep reconciling the remaining channels when starting one available channel hits an already live broadcast")
         void keepsReconcilingAfterDuplicate() {
             given(mediaMtxClient.findAvailablePaths()).willReturn(List.of("live/7", "live/8"));
-            given(broadcastMapper.findLiveChannelIds()).willReturn(List.of());
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of());
             willThrow(new DuplicateKeyException("uk_broadcast_live_channel")).given(broadcastMapper).insertLive(7L);
 
             service.reconcile();
@@ -162,7 +166,7 @@ class BroadcastServiceTest {
         void changesNothingWhenApiFails() {
             given(mediaMtxClient.findAvailablePaths())
                     .willThrow(new HttpServerErrorException(HttpStatus.INTERNAL_SERVER_ERROR));
-            given(broadcastMapper.findLiveChannelIds()).willReturn(List.of(8L));
+            given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(live(8L, 81L)));
 
             catchThrowable(() -> service.reconcile());
 
