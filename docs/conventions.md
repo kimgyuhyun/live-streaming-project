@@ -66,9 +66,10 @@ class MemberServiceTest {
 | --- | --- |
 | 서비스·도메인 규칙 | JUnit 5 + AssertJ. Spring 없이 직접 생성, 의존성은 Mockito 또는 직접 만든 가짜 |
 | 매퍼(SQL) | `@MybatisTest` + Testcontainers Oracle (첫 매퍼 이슈에서 `mybatis-spring-boot-starter-test` 추가) |
-| 컨트롤러 | `@WebMvcTest` + MockMvc |
+| 컨트롤러 | `@WebMvcTest` + MockMvc. 요청값 검증, 인증·인가 실패, 응답 JSON 모양만 대표 사례로 확인한다 |
 | 여러 계층을 잇는 흐름·동시성 | `@SpringBootTest` + `@Import(TestcontainersConfiguration.class)` |
 
+- **컨트롤러 테스트에서 업무 분기를 확인하지 않는다.** 업무 분기는 Service 단위 테스트로 확인한다. 이미 있는 `@WebMvcTest`는 이 기준에 맞추려고 고치지 않는다.
 - **예외 단언은 구체적인 타입으로 한다.** `assertThrows(Exception.class, …)`·`assertThrows(RuntimeException.class, …)`·`isInstanceOf(Exception.class)`는 어떤 에러든 통과한다. 이 프로젝트의 예외 클래스를 쓰고, 필요하면 메시지나 에러 코드까지 확인한다.
 - 한 테스트는 한 가지만 검사한다.
 - Oracle 컨테이너는 뜨는 데 오래 걸린다. 같은 설정의 `@SpringBootTest`끼리는 Spring 컨텍스트 캐시로 컨테이너를 같이 쓴다. 테스트에서 Oracle 사용자를 따로 만들 때는 이름에 실행마다 다른 값을 붙인다 — 컨테이너를 Gradle 실행끼리 같이 쓴다(`PointAccountSlotMigrationTest`). 테스트마다 설정을 바꿔 컨텍스트를 새로 띄우지 않는다.
