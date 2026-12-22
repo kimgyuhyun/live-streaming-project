@@ -2584,3 +2584,84 @@ PRD: docs/result/prd/donation.md
 - [ ] Given 로컬 도커와 두 결제사의 포트원 테스트 채널, When 결제사마다 1,000을 결제하고 취소하면, Then 보유 포인트가 늘었다가 돌아오고 포트원 콘솔에서 결제와 취소가 보인다
 
 PRD: docs/result/prd/donation.md
+
+---
+
+# 카테고리별 시청자 수·방송 수 (#164~#166)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-23). 큰 이슈 #164 아래에 #165·#166을 둔다. 라벨 `viewer`.
+> 근거: `docs/result/spec-fixed.md` 9절 "카테고리별 시청자 수·방송 수", `docs/result/prd/viewer.md` V6
+
+| # | 제목 | 선행 | 루프 |
+| --- | --- | --- | --- |
+| 165 | 메인과 사이드바에서 인기 카테고리를 보고 그 방송으로 간다 | #41, #113, #150 | 승인 |
+| 166 | 카테고리 목록에서 방송 중인 카테고리를 먼저 본다 | #165 | 자율 |
+
+---
+
+## #165 메인과 사이드바에서 인기 카테고리를 보고 그 방송으로 간다
+
+메인 "이런 카테고리는 어때요?"와 사이드바 "인기 카테고리"의 예시 숫자를 실제 시청자 수·방송 수로 바꾸고, 누르면 그 카테고리로 거른 전체 방송을 연다. 새 공개 조회 API와 nginx 1초 캐시, 데모 카테고리까지 한 PR이다. **승인 루프** — 공개 조회 경로와 캐시 항목을 새로 만든다.
+
+**선행**: #41, #113, #150
+
+## 건드리는 것
+- 저장 구조: 없음. 채널 카테고리와 V2 판을 읽기만 한다
+- API: 공개 `GET /api/broadcasts/categories` 추가(PRD viewer V6). 기존 API는 그대로다
+- 새 프론트 파일: 숫자 조회 훅 `components/useLiveCategories.ts`(조회 키, 3초 제한, 자동 갱신 끄기), 실패 안내 `components/LiveCategoriesError.tsx`. #166이 그대로 가져다 쓴다
+- 고칠 기존 파일: `BroadcastMapper.java`·XML, `SecurityConfig.java`, `ErrorCode.java`, `infra/nginx/nginx.conf`, `api/broadcasts.ts`, `HomePage.tsx`, `Sidebar.tsx`와 두 화면의 스타일, `sampleHome.ts`, `LiveCard.tsx`(import 경로), `demo/setup.mjs`, 관련 테스트
+
+## 이 이슈에서 정한 것
+- API 모양, 판 고르기, 실패 처리, 화면의 조회 나눠 쓰기는 PRD V6을 그대로 따른다
+- 예시 데이터(`SAMPLE_CATEGORIES`)를 지운다. 남는 `formatViewers`는 `frontend/src/pages/formatViewers.ts`로 옮기고 그 테스트도 옮긴다
+- 예시 데이터를 기대하는 기존 테스트 3개(`HomePage.test.tsx` 1개, `Sidebar.test.tsx` 2개)는 실제 응답 기준으로 바꾼다. 다른 테스트의 기대값은 바꾸지 않는다
+
+## 하지 않는 것
+- 카테고리 목록 화면의 숫자(#166)
+- `ViewerCounter`·`ViewerSnapshot`의 집계·공개 규칙과 `findLiveBroadcasts` 변경
+
+## Acceptance Criteria
+- [ ] Given 한 판에 음악 방송 둘(시청자 7명·0명), 공부 방송 하나(3명), 카테고리 없는 방송 하나(10명), When 비로그인으로 `GET /api/broadcasts/categories`를 부르면, Then 200이고 음악(시청자 7, 방송 2), 공부(시청자 3, 방송 1) 순서로 두 줄만 온다
+- [ ] Given 시청자 합계가 모두 5명인 공부(방송 2개), 음악(1개), 저스트 채팅(1개), When 조회하면, Then 공부, 저스트 채팅, 음악 순서다
+- [ ] Given 판이 만들어진 뒤 방송 하나가 끝나고, 하나는 카테고리를 음악에서 공부로 바꾸고, 하나가 새로 시작함, When 조회하면, Then 끝난 방송과 새 방송은 빠지고 바꾼 방송은 공부에 더해진다. 방송 수와 상관없이 DB 조회는 1번이고 시청자 수는 한 번에 읽는다
+- [ ] Given 살아 있는 판이 없음, When 조회하면, Then 200이고 `viewerCount` 필드 없이 방송 수가 많은 순, 같으면 정해진 순서로 온다. Redis에 연결할 수 없으면 503 `VIEWER_COUNT_UNAVAILABLE`이다
+- [ ] Given nginx를 거친 조회, When 1초 안에 같은 주소와 `?x=1`을 붙인 주소를 다시 부르면, Then 둘 다 캐시에서 답한다. 3초 뒤에는 Spring이 새로 답한다. 503은 담지 않으며, `/api/broadcasts`와 서로의 응답이 섞이지 않는다
+- [ ] Given 방송이 있는 카테고리 12개, When 메인을 열면, Then 서버가 준 순서로 앞 10개가 카드에 이름·시청자 수·방송 수와 함께 보인다. 카드를 누르면 `/lives?categoryId={그 ID}`가 열린다. `viewerCount`가 없으면 시청자 수 자리만 빈다
+- [ ] Given 방송이 있는 카테고리 12개, When 사이드바를 보면, Then 앞 3개가 보이고 "더보기"를 누르면 10개가 보인다. 줄을 누르면 그 카테고리로 거른 전체 방송이 열리고, 좁은 화면에서는 덮어 연 사이드바가 닫힌다
+- [ ] Given 메인과 사이드바가 함께 보임, When 화면을 열고 사이드바 새로고침을 누르면, Then 여는 때 1번, 누른 때 1번만 조회하고 두 칸의 숫자가 같이 바뀐다. 창을 다시 눌러도 조회하지 않는다. 방송이 있는 카테고리가 없으면 두 칸 모두 "지금 방송 중인 카테고리가 없습니다"를 보인다
+- [ ] Given 조회가 503이거나 3초 안에 답이 없음, When 메인을 열면, Then 두 칸에 "카테고리 숫자를 불러오지 못했습니다"와 "다시 시도"가 보이고 인기 LIVE는 그대로 쓴다. 전에 받은 숫자가 있으면 지우지 않고 안내만 더한다. 다시 받는 동안 안내는 남고 버튼만 눌리지 않으며, 성공하면 안내가 사라진다
+
+수동 확인(결과를 기록한다)
+- [ ] Given 데모 채널 4개를 준비하는 `demo/setup.mjs`, When 돌리면, Then 순서대로 저스트 채팅, 음악, 공부, 저스트 채팅이 들어간다. 손으로 바꾼 뒤 다시 돌려도 같은 값이 된다
+- [ ] Given 로컬 도커와 데모 방송 3개, When 스튜디오에서 한 채널의 카테고리를 바꾸고 10초 뒤 사이드바를 새로고침하면, Then 메인과 사이드바에 바뀐 카테고리가 보인다
+
+PRD: docs/result/prd/viewer.md
+
+---
+
+## #166 카테고리 목록에서 방송 중인 카테고리를 먼저 본다
+
+카테고리 목록 화면(`/categories`)에 시청자 수와 방송 수를 더하고, 방송 중인 카테고리를 인기순으로 위에 둔다. 작다 — #165의 조회를 그대로 쓰고 화면 하나만 고친다. **자율 루프** — 이미 있는 값을 보여 주기만 한다.
+
+**선행**: #165
+
+## 건드리는 것
+- 저장 구조: 없음
+- API: 없음. `GET /api/categories`와 `GET /api/broadcasts/categories`를 읽는다
+- 가져다 쓰는 것: #165의 `useLiveCategories`, `LiveCategoriesError`, `formatViewers`
+- 고칠 기존 파일: `CategoriesPage.tsx`, `CategoriesPage.module.css`, `CategoriesPage.test.tsx`
+
+## 자율 루프를 멈추는 조건
+- 위 "건드리는 것"에 없는 저장 구조·API·기존 파일이 필요해진다
+- `GET /api/broadcasts/categories`의 응답이나 `infra/nginx/nginx.conf`를 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다 (예외: `CategoriesPage.test.tsx`에 숫자 조회의 가짜 응답을 더하는 것)
+
+## Acceptance Criteria
+- [ ] Given 카테고리 52개 중 음악(시청자 7, 방송 2)과 공부(시청자 3, 방송 1)만 방송 중, When 화면을 열면, Then 음악, 공부가 시청자 수·방송 수와 함께 먼저 나오고 나머지 50개는 정해진 순서로 이름만 나온다. 어느 것을 눌러도 그 카테고리로 거른 전체 방송이 열린다
+- [ ] Given 전에 받은 숫자가 없고 이름은 왔지만 숫자는 아직 안 옴, When 기다리면, Then 목록을 그리지 않다가 숫자가 오면 인기순으로 한 번에 그린다. 반대로 숫자가 먼저 와도 이름이 올 때까지 제목만 보인다
+- [ ] Given 전에 받은 숫자가 있음, When 화면에 다시 들어오면, Then 그 순서로 바로 그리고 새 숫자가 오면 바꾼다
+- [ ] Given 숫자 조회만 503이거나 3초 안에 답이 없음, When 화면을 열면, Then 목록 위에 "카테고리 숫자를 불러오지 못했습니다"와 "다시 시도"가 보이고 52개 이름이 정해진 순서로 나와 누를 수 있다. 다시 받는 동안에도 이름은 남고, 성공하면 인기순과 숫자가 보인다
+- [ ] Given 이름 조회가 실패하고 숫자는 옴, When 화면을 열면, Then 목록 대신 "카테고리를 불러오지 못했습니다."와 "다시 시도"만 보인다. 둘 다 실패했을 때 누르면 이름과 숫자를 같이 다시 받는다
+- [ ] Given `viewerCount`가 없는 응답, When 화면을 열면, Then 방송 중인 카테고리가 서버가 준 순서로 먼저 나오고 방송 수만 보인다. 방송 중인 카테고리가 없으면 52개 이름만 보인다
+
+PRD: docs/result/prd/viewer.md
