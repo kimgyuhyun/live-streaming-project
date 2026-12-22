@@ -104,7 +104,8 @@ public class BroadcastService {
             }
         }
         for (LiveBroadcast broadcast : live) {
-            if (!available.contains(broadcast.channelId())) {
+            if (!available.contains(broadcast.channelId())
+                    && !mediaMtxClient.isAvailable("live/" + broadcast.channelId())) {
                 end(broadcast.channelId(), broadcast.id());
             }
         }

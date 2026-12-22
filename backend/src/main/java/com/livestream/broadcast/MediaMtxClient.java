@@ -8,7 +8,9 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 // MediaMTX API(1.21, 내부 :9997). 호스트 포트로 열지 않는다 — 연결 목록의 query에 키가 그대로 있다(PRD channel).
 // 모든 요청에 내부 비밀번호를 Basic 인증으로 싣는다. MediaMTX가 그 값을 키 확인 엔드포인트(action: api)로 물어본다(#26)
@@ -16,6 +18,10 @@ import org.springframework.web.client.RestClient;
 class MediaMtxClient implements PublisherDisconnector {
 
     static final Duration PATH_STATS_TIMEOUT = Duration.ofMillis(500);
+    // 경로 1,000개까지는 호출 한 번이다. 전체 상한은 5페이지 — 대조는 10초(호출당 2초), 집계는 2.5초(호출당 0.5초).
+    // 넘으면 일부만 돌려주지 않고 API 오류와 같은 예외를 던진다
+    private static final int PATHS_PER_PAGE = 1000;
+    private static final int MAX_PATH_PAGES = 5;
 
     private final RestClient restClient;
     private final RestClient pathStatsClient;
@@ -47,9 +53,19 @@ class MediaMtxClient implements PublisherDisconnector {
     }
 
     // 지금 읽을 수 있는(available) 경로 이름. 1.21에서 ready의 새 이름이 available이다.
-    // 첫 페이지(기본 100개)만 본다 — 1인 플랫폼 + 데모 몇 개라 넘지 않는다
+    // 모든 페이지를 읽는다. 한 페이지라도 실패하면 던진다 — 일부만 돌려주면 대조가 나머지 방송을 끝내 버린다
     List<String> findAvailablePaths() {
         return availablePaths(restClient).stream().map(PathItem::name).toList();
+    }
+
+    // 이 경로가 지금 송출 중인가. 목록을 페이지로 나눠 읽는 사이 경로가 늘거나 줄면 하나가 빠질 수 있어 종료 직전에 다시 본다.
+    // 404(그런 경로 없음)만 "아니다"로 읽고, 그 밖의 오류는 그대로 던진다
+    boolean isAvailable(String path) {
+        try {
+            return restClient.get().uri("/v3/paths/get/" + path).retrieve().body(PathItem.class).available();
+        } catch (HttpClientErrorException.NotFound missing) {
+            return false;
+        }
     }
 
     List<PathItem> findPathStats() {
@@ -57,8 +73,19 @@ class MediaMtxClient implements PublisherDisconnector {
     }
 
     private static List<PathItem> availablePaths(RestClient client) {
-        Paths paths = client.get().uri("/v3/paths/list").retrieve().body(Paths.class);
-        return paths.items().stream().filter(PathItem::available).toList();
+        List<PathItem> available = new ArrayList<>();
+        int page = 0;
+        Paths current;
+        do {
+            if (page == MAX_PATH_PAGES) {
+                throw new RestClientException("MediaMTX 경로 목록이 " + MAX_PATH_PAGES + "페이지를 넘는다");
+            }
+            current = client.get().uri("/v3/paths/list?itemsPerPage={size}&page={page}", PATHS_PER_PAGE, page)
+                    .retrieve().body(Paths.class);
+            current.items().stream().filter(PathItem::available).forEach(available::add);
+            page++;
+        } while (page < current.pageCount());
+        return available;
     }
 
     // 시청 세션 전부(#39). ?page=0부터 응답의 pageCount 직전 페이지까지 읽는다(MediaMTX 페이지 번호는 0부터).
@@ -83,7 +110,7 @@ class MediaMtxClient implements PublisherDisconnector {
     record RtmpConnection(String id, String state, String path) {
     }
 
-    record Paths(List<PathItem> items) {
+    record Paths(int pageCount, List<PathItem> items) {
     }
 
     record PathItem(String name, boolean available, Long inboundBytes, List<PathTrack> tracks2) {

@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withResourceNotFound;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -21,9 +22,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.client.ExpectedCount;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 // 실제 MediaMTX를 부르지 않는다. MockRestServiceServer가 RestClient의 요청을 받아 정해 둔 응답을 준다
 class MediaMtxClientTest {
@@ -61,6 +64,10 @@ class MediaMtxClientTest {
         return "{\"name\":\"" + name + "\",\"confName\":\"all_others\",\"ready\":" + available + ","
                 + "\"available\":" + available + ",\"online\":" + available + ","
                 + "\"source\":{\"type\":\"rtmpConn\",\"id\":\"x\"},\"tracks\":[\"H264\"],\"readers\":[]}";
+    }
+
+    private static String pathPage(int pageCount, String... items) {
+        return "{\"itemCount\":101,\"pageCount\":" + pageCount + ",\"items\":[" + String.join(",", items) + "]}";
     }
 
     // 1.21 /v3/hlssessions/list 모양(로컬 도커 실측, #39). 페이지 번호는 0부터, 세션이 없으면 pageCount 0
@@ -153,7 +160,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should return the names of the available paths")
         void returnsAvailablePaths() {
-            server.expect(requestTo(PATHS)).andExpect(method(HttpMethod.GET))
+            server.expect(requestTo(startsWith(PATHS))).andExpect(method(HttpMethod.GET))
                     .andRespond(withSuccess(connections(path("live/7", true), path("live/8", true)),
                             MediaType.APPLICATION_JSON));
 
@@ -163,7 +170,7 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should send the internal user and password as basic auth when listing paths")
         void sendsBasicAuthWhenListingPaths() {
-            server.expect(requestTo(PATHS)).andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
+            server.expect(requestTo(startsWith(PATHS))).andExpect(header(HttpHeaders.AUTHORIZATION, BASIC_AUTH))
                     .andRespond(withSuccess(connections(), MediaType.APPLICATION_JSON));
 
             client.findAvailablePaths();
@@ -171,10 +178,42 @@ class MediaMtxClientTest {
             server.verify();
         }
 
+        // 실제 1.21.4에 방송 101개를 띄우면 첫 응답은 itemCount 101, pageCount 2, items 100개다
+        @Test
+        @DisplayName("should return the paths of every page when the path list has 2 pages")
+        void readsEveryPage() {
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "0"))
+                    .andRespond(withSuccess(pathPage(2, path("live/7", true)), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "1"))
+                    .andRespond(withSuccess(pathPage(2, path("live/8", true)), MediaType.APPLICATION_JSON));
+
+            assertThat(client.findAvailablePaths()).containsExactly("live/7", "live/8");
+        }
+
+        @Test
+        @DisplayName("should throw instead of returning a partial list when the path list has more than 5 pages")
+        void throwsWhenTooManyPages() {
+            server.expect(ExpectedCount.times(5), requestTo(startsWith(PATHS)))
+                    .andRespond(withSuccess(pathPage(6, path("live/7", true)), MediaType.APPLICATION_JSON));
+
+            assertThatThrownBy(() -> client.findAvailablePaths()).isInstanceOf(RestClientException.class);
+        }
+
+        @Test
+        @DisplayName("should throw instead of returning a partial list when a later page fails")
+        void throwsWhenLaterPageFails() {
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "0"))
+                    .andRespond(withSuccess(pathPage(2, path("live/7", true)), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(startsWith(PATHS))).andExpect(queryParam("page", "1"))
+                    .andRespond(withServerError());
+
+            assertThatThrownBy(() -> client.findAvailablePaths()).isInstanceOf(HttpServerErrorException.class);
+        }
+
         @Test
         @DisplayName("should leave out paths that are not available")
         void leavesOutUnavailablePaths() {
-            server.expect(requestTo(PATHS))
+            server.expect(requestTo(startsWith(PATHS)))
                     .andRespond(withSuccess(connections(path("live/7", false), path("live/8", true)),
                             MediaType.APPLICATION_JSON));
 
@@ -184,9 +223,51 @@ class MediaMtxClientTest {
         @Test
         @DisplayName("should throw when the MediaMTX API responds with an error")
         void throwsOnApiError() {
-            server.expect(requestTo(PATHS)).andRespond(withServerError());
+            server.expect(requestTo(startsWith(PATHS))).andRespond(withServerError());
 
             assertThatThrownBy(() -> client.findAvailablePaths()).isInstanceOf(HttpServerErrorException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("MediaMtxClient.isAvailable")
+    class IsAvailable {
+
+        private static final String PATH = API + "/v3/paths/get/live/7";
+
+        @Test
+        @DisplayName("should return true when the path is available")
+        void returnsTrueWhenAvailable() {
+            server.expect(requestTo(PATH)).andRespond(withSuccess(path("live/7", true), MediaType.APPLICATION_JSON));
+
+            assertThat(client.isAvailable("live/7")).isTrue();
+        }
+
+        // 보는 사람만 남아 있으면 경로는 있지만 available이 false다
+        @Test
+        @DisplayName("should return false when the path exists but is not available")
+        void returnsFalseWhenNotAvailable() {
+            server.expect(requestTo(PATH)).andRespond(withSuccess(path("live/7", false), MediaType.APPLICATION_JSON));
+
+            assertThat(client.isAvailable("live/7")).isFalse();
+        }
+
+        @Test
+        @DisplayName("should return false when MediaMTX answers 404 path not found")
+        void returnsFalseWhenPathIsMissing() {
+            server.expect(requestTo(PATH)).andRespond(withResourceNotFound()
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"status\":\"error\",\"error\":\"path not found\"}"));
+
+            assertThat(client.isAvailable("live/7")).isFalse();
+        }
+
+        @Test
+        @DisplayName("should throw instead of answering false when the MediaMTX API responds with an error")
+        void throwsOnApiError() {
+            server.expect(requestTo(PATH)).andRespond(withServerError());
+
+            assertThatThrownBy(() -> client.isAvailable("live/7")).isInstanceOf(HttpServerErrorException.class);
         }
     }
 
