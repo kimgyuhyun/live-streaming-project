@@ -2,6 +2,7 @@ package com.livestream.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,13 +17,17 @@ import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -210,6 +215,42 @@ class MemberAccountIntegrationTest {
             pool.shutdown();
 
             assertThat(failures).containsExactly(ErrorCode.MEMBER_NICKNAME_DUPLICATED);
+        }
+
+        // 둘 다 현재 비밀번호 확인을 통과한 뒤에만 저장으로 넘어가게 해, 늦은 저장이 먼저 끝난 변경을 덮는 순서를 매번 만든다
+        @Test
+        @DisplayName("should accept only one of two password changes that both passed the current password check")
+        void acceptsOneOfConcurrentPasswordChanges() throws Exception {
+            String email = newEmail();
+            long memberId = memberMapper.findByEmail(email).orElseThrow().getId();
+            PasswordEncoder encoder = mock(PasswordEncoder.class, AdditionalAnswers.delegatesTo(passwordEncoder));
+            MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
+            CyclicBarrier bothChecked = new CyclicBarrier(2);
+            doAnswer(invocation -> {
+                bothChecked.await(10, TimeUnit.SECONDS);
+                return passwordEncoder.encode(invocation.getArgument(0));
+            }).when(encoder).encode(anyString());
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            Map<String, Future<?>> results = new LinkedHashMap<>();
+            for (String newPassword : List.of("first5678", "second5678")) {
+                results.put(newPassword, pool.submit(() -> service.changePassword(memberId,
+                        new ChangePasswordRequest(PASSWORD, newPassword), "session-" + newPassword, newIp())));
+            }
+            List<String> accepted = new ArrayList<>();
+            List<ErrorCode> failures = new ArrayList<>();
+            for (var result : results.entrySet()) {
+                try {
+                    result.getValue().get();
+                    accepted.add(result.getKey());
+                } catch (ExecutionException e) {
+                    failures.add(e.getCause() instanceof BusinessException b ? b.getCode() : null);
+                }
+            }
+            pool.shutdown();
+
+            assertThat(failures).containsExactly(ErrorCode.MEMBER_PASSWORD_MISMATCH);
+            assertThat(accepted).hasSize(1);
+            login(email, accepted.get(0)).andExpect(status().isOk());
         }
 
         @Test
