@@ -476,9 +476,12 @@ class ChatRestrictionIntegrationTest {
         @DisplayName("should forbid all three settings endpoints when the member is not a streamer")
         void streamerRequired() throws Exception {
             fullSettings(mvc.perform(as(get(SETTINGS), streamer.id(), Role.STREAMER)), "ALL", false, 5);
+            Viewer operator = newMember("운영자", Role.OPERATOR);
+            studioTermsService.agree(operator.id(), EnumSet.allOf(StudioTerms.class));
             for (Role role : List.of(Role.MEMBER, Role.OPERATOR)) {
+                long memberId = role == Role.OPERATOR ? operator.id() : viewer.id();
                 for (var request : List.of(get(SETTINGS), put(AUDIENCE).content(FOLLOWERS), put(SLOW_MODE).content(TEN))) {
-                    mvc.perform(as(request.contentType(MediaType.APPLICATION_JSON), viewer.id(), role))
+                    mvc.perform(as(request.contentType(MediaType.APPLICATION_JSON), memberId, role))
                             .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
                 }
             }
