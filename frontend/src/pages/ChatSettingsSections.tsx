@@ -1,6 +1,7 @@
 import { useOutletContext } from 'react-router'
 import type { MemberResponse } from '../api/members.ts'
 import HelpTip from '../components/HelpTip.tsx'
+import BannedWords from './BannedWords.tsx'
 import SlowModeControls from './SlowModeControls.tsx'
 import styles from './StudioSettingsPage.module.css'
 import { AUDIENCES, useChatSettings } from './useChatSettings.ts'
@@ -38,6 +39,7 @@ function ChatSettingsSections() {
             </span>
             <SlowModeControls settings={controls} />
           </div>
+          <BannedWords key={id} memberId={id} />
         </div>
       )}
     </section>

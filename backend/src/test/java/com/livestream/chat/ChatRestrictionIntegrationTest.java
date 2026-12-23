@@ -22,6 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -93,6 +94,7 @@ import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -338,10 +340,36 @@ class ChatRestrictionIntegrationTest {
     }
 
     private ResultActions donate(String key) throws Exception {
+        return donate(key, "{\"amount\":1000,\"message\":\"응원해요\"}");
+    }
+
+    private ResultActions donate(String key, String body) throws Exception {
         return mvc.perform(as(post("/api/channels/" + channelId + "/donations")
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"amount\":1000,\"message\":\"응원해요\"}"), viewer.id(), Role.MEMBER));
+                .content(body), viewer.id(), Role.MEMBER));
+    }
+
+    private static final String BANNED_WORDS = "/api/studio/chat-banned-words";
+
+    @Autowired private ChatBannedWordService bannedWords;
+
+    private String say(ChatService service, String text) {
+        return String.valueOf(service.send(channelId, viewer.id(), login, text, false));
+    }
+
+    // "단어1"부터 count개를 DB에 바로 넣는다
+    private void fillWords(int count) {
+        for (int i = 1; i <= count; i++) {
+            jdbc.update("INSERT INTO chat_banned_word (channel_id, word, normalized_word) VALUES (?, ?, ?)",
+                    channelId, "단어" + i, "단어" + i);
+        }
+    }
+
+    // 이 채널의 금칙어를 등록한 순서로
+    private List<String> words() {
+        return jdbc.queryForList("SELECT word FROM chat_banned_word WHERE channel_id = ? ORDER BY id",
+                String.class, channelId);
     }
 
     @Autowired private ChatSettingsService settings;
@@ -670,7 +698,8 @@ class ChatRestrictionIntegrationTest {
         @DisplayName("should deliver just one message when one member sends five concurrently across two servers in ten second slow mode")
         void deliversOnlyOneOfFiveConcurrentMessagesAcrossTwoServers() throws Exception {
             redis.opsForValue().set(rulesKey(),
-                    "{\"audience\":\"ALL\",\"slowModeEnabled\":true,\"slowModeSeconds\":10}", Duration.ofMinutes(10));
+                    "{\"audience\":\"ALL\",\"slowModeEnabled\":true,\"slowModeSeconds\":10,\"bannedWords\":[]}",
+                    Duration.ofMinutes(10));
             Connection reader = connect(secondHandler, channelId, null);
             Callable<String> first = () -> chat(firstChatService);
             Callable<String> second = () -> chat(secondChatService);
@@ -808,14 +837,16 @@ class ChatRestrictionIntegrationTest {
             redis.opsForValue().set(accessKey(), "{\"following\":true}");
             assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
             assertThat(redis.opsForValue().get(accessKey())).contains("PERMANENT");
-            for (String missing : List.of("audience", "slowModeEnabled", "slowModeSeconds")) {
+            for (String missing : List.of("audience", "slowModeEnabled", "slowModeSeconds", "bannedWords")) {
                 var incomplete = json.createObjectNode().put("audience", "ALL")
                         .put("slowModeEnabled", true).put("slowModeSeconds", 60);
+                incomplete.putArray("bannedWords");
                 incomplete.remove(missing);
                 redis.opsForValue().set(rulesKey(), incomplete.toString());
                 assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
                 assertThat(json.readTree(redis.opsForValue().get(rulesKey())))
-                        .isEqualTo(json.readTree("{\"audience\":\"FOLLOWERS\",\"slowModeEnabled\":false,\"slowModeSeconds\":5}"));
+                        .isEqualTo(json.readTree("{\"audience\":\"FOLLOWERS\",\"slowModeEnabled\":false,"
+                                + "\"slowModeSeconds\":5,\"bannedWords\":[]}"));
             }
         }
 
@@ -861,6 +892,376 @@ class ChatRestrictionIntegrationTest {
             assertThat(chat(firstChatService)).isEqualTo("CHECK_FAILED");
             assertThat(calls.get()).isEqualTo(3);
             assertSilent(reader);
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatService.send banned words")
+    class BannedWordSend {
+
+        private ChatBannedWordService secondServer() {
+            return secondContext.getBean(ChatBannedWordService.class);
+        }
+
+        private JsonNode copiedWords() throws Exception {
+            return json.readTree(redis.opsForValue().get(rulesKey())).path("bannedWords");
+        }
+
+        @Test
+        @DisplayName("should apply a registration and a deletion to the next message on both servers when copies are warm and after eviction")
+        void appliesToNextMessage() {
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("SENT");
+            assertThat(say(secondChatService, "나쁜말")).isEqualTo("SENT");
+
+            long id = bannedWords.register(streamer.id(), "나쁜말").id();
+            for (ChatService server : List.of(firstChatService, secondChatService)) {
+                assertThat(say(server, "나쁜말")).isEqualTo("BANNED_WORD");
+                redis.delete(rulesKey());
+                assertThat(say(server, "나쁜말")).isEqualTo("BANNED_WORD");
+            }
+
+            secondServer().delete(streamer.id(), id);
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("SENT");
+            redis.delete(rulesKey());
+            assertThat(say(secondChatService, "나쁜말")).isEqualTo("SENT");
+        }
+
+        @Test
+        @DisplayName("should deliver the owner's message when it contains a banned word")
+        void exemptsOwner() throws Exception {
+            bannedWords.register(streamer.id(), "나쁜말");
+            Connection reader = connect(secondHandler, channelId, null);
+
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("BANNED_WORD");
+            assertThat(firstChatService.send(channelId, streamer.id(), login, "나쁜말 금지", true))
+                    .isEqualTo(ChatSendResult.SENT);
+
+            assertThat(take(reader).path("text").asText()).isEqualTo("나쁜말 금지");
+        }
+
+        @Test
+        @DisplayName("should deliver the word in another channel when only one channel bans it")
+        void appliesToOneChannel() {
+            bannedWords.register(streamer.id(), "나쁜말");
+            Streamer other = newStreamer();
+            goLive(other.channelId());
+
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("BANNED_WORD");
+            assertThat(firstChatService.send(other.channelId(), viewer.id(), login, "나쁜말", false))
+                    .isEqualTo(ChatSendResult.SENT);
+        }
+
+        @Test
+        @DisplayName("should use one send script and no database reads when the copy holds 100 words and the message has 200 characters")
+        void warmHundredWords() throws Exception {
+            fillWords(99);
+            bannedWords.register(streamer.id(), "끝말");
+            assertThat(say(firstChatService, "안녕")).isEqualTo("SENT");
+            assertThat(copiedWords()).hasSize(100);
+            clearInvocations(sql, redis);
+
+            assertThat(say(firstChatService, "가".repeat(200))).isEqualTo("SENT");
+
+            verify(redis).execute(any(RedisScript.class), keysWith("chat:live:" + channelId), any(Object[].class));
+            verifyNoInteractions(sql);
+            assertThat(say(firstChatService, "가".repeat(198) + "끝말")).isEqualTo("BANNED_WORD");
+        }
+
+        @Test
+        @DisplayName("should match symbols literally when the banned words contain a dot or a percent sign")
+        void matchesLiterally() {
+            bannedWords.register(streamer.id(), "a.b");
+            bannedWords.register(streamer.id(), "100%");
+
+            assertThat(say(firstChatService, "acb")).isEqualTo("SENT");
+            assertThat(say(firstChatService, "100")).isEqualTo("SENT");
+            assertThat(say(firstChatService, "xa.bx")).isEqualTo("BANNED_WORD");
+            assertThat(say(firstChatService, "100% 확실")).isEqualTo("BANNED_WORD");
+        }
+
+        // 보내기가 DB의 옛 목록을 싣고 사본을 채우기 직전에 다른 서버의 변경을 커밋한다
+        private void changeBeforeRefill(Runnable change, String judgedWithOldList, String next) throws Exception {
+            AtomicInteger calls = new AtomicInteger();
+            doAnswer(invocation -> {
+                if (calls.incrementAndGet() == 2) {
+                    assertThat(redis.opsForValue().get(rulesKey())).contains("reading");
+                    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+                        worker.submit(change).get(10, TimeUnit.SECONDS);
+                    }
+                }
+                return invocation.callRealMethod();
+            }).when(redis).execute(any(RedisScript.class), keysWith("chat:live:" + channelId), any(Object[].class));
+
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo(judgedWithOldList);
+
+            assertThat(calls.get()).isEqualTo(2);
+            assertThat(redis.hasKey(rulesKey())).isFalse();
+            assertThat(say(secondChatService, "나쁜말")).isEqualTo(next);
+        }
+
+        @Test
+        @DisplayName("should avoid caching the old word list when a registration commits between database read and refill")
+        void doesNotCacheListBeforeRegistration() throws Exception {
+            changeBeforeRefill(() -> secondServer().register(streamer.id(), "나쁜말"), "SENT", "BANNED_WORD");
+            assertThat(copiedWords()).isEqualTo(json.readTree("[\"나쁜말\"]"));
+        }
+
+        @Test
+        @DisplayName("should avoid caching the old word list when a deletion commits between database read and refill")
+        void doesNotCacheListBeforeDeletion() throws Exception {
+            long id = bannedWords.register(streamer.id(), "나쁜말").id();
+            changeBeforeRefill(() -> secondServer().delete(streamer.id(), id), "BANNED_WORD", "SENT");
+            assertThat(copiedWords()).isEqualTo(json.readTree("[]"));
+        }
+
+        @Test
+        @DisplayName("should reject a banned word when the rules copy was written without a word list")
+        void reloadsCopyWithoutWords() throws Exception {
+            bannedWords.register(streamer.id(), "나쁜말");
+            redis.opsForValue().set(rulesKey(),
+                    "{\"audience\":\"ALL\",\"slowModeEnabled\":false,\"slowModeSeconds\":5}", Duration.ofMinutes(10));
+
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("BANNED_WORD");
+
+            assertThat(copiedWords()).isEqualTo(json.readTree("[\"나쁜말\"]"));
+        }
+
+        @Test
+        @DisplayName("should answer RESTRICTED then FOLLOWERS_ONLY then BANNED_WORD when several rules reject the same message")
+        void reportsFirstRejection() {
+            bannedWords.register(streamer.id(), "나쁜말");
+            settings.updateAudience(streamer.id(), Audience.FOLLOWERS);
+            restrict(RestrictionDuration.PERMANENT);
+
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("RESTRICTED");
+            restrictions.release(streamer.id(), viewer.id());
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("FOLLOWERS_ONLY");
+            follows.follow(viewer.id(), channelId);
+            assertThat(say(firstChatService, "나쁜말")).isEqualTo("BANNED_WORD");
+        }
+
+        @Test
+        @DisplayName("should leave the rate and slow mode records unchanged when a banned word is rejected")
+        void leavesRecords() {
+            bannedWords.register(streamer.id(), "나쁜말");
+            settings.updateSlowMode(streamer.id(), true, 60);
+
+            for (int i = 0; i < 6; i++) {
+                assertThat(say(firstChatService, "나쁜말")).isEqualTo("BANNED_WORD");
+            }
+
+            assertThat(redis.hasKey("chat:rate:" + viewer.id())).isFalse();
+            assertThat(redis.hasKey(slowKey())).isFalse();
+            assertThat(say(firstChatService, "고운말")).isEqualTo("SENT");
+        }
+
+        @Test
+        @DisplayName("should send only the sender BANNED_WORD without the word and publish nothing when spaces case or jamo differ")
+        void rejectsVariants() throws Exception {
+            bannedWords.register(streamer.id(), "Bad 말");
+            Connection sender = connect(firstHandler, channelId, viewer.id());
+            Connection reader = connect(secondHandler, channelId, null);
+
+            // 뒤의 둘은 자모로 나뉜 "말"이다
+            for (String text : List.of("이건 b a d말 이야", "BAD\u3000말", "bad\u1106\u1161\u11AF", "bad \u1106 \u1161 \u11AF")) {
+                type(sender, text);
+                assertThat(take(sender)).isEqualTo(error("BANNED_WORD", "사용할 수 없는 단어가 있습니다"));
+            }
+
+            assertSilent(sender);
+            assertSilent(reader);
+        }
+
+        @Test
+        @DisplayName("should return CHECK_FAILED and publish nothing when the banned words cannot be read")
+        void rejectsWhenWordsAreUnreadable() throws Exception {
+            bannedWords.register(streamer.id(), "나쁜말");
+            Connection reader = connect(secondHandler, channelId, null);
+            doThrow(new DataAccessResourceFailureException("banned words unavailable"))
+                    .when(sql).selectList(anyString(), any());
+
+            assertThat(say(firstChatService, "안녕")).isEqualTo("CHECK_FAILED");
+
+            assertSilent(reader);
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatBannedWordService")
+    class BannedWords {
+
+        private static final String TWENTY = "가나다라마바사아자차카타파하거너더러머버";
+
+        // 등록되면 "OK", 거절되면 오류 코드 이름
+        private String register(ChatBannedWordService server, String word) {
+            try {
+                server.register(streamer.id(), word);
+                return "OK";
+            } catch (BusinessException rejected) {
+                return rejected.getCode().name();
+            }
+        }
+
+        private String register(String word) {
+            return register(bannedWords, word);
+        }
+
+        private List<String> registerAtOnce(String first, String second) throws Exception {
+            ChatBannedWordService other = secondContext.getBean(ChatBannedWordService.class);
+            return atOnce(List.of(() -> register(bannedWords, first), () -> register(other, second)));
+        }
+
+        @Test
+        @DisplayName("should accept 1 and 20 visible characters and reject 0 and 21 with INVALID_INPUT when registering")
+        void limitsLength() {
+            assertThat(register("")).isEqualTo("INVALID_INPUT");
+            assertThat(register(TWENTY + "서")).isEqualTo("INVALID_INPUT");
+            assertThat(words()).isEmpty();
+
+            assertThat(register("욕")).isEqualTo("OK");
+            assertThat(register("\u3000" + TWENTY + "\u00A0 ")).isEqualTo("OK");
+            assertThat(words()).containsExactly("욕", TWENTY);
+        }
+
+        @Test
+        @DisplayName("should reject with INVALID_INPUT when the word has only ideographic or no-break spaces")
+        void rejectsUnicodeBlanks() {
+            assertThat(List.of("\u3000", "\u00A0", " \u3000\u00A0\t"))
+                    .allSatisfy(word -> assertThat(register(word)).isEqualTo("INVALID_INPUT"));
+            assertThat(words()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should accept 200 code points and reject 201 with INVALID_INPUT when 20 visible characters carry combining marks")
+        void limitsCodePoints() {
+            // a와 결합 악센트 9개 = 코드 포인트 10개, 보이는 글자 1개
+            String longest = ("a" + "\u0301".repeat(9)).repeat(20);
+
+            assertThat(register(longest + "\u0301")).isEqualTo("INVALID_INPUT");
+            assertThat(register(longest)).isEqualTo("OK");
+            assertThat(words()).containsExactly(longest);
+        }
+
+        @Test
+        @DisplayName("should answer BANNED_WORD_DUPLICATED when only spaces and case differ even at 100 words")
+        void rejectsDuplicate() {
+            assertThat(register("bad")).isEqualTo("OK");
+            assertThat(register("B a D")).isEqualTo("BANNED_WORD_DUPLICATED");
+            fillWords(99);
+            assertThat(register("B a D")).isEqualTo("BANNED_WORD_DUPLICATED");
+            assertThat(words()).hasSize(100);
+        }
+
+        @Test
+        @DisplayName("should accept the 100th word and answer BANNED_WORD_LIMIT for the 101st when registering one by one")
+        void limitsCount() {
+            fillWords(99);
+            assertThat(register("백 번째")).isEqualTo("OK");
+            assertThat(register("백한 번째")).isEqualTo("BANNED_WORD_LIMIT");
+            assertThat(words()).hasSize(100).contains("백 번째");
+        }
+
+        @Test
+        @DisplayName("should register only one and keep 100 words when two servers add different words at once to 99")
+        void limitsConcurrentRegistrations() throws Exception {
+            fillWords(99);
+            for (int round = 0; round < 5; round++) {
+                List<String> results = registerAtOnce("하나", "둘");
+
+                assertThat(results).containsExactlyInAnyOrder("OK", "BANNED_WORD_LIMIT");
+                assertThat(words()).hasSize(100);
+                jdbc.update("DELETE FROM chat_banned_word WHERE channel_id = ? AND word IN ('하나', '둘')", channelId);
+            }
+        }
+
+        @Test
+        @DisplayName("should register only one when two servers add the same word at once")
+        void rejectsConcurrentDuplicate() throws Exception {
+            for (int round = 0; round < 5; round++) {
+                List<String> results = registerAtOnce("bad" + round, "B a D " + round);
+
+                assertThat(results).containsExactlyInAnyOrder("OK", "BANNED_WORD_DUPLICATED");
+                assertThat(words()).hasSize(round + 1);
+            }
+        }
+
+        @Test
+        @DisplayName("should keep the word when another streamer deletes it by id")
+        void deletesOnlyOwnWord() {
+            long id = bannedWords.register(streamer.id(), "나쁜말").id();
+
+            bannedWords.delete(newStreamer().id(), id);
+            assertThat(words()).containsExactly("나쁜말");
+
+            bannedWords.delete(streamer.id(), id);
+            assertThat(words()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should answer 503 CHAT_CONTROL_UNAVAILABLE and leave the database unchanged when marking a registration or a deletion fails")
+        void keepsDatabaseWhenMarkFails() throws Exception {
+            long id = bannedWords.register(streamer.id(), "나쁜말").id();
+            doThrow(new RedisConnectionFailureException("test change mark failure")).when(redis).execute(
+                    any(RedisScript.class), keysWith("chat:rules:changing:" + channelId), any(Object[].class));
+
+            for (MockHttpServletRequestBuilder request : List.of(
+                    post(BANNED_WORDS).contentType(MediaType.APPLICATION_JSON).content("{\"word\":\"새말\"}"),
+                    delete(BANNED_WORDS + "/" + id))) {
+                mvc.perform(as(request, streamer.id(), Role.STREAMER))
+                        .andExpect(status().isServiceUnavailable())
+                        .andExpect(jsonPath("$.code").value("CHAT_CONTROL_UNAVAILABLE"));
+            }
+
+            assertThat(words()).containsExactly("나쁜말");
+        }
+    }
+
+    @Nested
+    @DisplayName("StudioChatBannedWordController")
+    class BannedWordController {
+
+        private ResultActions register(long memberId, String body) throws Exception {
+            return mvc.perform(as(post(BANNED_WORDS).contentType(MediaType.APPLICATION_JSON).content(body),
+                    memberId, Role.STREAMER));
+        }
+
+        @Test
+        @DisplayName("should return the created word and list only the caller's words newest first when words are registered")
+        void registersAndLists() throws Exception {
+            register(streamer.id(), "{\"word\":\" Bad 말 \"}").andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.word").value("Bad 말"));
+            register(streamer.id(), "{\"word\":\"둘째\"}").andExpect(status().isCreated());
+            register(newStreamer().id(), "{\"word\":\"남의말\"}").andExpect(status().isCreated());
+
+            mvc.perform(as(get(BANNED_WORDS), streamer.id(), Role.STREAMER)).andExpect(status().isOk())
+                    .andExpect(content().json("[{\"id\":" + wordId("둘째") + ",\"word\":\"둘째\"},"
+                            + "{\"id\":" + wordId("Bad 말") + ",\"word\":\"Bad 말\"}]", JsonCompareMode.STRICT));
+        }
+
+        private long wordId(String word) {
+            return jdbc.queryForObject("SELECT id FROM chat_banned_word WHERE channel_id = ? AND word = ?",
+                    Long.class, channelId, word);
+        }
+
+        @Test
+        @DisplayName("should answer 400 INVALID_INPUT when the word is missing or null")
+        void requiresWord() throws Exception {
+            for (String body : List.of("{}", "{\"word\":null}")) {
+                register(streamer.id(), body).andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            }
+            assertThat(words()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should answer 403 on list register and delete when the member is not a streamer")
+        void forbidsMembers() throws Exception {
+            for (MockHttpServletRequestBuilder request : List.of(get(BANNED_WORDS),
+                    post(BANNED_WORDS).contentType(MediaType.APPLICATION_JSON).content("{\"word\":\"나쁜말\"}"),
+                    delete(BANNED_WORDS + "/1"))) {
+                mvc.perform(as(request, viewer.id(), Role.MEMBER)).andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            }
         }
     }
 
@@ -1013,7 +1414,8 @@ class ChatRestrictionIntegrationTest {
                 duringRead.run();
                 return before;
             });
-            return new ChatService(memberMapper, redis, json, sessionRepository, readsBefore, settings, followMapper);
+            return new ChatService(memberMapper, redis, json, sessionRepository, readsBefore, settings, followMapper,
+                    bannedWords);
         }
 
         @Test
@@ -1102,7 +1504,8 @@ class ChatRestrictionIntegrationTest {
                 return Optional.empty();
             });
             ChatWebSocketHandler handler = new ChatWebSocketHandler(
-                    new ChatService(memberMapper, redis, json, sessionRepository, unreadable, settings, followMapper),
+                    new ChatService(memberMapper, redis, json, sessionRepository, unreadable, settings, followMapper,
+                            bannedWords),
                     listenerContainer, json);
             Connection sender = connect(handler, channelId, viewer.id());
             Connection observer = connect(secondHandler, channelId, null);
@@ -1680,6 +2083,51 @@ class ChatRestrictionIntegrationTest {
                     .andReturn().getResponse().getContentAsString();
 
             assertThat(replay).isEqualTo(first).contains("CHANNEL_RESTRICTED");
+            assertThat(money()).containsExactly(5000L, 0L, 0L, 0L);
+        }
+
+        private static final String BANNED_BODY = "{\"amount\":1000,\"message\":\"이건 b a d말 이야\"}";
+
+        @Test
+        @DisplayName("should accept a donation without a message when the channel has a banned word")
+        void acceptsEmptyMessage() throws Exception {
+            givePoints(5000);
+            bannedWords.register(streamer.id(), "Bad 말");
+
+            donate(UUID.randomUUID().toString(), "{\"amount\":1000}").andExpect(status().isCreated());
+            donate(UUID.randomUUID().toString(), "{\"amount\":1000,\"message\":\" \"}").andExpect(status().isCreated());
+
+            assertThat(money()).containsExactly(3000L, 1L, 4L, 2L);
+        }
+
+        @Test
+        @DisplayName("should answer 400 BANNED_WORD and leave balances ledger and donations unchanged when the message has a banned word")
+        void rejectsBannedWord() throws Exception {
+            givePoints(5000);
+            bannedWords.register(streamer.id(), "Bad 말");
+
+            donate(UUID.randomUUID().toString(), BANNED_BODY)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("BANNED_WORD"))
+                    .andExpect(jsonPath("$.message").value("사용할 수 없는 단어가 있습니다"));
+
+            assertThat(money()).containsExactly(5000L, 0L, 0L, 0L);
+        }
+
+        @Test
+        @DisplayName("should replay the same BANNED_WORD rejection when the same key is sent again after the word is deleted")
+        void replaysBannedWord() throws Exception {
+            givePoints(5000);
+            long id = bannedWords.register(streamer.id(), "Bad 말").id();
+            String key = UUID.randomUUID().toString();
+            String first = donate(key, BANNED_BODY).andExpect(status().isBadRequest())
+                    .andReturn().getResponse().getContentAsString();
+            bannedWords.delete(streamer.id(), id);
+
+            String replay = donate(key, BANNED_BODY).andExpect(status().isBadRequest())
+                    .andReturn().getResponse().getContentAsString();
+
+            assertThat(replay).isEqualTo(first).contains("BANNED_WORD");
             assertThat(money()).containsExactly(5000L, 0L, 0L, 0L);
         }
     }
