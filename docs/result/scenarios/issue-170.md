@@ -139,6 +139,7 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 
 ### 예외
 
+- [x] [예외] `useChatSettings` — should show the failure and retain the prior value when saving fails after navigating to broadcast
 - [x] [예외] `StudioChatSettingsController` — should return INVALID_INPUT when audience or slow mode fields are missing null or invalid
 - [x] [예외] `StudioChatSettingsController` — should forbid all three settings endpoints when the member is not a streamer
 - [x] [예외] `ChatWebSocketHandler` — should send only the sender FOLLOWERS_ONLY and publish nothing when a nonfollower writes
@@ -198,9 +199,9 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 | 9 10초 간격의 올림 안내와 비전달, 반복 거절 시 두 제한 불변, 만료 | 테스트 | [경계] `ChatService.send` — should send only the sender a seven second error without extending either limit when retrying after three and a half seconds<br>[경계] `ChatService.send` — should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds<br>3.5초는 예시값이다. 7초 안내와 함께 잔여 6,001ms·6,000ms의 7초·6초 경계, 거절 반복 뒤 마지막 성공 시각과 도배 기록을 확인한다. |
 | 10 두 서버 5건 중 1건, 회원·채널 분리, 주인 예외와 도배 제한 | 테스트 | [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode<br>[정상] `ChatService.send` — should isolate slow mode when another member sends or the same member changes channels<br>[경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled<br>[경계] `ChatService.send` — should reject the owner's sixth message at 5000 ms and allow it at 5001 ms when five messages were sent at time zero with followers only and slow mode enabled<br>5건은 동시 요청 예시값이다. 주인에게는 5초 안의 5번째와 6번째를 비교한다. |
 | 11 60초에서 3초·꺼짐 전환 및 후원 독립 | 테스트 | [정상] `ChatService.send` — should allow the next send when sixty seconds becomes three or off after five seconds<br>[정상] `ChatService.publishDonation` — should deliver without resetting the last chat time when donating during slow mode<br>5초는 예시값이다. 3초로 줄인 경우 2,999ms 거절·3,000ms 허용도 확인한다. |
-| 12 세 위치 즉시 저장·공유, 오류 복구, 불필요한 칸 숨김 | 테스트 | [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls<br>[정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings<br>[정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings<br>[정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu<br>[정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode<br>[정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls<br>[예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls<br>[경계] `useChatSettings` — should keep the new member settings when the previous member save completes after a member switch<br>[경계] `useChatSettings` — should prevent overlapping saves when navigating from settings to broadcast during a pending save<br>각 위치의 참여 범위·간격·스위치와 실패 사유를 확인한다. 대시보드의 채팅 설정 링크는 남긴다. |
+| 12 세 위치 즉시 저장·공유, 오류 복구, 불필요한 칸 숨김 | 테스트 | [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls<br>[정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings<br>[정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings<br>[정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu<br>[정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode<br>[정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls<br>[예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls<br>[경계] `useChatSettings` — should keep the new member settings when the previous member save completes after a member switch<br>[경계] `useChatSettings` — should prevent overlapping saves when navigating from settings to broadcast during a pending save<br>[예외] `useChatSettings` — should show the failure and retain the prior value when saving fails after navigating to broadcast<br>각 위치의 참여 범위·간격·스위치와 실패 사유를 확인한다. 대시보드의 채팅 설정 링크는 남긴다. |
 
-**커버리지:** AC 12개 / 시나리오 38개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 12개 / 시나리오 39개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 ## 놓치기 쉬운 위험
 
@@ -560,3 +561,49 @@ AC 12개 중 — ✅ 11 / ⚠️ 1 / ❌ 0
 - 회원 전환 후 도착한 이전 회원의 응답이 새 회원의 참여 범위를 ALL에서 FOLLOWERS로 덮은 횟수는 1회에서 0회로 줄었다.
 - 저장 응답을 보류한 채 설정에서 방송하기로 이동했을 때 간격 선택이 가능한 경우는 1회에서 0회로 줄었다. 저장이 끝나면 다시 선택할 수 있고 팔로워 전용과 10초가 함께 표시된다.
 - React Query의 회원별 mutationKey로 이전 회원의 응답 처리를 분리하고 useIsMutating으로 화면 간 저장 상태를 공유한다. 수정 전 두 테스트 모두 실패했고 수정 후 StudioBroadcastPage.test.tsx 45건이 통과했다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-23)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 회원 전환과 화면 이동 중 저장 처리 — useChatSettings.ts
+- ✅ 승인된 경합 시나리오 두 건 추가 — StudioBroadcastPage.test.tsx
+- ✅ 기존 저장 구조와 API, 운영 파일 및 테스트 대조 결과 유지 — 최초 코드 리뷰의 범위 대조 참조
+
+목록에 있으나 바뀌지 않음:
+- ChatWebSocketHandler.java는 기존 전달 경로를 그대로 사용한다.
+
+### 기존 결함 재판정
+
+- ✅ 최초 🔴 1 해결 — `useChatSettings.ts:16`의 회원별 mutationKey가 바뀌면 관찰자가 이전 요청에서 분리된다. 이전 요청은 원래 회원의 키를 유지한다.
+- ✅ 최초 🔴 2 해결 — `useChatSettings.ts:14,28`에서 같은 회원의 진행 중인 요청을 화면 간 공유한다. 앞선 저장 응답이 오기 전에 새 화면에서 다음 설정을 저장하는 순서가 차단된다.
+
+### 🔴 1 — 저장 중 화면을 옮기면 실패 이유가 사라진다
+
+- 위치: `frontend/src/pages/useChatSettings.ts:14-16,25-29`, `frontend/src/pages/StudioBroadcastPage.tsx:681,717`
+- 상황: 설정 화면에서 팔로워 전용을 선택하고 응답 전에 방송하기로 이동한다. 같은 계정의 빠른 설정은 이전 값인 모든 시청자로 표시되고 저장 중이라 잠겨 있다. 이때 PUT이 503 CHAT_CONTROL_UNAVAILABLE로 끝나면 잠금만 풀리고 실패 안내가 뜨지 않는다. 응답 전에 원래 설정 화면까지 돌아온 경우도 같다.
+- 근거: 공유하는 값은 pending 건수뿐이다. 새 화면의 `save.error`는 새로 생성된 관찰자의 값이다. 이 관찰자는 이전 요청을 시작하지 않아 기본 상태로 남고, 정상 조회한 `query.error`도 비어 있다. 화면이 저장 중인 요청을 이어서 표시하지만 요청 실패 이유는 받을 수 없다. 이는 AC 12에서 명시한 저장 실패 안내가 누락되는 경로다.
+- 제안 시나리오: - [ ] [예외] `useChatSettings` — should show the save failure and retain the prior value when a deferred audience PUT rejects with 503 after switching to broadcast with the same QueryClient and observing disabled controls
+
+**요약** — 🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+**판단하지 않은 것**
+
+- 기존 두 결함의 성공 응답 경로는 해결됐다. 추가로 발견한 실패 경로는 정적 검토 결과이며 테스트를 실행하지 않았다.
+- 변경이 없는 백엔드와 보안·브라우저 검증은 재리뷰 대상에서 제외했다.
+
+**실행한 명령 목록**
+
+- `Get-Date -Format yyyy-MM-dd; git status -sb; git log -8 --oneline; git diff feat/chat/issue-169...HEAD --stat; git diff 5782859^...HEAD --stat` — 브랜치와 비교 범위를 확인했다. 재리뷰 대상은 시나리오, 테스트 및 훅 세 파일이다
+- `rg -n "^## |^### .*재현|first member|committed audience|회원.*전환.*저장" docs/result/scenarios/issue-170.md` — 기존 원문과 재현 기록 위치를 확인했다
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md | Select-Object -Index (557..561)` — 작업자가 기록한 두 실패와 수정 후 통과 결과를 대조했다
+- `git diff --diff-filter=M -U0 5782859^...HEAD -- frontend/src/pages/StudioBroadcastPage.test.tsx | Select-String "^(@@|-[^-]|\+  it)"` — 승인된 두 테스트가 추가됐고 기존 단언은 지우지 않았다
+- `Get-Content -Encoding UTF8 frontend/src/pages/useChatSettings.ts | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 회원별 저장 키와 저장 중 상태 공유, 오류 출처를 확인했다
+- `rg -n "mutationCache|isMutating|subscribe|useSyncExternalStore" frontend/node_modules/@tanstack/react-query/src/useMutationState.ts` — 공유 저장 캐시의 구독 방식을 확인했다
+- `rg -n "mutations|pending|useIsMutating" frontend/node_modules/@tanstack/react-query/src/useMutationState.ts | Select-Object -First 15` — useIsMutating은 pending만 센다
+- `rg -n "getDefaultState|currentMutation|error:" frontend/node_modules/@tanstack/query-core/src/mutationObserver.ts | Select-Object -Last 10` — 새 관찰자는 자신이 시작한 요청이 없으면 기본 상태를 반환한다
+- `rg -n 'settings.error|settings.saving' frontend/src/pages/StudioBroadcastPage.tsx` — 메뉴와 빠른 설정이 같은 훅의 오류만 표시한다
