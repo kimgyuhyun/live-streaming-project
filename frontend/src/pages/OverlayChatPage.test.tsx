@@ -13,7 +13,7 @@ function chat(nickname: string, text: string): ChatMessage {
 }
 
 function renderPage(messages: (ChatMessage | ChatDonationMessage)[]) {
-  useChatMock.mockReturnValue({ messages, send: vi.fn(), loginRequired: false, reconnecting: false })
+  useChatMock.mockReturnValue({ messages, send: vi.fn(), loginRequired: false, reconnecting: false, hides: [] })
   render(
     <MemoryRouter initialEntries={['/overlay/7/chat']}>
       <Routes>
