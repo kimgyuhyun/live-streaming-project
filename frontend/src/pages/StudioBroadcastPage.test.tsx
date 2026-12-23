@@ -6,12 +6,16 @@ import { fetchBroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory } from '../api/categories.ts'
 import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import { restrictMember } from '../api/chatRestrictions.ts'
+import { fetchChatSettings, updateAudience, updateSlowMode, type ChatSettings } from '../api/chatSettings.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchMe, type MemberResponse } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
+import ChatSettingsSections from './ChatSettingsSections.tsx'
+import StudioDashboardPage from './StudioDashboardPage.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
 vi.mock('../api/broadcastStats.ts', () => ({ fetchBroadcastStats: vi.fn() }))
+vi.mock('../api/chatSettings.ts', () => ({ fetchChatSettings: vi.fn(), updateAudience: vi.fn(), updateSlowMode: vi.fn() }))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn() }))
 vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn(() => new Promise(() => {})) }))
@@ -119,6 +123,10 @@ function pendingChannel() {
 }
 
 beforeEach(() => {
+  let saved = DEFAULT_SETTINGS
+  fetchSettings.mockReset().mockImplementation(async () => saved)
+  saveAudience.mockReset().mockImplementation(async audience => (saved = { ...saved, audience }))
+  saveMode.mockReset().mockImplementation(async mode => (saved = { ...saved, ...mode }))
   statsMock.mockReset().mockResolvedValue(null)
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
   vi.mocked(updateTags).mockReset()
@@ -135,6 +143,211 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+
+const DEFAULT_SETTINGS: ChatSettings = { audience: 'ALL', slowModeEnabled: false, slowModeSeconds: 5 }
+const fetchSettings = vi.mocked(fetchChatSettings)
+const saveAudience = vi.mocked(updateAudience)
+const saveMode = vi.mocked(updateSlowMode)
+
+function renderControls() {
+  const client = new QueryClient()
+  renderPage(false, client)
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Routes>
+          <Route element={<Outlet context={STREAMER} />}>
+            <Route index element={<><StudioDashboardPage /><section aria-label="설정 칸"><ChatSettingsSections /></section></>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+const settingsPanel = () => within(screen.getByRole('region', { name: '설정 칸' }))
+const quickPanel = () => within(screen.getByRole('region', { name: '빠른 설정' }))
+
+function openMenu() {
+  if (!screen.queryByRole('menu', { name: '채팅 설정' })) {
+    fireEvent.click(screen.getByRole('button', { name: '채팅 설정' }))
+  }
+  return within(screen.getByRole('menu', { name: '채팅 설정' }))
+}
+
+async function editControls(source: 'settings' | 'quick' | 'menu') {
+  renderControls()
+  await screen.findByRole('combobox', { name: '참여 범위' })
+  const panel = source === 'quick' ? quickPanel() : settingsPanel()
+  if (source === 'menu') {
+    fireEvent.click(openMenu().getByRole('menuitem', { name: /참여 범위/ }))
+    fireEvent.click(openMenu().getByText('팔로워 전용'))
+  } else if (source === 'quick') {
+    fireEvent.change(panel.getByLabelText('참여 범위'), { target: { value: 'FOLLOWERS' } })
+  } else {
+    fireEvent.click(panel.getByRole('radio', { name: '팔로워 전용' }))
+  }
+  await waitFor(() => expect(saveAudience).toHaveBeenCalledExactlyOnceWith('FOLLOWERS'))
+  await waitFor(() => expect(settingsPanel().getByRole('radio', { name: '팔로워 전용', checked: true })).toBeTruthy())
+  expect(quickPanel().getByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS')
+  expect(openMenu().getByRole('menuitem', { name: /참여 범위/ }).textContent).toContain('팔로워 전용')
+  if (source === 'menu') {
+    fireEvent.click(openMenu().getByRole('menuitem', { name: /저속 모드/ }))
+  }
+  const controls = source === 'menu' ? openMenu() : panel
+  const select = controls.getByRole('combobox', { name: '저속 모드 간격' })
+  expect(within(select).getAllByRole('option').map(o => o.textContent)).toEqual(['3초', '5초', '10초', '30초', '60초'])
+  fireEvent.change(select, { target: { value: '10' } })
+  await waitFor(() => expect(saveMode).toHaveBeenCalledExactlyOnceWith({ slowModeEnabled: false, slowModeSeconds: 10 }))
+  await waitFor(() => expect(quickPanel().getByLabelText('저속 모드 간격')).toHaveProperty('value', '10'))
+  fireEvent.click(controls.getByRole('switch', { name: '저속 모드' }))
+  await waitFor(() => expect(saveMode).toHaveBeenLastCalledWith({ slowModeEnabled: true, slowModeSeconds: 10 }))
+  for (const target of [quickPanel(), settingsPanel()]) {
+    await waitFor(() => expect(target.getByRole('switch', { name: '저속 모드', checked: true })).toBeTruthy())
+    expect(target.getByLabelText('저속 모드 간격')).toHaveProperty('value', '10')
+  }
+  if (source === 'menu') fireEvent.click(openMenu().getByRole('button', { name: '뒤로' }))
+  expect(openMenu().getByRole('menuitem', { name: /저속 모드/ }).textContent).toBe('저속 모드사용 · 10초')
+}
+
+describe('ChatSettingsSections', () => {
+  it('should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls', async () => {
+    await editControls('settings')
+  })
+})
+
+describe('QuickSettings', () => {
+  it('should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings', async () => {
+    await editControls('quick')
+  })
+})
+
+describe('ChatMenu', () => {
+  it('should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings', async () => {
+    await editControls('menu')
+  })
+})
+
+describe('StudioDashboardPage', () => {
+  it('should hide rules and banned words when showing the dashboard and all three settings controls', async () => {
+    renderControls()
+    await screen.findByRole('combobox', { name: '참여 범위' })
+    expect(screen.getByRole('link', { name: '채팅 설정' })).toBeTruthy()
+    expect(settingsPanel().getByRole('radiogroup', { name: '참여 범위' })).toBeTruthy()
+    expect(openMenu().getByRole('menuitem', { name: /저속 모드/ })).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/본인인증|이모티콘 모드|첫 채팅 하이라이트|채팅 규칙|금칙어|운영자|채팅 이용 권한/)
+    fireEvent.click(openMenu().getByRole('menuitem', { name: /참여 범위/ }))
+    expect(openMenu().getByText('팔로워 전용')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/운영자/)
+  })
+})
+
+describe('useChatSettings', () => {
+  function settingsPage(client: QueryClient, member: MemberResponse) {
+    return (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={member} />}>
+              <Route index element={<ChatSettingsSections />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  }
+
+  async function startAudienceSave() {
+    const client = new QueryClient()
+    let finish!: (settings: ChatSettings) => void
+    let fail!: (error: ApiError) => void
+    saveAudience.mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = resolve
+      fail = reject
+    }))
+    const page = render(settingsPage(client, STREAMER))
+    fireEvent.click(await screen.findByRole('radio', { name: '팔로워 전용' }))
+    await waitFor(() => expect(saveAudience).toHaveBeenCalledExactlyOnceWith('FOLLOWERS'))
+    return { client, page, finish, fail }
+  }
+
+  it('should keep the new member settings when the previous member save completes after a member switch', async () => {
+    const { client, page, finish } = await startAudienceSave()
+    page.rerender(settingsPage(client, OTHER_STREAMER))
+    await screen.findByRole('radio', { name: '모든 시청자', checked: true })
+    await act(async () => finish({ ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' }))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(client.getQueryData(['chatSettings', OTHER_STREAMER.id])).toEqual(DEFAULT_SETTINGS)
+    expect(client.getQueryData(['chatSettings', STREAMER.id])).toEqual({ ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' })
+  })
+
+  it('should prevent overlapping saves when navigating from settings to broadcast during a pending save', async () => {
+    const { client, page, finish } = await startAudienceSave()
+    const committed = { ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' } as const
+    fetchSettings.mockResolvedValue(committed)
+    page.unmount()
+    renderPage(false, client)
+    const interval = await screen.findByLabelText('저속 모드 간격')
+    await waitFor(() => expect(quickPanel().getByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS'))
+    expect(interval).toHaveProperty('disabled', true)
+    await act(async () => finish(committed))
+    await waitFor(() => expect(interval).toHaveProperty('disabled', false))
+    saveMode.mockResolvedValueOnce({ ...committed, slowModeSeconds: 10 })
+    fireEvent.change(interval, { target: { value: '10' } })
+    await waitFor(() => expect(interval).toHaveProperty('value', '10'))
+    expect(saveMode).toHaveBeenCalledExactlyOnceWith({ slowModeEnabled: false, slowModeSeconds: 10 })
+    expect(quickPanel().getByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS')
+  })
+
+  it('should show the failure and retain the prior value when saving fails after navigating to broadcast', async () => {
+    const { client, page, fail } = await startAudienceSave()
+    page.unmount()
+    renderPage(false, client)
+    const audience = await screen.findByLabelText('참여 범위')
+    expect(audience).toHaveProperty('disabled', true)
+    await act(async () => fail(new ApiError(503, { message: '범위 저장 실패' })))
+    await waitFor(() => expect(audience).toHaveProperty('disabled', false))
+    expect(audience).toHaveProperty('value', 'ALL')
+    expect(quickPanel().queryByText('범위 저장 실패')).toBeTruthy()
+    fireEvent.change(audience, { target: { value: 'FOLLOWERS' } })
+    await waitFor(() => expect(audience).toHaveProperty('value', 'FOLLOWERS'))
+    expect(quickPanel().queryByText('범위 저장 실패')).toBeNull()
+  })
+
+  it('should restore prior values and show the reason when saving fails in any of the three controls', async () => {
+    renderControls()
+    await screen.findByRole('combobox', { name: '참여 범위' })
+    const failure = (message: string) => new ApiError(503, { message })
+    saveAudience.mockRejectedValueOnce(failure('범위 저장 실패'))
+    fireEvent.click(settingsPanel().getByRole('radio', { name: '팔로워 전용' }))
+    expect(await settingsPanel().findByText('범위 저장 실패')).toBeTruthy()
+    expect(settingsPanel().getByRole('radio', { name: '모든 시청자', checked: true })).toBeTruthy()
+    saveMode.mockRejectedValueOnce(failure('간격 저장 실패'))
+    fireEvent.change(quickPanel().getByLabelText('저속 모드 간격'), { target: { value: '30' } })
+    expect(await quickPanel().findByText('간격 저장 실패')).toBeTruthy()
+    expect(quickPanel().getByLabelText('저속 모드 간격')).toHaveProperty('value', '5')
+    saveMode.mockRejectedValueOnce(failure('저속 모드 저장 실패'))
+    fireEvent.click(openMenu().getByRole('menuitem', { name: /저속 모드/ }))
+    fireEvent.click(openMenu().getByRole('switch', { name: '저속 모드' }))
+    expect(await openMenu().findByText('저속 모드 저장 실패')).toBeTruthy()
+    expect(openMenu().getByRole('switch', { name: '저속 모드', checked: false })).toBeTruthy()
+  })
+
+  it('should keep settings separate when another member signs in', async () => {
+    const client = new QueryClient()
+    fetchSettings.mockResolvedValueOnce({ ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' })
+    const first = renderPage(false, client)
+    expect(await screen.findByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS')
+    first.unmount()
+    let finish!: (settings: ChatSettings) => void
+    fetchSettings.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    renderPage(false, client, OTHER_STREAMER)
+    await waitFor(() => expect(fetchSettings).toHaveBeenCalledTimes(2))
+    expect(screen.queryByLabelText('참여 범위')).toBeNull()
+    await act(async () => finish(DEFAULT_SETTINGS))
+    expect(await screen.findByLabelText('참여 범위')).toHaveProperty('value', 'ALL')
+  })
 })
 
 describe('BroadcastTags', () => {
@@ -356,17 +569,17 @@ describe('StudioBroadcastPage', () => {
     expect(updateTitleMock).toHaveBeenCalledWith('새 제목')
   })
 
-  it('should open the chat settings menu from the ⋮ button', async () => {
+  it('should show only supported settings with current values when opening the chat menu', async () => {
     renderPage()
+    await screen.findByLabelText('참여 범위')
 
     fireEvent.click(await screen.findByRole('button', { name: '채팅 설정' }))
 
     const items = within(screen.getByRole('menu', { name: '채팅 설정' })).getAllByRole('menuitem')
     expect(items.map((item) => item.textContent)).toEqual([
       '클린봇켜짐',
-      '채팅 이용 권한모든 사용자',
-      '이모티콘 모드사용 안 함',
-      '저속 모드사용 안 함',
+      '참여 범위모든 시청자',
+      '저속 모드사용 안 함 · 5초',
       '주간 후원 랭킹노출',
     ])
   })
@@ -380,13 +593,15 @@ describe('StudioBroadcastPage', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('should show the quick settings values in the chat settings menu', async () => {
+  it('should show the saved interval in the menu when quick settings enable slow mode', async () => {
     renderPage()
-    fireEvent.click(await screen.findByRole('switch', { name: '이모티콘 모드' }))
+    fireEvent.click(await screen.findByRole('switch', { name: '저속 모드' }))
+    await waitFor(() => expect(saveMode).toHaveBeenCalledExactlyOnceWith({ slowModeEnabled: true, slowModeSeconds: 5 }))
 
     fireEvent.click(screen.getByRole('button', { name: '채팅 설정' }))
 
-    expect(screen.getByRole('menuitem', { name: /이모티콘 모드/ }).textContent).toBe('이모티콘 모드사용')
+    expect(screen.queryByRole('menuitem', { name: /이모티콘 모드/ })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: /저속 모드/ }).textContent).toBe('저속 모드사용 · 5초')
   })
 
   it('should show the follower count only after turning on 정보 보기', async () => {

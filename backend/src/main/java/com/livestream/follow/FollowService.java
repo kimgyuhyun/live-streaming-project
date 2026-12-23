@@ -2,13 +2,13 @@ package com.livestream.follow;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatControlCopies;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 // 팔로우·취소·팔로우 여부(#37, PRD viewer 작은 결정). 세 가지 모두 없는 채널은 CHANNEL_NOT_FOUND,
 // 자기 채널은 CANNOT_FOLLOW_OWN_CHANNEL(화면은 팔로우 여부의 이 400으로 내 채널 버튼을 숨긴다)
@@ -21,28 +21,34 @@ public class FollowService {
 
     private final FollowMapper followMapper;
     private final ChannelMapper channelMapper;
+    private final ChatControlCopies copies;
 
-    public FollowService(FollowMapper followMapper, ChannelMapper channelMapper) {
+    public FollowService(FollowMapper followMapper, ChannelMapper channelMapper, ChatControlCopies copies) {
         this.followMapper = followMapper;
         this.channelMapper = channelMapper;
+        this.copies = copies;
     }
 
     // 새로 들어갔을 때만 팔로워 수 +1. 숫자는 DB가 더한다(읽고 더해 쓰면 동시 팔로우에서 잃는다 — defect-repro 기록은 issue-37.md)
-    @Transactional
     public void follow(long memberId, long channelId) {
         checkFollowable(memberId, channelId);
-        if (insertIfAbsent(memberId, channelId)) {
-            channelMapper.increaseFollowerCount(channelId);
-        }
+        copies.change(ChatControlCopies.Copy.access(channelId, memberId), () -> {
+            if (insertIfAbsent(memberId, channelId)) {
+                channelMapper.increaseFollowerCount(channelId);
+            }
+            return null;
+        });
     }
 
     // 실제로 지웠을 때만 팔로워 수 -1. 팔로우하지 않았으면 아무것도 바뀌지 않는다(0 아래로 내려가지 않는다)
-    @Transactional
     public void unfollow(long memberId, long channelId) {
         checkFollowable(memberId, channelId);
-        if (followMapper.delete(memberId, channelId) == 1) {
-            channelMapper.decreaseFollowerCount(channelId);
-        }
+        copies.change(ChatControlCopies.Copy.access(channelId, memberId), () -> {
+            if (followMapper.delete(memberId, channelId) == 1) {
+                channelMapper.decreaseFollowerCount(channelId);
+            }
+            return null;
+        });
     }
 
     public boolean isFollowing(long memberId, long channelId) {

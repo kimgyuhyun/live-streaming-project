@@ -1,5 +1,7 @@
 package com.livestream.chat;
 
+import com.livestream.follow.FollowMapper;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -122,6 +124,9 @@ class ChatWebSocketIntegrationTest {
 
     @Autowired
     private ChatRestrictionMapper restrictionMapper;
+
+    @Autowired private ChatSettingsService settings;
+    @Autowired private FollowMapper followMapper;
 
     @Autowired
     private DonationService donationService;
@@ -768,7 +773,7 @@ class ChatWebSocketIntegrationTest {
                 return beforeChange;
             });
             ChatService service = new ChatService(readsBeforeChange, redis, objectMapper, sessionRepository,
-                    restrictionMapper);
+                    restrictionMapper, settings, followMapper);
 
             assertThat(service.send(channelId, memberId, createActiveSession(), "변경 중 채팅", false))
                     .isEqualTo(ChatSendResult.SENT);

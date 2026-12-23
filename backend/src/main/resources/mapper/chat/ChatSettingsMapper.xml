@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.chat.ChatSettingsMapper">
+
+    <select id="findByChannelId" resultType="com.livestream.chat.ChatSettings">
+        SELECT audience, slow_mode_enabled, slow_mode_seconds FROM chat_setting WHERE channel_id = #{channelId}
+    </select>
+
+    <!-- 설정 행이 아직 없을 때도 두 첫 저장이 동시에 INSERT하지 않도록 한다 -->
+    <select id="lockChannel" resultType="long">
+        SELECT id FROM channel WHERE id = #{channelId} FOR UPDATE WAIT 5
+    </select>
+
+    <insert id="saveAudience">
+        MERGE INTO chat_setting c
+        USING (SELECT #{channelId} AS channel_id FROM dual) s ON (c.channel_id = s.channel_id)
+        WHEN MATCHED THEN UPDATE SET audience = #{audience}
+        WHEN NOT MATCHED THEN INSERT (channel_id, audience) VALUES (s.channel_id, #{audience})
+    </insert>
+
+    <insert id="saveSlowMode">
+        MERGE INTO chat_setting c
+        USING (SELECT #{channelId} AS channel_id FROM dual) s ON (c.channel_id = s.channel_id)
+        WHEN MATCHED THEN UPDATE SET slow_mode_enabled = #{enabled}, slow_mode_seconds = #{seconds}
+        WHEN NOT MATCHED THEN INSERT (channel_id, slow_mode_enabled, slow_mode_seconds)
+            VALUES (s.channel_id, #{enabled}, #{seconds})
+    </insert>
+</mapper>

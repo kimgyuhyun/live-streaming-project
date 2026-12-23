@@ -2,6 +2,7 @@ package com.livestream.chat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.follow.FollowMapper;
 import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
 import com.livestream.member.MemberService;
@@ -28,8 +29,7 @@ public class ChatService {
     private static final String LIVE_CHANNEL_KEY_PREFIX = "chat:live:";
     private static final String PARTICIPANTS_KEY_PREFIX = "chat:participants:";
     private static final String RATE_KEY_PREFIX = "chat:rate:";
-    // 첫 값이 결과 이름이다. 닉네임이나 활동 제한을 모르면 아무것도 보내지 않고 UNKNOWN과 모르는 것의 이름을,
-    // 막힌 회원이면 RESTRICTED와 풀리는 때(밀리초 또는 PERMANENT)를 돌려준다
+    // 첫 값은 결과 이름이다. UNKNOWN에는 필요한 DB 항목, RESTRICTED에는 풀리는 때, SLOW_MODE에는 남은 초가 붙는다.
     @SuppressWarnings("rawtypes")
     private static final DefaultRedisScript<List> SEND_SCRIPT = new DefaultRedisScript<>(
             ChatControlCopies.READ_COPY_LUA + """
@@ -43,11 +43,23 @@ public class ChatService {
                 redis.call('SET', KEYS[3], nickname, 'EX', ARGV[8])
             end
             if not nickname then table.insert(unknown, 'NICKNAME') end
-            -- 채널 주인은 활동 제한을 받지 않는다
+            -- 이전 형식의 사본에 빠진 항목도 같은 읽기 번호로 다시 채운다.
             local restriction = 'NONE'
+            local access, rules
             if ARGV[4] ~= 'true' then
-                local access = read_copy(KEYS[6], KEYS[7], ARGV[9], ARGV[10], 'restriction')
+                access = read_copy(KEYS[6], KEYS[7], ARGV[9], ARGV[10], 'restriction')
+                if access and access.following == nil then
+                    access = read_copy(KEYS[6], KEYS[7], ARGV[9], ARGV[10], 'following')
+                end
                 if access then restriction = access.restriction else table.insert(unknown, 'ACCESS') end
+                rules = read_copy(KEYS[8], KEYS[9], ARGV[9], ARGV[11], 'audience')
+                if rules and rules.slowModeEnabled == nil then
+                    rules = read_copy(KEYS[8], KEYS[9], ARGV[9], ARGV[11], 'slowModeEnabled')
+                end
+                if rules and rules.slowModeSeconds == nil then
+                    rules = read_copy(KEYS[8], KEYS[9], ARGV[9], ARGV[11], 'slowModeSeconds')
+                end
+                if not rules then table.insert(unknown, 'RULES') end
             end
             if #unknown > 1 then return unknown end
             local rateKey = KEYS[4]
@@ -57,8 +69,19 @@ public class ChatService {
             if restriction ~= 'NONE' and now < restriction then
                 return {'RESTRICTED', string.format('%.0f', restriction)}
             end
+            if rules and rules.audience == 'FOLLOWERS' and not access.following then
+                return {'FOLLOWERS_ONLY'}
+            end
             redis.call('ZREMRANGEBYSCORE', rateKey, '-inf', '(' .. (now - 5000))
             if redis.call('ZCARD', rateKey) >= 5 then return {'RATE_LIMITED'} end
+            if rules and rules.slowModeEnabled then
+                local last = tonumber(redis.call('GET', KEYS[10]))
+                if last then
+                    local remaining = last + rules.slowModeSeconds * 1000 - now
+                    if remaining > 0 then return {'SLOW_MODE', tostring(math.ceil(remaining / 1000))} end
+                end
+                redis.call('SET', KEYS[10], now, 'EX', 60)
+            end
             local badge = cjson.null
             if ARGV[4] == 'true' then badge = 'STREAMER' end
             local message = cjson.encode({type='CHAT', memberId=tonumber(ARGV[6]), nickname=nickname, text=ARGV[2],
@@ -69,7 +92,7 @@ public class ChatService {
             redis.call('publish', ARGV[1], message)
             return {'SENT'}
             """, List.class);
-    // 부르는 사이 다른 값의 만료가 와도 닉네임과 활동 제한을 한 번씩 읽으면 끝난다
+    // 세 번째에도 모르는 값이 있으면 보내지 않는다(PRD chat C4).
     private static final int MAX_SCRIPT_CALLS = 3;
 
     private final MemberMapper memberMapper;
@@ -77,15 +100,20 @@ public class ChatService {
     private final ObjectMapper objectMapper;
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
     private final ChatRestrictionMapper restrictionMapper;
+    private final ChatSettingsService settingsService;
+    private final FollowMapper followMapper;
 
     public ChatService(MemberMapper memberMapper, StringRedisTemplate redis, ObjectMapper objectMapper,
                        FindByIndexNameSessionRepository<? extends Session> sessionRepository,
-                       ChatRestrictionMapper restrictionMapper) {
+                       ChatRestrictionMapper restrictionMapper, ChatSettingsService settingsService,
+                       FollowMapper followMapper) {
         this.memberMapper = memberMapper;
         this.redis = redis;
         this.objectMapper = objectMapper;
         this.sessionRepository = sessionRepository;
         this.restrictionMapper = restrictionMapper;
+        this.settingsService = settingsService;
+        this.followMapper = followMapper;
     }
 
     void send(long channelId, Long memberId, String text) {
@@ -115,17 +143,22 @@ public class ChatService {
         String readId = UUID.randomUUID().toString();
         String nicknameFromDb = "";
         String accessFromDb = "";
+        String rulesFromDb = "";
         for (int call = 0; call < MAX_SCRIPT_CALLS; call++) {
             List<String> result = sendScript(channelId, memberId, sessionId, text, streamer, nicknameFromDb, readId,
-                    accessFromDb);
+                    accessFromDb, rulesFromDb);
             if (!result.getFirst().equals("UNKNOWN")) {
                 return toSendResult(memberId, result);
             }
+            if (call == MAX_SCRIPT_CALLS - 1) break;
             if (result.contains("NICKNAME")) {
                 nicknameFromDb = memberMapper.findById(memberId).orElseThrow().getNickname();
             }
             if (result.contains("ACCESS")) {
                 accessFromDb = readAccess(channelId, memberId);
+            }
+            if (result.contains("RULES")) {
+                rulesFromDb = readRules(channelId);
             }
         }
         return ChatSendResult.CHECK_FAILED;
@@ -137,6 +170,8 @@ public class ChatService {
             case LOGIN_REQUIRED -> ChatSendResult.LOGIN_REQUIRED;
             case BROADCAST_ENDED -> ChatSendResult.BROADCAST_ENDED;
             case RATE_LIMITED -> ChatSendResult.RATE_LIMITED;
+            case FOLLOWERS_ONLY -> ChatSendResult.FOLLOWERS_ONLY;
+            case SLOW_MODE -> ChatSendResult.slowMode(Integer.parseInt(result.get(1)));
             case CHECK_FAILED -> ChatSendResult.CHECK_FAILED;
             case RESTRICTED -> ChatSendResult.restricted(new ActiveRestriction(memberId, endOf(result.get(1))));
         };
@@ -153,7 +188,15 @@ public class ChatService {
                 .map(active -> active.expiresAt() == null ? "\"PERMANENT\""
                         : String.valueOf(active.expiresAt().toInstant().toEpochMilli()))
                 .orElse("\"NONE\"");
-        return "{\"restriction\":" + restriction + "}";
+        return "{\"restriction\":" + restriction + ",\"following\":" + followMapper.exists(memberId, channelId) + "}";
+    }
+
+    private String readRules(long channelId) {
+        try {
+            return objectMapper.writeValueAsString(settingsService.forChannel(channelId));
+        } catch (JsonProcessingException failure) {
+            throw new org.springframework.dao.DataRetrievalFailureException("Could not encode chat rules", failure);
+        }
     }
 
     public long participantCount(long channelId) {
@@ -164,18 +207,20 @@ public class ChatService {
         return PARTICIPANTS_KEY_PREFIX + channelId;
     }
 
-    // nicknameFromDb와 accessFromDb는 사본이 비었을 때 채울 값. 아직 읽지 않았으면 빈 문자열이다
+    // DB에서 아직 읽지 않은 값은 빈 문자열이다.
     @SuppressWarnings("unchecked")
     private List<String> sendScript(long channelId, long memberId, String sessionId, String text, boolean streamer,
-                                    String nicknameFromDb, String readId, String accessFromDb) {
+                                    String nicknameFromDb, String readId, String accessFromDb, String rulesFromDb) {
         ChatControlCopies.Copy access = ChatControlCopies.Copy.access(channelId, memberId);
+        ChatControlCopies.Copy rules = ChatSettingsService.rules(channelId);
         return redis.execute(SEND_SCRIPT,
                 List.of("spring:session:sessions:" + sessionId,
                         LIVE_CHANNEL_KEY_PREFIX + channelId, NICKNAME_KEY_PREFIX + memberId, RATE_KEY_PREFIX + memberId,
-                        participantsKey(channelId), access.key(), access.changingKey()),
+                        participantsKey(channelId), access.key(), access.changingKey(), rules.key(), rules.changingKey(),
+                        "chat:slow:" + channelId + ":" + memberId),
                 "chat:" + channelId, text, String.valueOf(System.currentTimeMillis()), String.valueOf(streamer),
                 UUID.randomUUID().toString(), String.valueOf(memberId), nicknameFromDb,
-                String.valueOf(MemberService.NICKNAME_CACHE_TTL.toSeconds()), readId, accessFromDb);
+                String.valueOf(MemberService.NICKNAME_CACHE_TTL.toSeconds()), readId, accessFromDb, rulesFromDb);
     }
 
     private void publish(long channelId, long memberId, String nickname, String text) {
