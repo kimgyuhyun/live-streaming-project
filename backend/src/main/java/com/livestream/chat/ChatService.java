@@ -2,6 +2,7 @@ package com.livestream.chat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.follow.FollowMapper;
 import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
 import com.livestream.member.MemberService;
@@ -77,15 +78,20 @@ public class ChatService {
     private final ObjectMapper objectMapper;
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
     private final ChatRestrictionMapper restrictionMapper;
+    private final ChatSettingsService settingsService;
+    private final FollowMapper followMapper;
 
     public ChatService(MemberMapper memberMapper, StringRedisTemplate redis, ObjectMapper objectMapper,
                        FindByIndexNameSessionRepository<? extends Session> sessionRepository,
-                       ChatRestrictionMapper restrictionMapper) {
+                       ChatRestrictionMapper restrictionMapper, ChatSettingsService settingsService,
+                       FollowMapper followMapper) {
         this.memberMapper = memberMapper;
         this.redis = redis;
         this.objectMapper = objectMapper;
         this.sessionRepository = sessionRepository;
         this.restrictionMapper = restrictionMapper;
+        this.settingsService = settingsService;
+        this.followMapper = followMapper;
     }
 
     void send(long channelId, Long memberId, String text) {

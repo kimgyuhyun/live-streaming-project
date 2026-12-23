@@ -37,6 +37,7 @@ import com.livestream.channel.StudioTermsService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.follow.FollowService;
+import com.livestream.follow.FollowMapper;
 import com.livestream.member.LoginMember;
 import com.livestream.member.MemberMapper;
 import com.livestream.member.Role;
@@ -344,6 +345,7 @@ class ChatRestrictionIntegrationTest {
 
     @Autowired private ChatSettingsService settings;
     @Autowired private FollowService follows;
+    @Autowired private FollowMapper followMapper;
     @MockitoSpyBean private SqlSessionTemplate sql;
 
     private static final String SETTINGS = "/api/studio/chat-settings";
@@ -989,7 +991,7 @@ class ChatRestrictionIntegrationTest {
                 duringRead.run();
                 return before;
             });
-            return new ChatService(memberMapper, redis, json, sessionRepository, readsBefore);
+            return new ChatService(memberMapper, redis, json, sessionRepository, readsBefore, settings, followMapper);
         }
 
         @Test
@@ -1046,7 +1048,8 @@ class ChatRestrictionIntegrationTest {
                 return Optional.empty();
             });
             ChatWebSocketHandler handler = new ChatWebSocketHandler(
-                    new ChatService(memberMapper, redis, json, sessionRepository, unreadable), listenerContainer, json);
+                    new ChatService(memberMapper, redis, json, sessionRepository, unreadable, settings, followMapper),
+                    listenerContainer, json);
             Connection sender = connect(handler, channelId, viewer.id());
             Connection observer = connect(secondHandler, channelId, null);
 

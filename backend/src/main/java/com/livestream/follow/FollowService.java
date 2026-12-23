@@ -2,6 +2,7 @@ package com.livestream.follow;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatControlCopies;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.util.List;
@@ -21,10 +22,12 @@ public class FollowService {
 
     private final FollowMapper followMapper;
     private final ChannelMapper channelMapper;
+    private final ChatControlCopies copies;
 
-    public FollowService(FollowMapper followMapper, ChannelMapper channelMapper) {
+    public FollowService(FollowMapper followMapper, ChannelMapper channelMapper, ChatControlCopies copies) {
         this.followMapper = followMapper;
         this.channelMapper = channelMapper;
+        this.copies = copies;
     }
 
     // 새로 들어갔을 때만 팔로워 수 +1. 숫자는 DB가 더한다(읽고 더해 쓰면 동시 팔로우에서 잃는다 — defect-repro 기록은 issue-37.md)

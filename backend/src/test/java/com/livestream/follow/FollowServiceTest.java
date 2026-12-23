@@ -3,6 +3,7 @@ package com.livestream.follow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.inOrder;
@@ -12,10 +13,12 @@ import static org.mockito.Mockito.verify;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatControlCopies;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,7 +41,9 @@ class FollowServiceTest {
     void setUp() {
         followMapper = mock(FollowMapper.class);
         channelMapper = mock(ChannelMapper.class);
-        followService = new FollowService(followMapper, channelMapper);
+        ChatControlCopies copies = mock(ChatControlCopies.class);
+        given(copies.change(any(), any())).willAnswer(call -> call.<Supplier<?>>getArgument(1).get());
+        followService = new FollowService(followMapper, channelMapper, copies);
     }
 
     // OWNER_ID의 채널. MEMBER_ID에게는 남의 채널이다
