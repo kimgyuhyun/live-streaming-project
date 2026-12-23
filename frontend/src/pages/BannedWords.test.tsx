@@ -99,6 +99,43 @@ describe('BannedWords', () => {
     expect(rowText()).toContain('등록된 금칙어 1개')
   })
 
+  it('should clear the reason and keep the input when the window is closed after adding a word fails', async () => {
+    await openWindow()
+    addWord.mockRejectedValueOnce(new ApiError(409, { message: '이미 등록된 금칙어입니다' }))
+    submit('나쁜 말')
+    await dialog().findByRole('alert')
+
+    fireEvent.click(dialog().getByRole('button', { name: '닫기' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: '금칙어 관리' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(dialog().getByRole('textbox', { name: '금칙어' })).toHaveProperty('value', '나쁜 말')
+  })
+
+  it('should clear the reason when the input is edited after adding a word fails', async () => {
+    await openWindow()
+    addWord.mockRejectedValueOnce(new ApiError(409, { message: '이미 등록된 금칙어입니다' }))
+    const input = submit('나쁜 말')
+    await dialog().findByRole('alert')
+
+    fireEvent.change(input, { target: { value: '나쁜 말투' } })
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(input).toHaveProperty('value', '나쁜 말투')
+  })
+
+  it('should clear the reason when the window is closed after deleting a word fails', async () => {
+    await openWindow()
+    deleteWord.mockRejectedValueOnce(new ApiError(503, { message: '잠시 후 다시 시도해 주세요' }))
+    fireEvent.click(dialog().getByRole('button', { name: '나쁜말 삭제' }))
+    await dialog().findByRole('alert')
+
+    fireEvent.click(dialog().getByRole('button', { name: '닫기' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
   it('should keep word lists separate when another member signs in', async () => {
     const client = new QueryClient()
     const view = render(page(client, 12))
