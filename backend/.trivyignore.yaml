@@ -50,3 +50,22 @@ vulnerabilities:
       의존 경로는 Testcontainers → commons-compress (gradle.lockfile:45).
       testCompileClasspath와 testRuntimeClasspath에만 있어 예외를 수용한다.
       2027-03-10 재검토. 운영 의존성 유입 시 재판단하고, 1.26.0 이상의 수정 버전 적용 후 예외를 제거한다.
+  - id: CVE-2026-59414
+    purls:
+      - "pkg:maven/org.springframework.boot/spring-boot-autoconfigure@3.5.16"
+      - "pkg:maven/org.springframework.boot/spring-boot-actuator-autoconfigure@3.5.16"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web·spring-boot-starter-actuator → 두 autoconfigure 모듈 (runtimeClasspath).
+      EndpointRequest와 PathRequest로 만든 보안 규칙이 끝의 /를 잘못 다루는 결함이다.
+      SecurityConfig.java는 둘 다 쓰지 않고 경로를 문자열로 적으며 나머지는 모두 로그인을 요구해 예외를 수용한다.
+      2027-03-10 재검토. 두 클래스 도입 전 재판단하고, 패치가 포함된 Spring Boot를 사용하면 예외를 제거한다.
+  - id: CVE-2026-47889
+    purls:
+      - "pkg:maven/org.springframework/spring-web@6.2.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web → spring-web (runtimeClasspath).
+      WebFlux를 Jetty 12 Core에서 실행할 때 쿠키의 SameSite가 빠지는 결함이다.
+      Tomcat 서블릿으로 실행하고 gradle.lockfile에 WebFlux와 Jetty가 없어 예외를 수용한다.
+      2027-03-10 재검토. WebFlux 또는 Jetty 도입 전 재판단하고, 패치가 포함된 Spring을 사용하면 예외를 제거한다.
