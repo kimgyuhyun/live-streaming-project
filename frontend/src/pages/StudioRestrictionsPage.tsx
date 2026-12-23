@@ -113,7 +113,7 @@ function StudioRestrictionsPage() {
         </div>
         {release.isError && <p className={form.error} role="alert">{errorMessage(release.error)}</p>}
         <EmptyTable label="활동 제한 목록" columns={COLUMNS} rows={rows} emptyText={emptyText} />
-        {restrictions.isFetchNextPageError && <p role="alert">{errorMessage(restrictions.error)}</p>}
+        {restrictions.isError && rows.length > 0 && <p role="alert">{errorMessage(restrictions.error)}</p>}
         {restrictions.hasNextPage && (
           <button
             className={styles.secondaryButton}
