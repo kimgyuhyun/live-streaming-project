@@ -138,15 +138,14 @@ class LiveCategoryServiceTest {
         }
 
         @Test
-        @DisplayName("should pass on the 503 of the snapshot when it expires while viewer counts are read")
-        void passesOnExpiry() {
+        @DisplayName("should throw VIEWER_COUNT_UNAVAILABLE when the snapshot expires while viewer counts are read")
+        void handlesExpiry() {
             snapshotAlive();
             given(mapper.findLiveCategoryRows()).willReturn(List.of(music(1)));
-            ResponseStatusException expired = new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-            given(snapshots.readSearchCounts(SNAPSHOT, List.of(1L))).willThrow(expired);
+            given(snapshots.readSearchCounts(SNAPSHOT, List.of(1L)))
+                    .willThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
 
-            assertThatExceptionOfType(ResponseStatusException.class).isThrownBy(service::findLiveCategories)
-                    .isSameAs(expired);
+            unavailable(service::findLiveCategories);
         }
     }
 }
