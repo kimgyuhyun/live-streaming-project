@@ -133,5 +133,17 @@ class LiveCategoryIntegrationTest {
                      {"categoryId": 50, "name": "공부", "liveCount": 1}]
                     """);
         }
+
+        @Test
+        @DisplayName("should return 200 without viewerCount when viewers:current still points to a snapshot that has no keys")
+        void fallsBackWhenCurrentPointsToMissingSnapshot() throws Exception {
+            writeSnapshot(Map.of());
+            assertThat(viewerSnapshot.currentSnapshot()).isPresent();
+            goLive(MUSIC);
+
+            expectCategories("""
+                    [{"categoryId": 44, "name": "음악", "liveCount": 1}]
+                    """);
+        }
     }
 }

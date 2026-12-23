@@ -124,7 +124,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 - [x] [경계] `findLiveCategories` — should order 공부, 저스트 채팅, 음악 when all have 5 viewers and 공부 has 2 broadcasts and the others 1
 - [x] [경계] `findLiveCategories` — should return an empty list without reading viewer counts when no categorized broadcast is live
 - [x] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount ordered by live count then fixed order when no snapshot is alive
-- [ ] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount when viewers:current still points to a snapshot that has no keys
+- [x] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount when viewers:current still points to a snapshot that has no keys
 - [x] [경계] `HomePage` — should leave out only the viewer count of a category card when the response has no viewerCount
 - [x] [경계] `HomePage` — should show only the section title when the first category response has not arrived
 - [x] [경계] `Sidebar` — should leave out only the viewer count of a category row when the response has no viewerCount
@@ -393,3 +393,7 @@ AC 4:
 14. `grep -rn "CURRENT_KEY\|isSearchSnapshotAlive" backend/src/test` → AC 4의 빈 곳 확인
 
 백엔드 전체 테스트는 이 검증에서도 돌리지 않았다.
+
+### 구현자 이견
+
+이견 없음. AC 4의 제안을 받아 테스트를 더했다(`LiveCategoryIntegrationTest`의 `fallsBackWhenCurrentPointsToMissingSnapshot`). 운영 코드는 바꾸지 않았다. 지금 구현에서 통과했고, `LiveCategoryService`에서 `.filter(viewerSnapshot::isSearchSnapshotAlive)`를 잠깐 빼니 이 테스트만 실패했다(4개 중 1개). 되돌린 뒤 4개 모두 통과했다.
