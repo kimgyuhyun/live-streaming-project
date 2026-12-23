@@ -9,6 +9,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -19,6 +21,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -33,6 +36,7 @@ import com.livestream.channel.StudioTerms;
 import com.livestream.channel.StudioTermsService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import com.livestream.follow.FollowService;
 import com.livestream.member.LoginMember;
 import com.livestream.member.MemberMapper;
 import com.livestream.member.Role;
@@ -45,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,6 +68,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -75,6 +81,7 @@ import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -333,6 +340,504 @@ class ChatRestrictionIntegrationTest {
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"amount\":1000,\"message\":\"응원해요\"}"), viewer.id(), Role.MEMBER));
+    }
+
+    @Autowired private ChatSettingsService settings;
+    @Autowired private FollowService follows;
+    @MockitoSpyBean private SqlSessionTemplate sql;
+
+    private static final String SETTINGS = "/api/studio/chat-settings";
+    private static final String AUDIENCE = SETTINGS + "/audience";
+    private static final String SLOW_MODE = SETTINGS + "/slow-mode";
+    private static final String FOLLOWERS = "{\"audience\":\"FOLLOWERS\"}";
+    private static final String TEN = "{\"slowModeEnabled\":true,\"slowModeSeconds\":10}";
+
+    private String rulesKey() {
+        return "chat:rules:" + channelId;
+    }
+
+    private String slowKey() {
+        return "chat:slow:" + channelId + ":" + viewer.id();
+    }
+
+    private ResultActions putSettings(String path, String body) throws Exception {
+        return mvc.perform(as(put(path).contentType(MediaType.APPLICATION_JSON).content(body),
+                streamer.id(), Role.STREAMER));
+    }
+
+    private static void fullSettings(ResultActions response, String audience, boolean enabled, int seconds)
+            throws Exception {
+        response.andExpect(status().isOk()).andExpect(jsonPath("$.audience").value(audience))
+                .andExpect(jsonPath("$.slowModeEnabled").value(enabled))
+                .andExpect(jsonPath("$.slowModeSeconds").value(seconds));
+    }
+
+    private static <T> List<T> atOnce(List<Callable<T>> calls) throws Exception {
+        CountDownLatch ready = new CountDownLatch(calls.size());
+        CountDownLatch start = new CountDownLatch(1);
+        try (ExecutorService executor = Executors.newFixedThreadPool(calls.size())) {
+            List<Future<T>> futures = new ArrayList<>();
+            for (Callable<T> call : calls) {
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("start timeout");
+                    return call.call();
+                }));
+            }
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            List<T> results = new ArrayList<>();
+            for (Future<T> future : futures) results.add(future.get(30, TimeUnit.SECONDS));
+            return results;
+        }
+    }
+
+    @Nested
+    @DisplayName("StudioChatSettingsController")
+    class SettingsApi {
+
+        @Test
+        @DisplayName("should return ALL disabled and five seconds when the channel has no settings")
+        void defaults() {
+            assertThat(settings.get(streamer.id())).isEqualTo(new ChatSettings(Audience.ALL, false, 5));
+        }
+
+        @Test
+        @DisplayName("should preserve independent settings across broadcasts when both fields are saved and the interval changes while off")
+        void independentChanges() {
+            settings.updateAudience(streamer.id(), Audience.FOLLOWERS);
+            assertThat(settings.updateSlowMode(streamer.id(), false, 30))
+                    .isEqualTo(new ChatSettings(Audience.FOLLOWERS, false, 30));
+            settings.updateSlowMode(streamer.id(), true, 30);
+            settings.updateAudience(streamer.id(), Audience.ALL);
+            broadcastService.onUnavailable("live/" + channelId);
+            goLive(channelId);
+            assertThat(settings.get(streamer.id())).isEqualTo(new ChatSettings(Audience.ALL, true, 30));
+        }
+
+        @Test
+        @DisplayName("should return full owner settings when GET and both PUTs use the signed in channel")
+        void ownerOnly() throws Exception {
+            Streamer other = newStreamer();
+            fullSettings(mvc.perform(as(get(SETTINGS), streamer.id(), Role.STREAMER)), "ALL", false, 5);
+            fullSettings(putSettings(AUDIENCE, FOLLOWERS), "FOLLOWERS", false, 5);
+            fullSettings(putSettings(SLOW_MODE, TEN), "FOLLOWERS", true, 10);
+            fullSettings(mvc.perform(as(get(SETTINGS).param("channelId", String.valueOf(channelId)),
+                    other.id(), Role.STREAMER)), "ALL", false, 5);
+            fullSettings(mvc.perform(as(get(SETTINGS), streamer.id(), Role.STREAMER)), "FOLLOWERS", true, 10);
+        }
+
+        @Test
+        @DisplayName("should accept exactly three five ten thirty and sixty when checking each interval and its neighbors")
+        void allowedIntervals() throws Exception {
+            for (int seconds : List.of(3, 5, 10, 30, 60)) {
+                fullSettings(putSettings(SLOW_MODE, TEN.replace("10", Integer.toString(seconds))),
+                        "ALL", true, seconds);
+            }
+            for (int seconds : List.of(2, 4, 6, 9, 11, 29, 31, 59, 61)) {
+                invalid(SLOW_MODE, TEN.replace("10", Integer.toString(seconds)));
+            }
+        }
+
+        @Test
+        @DisplayName("should keep both values when first audience and slow mode saves overlap")
+        void concurrentFirstSave() throws Exception {
+            ChatSettingsService other = secondContext.getBean(ChatSettingsService.class);
+            List<ChatSettings> saved = atOnce(List.of(
+                    () -> settings.updateAudience(streamer.id(), Audience.FOLLOWERS),
+                    () -> other.updateSlowMode(streamer.id(), true, 60)));
+            assertThat(saved).hasSize(2);
+            assertThat(settings.get(streamer.id())).isEqualTo(new ChatSettings(Audience.FOLLOWERS, true, 60));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_setting WHERE channel_id = ?",
+                    Integer.class, channelId)).isOne();
+        }
+
+        private void invalid(String path, String body) throws Exception {
+            putSettings(path, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+
+        @Test
+        @DisplayName("should return INVALID_INPUT when audience or slow mode fields are missing null or invalid")
+        void badInputs() throws Exception {
+            for (String value : List.of("null", "\"\"", "\"MANAGERS\"", "1")) {
+                invalid(AUDIENCE, "{\"audience\":" + value + "}");
+            }
+            invalid(AUDIENCE, "{}");
+            for (String body : List.of("{}", "{\"slowModeEnabled\":false}", "{\"slowModeSeconds\":3}",
+                    TEN.replace("true", "null"), TEN.replace("10", "null"), TEN.replace("10", "10.5"),
+                    TEN.replace("true", "\"false\""), TEN.replace("10", "\"10\""))) {
+                invalid(SLOW_MODE, body);
+            }
+        }
+
+        @Test
+        @DisplayName("should forbid all three settings endpoints when the member is not a streamer")
+        void streamerRequired() throws Exception {
+            fullSettings(mvc.perform(as(get(SETTINGS), streamer.id(), Role.STREAMER)), "ALL", false, 5);
+            for (Role role : List.of(Role.MEMBER, Role.OPERATOR)) {
+                for (var request : List.of(get(SETTINGS), put(AUDIENCE).content(FOLLOWERS), put(SLOW_MODE).content(TEN))) {
+                    mvc.perform(as(request.contentType(MediaType.APPLICATION_JSON), viewer.id(), role))
+                            .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("should return 503 and preserve both fields when marking either settings change fails")
+        void markFailure() throws Exception {
+            settings.updateSlowMode(streamer.id(), false, 30);
+            doThrow(new RedisConnectionFailureException("mark failed")).when(redis)
+                    .execute(any(RedisScript.class), keysWith("chat:rules:changing:" + channelId), any(Object[].class));
+            for (ResultActions result : List.of(putSettings(AUDIENCE, FOLLOWERS), putSettings(SLOW_MODE, TEN))) {
+                result.andExpect(status().isServiceUnavailable())
+                        .andExpect(jsonPath("$.code").value("CHAT_CONTROL_UNAVAILABLE"));
+            }
+            assertThat(settings.get(streamer.id())).isEqualTo(new ChatSettings(Audience.ALL, false, 30));
+        }
+
+        @Test
+        @DisplayName("should return 503 and preserve membership and follower count when marking follow or unfollow fails")
+        void followMarkFailure() throws Exception {
+            String path = "/api/channels/" + channelId + "/follow";
+            failChangeScript(call -> true, Thread::currentThread);
+            mvc.perform(as(put(path), viewer.id(), Role.MEMBER)).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("CHAT_CONTROL_UNAVAILABLE"));
+            assertThat(follows.isFollowing(viewer.id(), channelId)).isFalse();
+            assertThat(channelMapper.findById(channelId).orElseThrow().getFollowerCount()).isZero();
+            secondContext.getBean(FollowService.class).follow(viewer.id(), channelId);
+            mvc.perform(as(delete(path), viewer.id(), Role.MEMBER)).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("CHAT_CONTROL_UNAVAILABLE"));
+            assertThat(follows.isFollowing(viewer.id(), channelId)).isTrue();
+            assertThat(channelMapper.findById(channelId).orElseThrow().getFollowerCount()).isOne();
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatService.send settings")
+    class SettingsSend {
+
+        private void followersOnly() {
+            settings.updateAudience(streamer.id(), Audience.FOLLOWERS);
+        }
+
+        private void enable(int seconds) {
+            settings.updateSlowMode(streamer.id(), true, seconds);
+        }
+
+        @Test
+        @DisplayName("should allow reading and donations when a nonfollower cannot write in a followers only channel")
+        void canReadAndDonate() throws Exception {
+            followersOnly();
+            Connection reader = connect(secondHandler, channelId, viewer.id());
+            assertThat(chat(firstChatService)).isEqualTo("FOLLOWERS_ONLY");
+            assertThat(firstChatService.send(channelId, streamer.id(), login, "환영", true))
+                    .isEqualTo(ChatSendResult.SENT);
+            assertThat(take(reader).path("text").asText()).isEqualTo("환영");
+            givePoints(2000);
+            donate(UUID.randomUUID().toString()).andExpect(status().isCreated());
+            assertThat(take(reader).path("type").asText()).isEqualTo("DONATION");
+        }
+
+        @Test
+        @DisplayName("should deliver immediately after follow and reject immediately after unfollow when access was cached")
+        void immediatelyAfterChange() throws Exception {
+            followersOnly();
+            Connection reader = connect(secondHandler, channelId, null);
+            assertThat(chat(firstChatService)).isEqualTo("FOLLOWERS_ONLY");
+            follows.follow(viewer.id(), channelId);
+            assertThat(chat(secondChatService)).isEqualTo("SENT");
+            assertThat(take(reader).path("text").asText()).isEqualTo("안녕");
+            follows.unfollow(viewer.id(), channelId);
+            assertThat(chat(firstChatService)).isEqualTo("FOLLOWERS_ONLY");
+            assertSilent(reader);
+        }
+
+        @Test
+        @DisplayName("should apply audience and interval changes on both servers when copies are warm and after eviction")
+        void bothServers() {
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            followersOnly();
+            for (ChatService server : List.of(firstChatService, secondChatService)) {
+                assertThat(chat(server)).isEqualTo("FOLLOWERS_ONLY");
+                redis.delete(List.of(rulesKey(), accessKey()));
+                assertThat(chat(server)).isEqualTo("FOLLOWERS_ONLY");
+            }
+            settings.updateAudience(streamer.id(), Audience.ALL);
+            enable(60);
+            assertThat(chat(secondChatService)).isEqualTo("SENT");
+            enable(30);
+            for (ChatService server : List.of(firstChatService, secondChatService)) {
+                assertThat(chat(server)).isEqualTo("SLOW_MODE");
+                redis.delete(List.of(rulesKey(), accessKey()));
+                assertThat(chat(server)).isEqualTo("SLOW_MODE");
+            }
+            settings.updateSlowMode(streamer.id(), false, 30);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            assertThat(chat(secondChatService)).isEqualTo("SENT");
+        }
+
+        @Test
+        @DisplayName("should use one send script and no database reads when all copies are warm")
+        void warmCopies() {
+            followersOnly();
+            follows.follow(viewer.id(), channelId);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            assertThat(redis.getExpire(rulesKey())).isBetween(1L, 600L);
+            assertThat(redis.getExpire(accessKey())).isBetween(1L, 600L);
+            clearInvocations(sql, redis);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            verify(redis).execute(any(RedisScript.class), keysWith("chat:live:" + channelId), any(Object[].class));
+            verifyNoInteractions(sql);
+        }
+
+        @Test
+        @DisplayName("should isolate slow mode when another member sends or the same member changes channels")
+        void separateMemberAndChannel() {
+            enable(10);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            assertThat(chat(secondChatService)).isEqualTo("SLOW_MODE");
+            Streamer other = newStreamer();
+            goLive(other.channelId());
+            settings.updateSlowMode(other.id(), true, 10);
+            assertThat(secondChatService.send(other.channelId(), viewer.id(), login, "다른 채널", false))
+                    .isEqualTo(ChatSendResult.SENT);
+            assertThat(firstChatService.send(channelId, newViewer().id(), newLogin(), "다른 회원", false))
+                    .isEqualTo(ChatSendResult.SENT);
+        }
+
+        // 스크립트에서 Redis 시각만 고정해 1ms 경계를 네트워크 지연과 무관하게 확인한다.
+        private AtomicInteger fixedClock() {
+            AtomicInteger elapsed = new AtomicInteger();
+            doAnswer(invocation -> {
+                RedisScript<?> script = invocation.getArgument(0);
+                long millis = 1800000000000L + elapsed.get();
+                String fixed = script.getScriptAsString().replace("redis.call('TIME')",
+                        "{" + millis / 1000 + "," + millis % 1000 * 1000 + "}");
+                Object[] arguments = (Object[]) invocation.getRawArguments()[2];
+                return secondContext.getBean(StringRedisTemplate.class).execute(
+                        new DefaultRedisScript<>(fixed, List.class), invocation.getArgument(1), arguments);
+            }).when(redis).execute(any(RedisScript.class), keysWith("chat:live:" + channelId), any(Object[].class));
+            return elapsed;
+        }
+
+        @Test
+        @DisplayName("should allow the next send when sixty seconds becomes three or off after five seconds")
+        void shorterOrOff() {
+            AtomicInteger elapsed = fixedClock();
+            enable(60);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            elapsed.set(5000);
+            enable(3);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            enable(60);
+            elapsed.set(10000);
+            settings.updateSlowMode(streamer.id(), false, 60);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            enable(60);
+            elapsed.set(15000);
+            assertThat(chat(firstChatService)).isEqualTo("SLOW_MODE");
+            redis.delete(slowKey());
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            enable(3);
+            elapsed.set(17999);
+            assertThat(chat(firstChatService)).isEqualTo("SLOW_MODE");
+            elapsed.set(18000);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+        }
+
+        @Test
+        @DisplayName("should deliver without resetting the last chat time when donating during slow mode")
+        void donationDoesNotRestart() throws Exception {
+            enable(60);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            String last = redis.opsForValue().get(slowKey());
+            assertThat(last).isNotNull();
+            Connection reader = connect(secondHandler, channelId, null);
+            givePoints(2000);
+            donate(UUID.randomUUID().toString()).andExpect(status().isCreated());
+            assertThat(take(reader).path("type").asText()).isEqualTo("DONATION");
+            assertThat(redis.opsForValue().get(slowKey())).isEqualTo(last);
+            assertThat(chat(secondChatService)).isEqualTo("SLOW_MODE");
+        }
+
+        @Test
+        @DisplayName("should deliver just one message when one member sends five concurrently across two servers in ten second slow mode")
+        void deliversOnlyOneOfFiveConcurrentMessagesAcrossTwoServers() throws Exception {
+            redis.opsForValue().set(rulesKey(),
+                    "{\"audience\":\"ALL\",\"slowModeEnabled\":true,\"slowModeSeconds\":10}", Duration.ofMinutes(10));
+            Connection reader = connect(secondHandler, channelId, null);
+            Callable<String> first = () -> chat(firstChatService);
+            Callable<String> second = () -> chat(secondChatService);
+            List<String> results = atOnce(List.of(first, second, first, second, first));
+            assertThat(take(reader).path("type").asText()).isEqualTo("CHAT");
+            assertThat(results).containsExactlyInAnyOrder("SENT", "SLOW_MODE", "SLOW_MODE", "SLOW_MODE", "SLOW_MODE");
+            assertSilent(reader);
+            assertThat(redis.opsForZSet().zCard("chat:rate:" + viewer.id())).isOne();
+            assertThat(redis.getExpire(slowKey())).isBetween(1L, 60L);
+        }
+
+        // 두 번째 보내기 스크립트가 DB 값을 싣고 Redis에 도착하기 직전에 다른 서버의 변경을 커밋한다.
+        private void changeBeforeRefill(Runnable change, String key, String expected) throws Exception {
+            AtomicInteger calls = new AtomicInteger();
+            doAnswer(invocation -> {
+                if (calls.incrementAndGet() == 2) {
+                    assertThat(redis.opsForValue().get(key)).contains("reading");
+                    try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+                        worker.submit(change).get(10, TimeUnit.SECONDS);
+                    }
+                }
+                return invocation.callRealMethod();
+            }).when(redis).execute(any(RedisScript.class), keysWith("chat:live:" + channelId), any(Object[].class));
+            assertThat(chat(firstChatService)).isIn("SENT", "FOLLOWERS_ONLY");
+            assertThat(calls.get()).isGreaterThanOrEqualTo(2);
+            assertThat(redis.hasKey(key)).isFalse();
+            assertThat(chat(secondChatService)).isEqualTo(expected);
+        }
+
+        @Test
+        @DisplayName("should avoid caching stale rules when settings change between database read and refill")
+        void doesNotCacheStaleRulesAfterSettingsChange() throws Exception {
+            ChatSettingsService other = secondContext.getBean(ChatSettingsService.class);
+            changeBeforeRefill(() -> other.updateAudience(streamer.id(), Audience.FOLLOWERS), rulesKey(), "FOLLOWERS_ONLY");
+            assertThat(redis.opsForValue().get(rulesKey())).contains("FOLLOWERS");
+        }
+
+        @Test
+        @DisplayName("should avoid caching stale access when follow commits between database read and refill")
+        void doesNotCacheStaleAccessAfterFollow() throws Exception {
+            followersOnly();
+            FollowService other = secondContext.getBean(FollowService.class);
+            changeBeforeRefill(() -> other.follow(viewer.id(), channelId), accessKey(), "SENT");
+            assertThat(json.readTree(redis.opsForValue().get(accessKey())).get("following").booleanValue()).isTrue();
+        }
+
+        @Test
+        @DisplayName("should avoid caching stale access when unfollow commits between database read and refill")
+        void doesNotCacheStaleAccessAfterUnfollow() throws Exception {
+            followersOnly();
+            follows.follow(viewer.id(), channelId);
+            FollowService other = secondContext.getBean(FollowService.class);
+            changeBeforeRefill(() -> other.unfollow(viewer.id(), channelId), accessKey(), "FOLLOWERS_ONLY");
+            assertThat(json.readTree(redis.opsForValue().get(accessKey())).get("following").booleanValue()).isFalse();
+        }
+
+        @Test
+        @DisplayName("should send only the sender a seven second error without extending either limit when retrying after three and a half seconds")
+        void roundedSeconds() throws Exception {
+            AtomicInteger elapsed = fixedClock();
+            enable(10);
+            Connection sender = connect(firstHandler, channelId, viewer.id());
+            Connection reader = connect(secondHandler, channelId, null);
+            type(sender, "처음");
+            assertThat(take(reader).path("text").asText()).isEqualTo("처음");
+            assertThat(take(sender).path("text").asText()).isEqualTo("처음");
+            String last = redis.opsForValue().get(slowKey());
+            assertThat(last).isNotNull();
+            for (int millis : List.of(3500, 3600, 3700, 3800, 3900, 3999, 4000)) {
+                elapsed.set(millis);
+                type(sender, "거절");
+                String message = millis == 4000 ? "6초 후에 보낼 수 있습니다" : "7초 후에 보낼 수 있습니다";
+                assertThat(take(sender)).isEqualTo(error("SLOW_MODE", message));
+            }
+            assertSilent(reader);
+            assertThat(redis.opsForValue().get(slowKey())).isEqualTo(last);
+            assertThat(redis.opsForZSet().zCard("chat:rate:" + viewer.id())).isOne();
+            elapsed.set(10000);
+            type(sender, "재전송");
+            assertThat(take(reader).path("text").asText()).isEqualTo("재전송");
+        }
+
+        @Test
+        @DisplayName("should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds")
+        void exactInterval() {
+            AtomicInteger elapsed = fixedClock();
+            enable(10);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            elapsed.set(9999);
+            assertThat(chat(firstChatService)).isEqualTo("SLOW_MODE");
+            elapsed.set(10000);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+        }
+
+        @Test
+        @DisplayName("should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled")
+        void ownerRate() {
+            followersOnly();
+            enable(60);
+            for (int i = 0; i < 5; i++) {
+                assertThat(firstChatService.send(channelId, streamer.id(), login, "방송인", true))
+                        .isEqualTo(ChatSendResult.SENT);
+            }
+            assertThat(secondChatService.send(channelId, streamer.id(), login, "방송인", true))
+                    .isEqualTo(ChatSendResult.RATE_LIMITED);
+        }
+
+        @Test
+        @DisplayName("should reload from the database when an access or rules copy lacks a required field")
+        void incompleteCopies() throws Exception {
+            followersOnly();
+            follows.follow(viewer.id(), channelId);
+            redis.opsForValue().set(accessKey(), "{\"restriction\":\"NONE\"}");
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            assertThat(json.readTree(redis.opsForValue().get(accessKey())).get("following").booleanValue()).isTrue();
+            restrict(RestrictionDuration.PERMANENT);
+            redis.opsForValue().set(accessKey(), "{\"following\":true}");
+            assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
+            assertThat(redis.opsForValue().get(accessKey())).contains("PERMANENT");
+            for (String missing : List.of("audience", "slowModeEnabled", "slowModeSeconds")) {
+                var incomplete = json.createObjectNode().put("audience", "ALL")
+                        .put("slowModeEnabled", true).put("slowModeSeconds", 60);
+                incomplete.remove(missing);
+                redis.opsForValue().set(rulesKey(), incomplete.toString());
+                assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
+                assertThat(json.readTree(redis.opsForValue().get(rulesKey())))
+                        .isEqualTo(json.readTree("{\"audience\":\"FOLLOWERS\",\"slowModeEnabled\":false,\"slowModeSeconds\":5}"));
+            }
+        }
+
+        @Test
+        @DisplayName("should send only the sender FOLLOWERS_ONLY and publish nothing when a nonfollower writes")
+        void followerError() throws Exception {
+            followersOnly();
+            Connection sender = connect(firstHandler, channelId, viewer.id());
+            Connection reader = connect(secondHandler, channelId, null);
+            type(sender, "안녕");
+            assertThat(take(sender)).isEqualTo(error("FOLLOWERS_ONLY", "팔로워만 채팅할 수 있습니다"));
+            assertSilent(sender);
+            assertSilent(reader);
+        }
+
+        @Test
+        @DisplayName("should send only RESTRICTED when a restricted nonfollower writes in followers only mode")
+        void restrictedFirst() throws Exception {
+            followersOnly();
+            restrict(RestrictionDuration.PERMANENT);
+            Connection sender = connect(firstHandler, channelId, viewer.id());
+            type(sender, "안녕");
+            assertThat(take(sender)).isEqualTo(error("RESTRICTED", PERMANENT_TEXT));
+            assertSilent(sender);
+        }
+
+        @Test
+        @DisplayName("should return CHECK_FAILED without publishing when rules cannot be loaded or remain unknown after three calls")
+        void unavailableRules() throws Exception {
+            Connection reader = connect(secondHandler, channelId, null);
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            assertThat(take(reader).path("text").asText()).isEqualTo("안녕");
+            redis.delete(rulesKey());
+            doThrow(new DataAccessResourceFailureException("settings unavailable"))
+                    .when(sql).selectOne(anyString(), any());
+            assertThat(chat(firstChatService)).isEqualTo("CHECK_FAILED");
+            reset(sql);
+            AtomicInteger calls = new AtomicInteger();
+            doAnswer(invocation -> {
+                calls.incrementAndGet();
+                return List.of("UNKNOWN", "RULES");
+            }).when(redis).execute(any(RedisScript.class), keysWith("chat:live:" + channelId), any(Object[].class));
+            assertThat(chat(firstChatService)).isEqualTo("CHECK_FAILED");
+            assertThat(calls.get()).isEqualTo(3);
+            assertSilent(reader);
+        }
     }
 
     @Nested

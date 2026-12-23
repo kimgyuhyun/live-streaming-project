@@ -214,3 +214,70 @@ AC 보강 제안은 첫 저장 경합, 불완전한 사본 재조회, 확인 실
 ## 화면 확인 항목
 
 자동 테스트와 별개로 실제 브라우저에서는 설정과 빠른 설정의 스위치 옆 간격 선택 칸, ⋮ 메뉴 안에서 값 선택과 실패 안내, 좁은 화면의 잘림·겹침, 대시보드에서 채팅 설정 링크만 남는지 확인한다. 실제 화면은 미확인이다.
+
+## Red 기록
+
+### 기존 구현으로 통과
+
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+아래 다섯 건 모두 설정 준비가 not implemented로 실패했다.
+
+- `should allow reading and donations when a nonfollower cannot write in a followers only channel`
+- `should isolate slow mode when another member sends or the same member changes channels`
+- `should deliver without resetting the last chat time when donating during slow mode`
+- `should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled`
+- `should send only RESTRICTED when a restricted nonfollower writes in followers only mode`
+
+### Red에서 고친 테스트
+
+없음. 승인된 방송하기 메뉴·빠른 설정 기대값 두 곳은 실행 전에 변경했다.
+
+### 백엔드
+
+Gradle 종료 코드 1. ChatRestrictionIntegrationTest 73건 중 기존 46건 통과, 27건 실패. 두 서버 동시 요청은 SENT 5건(예상 1건), SLOW_MODE 0건(예상 4건)이었다. 설정 사본 읽기 번호는 없었다. 팔로우 요청은 503 대신 204, 확인 불가 때 CHECK_FAILED 대신 SENT였다. 나머지 23건은 미구현 예외다. 팔로우와 취소의 사본 경합은 아직 준비에서 멈춰 옛 값 재기록 수를 확인하지 못했다.
+
+- `should return ALL disabled and five seconds when the channel has no settings`
+- `should preserve independent settings across broadcasts when both fields are saved and the interval changes while off`
+- `should return full owner settings when GET and both PUTs use the signed in channel`
+- `should allow reading and donations when a nonfollower cannot write in a followers only channel`
+- `should deliver immediately after follow and reject immediately after unfollow when access was cached`
+- `should apply audience and interval changes on both servers when copies are warm and after eviction`
+- `should use one send script and no database reads when all copies are warm`
+- `should isolate slow mode when another member sends or the same member changes channels`
+- `should allow the next send when sixty seconds becomes three or off after five seconds`
+- `should deliver without resetting the last chat time when donating during slow mode`
+- `should accept exactly three five ten thirty and sixty when checking each interval and its neighbors`
+- `should keep both values when first audience and slow mode saves overlap`
+- `should deliver just one message when one member sends five concurrently across two servers in ten second slow mode`
+- `should avoid caching stale rules when settings change between database read and refill`
+- `should avoid caching stale access when follow commits between database read and refill`
+- `should avoid caching stale access when unfollow commits between database read and refill`
+- `should send only the sender a seven second error without extending either limit when retrying after three and a half seconds`
+- `should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds`
+- `should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled`
+- `should reload from the database when an access or rules copy lacks a required field`
+- `should return INVALID_INPUT when audience or slow mode fields are missing null or invalid`
+- `should forbid all three settings endpoints when the member is not a streamer`
+- `should send only the sender FOLLOWERS_ONLY and publish nothing when a nonfollower writes`
+- `should send only RESTRICTED when a restricted nonfollower writes in followers only mode`
+- `should return 503 and preserve both fields when marking either settings change fails`
+- `should return 503 and preserve membership and follower count when marking follow or unfollow fails`
+- `should return CHECK_FAILED without publishing when rules cannot be loaded or remain unknown after three calls`
+
+### 프론트엔드
+
+Vitest 종료 코드 1. StudioBroadcastPage.test.tsx 42건 중 기존 34건 통과, 8건 실패. 참여 범위 입력을 찾지 못한 7건과 저속 모드 저장 호출 누락 1건이다. 작업 폴더의 캐시 쓰기 권한 때문에 설정은 runner로 읽고 임시 폴더를 사용했다.
+
+- `should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls`
+- `should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings`
+- `should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings`
+- `should show only supported settings with current values when opening the chat menu`
+- `should show the saved interval in the menu when quick settings enable slow mode`
+- `should hide rules and banned words when showing the dashboard and all three settings controls`
+- `should restore prior values and show the reason when saving fails in any of the three controls`
+- `should keep settings separate when another member signs in`
+
+시나리오 대조 결과는 35개 중 누락·초과·개수 불일치 모두 0개다.
