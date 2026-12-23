@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatViewers } from './sampleHome.ts'
+import { formatViewers } from './formatViewers.ts'
 
 describe('formatViewers', () => {
   it('should show the full number with commas under 10,000', () => {

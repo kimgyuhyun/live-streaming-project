@@ -21,6 +21,15 @@
         SELECT id, channel_id, started_at FROM broadcast WHERE ended_at IS NULL
     </select>
 
+    <!-- 카테고리별 숫자(#165). 카테고리를 정하지 않은 방송은 조인에서 빠진다. 열 순서는 LiveCategoryRow의 필드 순서와 같다 -->
+    <select id="findLiveCategoryRows" resultType="com.livestream.broadcast.LiveCategoryRow">
+        SELECT b.id AS broadcast_id, cat.id AS category_id, cat.name AS category_name, cat.sort_order
+        FROM broadcast b
+        JOIN channel c ON c.id = b.channel_id
+        JOIN category cat ON cat.id = c.category_id
+        WHERE b.ended_at IS NULL
+    </select>
+
     <sql id="liveSearchMatch">
         (INSTR(LOWER(c.name), LOWER(#{q})) &gt; 0
          OR INSTR(LOWER(COALESCE(c.title, c.name || '의 방송')), LOWER(#{q})) &gt; 0

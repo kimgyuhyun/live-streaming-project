@@ -275,6 +275,15 @@ class NginxRateLimitTest {
         }
 
         @Test
+        @DisplayName("should answer 429 to some of 60 category requests when one IP sends them at once")
+        void capsBurstForLiveCategories() throws Exception {
+            // 캐시 location(/api/broadcasts/categories)은 /api/의 제한을 물려받지 않는다(#165)
+            List<Integer> statuses = burst(edgeClient, "198.51.100.165", "/api/broadcasts/categories", 60);
+
+            assertThat(statuses).hasSize(60).contains(200, 429);
+        }
+
+        @Test
         @DisplayName("should answer at most 45 of 60 requests for a cached channel with 200 when one IP sends them at once")
         void capsBurstForCachedChannel() throws Exception {
             // 캐시 location(/api/channels/{id})도 같은 버스트 상한을 갖는다(AC 1, 2차 AC 검증 갭)

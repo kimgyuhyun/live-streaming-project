@@ -1,10 +1,10 @@
 // 데모 방송 준비 스크립트 (#14, PRD channel C3)
-// 공개 API로 가입 → 스트리머 신청 → 운영자 승인 → 데모 표시 → 키 발급(이미 있으면 재발급)을 실제로 밟고,
+// 공개 API로 가입 → 스트리머 신청 → 운영자 승인 → 데모 표시 → 카테고리 → 키 발급(이미 있으면 재발급)을 실제로 밟고,
 // 받은 키를 demo/streams.txt(git 제외)에 "{채널ID} {키}" 한 줄씩 적는다. 시뮬레이터(demo/simulator.sh)가 이 파일을 읽는다.
 //
 // 실행: node --env-file=.env demo/setup.mjs [개수=3]
 // 필요한 환경변수: OPERATOR_EMAIL, OPERATOR_PASSWORD, DEMO_PASSWORD. 선택: DEMO_BASE_URL(기본 http://localhost:8000)
-// 다시 돌려도 된다. 이미 가입·승인된 데모 계정은 그 단계를 건너뛰고, 키는 항상 재발급한다.
+// 다시 돌려도 된다. 이미 가입·승인된 데모 계정은 그 단계를 건너뛰고, 카테고리는 정해진 값으로 덮어쓰고, 키는 항상 재발급한다.
 // 키·비밀번호는 출력하지 않는다(확정 사양 11절).
 
 import { writeFileSync } from 'node:fs'
@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url'
 
 const BASE_URL = process.env.DEMO_BASE_URL ?? 'http://localhost:8000'
 const STREAMS_FILE = fileURLToPath(new URL('./streams.txt', import.meta.url))
+// 데모 채널에 순서대로 넣는 카테고리(확정 사양 10절). 채널이 더 많으면 처음부터 다시 돌려 쓴다
+const DEMO_CATEGORIES = ['저스트 채팅', '음악', '공부']
 
 function required(name) {
   const value = process.env[name]
@@ -53,7 +55,18 @@ async function login(email, password, step) {
   return { cookie: session.split(';')[0], member: await res.json() }
 }
 
-async function prepare(i, operator, demoPassword) {
+async function demoCategoryIds() {
+  const res = await call('GET', '/categories')
+  await expectStatus(res, [200], '카테고리 조회')
+  const categories = await res.json()
+  return DEMO_CATEGORIES.map((name) => {
+    const category = categories.find((c) => c.name === name)
+    if (!category) throw new Error(`카테고리 "${name}"이 없습니다`)
+    return category.id
+  })
+}
+
+async function prepare(i, operator, demoPassword, categoryId) {
   const email = `demo${i}@demo.local`
   const label = `데모 ${i}(${email})`
 
@@ -98,6 +111,9 @@ async function prepare(i, operator, demoPassword) {
   const mark = await call('PUT', `/operator/channels/${channelId}/demo`, { cookie: operator.cookie })
   await expectStatus(mark, [200], `${label} 데모 표시`)
 
+  const setCategory = await call('PUT', '/studio/category', { cookie: demo.cookie, body: { categoryId } })
+  await expectStatus(setCategory, [200], `${label} 카테고리`)
+
   const keyRes = await call('POST', '/studio/stream-key', { cookie: demo.cookie })
   await expectStatus(keyRes, [200], `${label} 키 발급`)
   const { streamKey } = await keyRes.json()
@@ -112,10 +128,11 @@ async function main() {
 
   const operator = await login(required('OPERATOR_EMAIL'), required('OPERATOR_PASSWORD'), '운영자 로그인')
   const demoPassword = required('DEMO_PASSWORD')
+  const categoryIds = await demoCategoryIds()
 
   const lines = []
   for (let i = 1; i <= count; i++) {
-    lines.push(await prepare(i, operator, demoPassword))
+    lines.push(await prepare(i, operator, demoPassword, categoryIds[(i - 1) % categoryIds.length]))
   }
   // 다 끝난 뒤 한 번에 쓴다. 중간에 실패하면 이전 파일을 그대로 둔다
   writeFileSync(STREAMS_FILE, lines.join('\n') + '\n', { mode: 0o600 })

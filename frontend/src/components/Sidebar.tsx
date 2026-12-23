@@ -3,8 +3,9 @@ import { useState, type ComponentType, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import { fetchFollowing } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
-import { SAMPLE_CATEGORIES } from '../pages/sampleHome.ts'
 import { BroadcastIcon, ChevronDownIcon, GridIcon, HeartIcon, RefreshIcon, UserIcon } from './icons.tsx'
+import LiveCategoriesError from './LiveCategoriesError.tsx'
+import { useLiveCategories } from './useLiveCategories.ts'
 import styles from './Sidebar.module.css'
 
 type Item = {
@@ -52,7 +53,7 @@ function Sidebar({ collapsed, open, onClose }: Props) {
           ))}
         </nav>
         <FollowingChannels onNavigate={onClose} />
-        <PopularCategories />
+        <PopularCategories onNavigate={onClose} />
       </aside>
     </>
   )
@@ -68,7 +69,7 @@ function SectionHead({
   title: string
   folded: boolean
   onToggle: () => void
-  onRefresh?: () => void
+  onRefresh: () => void
 }) {
   return (
     <div className={styles.sectionHead}>
@@ -146,40 +147,54 @@ function FollowingChannels({ onNavigate }: { onNavigate: () => void }) {
   )
 }
 
-// 처음 보이는 카테고리 수. 더보기를 누르면 전부 보인다
+// 처음 보이는 카테고리 수와 더보기를 눌렀을 때의 수
 const CATEGORIES_FIRST = 3
+const CATEGORIES_EXPANDED = 10
 
-// 인기 카테고리: 카테고리별 시청자 수·방송 수 API가 아직 없어 예시 데이터(sampleHome.ts)를 시청자 많은 순으로 보인다.
-// 줄은 눌리지 않고, 새로고침은 모양만 있다
-function PopularCategories() {
+// 인기 카테고리(#165): 방송이 있는 카테고리를 서버가 준 인기순으로 보인다. 누르면 그 카테고리로 거른 전체 방송을 연다
+function PopularCategories({ onNavigate }: { onNavigate: () => void }) {
   const [folded, setFolded] = useState(false)
   const [expanded, setExpanded] = useState(false)
-  const sorted = [...SAMPLE_CATEGORIES].sort((a, b) => b.viewers - a.viewers)
-  const shown = expanded ? sorted : sorted.slice(0, CATEGORIES_FIRST)
+  const { categories, failed, fetching, refresh } = useLiveCategories()
+  const shown = categories?.slice(0, expanded ? CATEGORIES_EXPANDED : CATEGORIES_FIRST)
 
   return (
     <Section title="인기 카테고리">
-      <SectionHead title="인기 카테고리" folded={folded} onToggle={() => setFolded((value) => !value)} />
-      {!folded && (
+      <SectionHead
+        title="인기 카테고리"
+        folded={folded}
+        onToggle={() => setFolded((value) => !value)}
+        onRefresh={refresh}
+      />
+      {!folded && failed && <LiveCategoriesError fetching={fetching} onRetry={refresh} />}
+      {!folded && shown && (
         <>
-          <ul className={styles.rows}>
-            {shown.map((category) => (
-              <li key={category.name} className={styles.row}>
-                <span className={styles.poster}>
-                  <GridIcon className={styles.avatarIcon} />
-                </span>
-                <span className={styles.rowText}>
-                  <span className={styles.rowName}>{category.name}</span>
-                  <span className={styles.rowSub}>{category.liveCount.toLocaleString('ko-KR')}개 방송</span>
-                </span>
-                <span className={styles.viewers}>
-                  <span className={styles.liveDot} aria-hidden="true" />
-                  {category.viewers.toLocaleString('ko-KR')}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {!expanded && sorted.length > CATEGORIES_FIRST && (
+          {shown.length > 0 ? (
+            <ul className={styles.rows}>
+              {shown.map((category) => (
+                <li key={category.categoryId}>
+                  <Link className={styles.row} to={`/lives?categoryId=${category.categoryId}`} onClick={onNavigate}>
+                    <span className={styles.poster}>
+                      <GridIcon className={styles.avatarIcon} />
+                    </span>
+                    <span className={styles.rowText}>
+                      <span className={styles.rowName}>{category.name}</span>
+                      <span className={styles.rowSub}>{category.liveCount.toLocaleString('ko-KR')}개 방송</span>
+                    </span>
+                    {category.viewerCount !== undefined && (
+                      <span className={styles.viewers}>
+                        <span className={styles.liveDot} aria-hidden="true" />
+                        {category.viewerCount.toLocaleString('ko-KR')}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.empty}>지금 방송 중인 카테고리가 없습니다</p>
+          )}
+          {!expanded && categories && categories.length > CATEGORIES_FIRST && (
             <div className={styles.moreWrap}>
               <button className={styles.more} type="button" onClick={() => setExpanded(true)}>
                 더보기
