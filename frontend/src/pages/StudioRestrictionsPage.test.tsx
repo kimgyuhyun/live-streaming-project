@@ -216,4 +216,44 @@ describe('StudioRestrictionsPage', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('잠시 후 다시 시도해 주세요(서버)')
     expect(nicknames()).toEqual(['철수'])
   })
+
+  function failNextRefresh() {
+    fetchMock.mockRejectedValue(new ApiError(503, { code: 'UNAVAILABLE', message: '목록을 읽지 못했습니다(서버)' }))
+  }
+
+  // 화면의 안내가 하나뿐이고 목록 카드 안에 있다. 추가·해제의 실패 안내는 없다
+  async function expectOnlyListError() {
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('목록을 읽지 못했습니다(서버)')
+    expect(within(screen.getByRole('region', { name: '활동 제한 목록' })).getByRole('alert')).toBe(alert)
+  }
+
+  it('should clear the inputs and show the list error with the old rows when 추가 succeeds but the refresh fails', async () => {
+    saved = [restriction(31, '철수')]
+    renderPage()
+    await screen.findByText('철수')
+    failNextRefresh()
+
+    fillForm('민수', '도배')
+    fireEvent.click(screen.getByRole('button', { name: '추가' }))
+
+    await expectOnlyListError()
+    expect(restrictMock).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('활동 제한 추가')).toHaveProperty('value', '')
+    expect(screen.getByLabelText('사유')).toHaveProperty('value', '')
+    expect(nicknames()).toEqual(['철수'])
+  })
+
+  it('should show the list error with the old rows when 해제 succeeds but the refresh fails', async () => {
+    saved = [restriction(31, '철수')]
+    renderPage()
+    const row = (await screen.findByText('철수')).closest('tr')!
+    failNextRefresh()
+
+    fireEvent.click(within(row).getByRole('button', { name: '해제' }))
+
+    await expectOnlyListError()
+    expect(releaseMock).toHaveBeenCalledTimes(1)
+    expect(nicknames()).toEqual(['철수'])
+  })
 })
