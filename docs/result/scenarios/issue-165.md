@@ -397,3 +397,106 @@ AC 4:
 ### 구현자 이견
 
 이견 없음. AC 4의 제안을 받아 테스트를 더했다(`LiveCategoryIntegrationTest`의 `fallsBackWhenCurrentPointsToMissingSnapshot`). 운영 코드는 바꾸지 않았다. 지금 구현에서 통과했고, `LiveCategoryService`에서 `.filter(viewerSnapshot::isSearchSnapshotAlive)`를 잠깐 빼니 이 테스트만 실패했다(4개 중 1개). 되돌린 뒤 4개 모두 통과했다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+백엔드 파일은 `backend/src/main/java/com/livestream/`, 프론트 파일은 `frontend/src/` 아래다.
+
+### 범위 대조
+
+- ✅ 저장 구조 변경 없음 (마이그레이션 없음) — `backend/src/main/resources/db`
+- ✅ API 추가 `GET /api/broadcasts/categories` — `broadcast/LiveCategoryController.java`
+- ✅ `findLiveCategoryRows` 추가 — `broadcast/BroadcastMapper.java`, `BroadcastMapper.xml`
+- ✅ 공개 GET 목록에 경로 추가 — `common/security/SecurityConfig.java`
+- ✅ `VIEWER_COUNT_UNAVAILABLE` 추가 — `common/error/ErrorCode.java`
+- ✅ `location = /api/broadcasts/categories` 추가 — `infra/nginx/nginx.conf`
+- ✅ `fetchLiveCategories` 추가 — `api/broadcasts.ts`
+- ✅ 메인 카테고리 칸과 스타일 — `pages/HomePage.tsx`, `pages/HomePage.module.css`
+- ✅ 사이드바 인기 카테고리 칸 — `components/Sidebar.tsx`
+- ✅ 예시 데이터 삭제, `formatViewers` 이동 — `pages/sampleHome.ts`
+- ✅ import 경로 변경 — `components/LiveCard.tsx`
+- ✅ 데모 카테고리 넣기 — `demo/setup.mjs`
+- ✅ 기존 테스트 기대값 3개 (승인된 `## 기대값이 바뀌는 기존 테스트`) — `pages/HomePage.test.tsx`, `components/Sidebar.test.tsx`
+- ✅ 테스트 추가와 준비 코드 변경, 파일 이동 — `NginxRateLimitTest.java`, `HomePage.test.tsx`, `Sidebar.test.tsx`, `sampleHome.test.ts`
+- ✅ `ViewerSnapshot`·`ViewerCounter`·`findLiveBroadcasts`를 바꾸지 않음 — `broadcast/`
+
+목록에 있으나 바뀌지 않음:
+- 사이드바 스타일(`components/Sidebar.module.css`). 팔로잉 줄이 쓰던 `a.row` 스타일을 그대로 쓴다
+
+### 🟡 1 — 503으로 바꾸면서 원인을 어디에도 남기지 않는다
+
+- 위치: `broadcast/LiveCategoryService.java:52-53`. `catch (… e)`의 `e`를 쓰지 않는다
+- 어긋난 규칙: OPERATIONS.md 63행 `[절대]` "서버 원인의 실패(5xx, 외부 의존성 실패, 처리되지 않은 예외)는 ERROR로 남긴다"
+- 지금 결과: `GlobalExceptionHandler.handleBusiness`도 로그를 남기지 않고 `BusinessException`에는 원인을 받는 생성자가 없다. 그래서 이 503은 nginx 접근 로그의 상태 코드로만 보이고, 연결 실패인지 시간 초과인지 알 수 없다. 화면과 응답은 맞으므로 🔴가 아니다
+- 비교: `BroadcastSearchService.java:133`은 원인을 예외에 넣고, `PointRateLimiter.java:46-49`는 로그를 남긴다. `PaymentService.java:81`은 여기와 같이 원인을 버린다
+- 바꿀 방향: 이 catch에서 `log.error`로 원인을 남긴다. `BusinessException`이나 전역 처리기를 고치는 것은 다른 기능까지 바뀌므로 이 이슈에서는 필요 없다
+
+### 🟡 2 — 읽는 도중 판이 만료되면 비로그인 사용자는 503이 아니라 401을 받는다
+
+- 위치: `broadcast/LiveCategoryService.java:45`·`:52`(그대로 내보냄), `broadcast/ViewerSnapshot.java:227`·`:236`(던지는 곳), `common/security/SecurityConfig.java`의 `anyRequest().authenticated()`
+- 어긋난 규칙: PRD V6 "Redis 통신 실패나 읽는 도중의 판 만료는 503이다", 이 문서의 `### 에러 케이스` 둘째 줄
+- 근거: `GlobalExceptionHandler`에는 `ResponseStatusException` 처리기가 없다. Spring MVC가 `sendError(503)`을 부르면 서블릿 컨테이너가 `/error`로 다시 보낸다(ERROR 디스패치). Spring Boot 3.5.16은 보안 필터를 모든 디스패치에 걸고 Spring Security 6.5.11의 `AuthorizationFilter`는 ERROR 디스패치도 검사한다(두 기본값을 jar에서 확인했다). `/error`는 공개 목록에 없으므로 비로그인이면 `authenticationEntryPoint`가 401 `UNAUTHENTICATED`를 쓴다. 로그인한 사용자는 503을 받는다
+- 확인 수준: 코드와 라이브러리 기본값을 읽어 판단했다. 떠 있는 서버로 재현하지는 않았다. 지금 테스트는 서비스가 예외를 그대로 던지는 것까지만 본다(`LiveCategoryServiceTest`의 `passesOnExpiry`)
+- 🔴로 두지 않은 이유: 집계가 2분 넘게 멈춰 판이 만료되는 순간에만 나온다. 화면은 상태 코드를 가리지 않아 401이어도 같은 안내와 "다시 시도"를 보인다. nginx는 200만 담아 401이 캐시되지 않고, 저장되는 값도 없다. 틀리는 것은 상태 코드와 본문뿐이다
+- 바꿀 방향: 검색 두 API(`/api/search/broadcasts`, `/api/broadcasts/explore`)도 같은 길을 지난다. 한 곳에서 고치려면 전역 처리기에 `ResponseStatusException` 처리를 더하거나 보안 설정에서 ERROR 디스패치를 허용한다. 둘 다 기존 API의 응답을 바꾸므로 이 이슈에서 고칠지, 장부에 남길지 정해야 한다. 고친다면 MockMvc는 ERROR 디스패치를 하지 않으므로 실제 포트를 여는 테스트로 확인한다
+
+### ⚪ 1 — 이미 맺은 Redis 연결이 끊기면 503까지 최대 60초 걸린다
+
+- Redis 명령 제한 시간 설정이 없어 Lettuce 6.6.0 기본값 60초를 쓴다. 연결을 맺은 뒤 Redis가 멈추면 명령이 다시 연결되기를 기다리다가 60초 뒤 시간 초과가 된다(재연결 대기 동작은 실행해 보지 않았다). nginx의 기본 응답 대기도 60초라 503 대신 504가 나갈 수 있다
+- 화면은 3초에 끊고 안내를 보이므로 사용자에게 보이는 결과는 맞다. 다만 화면이 끊은 뒤에도 서버의 요청 처리 스레드는 그동안 묶인다
+- 이 설정은 이번 변경 전부터 있었고 방송 목록·검색도 같다. 고친다면 `spring.data.redis.timeout`이라 이 이슈의 범위가 아니다
+
+### ⚪ 2 — DB 조회 시간 초과도 `VIEWER_COUNT_UNAVAILABLE`로 바뀐다
+
+- `LiveCategoryService.java`의 try가 `findLiveCategoryRows()`까지 감싼다. `QueryTimeoutException`은 Redis와 DB가 같이 쓰는 Spring 예외라, DB 조회가 시간 초과로 끝나도 "시청자 수를 확인할 수 없습니다"가 된다
+- 지금은 DB 문장 제한 시간 설정이 없어 실제로 나올 길을 찾지 못했다. `BroadcastSearchService`도 같은 모양이다. 🟡 1의 로그를 넣으면 원인이 구분된다
+
+### ⚪ 3 — `demo/setup.mjs`를 쉬지 않고 다시 돌리면 429로 멈출 수 있다
+
+- 채널마다 요청이 하나, 실행마다 카테고리 조회가 하나 늘었다. 수동 확인에서 한 번 멈췄고 몇 초 뒤 통과했다
+- 중간에 멈추면 앞 채널의 키는 이미 재발급됐는데 `demo/streams.txt`에는 이전 키가 남는다. 이 성질은 전부터 있었고, 다시 돌리면 풀린다
+- 손으로 돌리는 데모 준비용이고 실패가 `HTTP 429 RATE_LIMITED`로 드러나므로 기록만 한다
+
+### 요약
+
+🔴 0 / 🟡 2 / ⚪ 3 · 범위 ❌ 0
+
+### 놓치기 쉬운 위험 5개가 코드에서 막혔는지
+
+- 요청 제한 상속 안 됨: 막힘. 새 `location`에 `limit_req zone=api_per_ip burst=40 nodelay`가 있다
+- 오프라인에서 멈춤: 막힘. `networkMode: 'always'`
+- 다시 받는 동안 안내가 사라짐: 막힘. query-core 5.106.1은 받은 값이 없으면 다시 받을 때 상태를 `pending`으로 되돌린다. `failed`가 `errorUpdateCount`를 같이 본다
+- 새로고침 연타: 막힘. `refetch({ cancelRefetch: false })`
+- 판 만료 뒤 0명으로 보임: 막힘. `readSearchCounts`가 읽은 뒤 판을 다시 확인한다. 상태 코드 문제는 🟡 2다
+
+### 판단하지 않은 것
+
+- nginx의 새 `location`이 방송 목록 블록과 거의 같은 것: PRD V6이 "#41과 같은 설정"으로 정했다
+- 캐시가 빈 순간 진행 중 방송 수만큼 읽는 비용, 겹친 요청이 직전 값을 받는 것: PRD V6 Consequences가 받아들였다
+- 메인 카드를 여러 줄로 두는 배치: 사용자가 정했다
+- AC 충족 여부: `## AC 검증`의 몫이다
+- 공개 경로의 보안과 의존성: `/harness:security-review`의 몫이다
+- 이슈 목록에 이름이 없는 새 파일(백엔드 4개, `LiveCategoriesError.module.css`): 목록에 있는 API와 안내 컴포넌트에 딸린 것이다. 이 문서의 `## 범위 확인`과 `## Green 기록`에 적혀 있다
+
+### 실행한 명령
+
+1. `cat .claude/harness.json`, `git status --short`, `git diff main...HEAD --stat` → 설정과 범위 확인. 작업 트리 깨끗함, 31개 파일
+2. `git diff main...HEAD -- backend/src/main infra frontend/src demo`(테스트 제외) → 운영 코드 변경을 모두 읽음
+3. `sed`로 PRD V6, 이 문서, `docs/conventions.md` 앞 130줄, `docs/result/issues.md`의 #165 → 결정·시그니처·규칙·범위 확인
+4. `cat`·`sed`로 `ViewerSnapshot`, `BroadcastListService`, `BroadcastSearchService`, `PointRateLimiter`, `PaymentService`, `GlobalExceptionHandler`, `BusinessException`, `ErrorResponseWriter`, `SecurityConfig`, `application.yml`, `nginx.conf` → 실패 처리 경로와 기존 방식 비교
+5. `cat`·`sed`로 `api/client.ts`, `RootLayout.tsx`, `CategoriesPage.tsx`, `Sidebar.tsx`, 관련 CSS → 화면 연결 확인
+6. `grep -rn "queryClient\."` 등 → 카테고리 조회를 지우거나 초기화하는 코드 없음(초기화는 `['me']`뿐)
+7. `sed`로 `@tanstack/query-core/build/modern/query.js` → 다시 받을 때의 상태 전이 확인
+8. `git diff --unified=0 … | grep '^-'`(기존 테스트) → 지워진 단언은 승인된 3개뿐
+9. `grep`으로 V16 마이그레이션 → 카테고리 이름·정해진 순서가 코드와 맞음. 넣은 값에서 확인한 순서는 겹치지 않음
+10. `grep -rn "DispatcherType\|/error"`, `grep -rn "ResponseStatusException"` → 전역 처리기와 ERROR 디스패치 허용이 없음
+11. `javap`로 `AuthorizationFilter`(6.5.11), `SecurityProperties$Filter`(3.5.16), `RedisURI`·`ClientOptions`(lettuce 6.6.0) → `filterErrorDispatch` 기본 true, 디스패치 전부, 명령 제한 60초, 자동 재연결 켜짐
+12. `grep`으로 Redis 제한 시간·DB 문장 제한 시간 설정 → 없음
+13. `grep`·`sed`로 CORE.md "에러와 로그", OPERATIONS.md 63행 → 🟡 1의 규칙 확인
+14. `git diff main...HEAD --stat -- ViewerSnapshot.java ViewerCounter.java db build.gradle.kts package.json` → 변경 없음
+
+테스트는 돌리지 않았고 떠 있는 스택에도 요청하지 않았다.
