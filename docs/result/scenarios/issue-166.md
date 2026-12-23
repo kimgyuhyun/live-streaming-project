@@ -76,34 +76,34 @@ function formatViewers(n: number): string
 
 ### 정상
 
-- [ ] [정상] `CategoriesPage` — should list the live categories in server order with viewers and live counts and then the other 50 by name only when two of 52 categories are live
-- [ ] [정상] `CategoriesPage` — should link all 52 categories to the lives of that category when two of them are live
-- [ ] [정상] `CategoriesPage` — should draw the previous order right away and replace it when new numbers arrive after the page is opened again
-- [ ] [정상] `CategoriesPage` — should shorten the viewers and group the live count when the numbers are large
+- [x] [정상] `CategoriesPage` — should list the live categories in server order with viewers and live counts and then the other 50 by name only when two of 52 categories are live
+- [x] [정상] `CategoriesPage` — should link all 52 categories to the lives of that category when two of them are live
+- [x] [정상] `CategoriesPage` — should draw the previous order right away and replace it when new numbers arrive after the page is opened again
+- [x] [정상] `CategoriesPage` — should shorten the viewers and group the live count when the numbers are large
 
 ### 경계
 
-- [ ] [경계] `CategoriesPage` — should show only the title until the numbers arrive when the names arrived first
-- [ ] [경계] `CategoriesPage` — should show only the title until the names arrive when the numbers arrived first
-- [ ] [경계] `CategoriesPage` — should show only the title until the names arrive when the numbers failed first
-- [ ] [경계] `CategoriesPage` — should show only the title until the numbers arrive when the page is opened again after the numbers failed
-- [ ] [경계] `CategoriesPage` — should list the live categories first with only live counts when viewerCount is missing
-- [ ] [경계] `CategoriesPage` — should show 0명 when viewerCount is 0
-- [ ] [경계] `CategoriesPage` — should show only the 52 names when no category is live
-- [ ] [경계] `CategoriesPage` — should show the numbers when they arrive at 2,999 ms
+- [x] [경계] `CategoriesPage` — should show only the title until the numbers arrive when the names arrived first
+- [x] [경계] `CategoriesPage` — should show only the title until the names arrive when the numbers arrived first
+- [x] [경계] `CategoriesPage` — should show only the title until the names arrive when the numbers failed first
+- [x] [경계] `CategoriesPage` — should show only the title until the numbers arrive when the page is opened again after the numbers failed
+- [x] [경계] `CategoriesPage` — should list the live categories first with only live counts when viewerCount is missing
+- [x] [경계] `CategoriesPage` — should show 0명 when viewerCount is 0
+- [x] [경계] `CategoriesPage` — should show only the 52 names when no category is live
+- [x] [경계] `CategoriesPage` — should show the numbers when they arrive at 2,999 ms
 
 ### 예외
 
-- [ ] [예외] `CategoriesPage` — should show the notice above the 52 linked names when the numbers fail with 503
-- [ ] [예외] `CategoriesPage` — should show the notice and the 52 names when the numbers do not arrive in 3,000 ms
-- [ ] [예외] `CategoriesPage` — should keep the names and the notice and disable 다시 시도 when the numbers are requested again
-- [ ] [예외] `CategoriesPage` — should show the live categories first and remove the notice when the numbers retry succeeds
-- [ ] [예외] `CategoriesPage` — should keep the previous numbers and add the notice when new numbers fail after the page is opened again
-- [ ] [예외] `CategoriesPage` — should show only the names failure when the names fail and the numbers arrive
-- [ ] [예외] `CategoriesPage` — should request only the names again when 다시 시도 is clicked and the numbers had arrived
-- [ ] [예외] `CategoriesPage` — should show one failure and one 다시 시도 when both requests fail
-- [ ] [예외] `CategoriesPage` — should request the names and the numbers once more each when 다시 시도 is clicked after both failed
-- [ ] [예외] `CategoriesPage` — should show only the title until the numbers arrive when the names arrive first after both are retried
+- [x] [예외] `CategoriesPage` — should show the notice above the 52 linked names when the numbers fail with 503
+- [x] [예외] `CategoriesPage` — should show the notice and the 52 names when the numbers do not arrive in 3,000 ms
+- [x] [예외] `CategoriesPage` — should keep the names and the notice and disable 다시 시도 when the numbers are requested again
+- [x] [예외] `CategoriesPage` — should show the live categories first and remove the notice when the numbers retry succeeds
+- [x] [예외] `CategoriesPage` — should keep the previous numbers and add the notice when new numbers fail after the page is opened again
+- [x] [예외] `CategoriesPage` — should show only the names failure when the names fail and the numbers arrive
+- [x] [예외] `CategoriesPage` — should request only the names again when 다시 시도 is clicked and the numbers had arrived
+- [x] [예외] `CategoriesPage` — should show one failure and one 다시 시도 when both requests fail
+- [x] [예외] `CategoriesPage` — should request the names and the numbers once more each when 다시 시도 is clicked after both failed
+- [x] [예외] `CategoriesPage` — should show only the title until the numbers arrive when the names arrive first after both are retried
 
 ---
 
