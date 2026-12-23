@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import com.livestream.common.error.BusinessException;
+import com.livestream.common.error.ErrorCode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -17,7 +19,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
-import org.springframework.web.server.ResponseStatusException;
 
 class BroadcastExploreServiceTest {
     private final ViewerSnapshot snapshots = mock(ViewerSnapshot.class);
@@ -151,8 +152,8 @@ class BroadcastExploreServiceTest {
             when(snapshots.currentSnapshot()).thenThrow(new RedisConnectionFailureException("down"))
                     .thenThrow(new QueryTimeoutException("slow"));
             for (int i = 0; i < 2; i++) {
-                assertThatThrownBy(() -> page(null)).isInstanceOfSatisfying(ResponseStatusException.class,
-                        error -> assertThat(error.getStatusCode().value()).isEqualTo(503));
+                assertThatThrownBy(() -> page(null)).isInstanceOfSatisfying(BusinessException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(ErrorCode.VIEWER_COUNT_UNAVAILABLE));
             }
         }
 
@@ -321,8 +322,8 @@ class BroadcastExploreServiceTest {
                         .thenThrow(new RedisConnectionFailureException("down"))
                         .thenReturn(ids(21).stream().collect(Collectors.toMap(id -> id, id -> id)));
                 assertThatThrownBy(() -> sorted(sort, first.nextCursor(), true))
-                        .isInstanceOfSatisfying(ResponseStatusException.class,
-                                error -> assertThat(error.getStatusCode().value()).isEqualTo(503));
+                        .isInstanceOfSatisfying(BusinessException.class,
+                                error -> assertThat(error.getCode()).isEqualTo(ErrorCode.VIEWER_COUNT_UNAVAILABLE));
                 var next = sorted(sort, first.nextCursor(), true);
                 assertThat(returned(next)).containsExactly(sort.equals("LATEST") ? 1L : 21L);
                 assertThat(next.hasMore()).isFalse();

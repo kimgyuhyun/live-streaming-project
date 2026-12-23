@@ -15,14 +15,16 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class BroadcastSearchService {
+    private static final Logger log = LoggerFactory.getLogger(BroadcastSearchService.class);
     private static final int PAGE_SIZE = BroadcastListService.PAGE_SIZE;
     private static final String WHITESPACE = "[\\s\\p{Z}\\uFEFF]";
     private static final Pattern EDGE_WHITESPACE =
@@ -129,8 +131,10 @@ class BroadcastSearchService {
                 default -> RANK_ORDER;
             };
             return byRank(snapshot, candidates, after, details, order, sort.equals("LATEST"));
-        } catch (RedisConnectionFailureException | QueryTimeoutException e) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, null, e);
+        } catch (RedisConnectionFailureException | QueryTimeoutException | ResponseStatusException e) {
+            // ResponseStatusException은 읽는 도중 판이 만료됐을 때 ViewerSnapshot이 던진다. 그대로 내보내면 비로그인 사용자는 401을 받는다
+            log.error("Broadcast search viewer counts unavailable", e);
+            throw new BusinessException(ErrorCode.VIEWER_COUNT_UNAVAILABLE);
         }
     }
 
