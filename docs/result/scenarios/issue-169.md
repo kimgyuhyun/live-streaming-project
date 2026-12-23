@@ -248,7 +248,7 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 - [x] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when both nickname and member id are given
 - [x] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when neither nickname nor member id is given
 - [x] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT when the duration is missing, unknown or the number 0
-- [ ] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT and restrict nobody when the member id is a decimal
+- [x] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT and restrict nobody when the member id is a decimal
 - [x] [예외] `StudioChatRestrictionController` — should answer 403 on list, restrict and release when the member is not a streamer
 - [x] [예외] `StudioChatRestrictionController.list` — should answer 403 when the expected member differs from the logged-in member
 - [x] [예외] `ChatRestrictionService.list` — should reject with INVALID_INPUT when the offset is negative
@@ -256,8 +256,8 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 - [x] [예외] `ChatRestrictionService.restrict` — should send no HIDE when the restriction rolls back
 - [x] [예외] `StudioRestrictionsPage` — should show the server reason and keep the inputs when adding fails
 - [x] [예외] `StudioRestrictionsPage` — should show the server reason and keep the row when releasing fails
-- [ ] [예외] `StudioRestrictionsPage` — should clear the inputs and show the list error with the old rows when 추가 succeeds but the refresh fails
-- [ ] [예외] `StudioRestrictionsPage` — should show the list error with the old rows when 해제 succeeds but the refresh fails
+- [x] [예외] `StudioRestrictionsPage` — should clear the inputs and show the list error with the old rows when 추가 succeeds but the refresh fails
+- [x] [예외] `StudioRestrictionsPage` — should show the list error with the old rows when 해제 succeeds but the refresh fails
 - [x] [예외] `RestrictMemberModal` — should stay open with the server reason when restricting fails
 - [x] [예외] `ChatPanel` — should not make nicknames clickable when the channel belongs to someone else
 - [x] [예외] `ChatPanel` — should not make nicknames clickable when the visitor is not logged in
@@ -617,3 +617,16 @@ AC 12개 중 — ✅ 10 / ⚠️ 2 / ❌ 0
 10. `git ls-tree main …/db/migration` → `main`의 마지막 번호는 27이라 V28이 겹치지 않음
 
 테스트와 빌드는 돌리지 않았고 코드를 바꾸지 않았다.
+
+### 결함 처리
+
+재리뷰는 하지 않았다. Red에서 세 테스트가 모두 실패한 것을 보고 고쳤다.
+
+- 🔴 1 고침: 소수 회원 번호를 보내면 Red에서 400 대신 200이 나왔다. `RestrictMemberRequest`의 `memberId`가 정수 토큰만 받게 해 400 `INVALID_INPUT`이고 아무도 막히지 않는다.
+- ⚪ 1 고침(사용자 결정): 추가·해제 뒤 목록 조회가 실패하면 Red에서 안내가 없었다. 남은 목록 아래에 기존 조회 실패 문구를 보인다. 다음 쪽 조회 실패도 같은 자리에 그대로 보인다.
+
+나머지 ⚪ 3개는 기록만 남긴다.
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
