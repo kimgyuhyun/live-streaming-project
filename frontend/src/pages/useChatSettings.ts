@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchChatSettings, updateAudience, updateSlowMode, type Audience, type SlowMode } from '../api/chatSettings.ts'
 import { errorMessage } from '../api/client.ts'
 
@@ -11,7 +11,9 @@ export function useChatSettings(memberId: number) {
   const client = useQueryClient()
   const queryKey = ['chatSettings', memberId] as const
   const query = useQuery({ queryKey, queryFn: fetchChatSettings })
+  const saving = useIsMutating({ mutationKey: queryKey }) > 0
   const save = useMutation({
+    mutationKey: queryKey,
     mutationFn: (change: Audience | SlowMode) =>
       typeof change === 'string' ? updateAudience(change) : updateSlowMode(change),
     onSuccess: async settings => {
@@ -23,7 +25,7 @@ export function useChatSettings(memberId: number) {
   const failure = save.error ?? query.error
   return {
     settings: query.data,
-    saving: save.isPending,
+    saving,
     error: failure ? errorMessage(failure) : null,
     setAudience: (audience: Audience) => save.mutate(audience),
     setSlowMode: (mode: SlowMode) => save.mutate(mode),

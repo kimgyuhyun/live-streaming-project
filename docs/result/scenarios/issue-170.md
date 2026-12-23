@@ -554,3 +554,9 @@ AC 12개 중 — ✅ 11 / ⚠️ 1 / ❌ 0
 - `rg -n "member|useChatSettings|overlap|save|실패|저장" docs/result/scenarios/issue-170.md | Where-Object { [int]($_.Split(":")[0]) -ge 103 -and [int]($_.Split(":")[0]) -le 160 }` — 계정 분리와 화면 간 저장 반영에 관한 시나리오를 대조했다.
 - `rg -n "queryClient|mutation|window|session|document|fetch\(" frontend/src/api/client.ts` — 쿠키를 포함한 같은 출처 요청을 확인했다.
 - `rg -n -A12 "^\.(menu |menuItem |select |quickItem )" frontend/src/pages/StudioBroadcastPage.module.css` — 메뉴와 선택 칸의 스타일 선언을 확인했다.
+
+### 저장 경합 재현과 수정
+
+- 회원 전환 후 도착한 이전 회원의 응답이 새 회원의 참여 범위를 ALL에서 FOLLOWERS로 덮은 횟수는 1회에서 0회로 줄었다.
+- 저장 응답을 보류한 채 설정에서 방송하기로 이동했을 때 간격 선택이 가능한 경우는 1회에서 0회로 줄었다. 저장이 끝나면 다시 선택할 수 있고 팔로워 전용과 10초가 함께 표시된다.
+- React Query의 회원별 mutationKey로 이전 회원의 응답 처리를 분리하고 useIsMutating으로 화면 간 저장 상태를 공유한다. 수정 전 두 테스트 모두 실패했고 수정 후 StudioBroadcastPage.test.tsx 45건이 통과했다.
