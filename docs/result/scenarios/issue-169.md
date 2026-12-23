@@ -481,8 +481,8 @@ AC 12개 중 — ✅ 10 / ⚠️ 2 / ❌ 0
 ### 갭이 있는 AC에 대한 추가 시나리오 제안
 
 ```
-- [x] [경계] `ChatService.send` — should reject the next message when the database is read during an open restriction and the fill comes after it finishes
-- [x] [경계] `StudioBroadcastPage` — should not make my own nickname clickable when my chat and donation are in the list
+- [ ] [경계] `ChatService.send` — should reject the next message when the database is read during an open restriction and the fill comes after it finishes
+- [ ] [경계] `StudioBroadcastPage` — should not make my own nickname clickable when my chat and donation are in the list
 ```
 
 - 첫째(AC 5): `open(...)`으로 막기를 연 채 `readingBefore`의 `duringRead`에서 `complete()`를 부르면 된다. `ChatControlCopies.java:33`을 지우면 실패해야 한다.
@@ -522,8 +522,8 @@ AC 12개 중 — ✅ 10 / ⚠️ 2 / ❌ 0
 
 | 시나리오 | 뺀 코드 | 뺐을 때 |
 | --- | --- | --- |
-| `ChatService.send` read during an open restriction | `ChatControlCopies.java:33`(마무리 때 사본 지우기) | 48개 중 이 테스트만 실패(`SENT`가 나옴) |
-| `ChatControlCopies.change` only restriction fails to finish its mark | `ChatControlCopies.java:30`(표시 때 사본 지우기) | 48개 중 이 테스트만 실패(`SENT`가 나옴) |
+| `ChatService.send` read during an open restriction | `ChatControlCopies.java:33`(마무리 때 사본 지우기) | 48개 중 이 테스트만 실패(마지막 단언에서 `RESTRICTED`가 아님) |
+| `ChatControlCopies.change` only restriction fails to finish its mark | `ChatControlCopies.java:30`(표시 때 사본 지우기) | 48개 중 이 테스트만 실패(마지막 단언에서 `RESTRICTED`가 아님) |
 | `StudioBroadcastPage` my own nickname | `memberId === myId` 조건 | 37개 중 이 테스트만 실패(닉네임이 버튼이 됨) |
 
 되돌린 뒤 `ChatRestrictionIntegrationTest`는 종료 코드 0(48개)이고 운영 코드에 남은 변경은 없다. 순서를 보는 두 테스트는 말한 순서가 실제로 일어났는지도 단언한다(읽을 때 변경 번호가 1개이고 채우기 전에 막기가 끝남 / 막은 뒤 번호가 남아 있음).
