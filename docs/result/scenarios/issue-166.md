@@ -146,3 +146,18 @@ AC에 없지만 PRD V6에 있어 더한 것: `should keep the previous numbers a
 | 둘 다 실패하면 안내와 버튼이 두 벌 나온다 | 시나리오 | [예외] `CategoriesPage` — should show one failure and one 다시 시도 when both requests fail |
 | 시청자 0명과 집계 멈춤을 섞어 0명 방송의 시청자 수가 사라진다 | 시나리오 | [경계] `CategoriesPage` — should show 0명 when viewerCount is 0 |
 | "다시 시도"를 연달아 눌러 요청이 겹친다 | 이미 막힘 | `frontend/src/components/LiveCategoriesError.tsx:9`(받는 동안 버튼을 끈다), `frontend/src/components/useLiveCategories.ts:51` |
+
+---
+
+## Red 기록
+
+`CategoriesPage.test.tsx` 24개 중 이번 이슈의 22개가 모두 실패했고 기존 2개는 통과했다. 새 시그니처가 없어 stub은 만들지 않았다. 실패는 모두 화면·호출 횟수 단언이나, 아직 없는 "다시 시도" 버튼을 찾는 데서 났다.
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
