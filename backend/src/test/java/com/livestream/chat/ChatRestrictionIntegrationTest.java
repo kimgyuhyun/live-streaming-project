@@ -1414,7 +1414,8 @@ class ChatRestrictionIntegrationTest {
                 duringRead.run();
                 return before;
             });
-            return new ChatService(memberMapper, redis, json, sessionRepository, readsBefore, settings, followMapper);
+            return new ChatService(memberMapper, redis, json, sessionRepository, readsBefore, settings, followMapper,
+                    bannedWords);
         }
 
         @Test
@@ -1503,7 +1504,8 @@ class ChatRestrictionIntegrationTest {
                 return Optional.empty();
             });
             ChatWebSocketHandler handler = new ChatWebSocketHandler(
-                    new ChatService(memberMapper, redis, json, sessionRepository, unreadable, settings, followMapper),
+                    new ChatService(memberMapper, redis, json, sessionRepository, unreadable, settings, followMapper,
+                            bannedWords),
                     listenerContainer, json);
             Connection sender = connect(handler, channelId, viewer.id());
             Connection observer = connect(secondHandler, channelId, null);

@@ -126,6 +126,7 @@ class ChatWebSocketIntegrationTest {
     private ChatRestrictionMapper restrictionMapper;
 
     @Autowired private ChatSettingsService settings;
+    @Autowired private ChatBannedWordService bannedWords;
     @Autowired private FollowMapper followMapper;
 
     @Autowired
@@ -773,7 +774,7 @@ class ChatWebSocketIntegrationTest {
                 return beforeChange;
             });
             ChatService service = new ChatService(readsBeforeChange, redis, objectMapper, sessionRepository,
-                    restrictionMapper, settings, followMapper);
+                    restrictionMapper, settings, followMapper, bannedWords);
 
             assertThat(service.send(channelId, memberId, createActiveSession(), "변경 중 채팅", false))
                     .isEqualTo(ChatSendResult.SENT);

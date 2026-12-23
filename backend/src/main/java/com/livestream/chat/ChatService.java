@@ -102,11 +102,12 @@ public class ChatService {
     private final ChatRestrictionMapper restrictionMapper;
     private final ChatSettingsService settingsService;
     private final FollowMapper followMapper;
+    private final ChatBannedWordService bannedWordService;
 
     public ChatService(MemberMapper memberMapper, StringRedisTemplate redis, ObjectMapper objectMapper,
                        FindByIndexNameSessionRepository<? extends Session> sessionRepository,
                        ChatRestrictionMapper restrictionMapper, ChatSettingsService settingsService,
-                       FollowMapper followMapper) {
+                       FollowMapper followMapper, ChatBannedWordService bannedWordService) {
         this.memberMapper = memberMapper;
         this.redis = redis;
         this.objectMapper = objectMapper;
@@ -114,6 +115,7 @@ public class ChatService {
         this.restrictionMapper = restrictionMapper;
         this.settingsService = settingsService;
         this.followMapper = followMapper;
+        this.bannedWordService = bannedWordService;
     }
 
     void send(long channelId, Long memberId, String text) {

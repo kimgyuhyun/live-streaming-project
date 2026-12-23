@@ -2,6 +2,7 @@ package com.livestream.donation;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatBannedWordService;
 import com.livestream.chat.ChatRestrictionService;
 import com.livestream.chat.ChatService;
 import com.livestream.common.error.BusinessException;
@@ -33,16 +34,19 @@ public class DonationService {
     private final MemberMapper memberMapper;
     private final ChatService chatService;
     private final ChatRestrictionService chatRestrictionService;
+    private final ChatBannedWordService chatBannedWordService;
 
     public DonationService(PointMapper pointMapper, DonationMapper donationMapper, ChannelMapper channelMapper,
                            MemberMapper memberMapper, ChatService chatService,
-                           ChatRestrictionService chatRestrictionService) {
+                           ChatRestrictionService chatRestrictionService,
+                           ChatBannedWordService chatBannedWordService) {
         this.pointMapper = pointMapper;
         this.donationMapper = donationMapper;
         this.channelMapper = channelMapper;
         this.memberMapper = memberMapper;
         this.chatService = chatService;
         this.chatRestrictionService = chatRestrictionService;
+        this.chatBannedWordService = chatBannedWordService;
     }
 
     // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 활동 제한 → 후원자 HOLD 차감 → 스트리머 EARN 슬롯 하나에 더하기
