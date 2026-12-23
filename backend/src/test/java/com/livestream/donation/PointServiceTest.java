@@ -44,6 +44,7 @@ class PointServiceTest {
             if (newBalance != null) {
                 change.setAccountId(ACCOUNT_ID);
                 change.setBalance(newBalance);
+                change.setAvailableBalance(newBalance);
             }
             return null;
         }).given(pointMapper).addToHold(any(HoldChange.class));

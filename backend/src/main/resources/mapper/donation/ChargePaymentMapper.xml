@@ -80,7 +80,8 @@
     </select>
 
     <sql id="recheckCancellationInterval">
-        CASE WHEN cancel_attempts &gt;= 5 THEN INTERVAL '1' HOUR ELSE INTERVAL '1' MINUTE END
+        <bind name="alertAttempts" value="@com.livestream.donation.PaymentService@CANCELLATION_ALERT_ATTEMPTS"/>
+        CASE WHEN cancel_attempts &gt;= #{alertAttempts} THEN INTERVAL '1' HOUR ELSE INTERVAL '1' MINUTE END
     </sql>
 
     <select id="findRecheckCandidates" resultType="com.livestream.donation.RecheckCandidate" timeout="3">

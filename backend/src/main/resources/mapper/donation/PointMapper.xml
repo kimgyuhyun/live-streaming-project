@@ -23,10 +23,6 @@
         GROUP BY a.id, a.balance
     </select>
 
-    <select id="findHoldAccountId" resultType="long">
-        SELECT id FROM point_account WHERE member_id = #{memberId} AND type = 'HOLD'
-    </select>
-
     <select id="findCharges" resultType="com.livestream.donation.ChargeHistoryItem">
         WITH history_rows AS (
             SELECT 'L' AS source_kind, l.id AS row_id, l.created_at, l.amount, l.balance_after, p.payment_id,
