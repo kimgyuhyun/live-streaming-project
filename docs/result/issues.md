@@ -2665,3 +2665,117 @@ PRD: docs/result/prd/viewer.md
 - [ ] Given `viewerCount`가 없는 응답, When 화면을 열면, Then 방송 중인 카테고리가 서버가 준 순서로 먼저 나오고 방송 수만 보인다. 방송 중인 카테고리가 없으면 52개 이름만 보인다
 
 PRD: docs/result/prd/viewer.md
+
+---
+
+# 채팅 설정·활동 제한 (#57, #169~#171)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-23). 큰 이슈 #57 아래에 #169~#171을 둔다. 라벨 `chat`.
+> 근거: `docs/result/spec-fixed.md` 6절 "채팅 설정"·"활동 제한", `docs/result/prd/chat.md` C4·C5·작은 결정(#57), `docs/result/prd/donation.md` "활동 제한·금칙어 확인"
+
+| # | 제목 | 선행 | 루프 |
+| --- | --- | --- | --- |
+| 169 | 회원의 활동을 제한하면 채팅과 후원이 막히고 지난 글이 가려진다 | 없음 | 승인 |
+| 170 | 팔로워 전용과 저속 모드로 채팅을 조절한다 | #169 | 승인 |
+| 171 | 금칙어가 든 채팅과 후원을 막는다 | #170 | 승인 |
+
+---
+
+## #169 회원의 활동을 제한하면 채팅과 후원이 막히고 지난 글이 가려진다
+
+스트리머가 스튜디오 활동 제한 화면이나 채팅 칸에서 회원을 막고, 목록에서 찾고 푼다. 막힌 회원은 그 채널에서 채팅과 후원이 거절되고, 이미 쓴 글은 모든 화면에서 사라진다. **승인 루프** — 회원별 판정 사본(`chat:access`)과 "변경 중" 순서(PRD chat C4)를 처음 만들고, 누가 채팅·후원할 수 있는지의 경계를 새로 긋는다.
+
+AC가 10개를 넘지만 나누지 않는다. 막기 하나의 동작이고, 거는 곳 둘과 가리기가 같은 API와 같은 파일을 쓴다.
+
+**선행**: 없음
+
+## 건드리는 것
+- 저장 구조: 테이블 `chat_restriction`(마이그레이션 V28), Redis 키 `chat:access:{채널ID}:{회원ID}`(활동 제한 부분만)와 `chat:access:changing:{채널ID}:{회원ID}`
+- API: `GET·POST /api/studio/chat-restrictions`, `DELETE /api/studio/chat-restrictions/{memberId}` 추가. 후원의 실패 코드에 `CHANNEL_RESTRICTED`(403), 채팅 `ERROR`에 `RESTRICTED`·`CHECK_FAILED` 추가. 채팅 메시지 `CHAT`·`DONATION`에 `memberId` 추가, 새 메시지 `{"type":"HIDE","memberId"}`(PRD chat C5)
+- 고칠 기존 파일: `ChatService.java`(보내기 스크립트, `publishDonation`), `ChatMessage.java`, `ChatSendResult.java`, `ChatWebSocketHandler.java`, `DonationService.java`, `ErrorCode.java`, `StudioRestrictionsPage.tsx`, `StudioBroadcastPage.tsx`, `useChat.ts`, `ChatPanel.tsx`, `ChatAuthor.tsx`, `ChatDonation.tsx`, `OverlayDonationsPage.tsx`, `OverlayTtsPage.tsx`와 스타일, 관련 테스트
+
+## 이 이슈에서 정한 것
+- "변경 중" 표시와 사본 채우기 순서는 한 클래스에 두고 #170·#171이 가져다 쓴다
+- 해제 요청 탭, 목록의 "등록자" 칸, 제목 옆 전체 수를 지운다(목록 API는 전체 수를 세지 않는다). 이것들을 기대하는 `StudioRestrictionsPage.test.tsx`의 테스트는 바뀐 화면 기준으로 고친다
+- 스튜디오 화면은 `nickname`으로, 채팅 칸은 `memberId`로 막는다
+
+## Acceptance Criteria
+- [ ] Given 스트리머가 회원 "철수"를 10분 막음, When 철수가 그 채널에 채팅을 보내면, Then 아무에게도 전달되지 않고 철수에게만 `RESTRICTED`와 "{풀리는 때}까지 이 채널에서 활동이 제한되었습니다"가 온다. 풀리는 때는 한국 시간 "12월 24일 18:40" 모양이고, 영구면 "이 채널에서 활동이 제한되었습니다"다. 다른 채널에는 그대로 쓸 수 있다
+- [ ] Given 막힌 회원, When 그 채널에 후원하면, Then 403 `CHANNEL_RESTRICTED`이고 보유 포인트·적립 포인트·원장·후원 내역이 그대로다. 같은 요청을 다시 보내면 같은 거절이 온다
+- [ ] Given 10분 막힌 회원, When 풀리는 때가 지나거나 스트리머가 먼저 풀면, Then 다음 채팅과 후원이 되고 목록에 없다. 풀기 전에 7일로 다시 막으면 그때부터 7일로 바뀌고 목록에는 한 줄만 있다. 막혀 있지 않은 회원을 풀어도 성공이다
+- [ ] Given 회원이 방금 채팅해 "제한 없음"이 Redis에 담긴 상태, When 막기가 끝난 뒤 서버 2대 중 어느 쪽으로든 채팅을 보내면, Then 거절된다. Redis를 비우고 다시 로그인해도 거절된다
+- [ ] Given 채팅 확인이 DB에서 "제한 없음"을 읽고 아직 Redis에 채우지 않음, When 그사이 막기가 끝나고 채우기가 이어지면, Then "제한 없음"이 남지 않고 다음 채팅이 거절된다. DB 읽기가 10초를 넘겨도 같다. 막기와 풀기가 겹치고 그중 하나의 마무리 표시가 실패해도 끝난 뒤의 판정은 DB와 같다
+- [ ] Given Redis에 "변경 중"을 쓸 수 없음, When 막기를 누르면, Then 503 `CHAT_CONTROL_UNAVAILABLE`이고 DB는 그대로다. 채팅 확인에 필요한 값을 Redis나 DB에서 읽지 못하면 메시지는 나가지 않고 `CHECK_FAILED` "잠시 후 다시 시도해 주세요"가 오며 연결은 유지된다
+- [ ] Given 스트리머 A, When 막기를 부르면, Then 언제나 A의 채널에만 적용된다. 자기 자신은 400 `CANNOT_RESTRICT_SELF`, 없는 닉네임·회원은 404 `MEMBER_NOT_FOUND`, `nickname`과 `memberId`가 둘 다 있거나 없음·정한 값이 아닌 기간·100자 넘는 사유는 400 `INVALID_INPUT`이다. 스트리머가 아닌 회원은 403이다
+- [ ] Given 막힌 회원 21명, When 활동 제한 화면을 열면, Then 최근에 막은 순으로 20명의 지금 닉네임·등록일·제한기간·사유가 보이고 더 볼 수 있으며 닉네임으로 거를 수 있다. 닉네임·기간·사유를 넣고 "추가"를 누르면 맨 위에 보이고, "해제"를 누르면 빠진다. 실패하면 서버가 준 이유가 보이고 입력은 남는다. 해제 요청 탭과 ⋮ 메뉴의 "활동 제한 해제 요청"은 없다
+- [ ] Given 내 채널의 채널 페이지나 방송하기 화면, When 채팅이나 후원 알림의 닉네임을 누르면, Then 기간(10분·1일·7일·영구)과 사유를 고르는 창이 열린다. 막으면 닫히고, 실패하면 남아 이유가 보인다. 다른 사람의 채널이거나 비로그인이거나 내가 쓴 글이면 누를 수 없다
+- [ ] Given 철수가 채팅 2개와 후원 1개를 남기고 닉네임을 "영희"로 바꿈, When 스트리머가 예전 글의 "철수"를 눌러 막으면, Then 이름을 바꾸기 전과 뒤의 글이 두 서버의 모든 화면에서 사라지고 다른 회원의 글은 남는다. 스튜디오 화면에서 막거나 이미 막힌 회원을 다시 막아도 같다. 회원 번호는 메시지에만 있고 화면에 보이지 않는다
+- [ ] Given 후원 알림 화면과 TTS 화면에서 철수의 후원이 재생 중이고 철수와 민수의 후원이 기다림, When 철수를 막으면, Then 재생 중인 것이 바로 멈추고 철수의 것은 빠지며 민수의 후원이 이어진다
+- [ ] Given `HIDE` 발행이 실패함, When 막으면, Then 막기는 성공이고 다음 채팅은 거절된다. 막기가 롤백되면 `HIDE`는 나가지 않는다
+
+PRD: docs/result/prd/chat.md
+
+---
+
+## #170 팔로워 전용과 저속 모드로 채팅을 조절한다
+
+스트리머가 참여 범위(모든 시청자·팔로워 전용)와 저속 모드 간격을 정한다. 설정 화면, 방송하기의 ⋮ 메뉴와 빠른 설정이 같은 값을 저장한다. **승인 루프** — 채널 설정 사본(`chat:rules`)을 처음 만들고, 서버 2대에서 회원별 간격을 한 번에 확인하고 기록하는 규칙을 새로 만든다(PRD chat C4).
+
+AC가 10개를 넘지만 나누지 않는다. 두 설정이 같은 테이블, 같은 사본, 같은 화면 세 곳을 쓴다.
+
+**선행**: #169
+
+## 건드리는 것
+- 저장 구조: 테이블 `chat_setting`(마이그레이션 V29), Redis 키 `chat:rules:{채널ID}`·`chat:rules:changing:{채널ID}`·`chat:slow:{채널ID}:{회원ID}` 추가, `chat:access`에 팔로우 여부 추가
+- API: `GET /api/studio/chat-settings`, `PUT /api/studio/chat-settings/audience`, `PUT /api/studio/chat-settings/slow-mode` 추가. 채팅 `ERROR`에 `FOLLOWERS_ONLY`·`SLOW_MODE` 추가. 팔로우·취소가 503 `CHAT_CONTROL_UNAVAILABLE`을 줄 수 있다
+- 고칠 기존 파일: `ChatService.java`(스크립트), `ChatSendResult.java`(남은 초를 함께 돌려준다), `ChatWebSocketHandler.java`, `FollowService.java`, `ChatSettingsSections.tsx`, `StudioBroadcastPage.tsx`, `StudioDashboardPage.tsx`("채팅 규칙"·"금칙어 설정" 글자와 버튼 숨기기), `useChat.ts`(오류 코드 타입), 관련 테스트
+
+## 이 이슈에서 정한 것
+- 사양에서 뺀 칸(본인인증, 이모티콘 모드, 첫 채팅 하이라이트, 채팅 규칙, "운영자 전용")을 세 화면에서 숨긴다. 이를 기대하는 기존 화면 테스트는 바뀐 화면 기준으로 고친다
+- 금칙어 칸은 #171이 살릴 때까지 숨긴다. 눌러도 저장되지 않는 칸을 남기지 않는다
+- 화면의 이름은 모두 "참여 범위"로 맞춘다(사양 용어 정의)
+
+## Acceptance Criteria
+- [ ] Given 설정을 바꾼 적 없는 채널, When 설정을 조회하면, Then 모든 시청자, 저속 모드 꺼짐, 5초다. 저장한 값은 방송이 끝나고 다시 시작해도 그대로다. 참여 범위와 저속 모드 중 하나를 저장해도 다른 하나는 그대로고, 저속 모드를 꺼 둔 채로 간격만 바꿀 수 있다
+- [ ] Given 설정 API, When 정한 값이 아닌 참여 범위나 3·5·10·30·60초가 아닌 간격, 빠진 값을 보내면, Then 400 `INVALID_INPUT`이다. 스트리머가 아닌 회원은 403이다
+- [ ] Given 팔로워 전용 채널, When 팔로우하지 않은 회원이 채팅하면, Then 전달되지 않고 본인에게만 `FOLLOWERS_ONLY` "팔로워만 채팅할 수 있습니다"가 온다. 채팅 읽기와 후원은 되고, 채널 주인은 채팅할 수 있다
+- [ ] Given 방금 거절된 회원, When 팔로우하고 바로 채팅하면, Then 전달된다. 팔로우를 취소하고 바로 보내면 다시 거절된다
+- [ ] Given 방송 중 서버 2대에 회원들이 붙어 있음, When 설정을 바꾸면, Then 두 서버 모두 다음 메시지부터 새 값을 따른다. `chat:rules`와 `chat:access` 키를 지운 뒤에도 같다
+- [ ] Given 채팅 확인이 바뀌기 전 설정이나 팔로우 여부를 DB에서 읽고 아직 채우지 않음, When 그사이 설정 변경·팔로우·취소가 끝나면, Then 옛 값이 Redis에 남지 않는다
+- [ ] Given Redis에 "변경 중"을 쓸 수 없음, When 설정을 저장하거나 팔로우·취소하면, Then 503 `CHAT_CONTROL_UNAVAILABLE`이고 DB의 설정·팔로우·팔로워 수가 그대로다
+- [ ] Given 활동 제한과 팔로워 전용에 모두 걸리는 회원, When 채팅하면, Then `RESTRICTED` 하나만 온다. 사본이 담겨 있으면 메시지 하나에 보내기 스크립트는 한 번만 부르고 DB는 읽지 않는다
+- [ ] Given 간격 10초, When 회원이 보낸 뒤 3.5초에 다시 보내면, Then 전달되지 않고 본인에게만 `SLOW_MODE` "7초 후에 보낼 수 있습니다"가 온다. 여러 번 보내도 기다릴 시간이 늘지 않고 도배 제한에도 세지 않으며, 10초가 지나면 전달된다
+- [ ] Given 간격 10초, When 같은 회원이 두 서버에 동시에 5개를 보내면, Then 하나만 전달된다. 다른 회원과 다른 채널은 막히지 않는다. 채널 주인은 간격 없이 보내지만 5초 5개 도배 제한은 받는다
+- [ ] Given 간격 60초에서 보낸 지 5초 지남, When 간격을 3초로 바꾸거나 저속 모드를 끄면, Then 다음 메시지가 바로 전달된다. 후원은 간격에 막히지 않고 간격을 새로 시작하지도 않는다
+- [ ] Given 설정 화면이나 방송하기 화면, When 설정 칸·빠른 설정·⋮ 메뉴 중 어디서든 참여 범위나 저속 모드 간격을 고르면, Then 바로 저장되고 세 곳에 같은 값이 보인다. 실패하면 이전 값으로 돌아가고 이유가 보인다. 뺀 칸은 세 곳에 없다
+
+PRD: docs/result/prd/chat.md
+
+---
+
+## #171 금칙어가 든 채팅과 후원을 막는다
+
+스트리머가 단어를 등록하면 그 단어가 든 채팅과 후원 메시지가 거절된다. **승인 루프** — `chat:rules` 사본의 모양을 바꾸고, 동시에 등록해도 100개를 넘지 않는 규칙과 후원을 거절하는 조건을 새로 만든다.
+
+**선행**: #170
+
+## 건드리는 것
+- 저장 구조: 테이블 `chat_banned_word`(마이그레이션 V30), `chat:rules`에 비교용 금칙어 목록 추가
+- API: `GET·POST /api/studio/chat-banned-words`, `DELETE /api/studio/chat-banned-words/{id}` 추가. 후원의 실패 코드에 `BANNED_WORD`(400), 채팅 `ERROR`에 `BANNED_WORD` 추가
+- 고칠 기존 파일: `ChatService.java`(스크립트), `ChatSendResult.java`, `ChatWebSocketHandler.java`, `DonationService.java`, `ErrorCode.java`, #170의 사본 읽기, `ChatSettingsSections.tsx`, `StudioDashboardPage.tsx`("금칙어 설정" 글자와 버튼을 다시 보이고 연결), `useChat.ts`(오류 코드 타입), 관련 테스트
+
+## 이 이슈에서 정한 것
+- 설정 화면의 "금칙어 관리"를 누르면 같은 화면에서 목록 창이 열린다. 100개까지라 페이지를 나누지 않는다
+
+## Acceptance Criteria
+- [ ] Given 금칙어 "Bad 말", When 회원이 "이건 b a d말 이야"를 보내면, Then 전달되지 않고 본인에게만 `BANNED_WORD` "사용할 수 없는 단어가 있습니다"가 온다. 어떤 단어인지는 알려 주지 않는다. 자모로 나뉘어 온 같은 한글도 막힌다
+- [ ] Given 같은 금칙어, When 그 단어가 든 메시지로 후원하면, Then 400 `BANNED_WORD`이고 보유 포인트·적립 포인트·원장·후원 내역이 그대로다. 같은 요청을 다시 보내면 같은 거절이 온다. 메시지 없는 후원은 된다
+- [ ] Given 금칙어가 있는 채널, When 채널 주인이 그 단어를 채팅하면, Then 전달된다. 다른 채널에서는 누구나 쓸 수 있다
+- [ ] Given 방송 중, When 금칙어를 등록하거나 지우면, Then 두 서버 모두 다음 메시지부터 따른다. `chat:rules` 키를 지운 뒤에도 같고, 바뀌기 전에 읽은 옛 목록이 남지 않는다
+- [ ] Given "bad"가 등록됨, When "B a D"를 등록하면, Then 409 `BANNED_WORD_DUPLICATED`다. 공백뿐이거나 20자를 넘으면 400 `INVALID_INPUT`이다
+- [ ] Given 금칙어 99개, When 서로 다른 단어 두 개를 동시에 등록하면, Then 하나만 등록되고 하나는 409 `BANNED_WORD_LIMIT`이며 모두 100개다
+- [ ] Given 스트리머 A, When B 채널의 금칙어 ID로 지우기를 부르면, Then B의 금칙어는 남는다. Redis에 "변경 중"을 쓸 수 없으면 등록과 지우기 모두 503 `CHAT_CONTROL_UNAVAILABLE`이고 DB는 그대로다
+- [ ] Given 금칙어 100개와 200자 메시지, When 채팅하면, Then 사본이 담겨 있으면 보내기 스크립트를 한 번만 부르고 DB는 읽지 않는다
+- [ ] Given 설정 화면, When "금칙어 관리"를 열어 등록하고 지우면, Then 목록과 "등록된 금칙어 N개"가 바뀌고, 짧은 단어는 다른 말까지 막을 수 있다는 안내가 보인다. 실패하면 이유가 보이고 입력은 남는다. 대시보드의 "금칙어 설정"은 이 칸으로 간다
+
+PRD: docs/result/prd/chat.md
