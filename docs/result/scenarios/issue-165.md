@@ -124,6 +124,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 - [x] [경계] `findLiveCategories` — should order 공부, 저스트 채팅, 음악 when all have 5 viewers and 공부 has 2 broadcasts and the others 1
 - [x] [경계] `findLiveCategories` — should return an empty list without reading viewer counts when no categorized broadcast is live
 - [x] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount ordered by live count then fixed order when no snapshot is alive
+- [ ] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount when viewers:current still points to a snapshot that has no keys
 - [x] [경계] `HomePage` — should leave out only the viewer count of a category card when the response has no viewerCount
 - [x] [경계] `HomePage` — should show only the section title when the first category response has not arrived
 - [x] [경계] `Sidebar` — should leave out only the viewer count of a category row when the response has no viewerCount
@@ -184,7 +185,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 | 2. 동점이면 방송 수, 정해진 순서 | 테스트 | `findLiveCategories` … 공부, 저스트 채팅, 음악 … |
 | 3. 판 뒤의 종료·이동·시작 | 테스트 | `GET` … leave out the ended and the newly started … |
 | 3. DB 1번, 시청자 수 한 번에 | 테스트 | `findLiveCategories` … 30 broadcasts …. 30은 예시값 |
-| 4. 판 없음 | 테스트 | `GET` … without viewerCount … |
+| 4. 판 없음 | 테스트 | `GET` … no snapshot is alive(판 번호도 없음), … viewers:current still points …(번호만 남음) |
 | 4. Redis 연결 불가 503 | 테스트 | `findLiveCategories`의 Redis 두 개, `GET` … 503 with code … |
 | 5. 1초 안 캐시, `?x=1` | 테스트 | `nginx live category cache` … within 1 second, … ?x=1 …. 뺀 경계: 1초 직전·직후 — nginx 캐시 시각이 초 단위라 실제로 1~2초 사이에서 흔들린다. AC도 3초 뒤로 확인한다 |
 | 5. 3초 뒤 새 답, 503 안 담음, 안 섞임 | 테스트 | `nginx live category cache` … 3 seconds later, … not store a 503, … apart … |
@@ -201,7 +202,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 | 10. 데모 카테고리 4개, 다시 돌려도 같음 | 수동 확인 | `## 수동 확인`. 이슈가 정한 방법이다. 실제 계정 준비 API를 끝까지 밟는 스크립트다 |
 | 11. 카테고리를 바꾸고 10초 뒤 새로고침 | 수동 확인 | `## 수동 확인`. 이슈가 정한 방법이다. 송출·집계·캐시·화면을 모두 띄워야 보인다 |
 
-**커버리지:** AC 11개 / 시나리오 45개 / 미커버 0개 / 테스트 아닌 확인 2개(AC 6의 배치는 테스트와 함께)
+**커버리지:** AC 11개 / 시나리오 46개 / 미커버 0개 / 테스트 아닌 확인 2개(AC 6의 배치는 테스트와 함께)
 
 ---
 
