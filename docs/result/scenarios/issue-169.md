@@ -209,9 +209,11 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 - [x] [경계] `ChatService.send` — should keep the copy for at most ten minutes when a chat fills it
 - [x] [경계] `ChatService.send` — should reject the next message when a restriction finishes between the database read and the fill
 - [x] [경계] `ChatService.send` — should reject the next message when the database read outlasts the ten second reading number during a restriction
+- [ ] [경계] `ChatService.send` — should reject the next message when the database is read during an open restriction and the fill comes after it finishes
 - [x] [경계] `ChatControlCopies.change` — should let no read fill the copy when one of two overlapping changes is still open
 - [x] [경계] `ChatControlCopies.change` — should judge as the database does when changes overlap and the restriction fails to finish its mark
 - [x] [경계] `ChatControlCopies.change` — should judge as the database does when changes overlap and the release fails to finish its mark
+- [ ] [경계] `ChatControlCopies.change` — should reject the next message when no restriction was copied and the only restriction fails to finish its mark
 - [x] [경계] `ChatRestrictionService.requireNotRestricted` — should reject when the end is still two seconds ahead
 - [x] [경계] `ChatRestrictionService.requireNotRestricted` — should allow when the end has just been reached
 - [x] [경계] `ChatRestrictionService.restrict` — should keep one row and fail neither request when the same member is first restricted twice at once
@@ -227,6 +229,7 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 - [x] [경계] `StudioRestrictionsPage` — should clear the search and show the new row first when 추가 succeeds during a search
 - [x] [경계] `ChatPanel` — should make only other members' nicknames clickable when my own message is in the list
 - [x] [경계] `ChatPanel` — should never show the member id when chats and donations carry it
+- [ ] [경계] `StudioBroadcastPage` — should not make my own nickname clickable when my chat and donation are in the list
 
 ### 예외
 
@@ -290,16 +293,16 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 | 2. 후원 거절, 포인트 그대로, 같은 거절 재생 | 테스트 | `DonationService.donate` 2개 |
 | 3. 기간 만료·먼저 풀기·다시 막기·안 막힌 회원 풀기 | 테스트 | `ChatService.send` before the end and after it<br>`requireNotRestricted` 2개(후원)<br>`list` the end has just been reached<br>`release` 2개, `restrict` restart at seven days · each duration<br>뺀 경계: 채팅의 정확히 같은 밀리초. Redis `TIME`을 테스트가 정할 수 없어 끝의 앞뒤로 본다 |
 | 4. "제한 없음"이 담긴 뒤 막기, Redis를 비운 뒤 | 테스트 | `ChatService.send` on both servers · after logging in again |
-| 5. 읽는 중 막기, 10초 넘는 읽기, 겹침과 마무리 실패 | 테스트 | `ChatService.send` between the database read and the fill · outlasts the ten second reading number<br>`ChatControlCopies.change` 겹침 3개<br>뺀 경계: 9초. 번호가 살아 있는 쪽은 "between the read and the fill"이 본다. 10초는 기다리지 않고 번호를 지워 만든다 |
+| 5. 읽는 중 막기, 10초 넘는 읽기, 겹침과 마무리 실패 | 테스트 | `ChatService.send` between the database read and the fill · outlasts the ten second reading number · read during an open restriction<br>`ChatControlCopies.change` 겹침 3개 · only restriction fails to finish its mark<br>뺀 경계: 9초. 번호가 살아 있는 쪽은 "between the read and the fill"이 본다. 10초는 기다리지 않고 번호를 지워 만든다 |
 | 6. 표시 실패 503, 읽기 실패 `CHECK_FAILED` | 테스트 | `restrict`·`release` 503 2개, `ChatService.send` CHECK_FAILED 2개 |
 | 7. 내 채널에만, 막기 오류, 403 | 테스트 | `restrict` only to the caller's channel · CANNOT_RESTRICT_SELF 2개 · MEMBER_NOT_FOUND 2개 · INVALID_INPUT(둘 다, 없음, 101자) · 100자<br>컨트롤러 duration · not a streamer |
 | 8. 활동 제한 화면 | 테스트 | `list` 21명·20명·필터<br>`StudioRestrictionsPage` 전부<br>`StudioBroadcastPage` not list 활동 제한 해제 요청 |
-| 9. 채팅 칸에서 막는 창 | 테스트 | `ChatPanel` 열기 2개 · 못 누름 4개<br>`StudioBroadcastPage` 열기 2개<br>`RestrictMemberModal` 2개(기간 네 가지는 첫 시나리오에서 함께 본다) |
+| 9. 채팅 칸에서 막는 창 | 테스트 | `ChatPanel` 열기 2개 · 못 누름 4개<br>`StudioBroadcastPage` 열기 2개 · 내 글 못 누름 1개<br>`RestrictMemberModal` 2개(기간 네 가지는 첫 시나리오에서 함께 본다) |
 | 10. 지난 글 가리기 | 테스트 | `ChatService.send` same member id<br>`restrict` HIDE 3개(두 서버·닉네임·다시 막기)<br>`useChat` 2개<br>`ChatPanel` never show the member id<br>OBS 채팅창은 `useChat`의 목록을 그대로 그린다(`OverlayChatPage.tsx:17`) |
 | 11. 후원 알림·TTS의 대기열 | 테스트 | `OverlayDonationsPage`·`OverlayTtsPage` HIDE 각 1개 |
 | 12. `HIDE` 발행 실패, 롤백 | 테스트 | `restrict` publishing HIDE fails · rolls back |
 
-**커버리지:** AC 12개 / 시나리오 86개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 12개 / 시나리오 89개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 AC에 없는데 더한 것
 
@@ -510,3 +513,7 @@ AC 12개 중 — ✅ 10 / ⚠️ 2 / ❌ 0
 10. gradlew test --tests ActiveRestrictionTest* ChatRestrictionServiceTest* ChatRestrictionIntegrationTest* DonationServiceTest* → 종료 코드 0(되돌린 뒤)
 11. git status --short                                 → 변이를 모두 되돌려 깨끗함
 ```
+
+### 갭 판단
+
+사용자가 "3개 모두 추가"로 정했다(2026-12-23). ⚠️ 둘의 추가 시나리오와 `(선택)` 하나를 `## 테스트 시나리오`에 더한다.
