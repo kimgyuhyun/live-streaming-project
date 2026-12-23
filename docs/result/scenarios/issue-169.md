@@ -248,6 +248,7 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 - [x] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when both nickname and member id are given
 - [x] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when neither nickname nor member id is given
 - [x] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT when the duration is missing, unknown or the number 0
+- [ ] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT and restrict nobody when the member id is a decimal
 - [x] [예외] `StudioChatRestrictionController` — should answer 403 on list, restrict and release when the member is not a streamer
 - [x] [예외] `StudioChatRestrictionController.list` — should answer 403 when the expected member differs from the logged-in member
 - [x] [예외] `ChatRestrictionService.list` — should reject with INVALID_INPUT when the offset is negative
@@ -255,6 +256,8 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 - [x] [예외] `ChatRestrictionService.restrict` — should send no HIDE when the restriction rolls back
 - [x] [예외] `StudioRestrictionsPage` — should show the server reason and keep the inputs when adding fails
 - [x] [예외] `StudioRestrictionsPage` — should show the server reason and keep the row when releasing fails
+- [ ] [예외] `StudioRestrictionsPage` — should clear the inputs and show the list error with the old rows when 추가 succeeds but the refresh fails
+- [ ] [예외] `StudioRestrictionsPage` — should show the list error with the old rows when 해제 succeeds but the refresh fails
 - [x] [예외] `RestrictMemberModal` — should stay open with the server reason when restricting fails
 - [x] [예외] `ChatPanel` — should not make nicknames clickable when the channel belongs to someone else
 - [x] [예외] `ChatPanel` — should not make nicknames clickable when the visitor is not logged in
@@ -295,14 +298,14 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 | 4. "제한 없음"이 담긴 뒤 막기, Redis를 비운 뒤 | 테스트 | `ChatService.send` on both servers · after logging in again |
 | 5. 읽는 중 막기, 10초 넘는 읽기, 겹침과 마무리 실패 | 테스트 | `ChatService.send` between the database read and the fill · outlasts the ten second reading number · read during an open restriction<br>`ChatControlCopies.change` 겹침 3개 · only restriction fails to finish its mark<br>뺀 경계: 9초. 번호가 살아 있는 쪽은 "between the read and the fill"이 본다. 10초는 기다리지 않고 번호를 지워 만든다 |
 | 6. 표시 실패 503, 읽기 실패 `CHECK_FAILED` | 테스트 | `restrict`·`release` 503 2개, `ChatService.send` CHECK_FAILED 2개 |
-| 7. 내 채널에만, 막기 오류, 403 | 테스트 | `restrict` only to the caller's channel · CANNOT_RESTRICT_SELF 2개 · MEMBER_NOT_FOUND 2개 · INVALID_INPUT(둘 다, 없음, 101자) · 100자<br>컨트롤러 duration · not a streamer |
+| 7. 내 채널에만, 막기 오류, 403 | 테스트 | `restrict` only to the caller's channel · CANNOT_RESTRICT_SELF 2개 · MEMBER_NOT_FOUND 2개 · INVALID_INPUT(둘 다, 없음, 101자) · 100자<br>컨트롤러 duration · decimal member id · not a streamer |
 | 8. 활동 제한 화면 | 테스트 | `list` 21명·20명·필터<br>`StudioRestrictionsPage` 전부<br>`StudioBroadcastPage` not list 활동 제한 해제 요청 |
 | 9. 채팅 칸에서 막는 창 | 테스트 | `ChatPanel` 열기 2개 · 못 누름 4개<br>`StudioBroadcastPage` 열기 2개 · 내 글 못 누름 1개<br>`RestrictMemberModal` 2개(기간 네 가지는 첫 시나리오에서 함께 본다) |
 | 10. 지난 글 가리기 | 테스트 | `ChatService.send` same member id<br>`restrict` HIDE 3개(두 서버·닉네임·다시 막기)<br>`useChat` 2개<br>`ChatPanel` never show the member id<br>OBS 채팅창은 `useChat`의 목록을 그대로 그린다(`OverlayChatPage.tsx:17`) |
 | 11. 후원 알림·TTS의 대기열 | 테스트 | `OverlayDonationsPage`·`OverlayTtsPage` HIDE 각 1개 |
 | 12. `HIDE` 발행 실패, 롤백 | 테스트 | `restrict` publishing HIDE fails · rolls back |
 
-**커버리지:** AC 12개 / 시나리오 89개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 12개 / 시나리오 92개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 AC에 없는데 더한 것
 
@@ -527,3 +530,90 @@ AC 12개 중 — ✅ 10 / ⚠️ 2 / ❌ 0
 | `StudioBroadcastPage` my own nickname | `memberId === myId` 조건 | 37개 중 이 테스트만 실패(닉네임이 버튼이 됨) |
 
 되돌린 뒤 `ChatRestrictionIntegrationTest`는 종료 코드 0(48개)이고 운영 코드에 남은 변경은 없다. 순서를 보는 두 테스트는 말한 순서가 실제로 일어났는지도 단언한다(읽을 때 변경 번호가 1개이고 채우기 전에 막기가 끝남 / 막은 뒤 번호가 남아 있음).
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 테이블 `chat_restriction`, 색인 `idx_chat_restriction_member` — `backend/src/main/resources/db/migration/V28__create_chat_restriction.sql`
+- ✅ Redis 키 `chat:access:*`, `chat:access:changing:*` — `ChatControlCopies.java`
+- ✅ API `GET·POST /api/studio/chat-restrictions`, `DELETE …/{memberId}` — `StudioChatRestrictionController.java`
+- ✅ 후원 `CHANNEL_RESTRICTED`, 채팅 `RESTRICTED`·`CHECK_FAILED`, 막기 오류 코드 — `ErrorCode.java`, `ChatSendResult.java`, `ChatWebSocketHandler.java`
+- ✅ `CHAT`·`DONATION`의 `memberId`, 새 메시지 `HIDE` — `ChatService.java`, `ChatMessage.java`
+- ✅ 보내기 스크립트, `publishDonation` — `ChatService.java`
+- ✅ 후원 확인 순서 — `DonationService.java`
+- ✅ 닉네임으로 회원 찾기(승인된 예외) — `MemberMapper.java`, `MemberMapper.xml`
+- ✅ 화면 — `StudioRestrictionsPage.tsx`, `StudioBroadcastPage.tsx`, `useChat.ts`, `ChatPanel.tsx`, `ChatAuthor.tsx`, `ChatDonation.tsx`, `OverlayDonationsPage.tsx`, `OverlayTtsPage.tsx`, `StudioViewers.module.css`, `ChatPanel.module.css`
+- ✅ `UserOffIcon` 삭제(승인된 예외) — `icons.tsx`
+- ✅ 새 파일 `api/chatRestrictions.ts`, `RestrictMemberModal.tsx`와 스타일, `restrictionDurations.ts`(두 화면이 같이 쓰는 상수, 새 동작 없음)
+- ✅ 기존 테스트 기대값 세 개(`## 기대값이 바뀌는 기존 테스트`에 있음) — `StudioRestrictionsPage.test.tsx`, `StudioBroadcastPage.test.tsx`
+- ✅ 그 밖의 기존 테스트는 생성자 인자, 가짜 매퍼의 새 메서드, 받는 메시지 타입, `hides`만 맞췄다. 지우거나 느슨하게 한 단언이 없다
+
+목록에 있으나 바뀌지 않음: 없음
+
+### 🔴 1 — 소수 회원 번호를 보내면 다른 정수로 바뀌어 그 회원이 막힌다
+
+- 위치: `backend/src/main/java/com/livestream/chat/RestrictMemberRequest.java`(`Long memberId`), 쓰는 곳 `ChatRestrictionService.java:59`
+- 상황: 스트리머가 `POST /api/studio/chat-restrictions`에 `{"memberId":31.9,"duration":"PERMANENT"}`를 보냄 → 없는 번호라 400이어야 하는데, 31번 회원이 있으면 200이고 31번 회원의 제한이 DB에 저장된다. 그 회원의 채팅과 후원이 막히고 `HIDE`로 지난 글도 사라진다
+- 근거: Jackson은 `ACCEPT_FLOAT_AS_INT`가 기본으로 켜져 있어 `Long` 자리에 온 소수의 소수점 아래를 버린다. 이 저장소가 고정한 2.21.7로 같은 모양의 record를 읽어 `memberId=31`이 나오는 것을 확인했다. 이를 끄는 설정은 `application.yml`과 설정 클래스에 없다. 서비스가 받을 때는 이미 31이라 거를 수 없다. 화면은 정수만 보내므로 API로 직접 보낼 때만 나지만, 잘못된 값이 저장되는 조건에 든다. #113의 🔴 1(소수 카테고리 ID)과 같은 결함이고, `UpdateCategoryRequest.java`가 정수 토큰만 받는 방식으로 고쳤다. 실제 HTTP 요청으로는 확인하지 않았다
+- 제안 시나리오: - [ ] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT and restrict nobody when the member id is a decimal
+
+같은 자리에서 `{"nickname":"철수","memberId":"","duration":"PERMANENT"}`는 빈 문자열이 null로 바뀌어 "철수"가 막힌다. 막히는 사람은 보낸 쪽이 적은 회원이 맞아 따로 🔴로 세지 않는다. 정수 토큰만 받게 고치면 함께 막힌다.
+
+### ⚪ 1 — 해제나 추가 뒤 목록을 다시 읽지 못하면 옛 목록이 안내 없이 남는다
+
+- 위치: `frontend/src/pages/StudioRestrictionsPage.tsx:89`, `:115-116`
+- 상황: "해제"는 204로 성공했는데 이어지는 목록 조회가 500이나 연결 끊김으로 실패 → 풀린 회원이 목록에 남고 이유가 보이지 않는다. "추가"도 같아서 새 줄이 보이지 않는다
+- 근거: 조회 오류 문구는 `emptyText`에 들어가고 `EmptyTable`은 줄이 0개일 때만 그것을 그린다. 따로 보이는 것은 "더 보기" 실패(`isFetchNextPageError`)뿐이다
+- 🔴로 올리지 않은 이유: 막기와 풀기는 저장된 대로 맞고, 새로고침하거나 "해제"를 다시 누르면 맞춰진다. 목록 조회 하나만 실패해야 나온다. 고친다면 줄이 있을 때도 `restrictions.isError`의 문구를 보이면 된다
+
+### ⚪ 2 — 막는 순간과 겹친 채팅은 HIDE보다 늦게 도착해 화면에 남을 수 있다
+
+- 두 경로가 있다. (1) 채팅이 DB에서 "제한 없음"을 읽은 뒤 막기가 끝나면, 스크립트는 사본을 채우지는 않지만 읽어 온 값으로 판정해 발행한다(`ChatControlCopies.java:52`). (2) `ChatRedisConfig.java`의 수신 컨테이너는 메시지마다 새 스레드로 넘겨(spring-data-redis 3.5.13의 기본 실행기) 바로 앞 채팅과 `HIDE`의 순서가 뒤바뀔 수 있다
+- PRD chat C4("실어 온 값으로 판정만 한다", "이미 확인을 지난 채팅과 후원은 나갈 수 있다")와 사양 6절("이미 처리 중이던 채팅이나 후원은 그대로 나올 수 있다. 다시 막으면 그것도 가려진다")이 받아들인 동작이다. 그다음 채팅은 거절된다
+
+### ⚪ 3 — `ChannelRestrictedException`의 풀리는 때는 후원 경로에서만 나간다
+
+- `GlobalExceptionHandler.handleBusiness`는 예외의 문구가 아니라 `ErrorCode`의 기본 문구를 보낸다. 지금은 `requireNotRestricted`를 부르는 곳이 후원 하나이고, `PointRequestFailureRecorder`가 `getMessage()`를 저장해 문구가 맞다. 다른 API가 이 메서드를 부르면 "{풀리는 때}까지"가 빠진다
+
+### ⚪ 4 — 닉네임을 누를 수 있는지 정하는 코드가 두 화면에 따로 있다
+
+- `ChatPanel.tsx`와 `StudioBroadcastPage.tsx`의 `selectAuthor`와 `restricting` 상태. "내 글과 번호 없는 글은 못 누른다"가 양쪽에 있다. 앞 조건(내 채널인지, 로그인했는지)이 달라 합칠지는 판단이 갈린다
+
+**요약** — 🔴 1 / 🟡 0 / ⚪ 4 · 범위 ❌ 0
+
+**확인했고 결함을 찾지 못한 곳**
+
+- "변경 중" 순서(`ChatControlCopies`): 표시 → 커밋 → 마무리, 겹친 변경, 읽기 번호 덮어쓰기, 마무리 실패, 표시가 시간 초과로 실패한 경우를 코드로 따라갔다. 옛 값이 사본에 남는 경로를 찾지 못했다
+- 스크립트 최대 세 번 호출: 한 번 읽은 값은 다음 호출에 실려 가서 닉네임과 제한을 한 번씩 읽으면 끝난다
+- 후원: 확인이 포인트를 빼기 전이고 같은 트랜잭션이다. 거절은 요청 기록에 문구째 남는다
+- 처음 막는 요청 둘: 중복 키 뒤 같은 트랜잭션에서 MERGE를 한 번 더 한다
+- 승인 때 붙은 조건: `useChat`은 회원 번호를 기억하지 않고, 두 오버레이는 `HIDE` 객체마다 한 번만 기다리던 것에서 뺀 뒤 새 후원을 더한다. 풀린 뒤의 새 글을 거르는 코드가 없다
+- `## 놓치기 쉬운 위험`의 `시나리오` 네 줄: 영구 제한은 `member_id`를 함께 읽어 막고(`ChatRestrictionMapper.xml`의 `findActive`), 동시 막기는 `ChatRestrictionService.java:86-91`, 열린 트랜잭션은 `ChatControlCopies.java:77-79`, 새 글은 `useChat.ts:80`이 막는다
+
+**판단하지 않은 것**
+
+- AC를 채웠는지, 테스트가 충분한지: `harness:ac-verifier`가 이미 봤다
+- 회원 번호가 모든 시청자에게 가는 것, 권한 설정, 의존성: `/harness:security-review`의 몫이고 앞의 것은 PRD chat C5가 받아들였다
+- 다른 탭에서 계정을 바꾼 뒤 남은 화면에서 막기: 문서가 `범위 밖`으로 정했다
+- Redis와 DB의 시계 차이(1초 안): PRD chat C4가 받아들였다
+- 참여 범위·저속 모드·금칙어: #170·#171
+
+**실행한 명령 목록**
+
+1. `cat .claude/harness.json`, `git status --short`, `git diff main...HEAD --stat`, `gh issue view 169` → 깨끗함, 51개 파일, AC와 건드리는 것 확인
+2. `sed`로 이 문서의 시그니처·시나리오·위험·Red·Green·갭 판단, `prd/chat.md` C3~C5와 작은 결정, `spec-fixed.md` 6절, `conventions.md`, `cat CORE.md` → 기준 확인
+3. `cat -n`과 `git diff main...HEAD`로 백엔드·프론트 운영 코드, SQL, 스타일 → 위 판정의 근거
+4. `git diff --diff-filter=M main...HEAD -- 테스트` 중 `+`가 아닌 줄 → 승인된 기대값 말고 지운 단언 없음
+5. `cat` `PointRequestGuard`·`PointRequestFailureRecorder`·`PointRequestClaimer`·`GlobalExceptionHandler` → 후원 거절의 문구가 저장되는 경로 확인
+6. `cat application.yml`, `grep -rn "Coercion\|JsonNode"`, `grep -rn "ObjectMapper"`(설정 클래스), `cat UpdateCategoryRequest.java`, `issue-113.md` → 소수를 막는 설정 없음, 앞선 같은 결함 확인
+7. Jackson 2.21.7 jar로 임시 폴더의 짧은 Java 파일 실행 → `31.9`는 `memberId=31`, `""`는 `memberId=null`
+8. `javap -c -p RedisMessageListenerContainer`(3.5.13) → 기본 실행기가 `SimpleAsyncTaskExecutor`이고 메시지를 실행기로 넘김
+9. `grep -A45 "function EmptyTable"` → 줄이 0개일 때만 `emptyText`를 그림
+10. `git ls-tree main …/db/migration` → `main`의 마지막 번호는 27이라 V28이 겹치지 않음
+
+테스트와 빌드는 돌리지 않았고 코드를 바꾸지 않았다.
