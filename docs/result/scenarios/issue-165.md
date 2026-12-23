@@ -105,7 +105,8 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 - [x] [정상] `findLiveCategories` — should query the database once and read every viewer count in one batch when 30 broadcasts are live
 - [x] [정상] `nginx live category cache` — should answer from the cache when the categories are requested again within 1 second
 - [x] [정상] `nginx live category cache` — should answer from the same cache entry when ?x=1 is added to the categories request
-- [x] [정상] `nginx live category cache` — should get a new answer from Spring when the categories are requested 3 seconds later
+- [x] [정상] `nginx live category cache` — should get a new answer from Spring when the cached categories have expired
+- [x] [정상] `nginx live category cache` — should keep only 200 answers and for 1 second in the location of the categories
 - [x] [정상] `nginx live category cache` — should keep the cached answers of /api/broadcasts and /api/broadcasts/categories apart when both are cached
 - [x] [정상] `fetchLiveCategories` — should request /api/broadcasts/categories with the given abort signal when called
 - [x] [정상] `HomePage` — should show the first 10 categories in server order with name, viewer count and live count when 12 are live
@@ -188,7 +189,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 | 4. 판 없음 | 테스트 | `GET` … no snapshot is alive(판 번호도 없음), … viewers:current still points …(번호만 남음) |
 | 4. Redis 연결 불가 503 | 테스트 | `findLiveCategories`의 Redis 두 개, `GET` … 503 with code … |
 | 5. 1초 안 캐시, `?x=1` | 테스트 | `nginx live category cache` … within 1 second, … ?x=1 …. 뺀 경계: 1초 직전·직후 — nginx 캐시 시각이 초 단위라 실제로 1~2초 사이에서 흔들린다. AC도 3초 뒤로 확인한다 |
-| 5. 3초 뒤 새 답, 503 안 담음, 안 섞임 | 테스트 | `nginx live category cache` … 3 seconds later, … not store a 503, … apart … |
+| 5. 3초 뒤 새 답, 503 안 담음, 안 섞임 | 테스트 | `nginx live category cache` … have expired, … for 1 second in the location …, … not store a 503, … apart …. 만료는 최대 10초까지 다시 물어 확인하고(도커 가상 머신의 시계가 뒤로 가면 3초로는 모자란다), 캐시 시간 1초는 설정에서 확인한다 |
 | 6. 앞 10개, 이동 | 테스트 + 수동 확인 | 테스트: `HomePage` … first 10 …, … category card is clicked. 뺀 경계: 10개·11개 — 12개에서 정확히 10개가 나오면 자르는 수는 10뿐이다. 수동: 좁은 칸에서도 10장이 모두 보이는지는 jsdom이 배치를 계산하지 않아 `## 수동 확인`에 남긴다 |
 | 6. `viewerCount` 없음 | 테스트 | `HomePage` … leave out only the viewer count … |
 | 7. 앞 3개, 더보기 10개 | 테스트 | `Sidebar` … first three …, … ten categories …, … exactly three …, … fourth category …. 뺀 경계: 10개·11개 — 위와 같다 |
@@ -202,7 +203,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 | 10. 데모 카테고리 4개, 다시 돌려도 같음 | 수동 확인 | `## 수동 확인`. 이슈가 정한 방법이다. 실제 계정 준비 API를 끝까지 밟는 스크립트다 |
 | 11. 카테고리를 바꾸고 10초 뒤 새로고침 | 수동 확인 | `## 수동 확인`. 이슈가 정한 방법이다. 송출·집계·캐시·화면을 모두 띄워야 보인다 |
 
-**커버리지:** AC 11개 / 시나리오 46개 / 미커버 0개 / 테스트 아닌 확인 2개(AC 6의 배치는 테스트와 함께)
+**커버리지:** AC 11개 / 시나리오 47개 / 미커버 0개 / 테스트 아닌 확인 2개(AC 6의 배치는 테스트와 함께)
 
 ---
 

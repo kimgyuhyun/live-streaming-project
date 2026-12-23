@@ -6,7 +6,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -83,6 +87,18 @@ class NginxLiveCategoryCacheTest {
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    // 조건에 맞는 답이 올 때까지 최대 10초 다시 묻는다. 도커 가상 머신의 시계가 뒤로 가면 1초짜리 캐시도 더 오래 남는다
+    private static HttpResponse<String> getUntil(Predicate<HttpResponse<String>> done, String... headers)
+            throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        HttpResponse<String> response = get(PATH, headers);
+        while (!done.test(response) && System.nanoTime() < deadline) {
+            Thread.sleep(200);
+            response = get(PATH, headers);
+        }
+        return response;
+    }
+
     private static String cacheStatus(HttpResponse<String> response) {
         return response.headers().firstValue("X-Cache-Status").orElse(null);
     }
@@ -108,16 +124,29 @@ class NginxLiveCategoryCacheTest {
         }
 
         @Test
-        @DisplayName("should get a new answer from Spring when the categories are requested 3 seconds later")
+        @DisplayName("should get a new answer from Spring when the cached categories have expired")
         void asksSpringAgain() throws Exception {
             get(PATH);
             String cached = get(PATH).body();
-            Thread.sleep(3000);
 
-            HttpResponse<String> later = get(PATH);
+            HttpResponse<String> later = getUntil(response -> !"HIT".equals(cacheStatus(response)));
 
             assertThat(cacheStatus(later)).isEqualTo("EXPIRED");
             assertThat(later.body()).startsWith(PATH + " ").isNotEqualTo(cached);
+        }
+
+        // 위 테스트는 만료를 10초까지 기다리므로 캐시 시간이 길어져도 통과한다. 시간은 설정에서 바로 확인한다
+        @Test
+        @DisplayName("should keep only 200 answers and for 1 second in the location of the categories")
+        void keepsAnswersForOneSecond() throws Exception {
+            List<String> location = Files.readAllLines(NGINX_CONF).stream()
+                    .map(String::strip)
+                    .dropWhile(line -> !line.equals("location = " + PATH + " {"))
+                    .takeWhile(line -> !line.equals("}"))
+                    .toList();
+
+            assertThat(location).filteredOn(line -> line.startsWith("proxy_cache_valid"))
+                    .containsExactly("proxy_cache_valid 200 1s;");
         }
 
         @Test
@@ -138,9 +167,8 @@ class NginxLiveCategoryCacheTest {
         @Test
         @DisplayName("should not store a 503 when Spring fails")
         void doesNotStoreFailure() throws Exception {
-            // 앞 테스트가 담은 200이 만료되게 기다린다. 남아 있으면 실패 요청이 Spring까지 가지 않는다
-            Thread.sleep(3000);
-            assertThat(get(PATH, "X-Fail", "1").statusCode()).isEqualTo(503);
+            // 앞 테스트가 담은 200이 남아 있으면 실패 요청이 Spring까지 가지 않는다. 만료되어 503이 올 때까지 묻는다
+            assertThat(getUntil(response -> response.statusCode() == 503, "X-Fail", "1").statusCode()).isEqualTo(503);
 
             HttpResponse<String> next = get(PATH);
 
