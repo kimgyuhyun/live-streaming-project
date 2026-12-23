@@ -16,6 +16,8 @@ export function AnalyticsHeader({ title, initialRange, onQuery, onDownload }: An
   const [range, setRange] = useState(initial)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  // 날짜 칸은 20일을 치는 도중에 2일도 change로 알린다. 도중 값에 맞춘 시작일이 남지 않게 종료일을 고치기 전 시작일에서 매번 다시 맞춘다.
+  const startBeforeEndEdit = useRef(initial.from)
   const today = initial.to
   const startMin = onQuery ? analyticsStartMin(range.to) : undefined
   const invalidRange = !!startMin && (range.from < startMin || range.from > range.to || range.to > today)
@@ -29,6 +31,7 @@ export function AnalyticsHeader({ title, initialRange, onQuery, onDownload }: An
     if (!acceptsDate(to)) return
     let from = range.from
     if (onQuery) {
+      from = startBeforeEndEdit.current
       const earliest = analyticsStartMin(to)
       if (from < earliest) from = earliest
       if (from > to) from = to
@@ -83,6 +86,9 @@ export function AnalyticsHeader({ title, initialRange, onQuery, onDownload }: An
                   value={range.to}
                   min={onQuery ? undefined : range.from}
                   max={today}
+                  onFocus={() => {
+                    startBeforeEndEdit.current = range.from
+                  }}
                   onChange={(e) => changeEnd(e.target.value)}
                 />
               </label>

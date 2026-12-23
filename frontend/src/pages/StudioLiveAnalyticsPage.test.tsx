@@ -80,6 +80,10 @@ function startDate() {
   return screen.getByLabelText('시작일') as HTMLInputElement
 }
 
+function endDate() {
+  return screen.getByLabelText('종료일') as HTMLInputElement
+}
+
 function liveTable() {
   return screen.getByRole('table', { name: '라이브 방송 목록' })
 }
@@ -344,6 +348,58 @@ describe('StudioLiveAnalyticsPage', () => {
 
     await waitFor(() => expect(request).toHaveBeenNthCalledWith(
       2, { from: '2026-04-04', to: '2026-07-01' }, expect.any(AbortSignal),
+    ))
+  })
+
+  it.each([
+    ['day', ['2026-06-02', '2026-06-20']],
+    ['month', ['2026-01-20', '2026-06-20']],
+    ['year', ['0002-06-20', '0020-06-20', '0202-06-20', '2026-06-20']],
+  ])('should keep the chosen start date when typing the end %s passes through earlier dates', async (_, typed) => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+    fireEvent.change(startDate(), { target: { value: '2026-06-10' } })
+
+    fireEvent.focus(endDate())
+    for (const value of typed) fireEvent.change(endDate(), { target: { value } })
+    fireEvent.click(queryButton())
+
+    await waitFor(() => expect(request).toHaveBeenNthCalledWith(
+      2, { from: '2026-06-10', to: '2026-06-20' }, expect.any(AbortSignal),
+    ))
+  })
+
+  it('should fit the start date to the end date when querying right after the end date is entered', async () => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+    fireEvent.change(startDate(), { target: { value: '2026-06-10' } })
+
+    fireEvent.focus(endDate())
+    fireEvent.change(endDate(), { target: { value: '2026-06-02' } })
+    fireEvent.click(queryButton())
+
+    await waitFor(() => expect(request).toHaveBeenNthCalledWith(
+      2, { from: '2026-06-02', to: '2026-06-02' }, expect.any(AbortSignal),
+    ))
+  })
+
+  it('should limit the range to 90 days from the latest start date when the end date is edited again', async () => {
+    render(<StudioLiveAnalyticsPage />)
+    await screen.findByText('총 3건')
+    openDates()
+    fireEvent.focus(endDate())
+    fireEvent.change(endDate(), { target: { value: '2026-06-20' } })
+    fireEvent.blur(endDate())
+    fireEvent.change(startDate(), { target: { value: '2026-03-25' } })
+
+    fireEvent.focus(endDate())
+    fireEvent.change(endDate(), { target: { value: '2026-07-01' } })
+    fireEvent.click(queryButton())
+
+    await waitFor(() => expect(request).toHaveBeenNthCalledWith(
+      2, { from: '2026-04-03', to: '2026-07-01' }, expect.any(AbortSignal),
     ))
   })
 
