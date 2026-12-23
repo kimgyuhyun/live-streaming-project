@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,8 @@ import org.springframework.stereotype.Service;
 // 살아 있는 판이 있으면 그 판에 있는 방송만 센다(막 시작한 방송은 다음 판부터). 없으면 진행 중 방송을 모두 세고 시청자 수를 뺀다
 @Service
 class LiveCategoryService {
+
+    private static final Logger log = LoggerFactory.getLogger(LiveCategoryService.class);
 
     // 인기순. 동점은 정렬 전의 순서(카테고리의 정해진 순서)를 지킨다
     private static final Comparator<LiveCategory> POPULARITY =
@@ -50,6 +54,7 @@ class LiveCategoryService {
                     .sorted(POPULARITY)
                     .toList();
         } catch (RedisConnectionFailureException | QueryTimeoutException e) {
+            log.error("Live category counts unavailable", e);
             throw new BusinessException(ErrorCode.VIEWER_COUNT_UNAVAILABLE);
         }
     }
