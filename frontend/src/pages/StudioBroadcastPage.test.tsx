@@ -648,4 +648,23 @@ describe('StudioChat', () => {
 
     await expectDialogFor(32, '민수')
   })
+
+  it('should not make my own nickname clickable when my chat and donation are in the list', async () => {
+    renderPage()
+    const chat = within(await screen.findByRole('region', { name: '채팅' }))
+    act(() => {
+      for (const message of [
+        { type: 'CHAT', memberId: 12, nickname: '방송인', text: '내 채팅', badge: null, sentAt: 1 },
+        { type: 'DONATION', memberId: 12, nickname: '방송인', amount: 1000, text: '내 후원', badge: null, sentAt: 2 },
+        { type: 'CHAT', memberId: 31, nickname: '철수', text: '안녕', badge: null, sentAt: 3 },
+      ]) {
+        ChatSocket.roomConnections[0]!.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }))
+      }
+    })
+
+    expect(chat.getByText('내 채팅')).toBeTruthy()
+    expect(chat.getByText('내 후원')).toBeTruthy()
+    expect(chat.getByRole('button', { name: '철수' })).toBeTruthy()
+    expect(chat.queryByRole('button', { name: /방송인/ })).toBeNull()
+  })
 })

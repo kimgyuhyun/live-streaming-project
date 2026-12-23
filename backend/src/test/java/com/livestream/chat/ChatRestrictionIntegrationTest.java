@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -514,6 +515,38 @@ class ChatRestrictionIntegrationTest {
             assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
         }
 
+        // 막기가 열려 있을 때 읽고, 막기가 커밋과 마무리까지 끝난 뒤에 채우는 순서를 매번 만든다
+        @Test
+        @DisplayName("should reject the next message when the database is read during an open restriction and the fill comes after it finishes")
+        void dropsReadMadeDuringOpenRestriction() throws Exception {
+            CountDownLatch opened = new CountDownLatch(1);
+            CountDownLatch finish = new CountDownLatch(1);
+            CompletableFuture<Void> restricting = CompletableFuture.runAsync(() ->
+                    copies.change(ChatControlCopies.Copy.access(channelId, viewer.id()), () -> {
+                        restrictionMapper.merge(channelId, viewer.id(), RestrictionDuration.TEN_MINUTES, null);
+                        opened.countDown();
+                        Change.await(finish);
+                        return null;
+                    }));
+            assertThat(opened.await(5, TimeUnit.SECONDS)).isTrue();
+            AtomicBoolean finishedBeforeFill = new AtomicBoolean();
+            ChatService slowReader = readingBefore(() -> {
+                assertThat(restricting).isNotDone();
+                assertThat(redis.opsForSet().size(changingKey())).isEqualTo(1);
+                assertThat(redis.opsForValue().get(accessKey())).contains("reading");
+                finish.countDown();
+                assertThat(restricting).succeedsWithin(Duration.ofSeconds(10));
+                assertThat(rows()).isEqualTo(1);
+                assertThat(redis.hasKey(changingKey())).isFalse();
+                finishedBeforeFill.set(true);
+            });
+
+            assertThat(chat(slowReader)).isEqualTo("SENT");
+
+            assertThat(finishedBeforeFill).isTrue();
+            assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
+        }
+
         @Test
         @DisplayName("should send CHECK_FAILED, publish nothing and keep the connection open when Redis cannot be read")
         void reportsRedisFailure() throws Exception {
@@ -655,6 +688,22 @@ class ChatRestrictionIntegrationTest {
             assertThat(rows()).isZero();
             assertThat(redis.opsForSet().size(changingKey())).isEqualTo(1);
             assertThat(List.of(chat(firstChatService), chat(secondChatService))).containsExactly("SENT", "SENT");
+        }
+
+        @Test
+        @DisplayName("should reject the next message when no restriction was copied and the only restriction fails to finish its mark")
+        void rejectsWhenOnlyRestrictionMarkRemains() {
+            assertThat(chat(firstChatService)).isEqualTo("SENT");
+            assertThat(redis.opsForValue().get(accessKey())).contains("NONE");
+            Thread restrictingThread = Thread.currentThread();
+            failChangeScript(call -> call == 2, () -> restrictingThread);
+
+            restrict(RestrictionDuration.TEN_MINUTES);
+
+            assertThat(rows()).isEqualTo(1);
+            assertThat(redis.opsForSet().size(changingKey())).isEqualTo(1);
+            assertThat(List.of(chat(firstChatService), chat(secondChatService)))
+                    .containsExactly("RESTRICTED", "RESTRICTED");
         }
 
         @Test
