@@ -351,3 +351,162 @@ AC에 없는데 더한 것
 - 백엔드: `chat`·`donation`·`member` 패키지 테스트 종료 코드 0. 프론트: `components`·`pages`·`api` 테스트 565개 통과. 전체 테스트와 `npm run build`는 PR 전에 돌린다.
 - 새 파일 `components/restrictionDurations.ts`: 활동 제한 화면과 팝업이 같이 쓰는 기간 목록.
 - 남은 것: `OverlayChatPage.test.tsx`의 `useChat` 목에 `hides`가 없어 `tsc -b`가 실패한다(Vitest는 통과). 목에 `hides: []` 한 줄이 필요하다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+테스트 파일 약칭: 통합 = `backend/src/test/java/com/livestream/chat/ChatRestrictionIntegrationTest.java`, 단위 = 같은 폴더의 `ChatRestrictionServiceTest.java`. 구현은 따로 적지 않으면 `backend/src/main/java/com/livestream/chat/` 아래다.
+
+### AC 1 — 10분 막힌 회원이 채팅하면 본인에게만 RESTRICTED와 문구, 다른 채널은 그대로
+
+✅ 충족
+- 테스트: 통합:344(본인에게만, 두 서버의 다른 화면은 조용함), 통합:361(영구 문구, DB와 사본 둘 다), 통합:376(다른 채널), `ActiveRestrictionTest.java:18`·`25`·`32`
+- 구현: `ChatService.java:56`(스크립트의 거절), `ActiveRestriction.java`의 `message()`, `ChatWebSocketHandler.java:105`
+- 근거: 받은 JSON 전체를 `{type, code, message}`와 같은지 비교한다. 한국 시간은 09:40 UTC → 18:40과 날짜가 넘어가는 15:05 UTC → 1월 1일 00:05를 글자 그대로 본다.
+
+### AC 2 — 막힌 회원의 후원은 403이고 포인트·원장·후원 내역이 그대로, 같은 요청은 같은 거절
+
+✅ 충족
+- 테스트: 통합:1079(403·코드·문구·보유 잔액·적립 계정·원장·후원 줄 수), 통합:1093(푼 뒤 같은 키로 다시 보내도 본문이 같고 돈이 그대로)
+- 구현: `backend/src/main/java/com/livestream/donation/DonationService.java:68`(포인트를 빼기 전), `ChatRestrictionService.java:79`(DB를 읽음)
+- 변이 검사
+  - 확인을 지움 → 2개 실패(잡음)
+  - 차감 뒤로 확인을 옮기고 `DonationService`와 `PointRequestCompleter` 둘 다 거절에도 커밋하게 함 → 2개 실패(잡음)
+  - 차감 뒤로 옮기고 `DonationService`만 거절에 커밋하게 함 → 통과. 바깥 트랜잭션(`PointRequestCompleter`)이 롤백해 포인트가 그대로이므로 동작이 같은 변이다. 갭이 아니다.
+
+### AC 3 — 기간 만료·먼저 풀기·다시 막기·안 막힌 회원 풀기
+
+✅ 충족
+- 테스트: 통합:438(채팅, 끝의 앞뒤), 통합:947·959(후원, 2초 전과 끝에 닿은 때), 통합:1039(목록), 통합:907(먼저 풀면 채팅·후원·목록), 통합:736(7일로 다시 시작, 한 줄), 통합:721(기간 네 가지), 통합:921(안 막힌 회원 204)
+- 구현: `ChatService.java:57`, `ChatRestrictionMapper.xml:17`·`37`·`51`, `ChatRestrictionService.java:72`
+- 근거: `뺀 경계:`(채팅의 정확히 같은 밀리초)는 이유가 성립한다. 판정에 쓰는 시각이 Redis `TIME`이라 테스트가 정할 수 없다.
+
+### AC 4 — "제한 없음"이 Redis에 담긴 뒤 막기, Redis를 비운 뒤 다시 로그인
+
+✅ 충족
+- 테스트: 통합:389(`NONE`이 담긴 것을 확인한 뒤 막고 두 서버 모두 거절), 통합:401(`flushDb` 뒤 새 세션으로 거절)
+- 구현: `ChatControlCopies.java:30`·`33`(사본 지우기), `ChatService.java:151`(모르면 DB)
+- 변이 검사
+  - 표시와 마무리 모두 사본을 지우지 않음 → 3개 실패(통합:389 포함, 잡음)
+  - DB에서 읽은 기간 제한을 `NONE`으로 적음 → 13개 실패(통합:389·401 포함, 잡음)
+
+### AC 5 — 읽는 중 막기, 10초를 넘는 읽기, 겹침과 마무리 실패
+
+⚠️ 부분 충족 — 구현은 맞다. 막기가 **읽기보다 먼저 시작**한 순서를 지키는 테스트가 없다.
+- 테스트: 통합:492(읽기와 채우기 사이에 막기 전체가 끝남), 통합:504(읽기 번호가 사라진 뒤), 통합:613·628·646(겹침, 막기 또는 풀기의 마무리 실패)
+- 구현: `ChatControlCopies.java:49`(번호가 그대로이고 "변경 중"이 비었을 때만 채움), `:30`(표시 때 지우기), `:33`(마무리 때 지우기)
+- 변이 검사
+  - "변경 중" 확인을 지움 → 3개 실패(잡음)
+  - 읽기 번호 확인을 지움 → 2개 실패(잡음)
+  - 마무리가 자기 번호만이 아니라 집합 전체를 지움 → 3개 실패(잡음)
+  - **마무리 때 사본을 지우지 않음(`:33` 삭제) → 46개 모두 통과(못 잡음)**
+  - 표시 때 사본을 지우지 않음(`:30`) → 46개 모두 통과(못 잡음). 아래 `(선택)` 참고
+- 근거: `:33`이 없으면 다음 순서로 "제한 없음"이 최대 10분 남는다. 막기가 "변경 중"을 적음 → 채팅이 읽기 번호를 적고 DB에서 "제한 없음"을 읽음(아직 커밋 전) → 막기가 커밋하고 번호를 뺌 → 채팅이 채움. AC의 "읽고 아직 채우지 않음, 그사이 막기가 끝나고 채우기가 이어지면"에 그대로 들어가는 순서다. 통합:492·504는 읽은 뒤에 막기를 시작하므로 표시 때의 지우기(`:30`)가 대신 막아 준다.
+- 실행: `./gradlew test --tests "ChatRestrictionIntegrationTest*"` → 변이를 넣은 채 종료 코드 0
+
+### AC 6 — 표시 실패 503, 읽기 실패 CHECK_FAILED
+
+✅ 충족
+- 테스트: 통합:854(막기 503, DB 0줄), 통합:928(풀기 503, 줄 유지), 통합:519(Redis 실패), 통합:534(DB 실패)
+- 구현: `ChatControlCopies.java:76`부터의 `change`·`begin`, `ChatService.java:107`
+- 근거: 실패 두 경우 모두 다른 서버의 화면이 조용하고, `close`가 불리지 않으며, 같은 연결로 다시 보낸 채팅이 전달되는 것까지 본다.
+
+### AC 7 — 내 채널에만, 막기 오류, 스트리머가 아니면 403
+
+✅ 충족
+- 테스트: 통합:754(부른 사람의 채널에만), 단위:69·75(자기 자신), 단위:81·87(없는 닉네임·회원), 단위:93·99(둘 다 있음·없음), 단위:105와 통합:834(101자 거절·100자 통과), 통합:1115(없음·모르는 값·숫자 0), 통합:1126(403 세 API)
+- 구현: `ChatRestrictionService.java:50`~`67`, `StudioChatRestrictionController.java`(채널을 요청에서 받지 않음), `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:66`
+- 근거: 단위 테스트는 거절 때 DB·Redis·채팅에 손대지 않은 것도 확인한다. HTTP 상태는 `ErrorCode`에서 400·404로 확인했다.
+
+### AC 8 — 활동 제한 화면
+
+✅ 충족
+- 테스트: 통합:993(21명: 20명 + 다음 쪽, 지금 닉네임), 통합:1017(정확히 20명), 통합:1028(필터), `frontend/src/pages/StudioRestrictionsPage.test.tsx:87`·`108`·`118`·`126`·`139`·`151`·`181`·`192`·`206`, `frontend/src/pages/StudioBroadcastPage.test.tsx:615`
+- 구현: `ChatRestrictionMapper.xml:51`~`60`, `frontend/src/pages/StudioRestrictionsPage.tsx:32`·`132`
+- 근거: 추가 뒤 맨 위 표시, 해제 뒤 빠짐, 실패 때 서버 문구와 입력 세 칸 유지를 각각 본다.
+
+### AC 9 — 채팅 칸에서 닉네임을 눌러 막기
+
+⚠️ 부분 충족 — 구현은 맞다. 방송하기 화면에서 **내가 쓴 글을 누를 수 없다**는 테스트가 없다.
+- 테스트: `frontend/src/components/ChatPanel.test.tsx:359`·`367`(열기), `:375`(내 글), `:395`(남의 채널), `:405`(비로그인), `:420`(로그인 풀림), `frontend/src/pages/StudioBroadcastPage.test.tsx:640`·`646`(열기), `frontend/src/components/RestrictMemberModal.test.tsx:29`·`46`(기간 네 가지·닫힘·실패 때 남음)
+- 구현: `frontend/src/components/ChatPanel.tsx:75`, `frontend/src/pages/StudioBroadcastPage.tsx:548`, `frontend/src/components/RestrictMemberModal.tsx`
+- 근거: 두 화면은 `selectAuthor`를 따로 갖는다. `StudioBroadcastPage.tsx`의 `memberId === myId`가 빠져도 실패할 테스트가 없다. `grep -n "memberId" frontend/src/pages/StudioBroadcastPage.test.tsx` 결과 채팅 메시지의 회원 번호는 31과 32뿐이고, 로그인한 회원 번호 12로 온 메시지가 없다. 이 AC는 변이 검사 대상이 아니어서 읽기로 판정했다.
+
+### AC 10 — 닉네임을 바꾸기 전과 뒤의 글이 모두 사라짐
+
+✅ 충족
+- 테스트: 통합:415(이름을 바꿔도 채팅 2개와 후원의 회원 번호가 같음), 통합:766(회원 번호로 막기, 두 서버에 하나씩), 통합:780(닉네임으로 막기), 통합:792(다시 막기), `frontend/src/components/useChat.test.ts:170`(그 회원 글만 지움), `frontend/src/components/ChatPanel.test.tsx:383`(번호가 화면에 없음)
+- 구현: `ChatService.java:64`·`191`·`202`, `ChatRestrictionService.java:67`, `frontend/src/components/useChat.ts:77`
+- 근거: `useChat`을 쓰는 화면은 `ChatPanel`·`StudioBroadcastPage`·`OverlayChatPage`·`OverlayDonationsPage`·`OverlayTtsPage` 다섯이고(grep), 앞의 셋은 `messages`를 그대로 그린다. 뒤의 둘은 AC 11에서 본다.
+
+### AC 11 — 후원 알림과 TTS의 재생 중·대기열
+
+✅ 충족
+- 테스트: `frontend/src/pages/OverlayDonationsPage.test.tsx:199`, `frontend/src/pages/OverlayTtsPage.test.tsx:201`
+- 구현: `frontend/src/pages/OverlayDonationsPage.tsx:36`~`43`, `frontend/src/pages/OverlayTtsPage.tsx:23`~`30`과 `:63`(읽기 멈춤)
+- 근거: 철수 둘과 민수 하나를 넣고 바로 민수로 바뀌는 것, 음성은 `cancel` 한 번과 읽은 문장 목록을 본다. 재생이 끝난 항목을 `slice(1)`이 아니라 객체로 빼서 `HIDE`와 겹쳐도 다음 후원이 함께 빠지지 않는다.
+
+### AC 12 — HIDE 발행 실패, 롤백
+
+✅ 충족
+- 테스트: 통합:868(발행 실패에도 성공하고 다음 채팅 거절), 통합:882(롤백이면 줄도 없고 화면도 조용함)
+- 구현: `ChatService.java:202`, `ChatRestrictionService.java:65`~`67`(`change`가 커밋까지 끝난 뒤 발행)
+
+### 시그니처 승인 때 붙은 조건 — HIDE는 받기 전에 온 글에만, 풀린 뒤 새 글은 모두 보임
+
+✅ 충족
+- 테스트: `useChat.test.ts:187`(새 채팅과 새 후원), `OverlayDonationsPage.test.tsx:214`, `OverlayTtsPage.test.tsx:217`(HIDE와 새 후원이 한 번에 그려져도 남음)
+- 구현: `useChat.ts:77`은 받은 순간의 목록에서만 지우고 회원 번호를 기억하지 않는다. 오버레이는 `HIDE` 객체마다 한 번만 적용하고, 기다리던 것에서 뺀 다음 새 후원을 더한다. OBS 채팅창(`OverlayChatPage.tsx`)은 `messages`를 그대로 그리므로 같은 결과다.
+
+### 범위 대조
+
+✅ 이슈의 "건드리는 것"과 승인된 예외 안에 있다(`git diff main..HEAD --name-only`). 시그니처에 없던 세 가지의 판단:
+
+- `frontend/src/components/restrictionDurations.ts`: 문제없음. 시그니처에 있는 두 화면이 같은 기간 목록을 쓰려고 나눈 상수이고 새 동작이 없다.
+- 기간의 처음 선택값 "10분": 문제없음. AC가 정하지 않은 값이고 선택 칸에는 처음 값이 필요하다. 가장 짧은 기간이라 잘못 눌렀을 때 영향도 가장 작다.
+- `MemberSignUpIntegrationTest`·`OperatorAccountIntegrationTest`의 5줄씩: 문제없음. `MemberMapper`를 직접 구현한 테스트용 클래스라 새 메서드가 없으면 컴파일되지 않는다. 넘겨주기만 하고 단언은 바뀌지 않았다.
+
+### 요약
+
+```
+AC 12개 중 — ✅ 10 / ⚠️ 2 / ❌ 0
+```
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+```
+- [ ] [경계] `ChatService.send` — should reject the next message when the database is read during an open restriction and the fill comes after it finishes
+- [ ] [경계] `StudioBroadcastPage` — should not make my own nickname clickable when my chat and donation are in the list
+```
+
+- 첫째(AC 5): `open(...)`으로 막기를 연 채 `readingBefore`의 `duringRead`에서 `complete()`를 부르면 된다. `ChatControlCopies.java:33`을 지우면 실패해야 한다.
+- 둘째(AC 9): `memberId: 12`(로그인한 회원)인 메시지를 넣고 닉네임이 버튼이 아닌지 본다.
+
+### 가짜 테스트 목록
+
+가짜 테스트는 없다. 아래는 판정을 바꾸지 않는 것이다.
+
+- `(선택)` 표시 때의 사본 지우기(`ChatControlCopies.java:30`)를 지키는 테스트가 없다. "제한 없음"이 담긴 상태에서 막기 **하나만** 있고 그 마무리가 실패하면 이 줄만 옛 값을 막는다. AC 5는 막기와 풀기가 겹친 경우를 말하고, 그때는 다른 변경의 마무리가 사본을 지워 판정이 맞다. 붙인다면 `[경계] ChatControlCopies.change — should reject the next message when no restriction was copied and the only restriction fails to finish its mark`
+
+### 확인하지 않은 것
+
+전체 테스트, `npm run build`, 브라우저에서 본 실제 화면.
+
+### 실행한 명령 목록
+
+```
+1. git status --short, git diff --stat main..HEAD      → 깨끗함, 51개 파일
+2. cat .claude/harness.json                            → scenariosDir 확인
+3. gh issue view 169                                   → AC 12개 확인
+4. git diff main..HEAD, cat (구현·테스트·PRD·사양)     → 본문의 근거를 읽음
+5. grep -rn "useChat(" frontend/src                    → 쓰는 화면 5개
+6. grep -n "memberId" StudioBroadcastPage.test.tsx     → 메시지의 회원 번호는 31·32뿐
+7. gradlew test --tests "ChatRestrictionIntegrationTest*" --rerun → 46개 통과(변이 전)
+8. 같은 테스트를 변이마다 실행(10번)                   → 잡음 7(AC 2 둘, AC 4 둘, AC 5 셋), 통과 3(AC 2의 동작이 같은 변이 하나, AC 5의 :30·:33)
+9. npx vitest run useChat ChatPanel RestrictMemberModal Overlay 3개 StudioRestrictionsPage StudioBroadcastPage → 8개 파일 110개 통과
+10. gradlew test --tests ActiveRestrictionTest* ChatRestrictionServiceTest* ChatRestrictionIntegrationTest* DonationServiceTest* → 종료 코드 0(되돌린 뒤)
+11. git status --short                                 → 변이를 모두 되돌려 깨끗함
+```
