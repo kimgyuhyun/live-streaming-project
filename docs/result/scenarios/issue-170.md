@@ -123,6 +123,8 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 
 ### 경계
 
+- [x] [경계] `useChatSettings` — should keep the new member settings when the previous member save completes after a member switch
+- [x] [경계] `useChatSettings` — should prevent overlapping saves when navigating from settings to broadcast during a pending save
 - [x] [경계] `ChatSettingsService.updateSlowMode` — should accept exactly three five ten thirty and sixty when checking each interval and its neighbors
 - [x] [경계] `ChatSettingsService.updateAudience` — should keep both values when first audience and slow mode saves overlap
 - [x] [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode
@@ -196,9 +198,9 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 | 9 10초 간격의 올림 안내와 비전달, 반복 거절 시 두 제한 불변, 만료 | 테스트 | [경계] `ChatService.send` — should send only the sender a seven second error without extending either limit when retrying after three and a half seconds<br>[경계] `ChatService.send` — should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds<br>3.5초는 예시값이다. 7초 안내와 함께 잔여 6,001ms·6,000ms의 7초·6초 경계, 거절 반복 뒤 마지막 성공 시각과 도배 기록을 확인한다. |
 | 10 두 서버 5건 중 1건, 회원·채널 분리, 주인 예외와 도배 제한 | 테스트 | [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode<br>[정상] `ChatService.send` — should isolate slow mode when another member sends or the same member changes channels<br>[경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled<br>[경계] `ChatService.send` — should reject the owner's sixth message at 5000 ms and allow it at 5001 ms when five messages were sent at time zero with followers only and slow mode enabled<br>5건은 동시 요청 예시값이다. 주인에게는 5초 안의 5번째와 6번째를 비교한다. |
 | 11 60초에서 3초·꺼짐 전환 및 후원 독립 | 테스트 | [정상] `ChatService.send` — should allow the next send when sixty seconds becomes three or off after five seconds<br>[정상] `ChatService.publishDonation` — should deliver without resetting the last chat time when donating during slow mode<br>5초는 예시값이다. 3초로 줄인 경우 2,999ms 거절·3,000ms 허용도 확인한다. |
-| 12 세 위치 즉시 저장·공유, 오류 복구, 불필요한 칸 숨김 | 테스트 | [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls<br>[정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings<br>[정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings<br>[정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu<br>[정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode<br>[정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls<br>[예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls<br>각 위치의 참여 범위·간격·스위치와 실패 사유를 확인한다. 대시보드의 채팅 설정 링크는 남긴다. |
+| 12 세 위치 즉시 저장·공유, 오류 복구, 불필요한 칸 숨김 | 테스트 | [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls<br>[정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings<br>[정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings<br>[정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu<br>[정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode<br>[정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls<br>[예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls<br>[경계] `useChatSettings` — should keep the new member settings when the previous member save completes after a member switch<br>[경계] `useChatSettings` — should prevent overlapping saves when navigating from settings to broadcast during a pending save<br>각 위치의 참여 범위·간격·스위치와 실패 사유를 확인한다. 대시보드의 채팅 설정 링크는 남긴다. |
 
-**커버리지:** AC 12개 / 시나리오 36개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 12개 / 시나리오 38개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 ## 놓치기 쉬운 위험
 
@@ -432,3 +434,123 @@ AC 12개 중 — ✅ 11 / ⚠️ 1 / ❌ 0
 30. `$i=0; Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md | ForEach-Object { $i++; "$i $_" } | Select-Object -Skip 159 -First 14` → 도배 경계 제외 근거 유무 확인
 31. `Set-Location frontend; .\node_modules\.bin\vitest.cmd run src/pages/StudioBroadcastPage.test.tsx` → 세 위치의 화면 테스트 실행
 32. `git status -sb; Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md -Tail 8` → 원상 복원 후 작업 트리와 기록 삽입 위치 확인
+
+---
+
+## AC 검증 (재검증 2026-12-23)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 10 — 채널 주인의 도배 제한 시간 경계
+
+✅ 충족
+- 테스트 `ChatRestrictionIntegrationTest.java:781–797`의 `ownerRateWindow`와 같은 파일 615–627행의 `fixedClock`을 확인했다.
+- 구현 `ChatService.java:49–63,75–76,89`에서 주인도 도배 검사를 거친다. Redis는 현재 시각보다 5,000ms 넘게 오래된 기록만 제거한다.
+- 근거 팔로워 전용과 저속 60초를 켜고 Redis 시각만 고정했다. 주인의 첫 다섯 건은 모두 SENT이고 5,000ms에는 RATE_LIMITED, 5,001ms에는 SENT다. 첫 검증에서 빠졌던 경계 양쪽을 확인했다.
+
+### 요약
+
+재검증 AC 1개 중 ✅ 1 / ⚠️ 0 / ❌ 0
+최신 전체 AC 12개 중 ✅ 12 / ⚠️ 0 / ❌ 0
+
+추가 시나리오와 가짜 테스트는 없다. 운영 코드가 그대로여서 변이 검사는 반복하지 않았다. 이번에는 테스트를 직접 재실행하지 않고 실행 결과 XML을 확인했다.
+
+### 실행한 명령 목록
+
+1. `git status -sb`, `git log -1 --oneline`, `git show --stat --oneline ecd380b`, `Get-Date -Format yyyy-MM-dd` → #170 브랜치와 테스트 파일 18행 추가, 검증일 확인
+2. `rg -n '^## AC 검증|ownerRateWindow|5001 ms' docs/result/scenarios/issue-170.md` → 135·197행의 시나리오와 대조표, 앞 검증 원문 확인
+3. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatRestrictionIntegrationTest.java | Select-Object -Skip 780 -First 18` → 주인 전송 5건과 시간 경계 단언 확인
+4. `rg -n 'testsuite name|5001 ms|ownerRateWindow' backend/build/test-results/test -g '*SettingsSend.xml'` → 새 테스트 포함 19건, 건너뜀·실패·오류 0건
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ V29 채널별 설정 테이블 — V29__create_chat_setting.sql
+- ✅ 설정 GET과 참여 범위·저속 모드 PUT — StudioChatSettingsController.java, ChatSettingsService.java, ChatSettingsMapper.java, ChatSettingsMapper.xml, ChatSettings.java, Audience.java, chatSettings.ts
+- ✅ chat:rules와 변경 중 집합, chat:access의 following, chat:slow와 Lua 판정 — ChatSettingsService.java, ChatService.java
+- ✅ FOLLOWERS_ONLY·SLOW_MODE, 저속 모드 남은 초 — ChatSendResult.java, useChat.ts
+- ✅ 팔로우·취소 사본 변경과 503 — FollowService.java
+- ✅ 설정·메뉴·빠른 설정 연동 및 제외한 항목 숨김 — ChatSettingsSections.tsx, StudioBroadcastPage.tsx, StudioDashboardPage.tsx, SlowModeControls.tsx, useChatSettings.ts
+- ✅ 관련 시나리오 및 승인된 생성자·약관 준비와 경계 테스트 — ChatRestrictionIntegrationTest.java, ChatWebSocketIntegrationTest.java, FollowServiceTest.java
+- ✅ 승인된 메뉴와 빠른 설정 기대값 변경 및 화면 시나리오 — StudioBroadcastPage.test.tsx
+
+목록에 있으나 바뀌지 않음:
+- ChatWebSocketHandler.java 104~106행은 기존에 거부 결과의 코드와 문구를 보낸 연결에 전달한다.
+
+### 🔴 1 — 회원 전환 전에 보낸 저장 응답이 새 회원의 설정을 덮는다
+
+- 위치: `frontend/src/pages/useChatSettings.ts:12-20`
+- 상황: A가 저속 모드를 60초로 켜고 저장 응답을 기다린다. 다른 탭에서 B로 로그인한 뒤 스튜디오 탭으로 돌아와 같은 화면에서 회원 정보와 B의 설정(꺼짐·5초)이 갱신된다. A의 응답이 뒤늦게 도착하면 B에게 켜짐·60초가 보인다. 이때 B가 간격만 바꿔도 스위치까지 켜진 채로 저장된다.
+- 근거: 조회 키에는 회원 ID가 있지만 저장 요청에는 요청 시점의 회원 ID가 없다. 같은 훅에 새 회원 ID가 들어오면 React Query가 진행 중인 요청의 성공 콜백도 교체한다(`useMutation.ts:206-207`, `mutationObserver.ts:121-127`). 새 콜백은 B의 조회를 취소하고 A의 응답을 B의 키에 쓴다. `SlowModeControls.tsx:16-19`는 화면의 스위치 값도 함께 보낸다.
+- 제안 시나리오: - [ ] [경계] `useChatSettings` — should keep the second member's settings when the first member's PUT promise resolves after rerendering the same hook with the second member ID and completing their GET
+
+### 🔴 2 — 화면 이동 뒤 먼저 저장한 응답이 나중에 저장한 설정을 되돌려 표시한다
+
+- 위치: `frontend/src/pages/useChatSettings.ts:14-26`
+- 상황: 설정에서 팔로워 전용으로 저장해 DB에 반영됐지만 응답만 지연된다. 방송하기로 이동해 빠른 설정에서 저속 모드를 10초로 켜고 성공 응답을 받는다. 첫 PUT 응답이 마지막에 도착하면 빠른 설정과 메뉴가 꺼짐·5초로 돌아간다. 서버는 계속 10초를 적용한다.
+- 근거: 두 경로가 조회 캐시만 공유한다. 화면을 이동하면 새 훅의 `save.isPending`은 false라서 다음 저장이 가능하다. 구독을 해제해도 첫 요청의 `options.onSuccess`가 실행된다(`mutationObserver.ts:139-141`, `mutation.ts:378`). `cancelQueries`는 이전 PUT 응답을 막지 않으며, 19행이 도착 순서대로 전체 설정을 덮어쓴다.
+- 제안 시나리오: - [ ] [경계] `useChatSettings` — should retain the latest saved interval when the first committed audience PUT response is held until after switching routes with the same QueryClient and resolving the slow mode PUT
+
+**요약** — 🔴 2 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+**판단하지 않은 것**
+
+- AC 재검증과 테스트 실행은 앞 단계의 범위다. 두 응답 순서는 코드와 설치된 라이브러리에서 확인했으며 실제 재현은 하지 않았다.
+- 보안 감사와 실제 브라우저의 좁은 화면 배치는 별도 검증 대상이다.
+- #169 사본 처리의 내부 설계는 변경 범위 밖이다. 이번 호출부와의 연동만 확인했다.
+
+**실행한 명령 목록**
+
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 기준과 기록 절차를 확인했다.
+- `Get-Content -Raw -Encoding UTF8 .claude/harness.json` — 리뷰 대상과 생성 파일 제외 규칙을 확인했다.
+- `Get-Date -Format yyyy-MM-dd; git status -sb; git diff feat/chat/issue-169...HEAD --stat` — 2026-12-23 feat/chat/issue-170에서 비교 대상 22개와 시나리오 문서의 미커밋 변경을 확인했다.
+- `rg -n '^## ' docs/result/scenarios/issue-170.md` — 시그니처·위험·승인 절 위치를 찾았고 기존 코드 리뷰 절은 없었다.
+- `rg -n '^## ' docs/result/prd/chat.md` — 기술 결정 절은 29행부터다.
+- `rg -n '^## ' docs/conventions.md` — 경로와 장치, 계층 규칙 위치를 확인했다.
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md | Select-Object -Index (9..101)` — 설정 저장과 사본·공유 키 계약을 확인했다.
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md | Select-Object -Index (174..182)` — 승인된 메뉴 기대값 변경 두 건을 확인했다.
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md | Select-Object -Index (202..217)` — 기존 위험에 회원 전환과 동시 저장이 포함된다.
+- `rg -n '^### ' docs/result/prd/chat.md` — C2~C4 및 작은 결정의 위치를 확인했다.
+- `Get-Content -Encoding UTF8 docs/result/prd/chat.md | Select-Object -Index (54..135)` — 발행 순서와 사본 읽기·변경 경계를 확인했다.
+- `Get-Content -Encoding UTF8 docs/result/prd/chat.md | Select-Object -Index (156..181)` — 저속 간격과 세 화면의 저장 계약을 확인했다.
+- `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Index (4..94)` — 트래픽 경로와 백엔드·프론트 계층 규칙을 확인했다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — Lua의 검사 순서와 기록 시점, 세 번의 호출 한도를 대조했다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatControlCopies.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 재사용한 읽기 번호와 DB 트랜잭션 전후 처리를 확인했다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/Audience.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 참여 범위는 두 종류다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatSettings.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 전체 응답에 세 필드가 있다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatSettingsMapper.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 설정 조회와 잠금, 두 변경 메서드를 대조했다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatSettingsService.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 채널 조회 후 사본 변경 안에서 잠그고 저장과 재조회를 수행한다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/StudioChatSettingsController.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 로그인 회원, 역할, JSON 타입과 허용 간격 검사를 대조했다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatSendResult.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 두 거부 코드와 남은 초 문구를 확인했다.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/follow/FollowService.java | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 팔로우 행과 카운트 쓰기가 같은 변경 안에 있다.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V29__create_chat_setting.sql | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 키·기본값과 제약을 대조했다.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/mapper/chat/ChatSettingsMapper.xml | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 채널 행을 잠그고 MERGE가 다른 설정 열을 유지한다.
+- `Get-Content -Encoding UTF8 frontend/src/api/chatSettings.ts | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 설정 API 세 경로의 요청과 반환 타입을 확인했다.
+- `Get-Content -Encoding UTF8 frontend/src/pages/useChatSettings.ts | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 저장 성공 시 현재 옵션의 키에 전체 응답을 쓰고 저장 상태는 훅마다 가진다.
+- `Get-Content -Encoding UTF8 frontend/src/pages/SlowModeControls.tsx | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 스위치와 간격을 항상 함께 전송한다.
+- `Get-Content -Encoding UTF8 frontend/src/pages/ChatSettingsSections.tsx | ForEach-Object -Begin { $n=0 } -Process { "{0,4} {1}" -f (++$n),$_ }` — 회원 ID를 받아 훅의 조회값과 오류를 표시한다.
+- `git diff feat/chat/issue-169...HEAD -- frontend/src/pages/StudioBroadcastPage.tsx` — 빠른 설정과 메뉴가 한 훅을 공유한다.
+- `git diff feat/chat/issue-169...HEAD -- frontend/src/pages/StudioDashboardPage.tsx` — 대시보드에서 제외한 기능 표시를 제거했다.
+- `git diff feat/chat/issue-169...HEAD -- frontend/src/components/useChat.ts` — 채팅 오류 타입이 두 개 늘었다.
+- `git diff --diff-filter=M -U0 feat/chat/issue-169...HEAD -- backend/src/test/java/com/livestream/chat/ChatRestrictionIntegrationTest.java | Select-String '^(@@|-[^-])'` — 기존 줄 교체는 ChatService 생성자 준비다.
+- `git diff --diff-filter=M -U0 feat/chat/issue-169...HEAD -- backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java | Select-String '^(@@|-[^-])'` — 기존 줄 교체는 ChatService 생성자 준비다.
+- `git diff --diff-filter=M -U0 feat/chat/issue-169...HEAD -- backend/src/test/java/com/livestream/follow/FollowServiceTest.java | Select-String '^(@@|-[^-])'` — 기존 줄 교체는 FollowService 생성자 준비다.
+- `git diff --diff-filter=M -U0 feat/chat/issue-169...HEAD -- frontend/src/pages/StudioBroadcastPage.test.tsx | Select-String '^(@@|-[^-])'` — 지운 기대값은 승인된 두 시나리오에 속한다.
+- `rg -n 'ChatSendResult|sendError|send\(|result\.' backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java` — 기존 핸들러가 거부 코드와 문구를 발신 연결에 보낸다.
+- `rg -n 'StudioBroadcastPage|StudioSettingsPage|QueryClient|staleTime|defaultOptions|queryClient.clear' frontend/src -g '!*.test.*' | Select-Object -First 80` — 두 경로가 한 QueryClient를 사용한다.
+- `Get-Content -Encoding UTF8 frontend/src/layouts/StudioLayout.tsx | Select-Object -Index (0..95)` — StudioGate가 회원 정보를 Outlet으로 넘긴다.
+- `rg -n "broadcast/live|broadcast/settings|NavLink|Link" frontend/src/components/StudioSidebar.tsx` — NavLink로 두 경로 사이를 이동한다.
+- `rg -n "setOptions|currentMutation|reset\(|mutationKey|pending|onUnsubscribe" frontend/node_modules/@tanstack/query-core/src/mutationObserver.ts` — 대기 중인 요청 옵션 교체와 구독 해제 동작을 확인했다.
+- `rg -n "options.onSuccess|await this.#retryer.start|removeObserver" frontend/node_modules/@tanstack/query-core/src/mutation.ts` — 요청이 끝나면 해당 요청의 options.onSuccess가 실행된다.
+- `rg -n "setOptions|MutationObserver|useEffect" frontend/node_modules/@tanstack/react-query/src/useMutation.ts` — React가 다시 렌더링된 뒤 observer의 옵션을 갱신한다.
+- `rg -n 'ChatSettingsSections|useOutletContext|useQuery' frontend/src/pages/StudioSettingsPage.tsx` — 설정 화면이 ChatSettingsSections를 렌더링한다.
+- `rg -n "member|useChatSettings|overlap|save|실패|저장" docs/result/scenarios/issue-170.md | Where-Object { [int]($_.Split(":")[0]) -ge 103 -and [int]($_.Split(":")[0]) -le 160 }` — 계정 분리와 화면 간 저장 반영에 관한 시나리오를 대조했다.
+- `rg -n "queryClient|mutation|window|session|document|fetch\(" frontend/src/api/client.ts` — 쿠키를 포함한 같은 출처 요청을 확인했다.
+- `rg -n -A12 "^\.(menu |menuItem |select |quickItem )" frontend/src/pages/StudioBroadcastPage.module.css` — 메뉴와 선택 칸의 스타일 선언을 확인했다.
