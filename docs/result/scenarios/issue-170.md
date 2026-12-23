@@ -132,6 +132,7 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 - [x] [경계] `ChatService.send` — should send only the sender a seven second error without extending either limit when retrying after three and a half seconds
 - [x] [경계] `ChatService.send` — should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds
 - [x] [경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled
+- [x] [경계] `ChatService.send` — should reject the owner's sixth message at 5000 ms and allow it at 5001 ms when five messages were sent at time zero with followers only and slow mode enabled
 - [x] [경계] `ChatService.send` — should reload from the database when an access or rules copy lacks a required field
 
 ### 예외
@@ -193,11 +194,11 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 | 7 변경 표시 불가 시 503, 설정·팔로우·팔로워 수 불변 | 테스트 | [예외] `ChatSettingsService` — should return 503 and preserve both fields when marking either settings change fails<br>[예외] `FollowService` — should return 503 and preserve membership and follower count when marking follow or unfollow fails<br>두 PUT과 팔로우·취소 모두 CHAT_CONTROL_UNAVAILABLE을 확인한다. |
 | 8 활동 제한 우선, 사본이 있을 때 한 번 호출·DB 미조회 | 테스트 | [예외] `ChatWebSocketHandler` — should send only RESTRICTED when a restricted nonfollower writes in followers only mode<br>[정상] `ChatService.send` — should use one send script and no database reads when all copies are warm |
 | 9 10초 간격의 올림 안내와 비전달, 반복 거절 시 두 제한 불변, 만료 | 테스트 | [경계] `ChatService.send` — should send only the sender a seven second error without extending either limit when retrying after three and a half seconds<br>[경계] `ChatService.send` — should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds<br>3.5초는 예시값이다. 7초 안내와 함께 잔여 6,001ms·6,000ms의 7초·6초 경계, 거절 반복 뒤 마지막 성공 시각과 도배 기록을 확인한다. |
-| 10 두 서버 5건 중 1건, 회원·채널 분리, 주인 예외와 도배 제한 | 테스트 | [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode<br>[정상] `ChatService.send` — should isolate slow mode when another member sends or the same member changes channels<br>[경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled<br>5건은 동시 요청 예시값이다. 주인에게는 5초 안의 5번째와 6번째를 비교한다. |
+| 10 두 서버 5건 중 1건, 회원·채널 분리, 주인 예외와 도배 제한 | 테스트 | [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode<br>[정상] `ChatService.send` — should isolate slow mode when another member sends or the same member changes channels<br>[경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled<br>[경계] `ChatService.send` — should reject the owner's sixth message at 5000 ms and allow it at 5001 ms when five messages were sent at time zero with followers only and slow mode enabled<br>5건은 동시 요청 예시값이다. 주인에게는 5초 안의 5번째와 6번째를 비교한다. |
 | 11 60초에서 3초·꺼짐 전환 및 후원 독립 | 테스트 | [정상] `ChatService.send` — should allow the next send when sixty seconds becomes three or off after five seconds<br>[정상] `ChatService.publishDonation` — should deliver without resetting the last chat time when donating during slow mode<br>5초는 예시값이다. 3초로 줄인 경우 2,999ms 거절·3,000ms 허용도 확인한다. |
 | 12 세 위치 즉시 저장·공유, 오류 복구, 불필요한 칸 숨김 | 테스트 | [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls<br>[정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings<br>[정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings<br>[정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu<br>[정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode<br>[정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls<br>[예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls<br>각 위치의 참여 범위·간격·스위치와 실패 사유를 확인한다. 대시보드의 채팅 설정 링크는 남긴다. |
 
-**커버리지:** AC 12개 / 시나리오 35개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 12개 / 시나리오 36개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 ## 놓치기 쉬운 위험
 
@@ -290,3 +291,144 @@ Vitest 종료 코드 1. StudioBroadcastPage.test.tsx 42건 중 기존 34건 통�
 - 동일 회원의 두 서버 동시 전송 5건은 저속 모드 적용 전 SENT 5건, 적용 후 SENT 1건·SLOW_MODE 4건이었다. 구독자는 1건만 받았고 도배 기록은 1건이었다.
 - 설정 변경·팔로우·취소 각 1건에서 DB 조회와 재채움 사이 변경을 커밋했다. 재채움 뒤 옛 사본은 각 0건이었고 다음 전송은 각각 FOLLOWERS_ONLY·SENT·FOLLOWERS_ONLY였다. Red에서는 사본 준비가 끝나지 않아 이 세 경합의 방어 전 재기록 수는 미확인이다.
 - 프론트 앱 타입 검사와 변경 파일 린트를 실행했다. 실제 화면은 미확인이다. 커버리지 측정 명령은 설정되어 있지 않다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+백엔드 테스트의 행 번호는 별도 표기가 없으면 `ChatRestrictionIntegrationTest.java` 기준이다.
+
+### AC 1 — 설정이 없는 채널에서 조회·독립 저장 후 재방송
+
+✅ 충족
+- 테스트 defaults, independentChanges, ownerOnly, concurrentFirstSave 403–455
+- 구현 ChatSettingsService.java:12–49, ChatSettingsMapper.xml:10–26
+- 근거 ALL·꺼짐·5초에서 꺼진 채 30초로 바꿔도 FOLLOWERS가 유지된다. 참여 범위를 바꾼 뒤 재방송해도 켜짐·30초가 남는다. 첫 동시 저장도 한 행이다. 참여 범위 저장 때 간격을 5로 덮는 변이는 418행에서 검출했다.
+
+### AC 2 — 설정 API에 잘못된 값·누락 또는 비스트리머 요청
+
+✅ 충족
+- 테스트 allowedIntervals, badInputs, streamerRequired 434–488
+- 구현 StudioChatSettingsController.java:27–67, SecurityConfig.java:66
+- 근거 다섯 허용값과 각각의 이웃 정수, 누락·null·타입 오류에서 성공과 400 INVALID_INPUT을 구분한다. 일반 회원과 약관에 동의한 운영자 모두 세 경로에서 403이다.
+
+### AC 3 — 팔로워 전용에서 비팔로워 쓰기 거절과 읽기·후원·주인 허용
+
+✅ 충족
+- 테스트 canReadAndDonate, ownerRate, followerError 534–545, 769–779, 805–814
+- 구현 ChatService.java:49–74,235–243, ChatSendResult.java:18, ChatWebSocketHandler.java:103–106
+- 근거 발신자만 FOLLOWERS_ONLY와 정확한 문구를 한 번 받는다. 다른 연결은 조용하고 비팔로워는 주인의 글과 후원 알림을 받는다.
+
+### AC 4 — 거절 직후 팔로우·취소하면 다음 글에 반영
+
+✅ 충족
+- 테스트 immediatelyAfterChange 548–559
+- 구현 FollowService.java:33–51, ChatControlCopies.java:27–35, ChatService.java:186–191
+- 근거 거절→팔로우→다른 서버 전달→취소→거절을 확인한다. 구독자 메시지와 무수신도 검사한다.
+
+### AC 5 — 두 서버에서 설정 변경과 사본 삭제 후 다음 글 판정
+
+✅ 충족
+- 테스트 bothServers, incompleteCopies, shorterOrOff 562–583, 782–802, 630–652
+- 구현 ChatService.java:49–64,77–84,147–163, ChatSettingsService.java:43–49
+- 근거 두 서버에서 참여 범위와 저속 모드 적용·해제, 두 키 삭제 뒤 재판정을 확인한다. 필드 누락은 DB로 보완한다. 현재 간격으로 재계산하는 동작은 60→3초에서 2,999/3,000ms로 별도 확인했다.
+
+### AC 6 — DB 조회와 사본 재채움 사이 설정·팔로우·취소가 커밋된 경우
+
+✅ 충족
+- 테스트 changeBeforeRefill 및 doesNotCacheStale 세 건 685–728
+- 구현 ChatControlCopies.java:27–52, ChatService.java:143–163
+- 근거 두 번째 Lua 직전 다른 서버의 커밋을 기다린다. 직후 키 없음과 다음 판정·새 사본을 모두 확인한다. 읽기 번호 비교를 무조건 참으로 바꾸면 세 건 모두 699행에서 실패했다.
+
+### AC 7 — 변경 표시 실패 시 503과 DB 불변
+
+✅ 충족
+- 테스트 markFailure, followMarkFailure 492–518
+- 구현 ChatControlCopies.java:76–95, FollowService.java:33–56, ChatSettingsService.java:43–49
+- 근거 트랜잭션 전에 표시 실패를 주입한다. 두 PUT과 팔로우·취소에서 503 CHAT_CONTROL_UNAVAILABLE, 설정 두 값과 관계·집계 0/1을 조회한다. 표시 키를 바꿔 실패 주입을 우회하면 498·509행에서 검출했다.
+
+### AC 8 — 활동 제한 우선과 사본 적중 시 스크립트 1회·DB 조회 없음
+
+✅ 충족
+- 테스트 warmCopies, restrictedFirst 586–597, 817–825
+- 구현 ChatService.java:64–74,147–163
+- 근거 RESTRICTED 하나를 받고 추가 응답이 없다. 사본 생성 후 호출 이력을 비우고 실제 보내기 스크립트 1회와 SqlSessionTemplate 무호출을 확인한다.
+
+### AC 9 — 10초 간격에서 3.5초 뒤 재시도와 정확한 만료
+
+✅ 충족
+- 테스트 roundedSeconds, exactInterval 731–766
+- 구현 ChatService.java:66–92,174, ChatSendResult.java:27
+- 근거 Redis 시각만 고정했다. 3.5초 뒤 발신자에게만 7초를 안내한다. 잔여 6,001/6,000ms의 7/6초, 반복 거절 후 마지막 성공 시각·도배 기록 불변, 9,999/10,000ms 거절·전달을 확인한다.
+
+### AC 10 — 두 서버 동시 5건 중 한 건만 전달, 회원·채널 분리와 주인의 도배 제한
+
+⚠️ 부분 충족
+- 테스트 separateMemberAndChannel, deliversOnlyOneOfFiveConcurrentMessagesAcrossTwoServers, ownerRate 600–612, 670–683, 769–779
+- 구현 ChatService.java:49–63,75–93,214–220
+- 근거 시작 장벽으로 5건을 보내 실제 수신 1건과 거절 4건을 확인한다. 저속 시간 부등호 반전은 679행에서 검출했다. 다른 회원·채널은 허용되고 주인의 5번째는 성공, 6번째는 거절된다. 다만 ownerRate는 연속 호출뿐이다. 아래 rg 검색과 ChatWebSocketIntegrationTest.java:1015–1043 확인 결과 가장 오래된 기록이 5,100ms 또는 1,100ms 전인 경우만 비교한다. 구현이 5,000ms까지 포함하고 5,001ms부터 제외하는 경계를 검증하지 않는다.
+
+### AC 11 — 60초를 3초 또는 꺼짐으로 바꾸거나 후원한 경우
+
+✅ 충족
+- 테스트 shorterOrOff, donationDoesNotRestart 630–667
+- 구현 ChatService.java:77–84,235–243
+- 근거 5초 뒤 단축·해제 시 다음 글을 허용한다. 3초 경계 양쪽도 확인한다. 후원은 201이고 구독자가 받으며 마지막 채팅 시각은 그대로다.
+
+### AC 12 — 설정·빠른 설정·⋮에서 즉시 저장, 오류 복구와 제외 항목 숨김
+
+✅ 충족
+- 테스트 StudioBroadcastPage.test.tsx:179–264,501–514,525–534 (editControls, 저장 실패와 숨김 검사)
+- 구현 useChatSettings.ts:10–29, ChatSettingsSections.tsx:10–39, StudioBroadcastPage.tsx:57,97–98,619–717, SlowModeControls.tsx:13–30, StudioDashboardPage.tsx:126–140
+- 근거 세 위치에서 저장 인자와 공유된 표시값을 확인한다. 실패하면 저장 전 선택과 오류 사유가 보인다. 뺀 칸과 임시로 숨긴 금칙어가 없다. Vitest로 확인했고 실제 브라우저는 미확인이다.
+
+### 요약
+
+AC 12개 중 — ✅ 11 / ⚠️ 1 / ❌ 0
+
+빌드 산출물에만 네 조건의 변이를 함께 적용했다. 의도한 단언에서 7건 모두 실패했다. 네 파일을 원상 복원한 뒤 설정 통합 테스트 27건, 프론트 43건이 통과했다. 전체 테스트는 실행하지 않았다.
+
+### 추가 시나리오 제안
+
+- [ ] [경계] `ChatService.send` — should reject the owner's sixth message at 5000 ms and allow it at 5001 ms when five messages were sent at time zero with followers only and slow mode enabled
+
+### 가짜 테스트 목록
+
+발견하지 못했다. (선택) AC 5의 `bothServers` 574–578행은 60초와 30초 모두 즉시 재전송을 막는다. `shorterOrOff`가 단축 적용을 검사한다. 두 서버에서도 남은 초를 확인하면 간격 변경을 직접 구분할 수 있다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인. AC 12개는 제공된 이슈 본문 사용
+2. `Get-Content -Encoding UTF8 .claude/harness.json` → 테스트 실행 설정 확인
+3. `git status -sb; Get-Date -Format yyyy-MM-dd; git diff --stat feat/chat/issue-169...HEAD; rg -n '^## |②' C:\tdd-harness\skills\test-scenarios\SKILL.md` → 분기·날짜·변경 파일과 경계 검사 위치 확인
+4. `rg -n '^## |^\| [0-9]' docs/result/scenarios/issue-170.md` → AC 대조와 경계 예외 확인
+5. `$i=0; Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatRestrictionIntegrationTest.java | ForEach-Object { $i++; "$i $_" } | Select-String 'void |should |private |class '` → 통합 테스트 설정·검증 지점 확인
+6. `$i=0; Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatRestrictionIntegrationTest.java | ForEach-Object { $i++; "$i $_" } | Select-Object -Skip 313 -First 301` → API·독립 저장·오류·권한·사본·분리 단언 확인
+7. `$i=0; Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatRestrictionIntegrationTest.java | ForEach-Object { $i++; "$i $_" } | Select-Object -Skip 614 -First 212` → 시간 경계·재채움 경쟁·동시 발행·오류 단언 확인
+8. `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java | ForEach-Object { $i++; "$i $_" }` → Lua 판정·시간·키·재채움 확인
+9. `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatControlCopies.java | ForEach-Object { $i++; "$i $_" }` → 읽기 번호와 변경 중 표시 확인
+10. `rg -n '변이' C:\tdd-harness\skills\tdd-loop\SKILL.md; rg -n '^## ' docs/result/prd/chat.md; Get-ChildItem backend/build -Name` → 변이 지침과 ADR 위치·빌드 산출물 확인
+11. `$i=0; Get-Content -Encoding UTF8 docs/result/prd/chat.md | ForEach-Object { $i++; "$i $_" } | Select-Object -Skip 28 -First 154` → C4 사본·도배·저속 규칙 확인
+12. `rg -n '^## ' C:\dev-standards\standards\CORE.md; rg -n '저속 모드|참여 범위|도배 제한' docs/result/spec-fixed.md; Get-ChildItem backend/build/classes/java/main/com/livestream/chat/*Copies*.class; Get-Content -Encoding UTF8 backend/build/green170.log -Tail 10` → 규칙 위치, 사양과 Green 산출물 확인
+13. `$i=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/chat/ChatSettingsMapper.xml | ForEach-Object { $i++; "$i $_" }` → 저장별 SQL 변경 열 확인
+14. `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatSettingsService.java | ForEach-Object { $i++; "$i $_" }` → 설정 키·변경 흐름 확인
+15. `Get-Content -Encoding UTF8 C:\dev-standards\standards\CORE.md` → 공통 규칙 확인
+16. `rg -n '5000|5_000|5001|5_001|4999|4_999|five seconds|five second|5초' backend/src/test/java/com/livestream/chat; rg -n '^## ' docs/conventions.md; rg -n '^## ' docs/design.md` → 도배 시간 경계 기존 테스트와 규칙 절 위치 확인
+17. `Get-Content -Encoding UTF8 docs/conventions.md` → 프로젝트 테스트·접근 경로 확인
+18. `Get-Content -Encoding UTF8 docs/design.md` → 화면 요소 규칙 확인
+19. `.\gradlew.bat test -x compileJava -x processResources -x compileTestJava --tests 'ChatRestrictionIntegrationTest$SettingsApi.independentChanges' --tests 'ChatRestrictionIntegrationTest$SettingsApi.*arkFailure' --tests 'ChatRestrictionIntegrationTest$SettingsSend.doesNotCacheStale*' --tests 'ChatRestrictionIntegrationTest$SettingsSend.deliversOnlyOne*' 2>&1 | Select-Object -Last 48` → 빌드 산출물에서 독립 저장·읽기 번호·표시 키·저속 조건 동시 변이 → 7 tests completed, 7 failed
+20. `.\gradlew.bat test --tests 'ChatRestrictionIntegrationTest$Settings*' 2>&1 | Select-Object -Last 18` → 4개 산출물 복원 뒤 BUILD SUCCESSFUL
+21. `rg -n 'rate|Rate|limit|Limit|second|millis' backend/src/test/java/com/livestream/chat/*Test.java -g '*Test.java'; Get-Content -Encoding UTF8 docs/result/spec-fixed.md | Select-Object -Skip 139 -First 5` → 도배 제한 사양 확인, 와일드카드 검색 재시도 필요
+22. `rg -n -i 'rate.limit|rateLimit|window|500[01]|4_?999|5_?001|five seconds|five-second|5초' backend/src/test/java/com/livestream/chat -g '*Test.java'; rg -n 'FOLLOWERS_ONLY|SLOW_MODE|send\(|streamer' backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java; rg -n 'studio/\*\*' backend/src/main/java` → 기존 도배 창 검사, WebSocket 판정과 권한 확인
+23. `$i=0; Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java | ForEach-Object { $i++; "$i $_" } | Select-Object -Skip 1014 -First 49` → 도배 시간 경계 입력 확인
+24. `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/StudioChatSettingsController.java | ForEach-Object { $i++; "$i $_" }` → 입력 검증과 운영자 차단 확인
+25. `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/follow/FollowService.java | ForEach-Object { $i++; "$i $_" } | Select-Object -First 100` → 팔로우와 취소 쓰기 경로 확인
+26. `rg -n 'FOLLOWERS_ONLY|SLOW_MODE|후에 보낼' backend/src/main/java/com/livestream/chat/ChatSendResult.java; rg -n 'should .*settings|should .*menu|should .*restore|should .*hide|chatSettings' frontend/src/pages/StudioBroadcastPage.test.tsx; rg -n 'testsuite name' backend/build/test-results/test -g '*Settings*.xml'` → 문구와 화면 테스트 위치, 백엔드 통과 건수 확인
+27. `$i=0; Get-Content -Encoding UTF8 frontend/src/pages/StudioBroadcastPage.test.tsx | ForEach-Object { $i++; "$i $_" } | Where-Object { $_ -match '^(1[0-9][0-9]|2[0-6][0-9]|5[0-3][0-9]) ' }` → 화면 공유·오류 복구·숨김 단언 확인
+28. `$i=0; Get-Content -Encoding UTF8 frontend/src/pages/useChatSettings.ts | ForEach-Object { $i++; "$i $_" }` → 공통 상태 갱신과 오류 처리 확인
+29. `rg -n 'Settings|audience|Audience|slowMode|SlowMode|채팅 설정|참여 범위|저속 모드|error|chat-settings' frontend/src/pages/ChatSettingsSections.tsx frontend/src/pages/StudioBroadcastPage.tsx frontend/src/pages/StudioDashboardPage.tsx frontend/src/pages/SlowModeControls.tsx frontend/src/api/chatSettings.ts` → 세 컨트롤과 API 연결 확인
+30. `$i=0; Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md | ForEach-Object { $i++; "$i $_" } | Select-Object -Skip 159 -First 14` → 도배 경계 제외 근거 유무 확인
+31. `Set-Location frontend; .\node_modules\.bin\vitest.cmd run src/pages/StudioBroadcastPage.test.tsx` → 세 위치의 화면 테스트 실행
+32. `git status -sb; Get-Content -Encoding UTF8 docs/result/scenarios/issue-170.md -Tail 8` → 원상 복원 후 작업 트리와 기록 삽입 위치 확인
