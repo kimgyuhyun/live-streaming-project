@@ -244,6 +244,58 @@ describe('StudioDashboardPage', () => {
 })
 
 describe('useChatSettings', () => {
+  function settingsPage(client: QueryClient, member: MemberResponse) {
+    return (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={member} />}>
+              <Route index element={<ChatSettingsSections />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  }
+
+  async function startAudienceSave() {
+    const client = new QueryClient()
+    let finish!: (settings: ChatSettings) => void
+    saveAudience.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const page = render(settingsPage(client, STREAMER))
+    fireEvent.click(await screen.findByRole('radio', { name: '팔로워 전용' }))
+    await waitFor(() => expect(saveAudience).toHaveBeenCalledExactlyOnceWith('FOLLOWERS'))
+    return { client, page, finish }
+  }
+
+  it('should keep the new member settings when the previous member save completes after a member switch', async () => {
+    const { client, page, finish } = await startAudienceSave()
+    page.rerender(settingsPage(client, OTHER_STREAMER))
+    await screen.findByRole('radio', { name: '모든 시청자', checked: true })
+    await act(async () => finish({ ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' }))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(client.getQueryData(['chatSettings', OTHER_STREAMER.id])).toEqual(DEFAULT_SETTINGS)
+    expect(client.getQueryData(['chatSettings', STREAMER.id])).toEqual({ ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' })
+  })
+
+  it('should prevent overlapping saves when navigating from settings to broadcast during a pending save', async () => {
+    const { client, page, finish } = await startAudienceSave()
+    const committed = { ...DEFAULT_SETTINGS, audience: 'FOLLOWERS' } as const
+    fetchSettings.mockResolvedValue(committed)
+    page.unmount()
+    renderPage(false, client)
+    const interval = await screen.findByLabelText('저속 모드 간격')
+    await waitFor(() => expect(quickPanel().getByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS'))
+    expect(interval).toHaveProperty('disabled', true)
+    await act(async () => finish(committed))
+    await waitFor(() => expect(interval).toHaveProperty('disabled', false))
+    saveMode.mockResolvedValueOnce({ ...committed, slowModeSeconds: 10 })
+    fireEvent.change(interval, { target: { value: '10' } })
+    await waitFor(() => expect(interval).toHaveProperty('value', '10'))
+    expect(saveMode).toHaveBeenCalledExactlyOnceWith({ slowModeEnabled: false, slowModeSeconds: 10 })
+    expect(quickPanel().getByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS')
+  })
+
   it('should restore prior values and show the reason when saving fails in any of the three controls', async () => {
     renderControls()
     await screen.findByRole('combobox', { name: '참여 범위' })
