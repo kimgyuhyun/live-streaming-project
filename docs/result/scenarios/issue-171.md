@@ -144,9 +144,9 @@ React Query 키는 `['chatBannedWords', memberId]`다. `StudioDashboardPage`와 
 - [x] [예외] `BannedWords` — should show the reason and keep the input when adding a word fails
 - [x] [예외] `BannedWords` — should show the reason and keep the row when deleting a word fails
 - [x] [예외] `BannedWords` — should keep word lists separate when another member signs in
-- [ ] [예외] `BannedWords` — should clear the reason and keep the input when the window is closed after adding a word fails
-- [ ] [예외] `BannedWords` — should clear the reason when the input is edited after adding a word fails
-- [ ] [예외] `BannedWords` — should clear the reason when the window is closed after deleting a word fails
+- [x] [예외] `BannedWords` — should clear the reason and keep the input when the window is closed after adding a word fails
+- [x] [예외] `BannedWords` — should clear the reason when the input is edited after adding a word fails
+- [x] [예외] `BannedWords` — should clear the reason when the window is closed after deleting a word fails
 
 ---
 
@@ -456,3 +456,25 @@ AC 9개 중 — ✅ 9 / ⚠️ 0 / ❌ 0
 10. `git diff main...HEAD --check` → 공백 오류 없음
 
 테스트 스위트는 돌리지 않았다.
+
+### 결함 처리
+
+- ⚪ 1 — 고침: 새 테스트 3건(등록 실패 뒤 창 닫기, 입력 고치기, 삭제 실패 뒤 창 닫기)의 실패를 확인하고 고쳤다. 저장 중에 창을 닫으면 지우지 않아, 그 저장이 실패한 이유는 설정 줄에 나온다.
+- ⚪ 4 — 고침: `findNormalizedWords`에 `fetchSize="100"`을 줬다. 100개를 읽을 때 DB 왕복이 4번에서 2번으로, 10개를 읽을 때 2번에서 1번으로 줄었다. 테스트 Oracle에서 이 조회 앞뒤 세션 통계 `SQL*Net roundtrips to/from client`의 차이를 한 번씩 쟀다. 리뷰가 예상한 열 번보다는 적었다. 사본을 채울 때와 후원이 같은 조회를 쓴다.
+
+⚪ 2·3·5는 고치지 않고 기록만 남긴다. 고친 뒤 재리뷰는 하지 않았다.
+
+## 리팩터
+
+| 항목 | 내용 |
+| --- | --- |
+| 고친 것 | `RegisterBannedWordRequest.java`, `StudioChatBannedWordController.java` — 컨벤션 불일치. `word`에 `@NotBlank`, 요청 인자에 `@Valid`를 붙였다. 서비스 검증은 그대로다 |
+| 포기한 것 | 없음 |
+| 손대지 않은 것 | 없음 |
+| 테스트 | 기준선은 Green과 AC 검증의 통과다. 고친 뒤 `ChatRestrictionIntegrationTest`·`ChatBannedWordServiceTest`·`DonationServiceTest` 126건이 통과했다. 이 실행에는 ⚪ 4의 `fetchSize`도 들어 있다 |
+
+등록 요청 8가지(값 없음, null, 빈 글자, 공백, 제어 문자, 전각 공백, 21자, 정상)를 약관 동의 전과 후로 보내, 고치기 전과 후의 상태 코드와 본문(ID 값 제외)이 같음을 확인했다.
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 고침
