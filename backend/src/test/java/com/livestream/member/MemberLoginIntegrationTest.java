@@ -8,11 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import jakarta.servlet.http.Cookie;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -54,7 +54,7 @@ class MemberLoginIntegrationTest {
     private SessionRepository<? extends Session> sessionRepository;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private MemberResponse signUp(String email) {

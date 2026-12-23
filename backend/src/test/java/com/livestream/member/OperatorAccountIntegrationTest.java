@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import jakarta.servlet.http.Cookie;
 import java.util.ArrayList;
 import java.util.List;
@@ -78,7 +79,7 @@ class OperatorAccountIntegrationTest {
     }
 
     private static String newEmail() {
-        return "op" + ThreadLocalRandom.current().nextInt(100_000, 1_000_000) + "@example.com";
+        return "op" + UniqueSuffix.next() + "@example.com";
     }
 
     private void runInitializer(MemberMapper mapper, String email, String password) {

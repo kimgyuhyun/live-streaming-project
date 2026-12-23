@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.util.ArrayList;
@@ -18,7 +19,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -62,7 +62,7 @@ class MemberSignUpIntegrationTest {
     private FindByIndexNameSessionRepository<? extends Session> sessionRepository;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     // 미리 조회하는 단계만 늘 "없음"으로 답하고 나머지는 진짜 매퍼에 맡긴다.

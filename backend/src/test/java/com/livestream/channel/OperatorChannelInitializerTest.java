@@ -3,9 +3,9 @@ package com.livestream.channel;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.member.MemberService;
 import com.livestream.member.SignUpRequest;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,7 @@ class OperatorChannelInitializerTest {
     private JdbcTemplate jdbcTemplate;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private long signUp(String nickname) {

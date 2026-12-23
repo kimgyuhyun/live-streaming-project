@@ -6,10 +6,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,7 +56,7 @@ class LiveCategoryIntegrationTest {
 
     // 새 채널에서 진행 중 방송을 하나 넣는다. categoryId가 null이면 카테고리를 정하지 않은 방송
     private LiveBroadcast goLive(Long categoryId) {
-        String name = "c" + ThreadLocalRandom.current().nextInt(100_000_000, 1_000_000_000);
+        String name = "c" + UniqueSuffix.next();
         jdbcTemplate.update("INSERT INTO member (email, password_hash, nickname, role) VALUES (?, 'x', ?, 'STREAMER')",
                 name + "@example.com", name);
         long memberId = jdbcTemplate.queryForObject("SELECT id FROM member WHERE nickname = ?", Long.class, name);

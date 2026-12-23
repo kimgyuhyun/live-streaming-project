@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.member.LoginRequest;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
@@ -73,7 +74,7 @@ class StudioTermsIntegrationTest {
     private OperatorChannelInitializer operatorChannelInitializer;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private static String newEmail() {

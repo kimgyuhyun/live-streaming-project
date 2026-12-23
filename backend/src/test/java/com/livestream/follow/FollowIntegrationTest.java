@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.channel.StreamerApplicationReviewService;
 import com.livestream.channel.StreamerApplicationService;
 import com.livestream.member.LoginRequest;
@@ -82,7 +83,7 @@ class FollowIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private static String newEmail() {
