@@ -2,17 +2,13 @@ package com.livestream.channel;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import com.livestream.common.text.SearchText;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 @Service
 class ChannelSearchService {
     private static final int PAGE_SIZE = 20;
-    // Match the edge whitespace removed by the browser's String.trim().
-    private static final String WHITESPACE = "[\\s\\p{Z}\\uFEFF]";
-    private static final Pattern EDGE_WHITESPACE =
-            Pattern.compile("\\A" + WHITESPACE + "+|(?<!" + WHITESPACE + ")" + WHITESPACE + "+\\z");
 
     private final ChannelMapper channelMapper;
 
@@ -21,8 +17,8 @@ class ChannelSearchService {
     }
 
     ChannelSearchPage searchChannels(String q, int offset) {
-        String query = q == null ? "" : EDGE_WHITESPACE.matcher(q).replaceAll("");
-        if (query.isEmpty() || query.length() > 30 || offset < 0) {
+        String query = SearchText.requireQuery(q);
+        if (offset < 0) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 

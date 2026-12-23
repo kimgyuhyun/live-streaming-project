@@ -88,6 +88,7 @@ class DonationServiceTest {
             if (holdAfter != null) {
                 change.setAccountId(HOLD_ACCOUNT_ID);
                 change.setBalance(holdAfter);
+                change.setAvailableBalance(holdAfter);
             }
             return null;
         }).given(pointMapper).subtractFromHold(any(HoldChange.class));

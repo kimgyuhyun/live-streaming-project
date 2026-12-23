@@ -1,11 +1,9 @@
 package com.livestream.broadcast;
 
-import com.livestream.category.Category;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -55,23 +53,14 @@ public class BroadcastListService {
                 .collect(Collectors.toMap(BroadcastListRow::broadcastId, Function.identity()));
         List<BroadcastListItem> items = page.stream()
                 .filter(rankedBroadcast -> rows.containsKey(rankedBroadcast.broadcastId()))
-                .map(rankedBroadcast -> item(rows.get(rankedBroadcast.broadcastId()), rankedBroadcast.viewerCount()))
+                .map(rankedBroadcast -> BroadcastListItem.of(rows.get(rankedBroadcast.broadcastId()), rankedBroadcast.viewerCount()))
                 .toList();
         return new BroadcastListResponse(snapshot, items, ranked.size() > PAGE_SIZE);
     }
 
     private BroadcastListResponse byStart(int offset) {
         List<BroadcastListRow> rows = broadcastMapper.findLiveRowsByStart(offset, PAGE_SIZE + 1);
-        List<BroadcastListItem> items = rows.stream().limit(PAGE_SIZE).map(row -> item(row, null)).toList();
+        List<BroadcastListItem> items = rows.stream().limit(PAGE_SIZE).map(row -> BroadcastListItem.of(row, null)).toList();
         return new BroadcastListResponse(null, items, rows.size() > PAGE_SIZE);
-    }
-
-    // 제목을 정한 적 없으면 "{채널 이름}의 방송"(확정 사양 4절, ChannelService.find와 같은 규칙)
-    private static BroadcastListItem item(BroadcastListRow row, Long viewerCount) {
-        Category category = row.categoryId() == null ? null : new Category(row.categoryId(), row.categoryName());
-        List<String> tags = row.tagsCsv() == null ? List.of() : List.of(row.tagsCsv().split(","));
-        return new BroadcastListItem(row.broadcastId(), row.channelId(), row.channelName(),
-                Objects.requireNonNullElse(row.title(), row.channelName() + "의 방송"), viewerCount, row.startedAt(),
-                category, tags);
     }
 }

@@ -22,7 +22,8 @@ class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final Pattern PAYMENT_ID = Pattern.compile("[a-f0-9]{32}");
-    private static final int CANCELLATION_ALERT_ATTEMPTS = 5;
+    // 재확인 간격이 1분에서 1시간으로 늘어나는 기준이기도 하다(ChargePaymentMapper.xml)
+    static final int CANCELLATION_ALERT_ATTEMPTS = 5;
 
     private final String storeId;
     private final Map<PaymentMethod, String> channelKeys;

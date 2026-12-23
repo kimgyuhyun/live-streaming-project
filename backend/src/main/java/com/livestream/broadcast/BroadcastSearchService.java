@@ -1,9 +1,9 @@
 package com.livestream.broadcast;
 
-import com.livestream.category.Category;
 import com.livestream.channel.ChannelTagRules;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import com.livestream.common.text.SearchText;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
@@ -26,9 +26,6 @@ import org.springframework.web.server.ResponseStatusException;
 class BroadcastSearchService {
     private static final Logger log = LoggerFactory.getLogger(BroadcastSearchService.class);
     private static final int PAGE_SIZE = BroadcastListService.PAGE_SIZE;
-    private static final String WHITESPACE = "[\\s\\p{Z}\\uFEFF]";
-    private static final Pattern EDGE_WHITESPACE =
-            Pattern.compile("\\A" + WHITESPACE + "+|(?<!" + WHITESPACE + ")" + WHITESPACE + "+\\z");
     private static final Pattern TAG = Pattern.compile(ChannelTagRules.NAME_PATTERN);
     private static final Pattern RANK_MEMBER = Pattern.compile("[0-9]{19}:[1-9][0-9]{0,18}");
     private static final Comparator<RankPosition> RANK_ORDER =
@@ -58,7 +55,7 @@ class BroadcastSearchService {
         Long categoryId = parseCategory(request.categoryId());
         var tags = new TreeSet<String>();
         for (String raw : request.tags()) {
-            String tag = EDGE_WHITESPACE.matcher(raw).replaceAll("");
+            String tag = SearchText.trim(raw);
             if (!TAG.matcher(tag).matches()) {
                 throw new BusinessException(ErrorCode.INVALID_INPUT);
             }
@@ -99,10 +96,7 @@ class BroadcastSearchService {
     }
 
     BroadcastSearchPage searchBroadcasts(String q, String cursor) {
-        String query = q == null ? "" : EDGE_WHITESPACE.matcher(q).replaceAll("");
-        if (query.isEmpty() || query.length() > 30) {
-            throw new BusinessException(ErrorCode.INVALID_INPUT);
-        }
+        String query = SearchText.requireQuery(q);
         return search(parseCursor(cursor, false), query, null);
     }
 
@@ -197,17 +191,9 @@ class BroadcastSearchService {
                 .collect(Collectors.toMap(BroadcastListRow::broadcastId, Function.identity()));
         List<BroadcastListItem> items = ids.stream()
                 .filter(rows::containsKey)
-                .map(id -> item(rows.get(id), counts.get(id)))
+                .map(id -> BroadcastListItem.of(rows.get(id), counts.get(id)))
                 .toList();
         return new BroadcastSearchPage(snapshot, items, nextCursor != null, nextCursor);
-    }
-
-    private static BroadcastListItem item(BroadcastListRow row, Long viewerCount) {
-        Category category = row.categoryId() == null ? null : new Category(row.categoryId(), row.categoryName());
-        List<String> tags = row.tagsCsv() == null ? List.of() : List.of(row.tagsCsv().split(","));
-        return new BroadcastListItem(row.broadcastId(), row.channelId(), row.channelName(),
-                Objects.requireNonNullElse(row.title(), row.channelName() + "의 방송"), viewerCount, row.startedAt(),
-                category, tags);
     }
 
     private static Cursor parseCursor(String token, boolean latest) {

@@ -15,8 +15,6 @@ public interface PointMapper {
 
     Optional<Long> findEarnBalance(@Param("memberId") long memberId);
 
-    Optional<Long> findHoldAccountId(@Param("memberId") long memberId);
-
     List<ChargeHistoryItem> findCharges(@Param("memberId") long memberId, @Param("period") HistoryPeriod period,
                                         @Param("cursor") HistoryPeriod.ChargeCursor cursor);
 
