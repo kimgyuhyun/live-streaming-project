@@ -607,3 +607,8 @@ AC 12개 중 — ✅ 11 / ⚠️ 1 / ❌ 0
 - `rg -n "mutations|pending|useIsMutating" frontend/node_modules/@tanstack/react-query/src/useMutationState.ts | Select-Object -First 15` — useIsMutating은 pending만 센다
 - `rg -n "getDefaultState|currentMutation|error:" frontend/node_modules/@tanstack/query-core/src/mutationObserver.ts | Select-Object -Last 10` — 새 관찰자는 자신이 시작한 요청이 없으면 기본 상태를 반환한다
 - `rg -n 'settings.error|settings.saving' frontend/src/pages/StudioBroadcastPage.tsx` — 메뉴와 빠른 설정이 같은 훅의 오류만 표시한다
+
+### 화면 이동 후 저장 실패 재현과 수정
+
+- 팔로워 전용 저장 응답을 보류하고 방송하기로 이동한 뒤 503을 반환했다. 모든 시청자 값은 유지됐지만 빠른 설정의 실패 문구가 누락됐다. 회원별 최신 저장의 상태와 오류를 useMutationState로 함께 읽은 뒤 안내 누락이 1회에서 0회로 줄었다. 재시도에 성공하면 팔로워 전용으로 바뀌고 안내는 사라졌다.
+- 수정 전 추가 테스트 1건 실패, 수정 후 StudioBroadcastPage.test.tsx 46건 통과, 실패 0건. 앱 타입 검사와 변경 파일 린트가 통과했다.

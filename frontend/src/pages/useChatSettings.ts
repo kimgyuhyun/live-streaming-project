@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchChatSettings, updateAudience, updateSlowMode, type Audience, type SlowMode } from '../api/chatSettings.ts'
 import { errorMessage } from '../api/client.ts'
 
@@ -11,7 +11,7 @@ export function useChatSettings(memberId: number) {
   const client = useQueryClient()
   const queryKey = ['chatSettings', memberId] as const
   const query = useQuery({ queryKey, queryFn: fetchChatSettings })
-  const saving = useIsMutating({ mutationKey: queryKey }) > 0
+  const latestSave = useMutationState({ filters: { mutationKey: queryKey } }).at(-1)
   const save = useMutation({
     mutationKey: queryKey,
     mutationFn: (change: Audience | SlowMode) =>
@@ -22,10 +22,10 @@ export function useChatSettings(memberId: number) {
     },
   })
   // 저장 응답으로만 표시값을 바꾸므로 실패하면 직전 값이 유지된다.
-  const failure = save.error ?? query.error
+  const failure = latestSave?.error ?? query.error
   return {
     settings: query.data,
-    saving,
+    saving: latestSave?.status === 'pending',
     error: failure ? errorMessage(failure) : null,
     setAudience: (audience: Audience) => save.mutate(audience),
     setSlowMode: (mode: SlowMode) => save.mutate(mode),
