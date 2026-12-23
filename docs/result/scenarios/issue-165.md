@@ -141,7 +141,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 
 - [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE without a database query when Redis cannot connect
 - [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when Redis times out while reading viewer counts
-- [ ] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when the snapshot expires while viewer counts are read
+- [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when the snapshot expires while viewer counts are read
 - [x] [예외] `GET /api/broadcasts/categories` — should answer 503 with code VIEWER_COUNT_UNAVAILABLE to a guest when viewer counts cannot be read
 - [x] [예외] `nginx live category cache` — should not store a 503 when Spring fails
 - [x] [예외] `nginx rate limit` — should answer 429 to some of 60 category requests when one IP sends them at once
@@ -500,3 +500,18 @@ AC 4:
 14. `git diff main...HEAD --stat -- ViewerSnapshot.java ViewerCounter.java db build.gradle.kts package.json` → 변경 없음
 
 테스트는 돌리지 않았고 떠 있는 스택에도 요청하지 않았다.
+
+### 구현자 이견
+
+이견 없음. 🟡 2는 실제 포트를 여는 임시 테스트로 재현했다(서비스가 판 만료 예외를 던지면 비로그인 응답이 `401 UNAUTHENTICATED`). 임시 테스트는 남기지 않았다.
+
+## 리팩터
+
+- 고친 것: `LiveCategoryService.java`의 catch에 `log.error`를 더해 503의 원인을 남긴다(컨벤션 불일치, 코드 리뷰 🟡 1). 응답은 그대로다.
+- 포기한 것: 없음
+- 손대지 않은 것: 없음. 바뀐 다른 운영 파일도 점검했고 고칠 것이 없었다.
+- 테스트: 고친 뒤 `LiveCategory*` 12개 통과
+
+### 결함 수정 (코드 리뷰 🟡 2)
+
+판 만료 예외도 `VIEWER_COUNT_UNAVAILABLE` 503으로 바꾼다. `LiveCategoryServiceTest`의 기대값을 "예외를 그대로 던진다"에서 "`VIEWER_COUNT_UNAVAILABLE`을 던진다"로 바꿨다(사용자 승인). 고치기 전에는 이 테스트만 실패했고(12개 중 1개), 고친 뒤 12개 모두 통과했다. 비로그인 사용자가 이 코드를 503으로 받는 것은 `LiveCategoryControllerTest`가 확인한다.
