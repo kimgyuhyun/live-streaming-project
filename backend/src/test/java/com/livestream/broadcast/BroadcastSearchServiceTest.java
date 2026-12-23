@@ -14,9 +14,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
@@ -42,7 +39,6 @@ import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class BroadcastSearchServiceTest {
     private static final LocalDateTime START = LocalDateTime.of(2026, 12, 17, 9, 0, 0, 123_456_000);
@@ -354,7 +350,7 @@ class BroadcastSearchServiceTest {
         @ParameterizedTest
         @MethodSource("com.livestream.broadcast.BroadcastSearchServiceTest#redisReadFailures")
         @DisplayName("should return HTTP 503 without a database fallback when Redis fails during a ranked continuation")
-        void handlesRankedContinuationFailure(DataAccessException failure) throws Exception {
+        void handlesRankedContinuationFailure(DataAccessException failure) {
             current(7);
             twentyOne();
             ranked(7);
@@ -363,9 +359,7 @@ class BroadcastSearchServiceTest {
             clearInvocations(mapper, snapshots);
             given(snapshots.readSearchCounts(7, range(21))).willThrow(failure);
 
-            standaloneSetup(new BroadcastSearchController(service)).build()
-                    .perform(get("/api/search/broadcasts").param("q", QUERY).param("cursor", cursor))
-                    .andExpect(status().isServiceUnavailable());
+            unavailable(service, cursor);
 
             verify(snapshots).readSearchCounts(7, range(21));
             verify(mapper).findLiveSearchCandidates(QUERY);
@@ -428,8 +422,14 @@ class BroadcastSearchServiceTest {
     }
 
     private static void unavailable(BroadcastSearchService target) {
-        assertThatExceptionOfType(ResponseStatusException.class).isThrownBy(() -> target.searchBroadcasts(QUERY, null))
-                .extracting(ResponseStatusException::getStatusCode).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        unavailable(target, null);
+    }
+
+    private static void unavailable(BroadcastSearchService target, String cursor) {
+        assertThatExceptionOfType(BusinessException.class).isThrownBy(() -> target.searchBroadcasts(QUERY, cursor))
+                .extracting(BusinessException::getCode)
+                .returns(ErrorCode.VIEWER_COUNT_UNAVAILABLE, code -> code)
+                .returns(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode::getStatus);
     }
 
     private BroadcastSearchService redisSearch(StringRedisTemplate redis) {
