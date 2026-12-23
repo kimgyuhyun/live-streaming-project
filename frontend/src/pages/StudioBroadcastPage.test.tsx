@@ -261,11 +261,15 @@ describe('useChatSettings', () => {
   async function startAudienceSave() {
     const client = new QueryClient()
     let finish!: (settings: ChatSettings) => void
-    saveAudience.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    let fail!: (error: ApiError) => void
+    saveAudience.mockReturnValueOnce(new Promise((resolve, reject) => {
+      finish = resolve
+      fail = reject
+    }))
     const page = render(settingsPage(client, STREAMER))
     fireEvent.click(await screen.findByRole('radio', { name: '팔로워 전용' }))
     await waitFor(() => expect(saveAudience).toHaveBeenCalledExactlyOnceWith('FOLLOWERS'))
-    return { client, page, finish }
+    return { client, page, finish, fail }
   }
 
   it('should keep the new member settings when the previous member save completes after a member switch', async () => {
@@ -294,6 +298,21 @@ describe('useChatSettings', () => {
     await waitFor(() => expect(interval).toHaveProperty('value', '10'))
     expect(saveMode).toHaveBeenCalledExactlyOnceWith({ slowModeEnabled: false, slowModeSeconds: 10 })
     expect(quickPanel().getByLabelText('참여 범위')).toHaveProperty('value', 'FOLLOWERS')
+  })
+
+  it('should show the failure and retain the prior value when saving fails after navigating to broadcast', async () => {
+    const { client, page, fail } = await startAudienceSave()
+    page.unmount()
+    renderPage(false, client)
+    const audience = await screen.findByLabelText('참여 범위')
+    expect(audience).toHaveProperty('disabled', true)
+    await act(async () => fail(new ApiError(503, { message: '범위 저장 실패' })))
+    await waitFor(() => expect(audience).toHaveProperty('disabled', false))
+    expect(audience).toHaveProperty('value', 'ALL')
+    expect(quickPanel().queryByText('범위 저장 실패')).toBeTruthy()
+    fireEvent.change(audience, { target: { value: 'FOLLOWERS' } })
+    await waitFor(() => expect(audience).toHaveProperty('value', 'FOLLOWERS'))
+    expect(quickPanel().queryByText('범위 저장 실패')).toBeNull()
   })
 
   it('should restore prior values and show the reason when saving fails in any of the three controls', async () => {
