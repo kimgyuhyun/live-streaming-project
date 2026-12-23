@@ -319,3 +319,27 @@ AC에 없는데 더한 것
 | 열린 트랜잭션 안에서 부르면 커밋보다 마무리가 먼저 끝나 옛 값이 사본에 남는다. #170이 팔로우에서 같은 메서드를 쓴다 | 시나리오 | [예외] `ChatControlCopies.change` — should refuse to run when a transaction is already open |
 | 제한이 풀린 회원의 새 글까지 계속 가려진다 | 시나리오 | [정상] `useChat` — should keep new chats and donations from the same member when they arrive after HIDE |
 | 다른 탭에서 다른 스트리머로 로그인을 바꾼 뒤 남은 채팅 칸에서 막으면 새 계정의 채널에 적용된다 | 범위 밖 | 방송 제목 저장 등 기존 스튜디오 쓰기가 모두 같다. 채널은 요청에서 받지 않는 것이 PRD 결정이다 |
+
+---
+
+## Red 기록
+
+- 백엔드(`ActiveRestrictionTest`·`ChatRestrictionServiceTest`·`ChatRestrictionIntegrationTest`와 인자를 맞춘 `ChatWebSocketIntegrationTest`·`DonationServiceTest`): 종료 코드 1, 115개 중 실패 56개. 새 테스트 57개 중 통과 1개는 아래 선언한 것이다.
+- 프론트(`useChat`·`ChatPanel`·`StudioBroadcastPage`·`StudioRestrictionsPage`·`RestrictMemberModal`·오버레이 테스트): 종료 코드 1, 113개 중 실패 27개. 새 테스트 29개 중 26개와 기대값을 바꾼 `should open the chat settings menu from the ⋮ button`이 실패했다.
+- 실패 이유는 단언 실패나 stub의 `not implemented`다. 예외로 네 개는 다른 모양이다. "between the database read and the fill"과 "outlasts the ten second reading number"는 V28 테이블이 아직 없어서, "first restricted twice at once"는 매퍼 SQL이 아직 없어서, "Redis cannot be read"는 지금 코드가 Redis 예외를 그대로 던져서 실패했다. 넷 다 이 이슈가 만들 것이 없다는 뜻이다.
+- 시나리오 대조: 시나리오 86 · 더한 테스트 86 · 불일치 0
+
+### 기존 구현으로 통과
+
+- `should answer 403 on list, restrict and release when the member is not a streamer` — `SecurityConfig.java:66`
+- `should not make nicknames clickable when the channel belongs to someone else` — `ChatAuthor.tsx:7`, `ChatDonation.tsx:7`
+- `should not make nicknames clickable when the visitor is not logged in` — 위와 같음
+- `should never show the member id when chats and donations carry it` — `useChat.ts:66`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음

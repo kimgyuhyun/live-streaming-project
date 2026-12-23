@@ -27,6 +27,12 @@ public enum ErrorCode {
     // 시청자 수가 있는 Redis에 닿지 못했다
     VIEWER_COUNT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "시청자 수를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요"),
     CANNOT_FOLLOW_OWN_CHANNEL(HttpStatus.BAD_REQUEST, "내 채널은 팔로우할 수 없습니다"),
+    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다"),
+    CANNOT_RESTRICT_SELF(HttpStatus.BAD_REQUEST, "자기 자신은 제한할 수 없습니다"),
+    // 막힌 회원의 후원. 기간이 있으면 풀리는 때를 붙인 문구로 바꿔 보낸다(ChannelRestrictedException)
+    CHANNEL_RESTRICTED(HttpStatus.FORBIDDEN, "이 채널에서 활동이 제한되었습니다"),
+    // 채팅이 읽는 사본에 "변경 중"을 적지 못해 DB도 바꾸지 않았다(PRD chat C4)
+    CHAT_CONTROL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "잠시 후 다시 시도해 주세요"),
     STUDIO_TERMS_NOT_AGREED(HttpStatus.FORBIDDEN, "스튜디오 약관에 동의해야 합니다"),
     STUDIO_TERMS_REQUIRED(HttpStatus.BAD_REQUEST, "필수 약관에 모두 동의해 주세요"),
     FREE_CHARGE_DISABLED(HttpStatus.NOT_FOUND, "지금은 충전할 수 없습니다"),

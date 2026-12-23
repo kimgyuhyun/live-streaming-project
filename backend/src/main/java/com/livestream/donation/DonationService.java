@@ -2,6 +2,7 @@ package com.livestream.donation;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatRestrictionService;
 import com.livestream.chat.ChatService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
@@ -33,7 +34,8 @@ public class DonationService {
     private final ChatService chatService;
 
     public DonationService(PointMapper pointMapper, DonationMapper donationMapper, ChannelMapper channelMapper,
-                           MemberMapper memberMapper, ChatService chatService) {
+                           MemberMapper memberMapper, ChatService chatService,
+                           ChatRestrictionService chatRestrictionService) {
         this.pointMapper = pointMapper;
         this.donationMapper = donationMapper;
         this.channelMapper = channelMapper;

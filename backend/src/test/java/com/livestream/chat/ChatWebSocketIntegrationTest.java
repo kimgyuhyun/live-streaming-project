@@ -121,6 +121,9 @@ class ChatWebSocketIntegrationTest {
     private MemberMapper memberMapper;
 
     @Autowired
+    private ChatRestrictionMapper restrictionMapper;
+
+    @Autowired
     private DonationService donationService;
 
     @Autowired
@@ -764,7 +767,8 @@ class ChatWebSocketIntegrationTest {
                 memberService.changeNickname(memberId, new ChangeNicknameRequest(changedNickname));
                 return beforeChange;
             });
-            ChatService service = new ChatService(readsBeforeChange, redis, objectMapper, sessionRepository);
+            ChatService service = new ChatService(readsBeforeChange, redis, objectMapper, sessionRepository,
+                    restrictionMapper);
 
             assertThat(service.send(channelId, memberId, createActiveSession(), "변경 중 채팅", false))
                     .isEqualTo(ChatSendResult.SENT);

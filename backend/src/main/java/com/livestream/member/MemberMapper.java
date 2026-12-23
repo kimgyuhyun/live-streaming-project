@@ -18,6 +18,8 @@ public interface MemberMapper {
 
     Optional<Member> findByEmail(String email);
 
+    Optional<Member> findByNickname(String nickname);
+
     Optional<Member> findById(long id);
 
     void updateNickname(@Param("id") long id, @Param("nickname") String nickname);

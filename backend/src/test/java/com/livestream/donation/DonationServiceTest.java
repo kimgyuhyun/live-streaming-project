@@ -15,6 +15,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatRestrictionService;
 import com.livestream.chat.ChatService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
@@ -58,7 +59,7 @@ class DonationServiceTest {
         channelMapper = mock(ChannelMapper.class);
         memberMapper = mock(MemberMapper.class);
         donationService = new DonationService(pointMapper, donationMapper, channelMapper, memberMapper,
-                mock(ChatService.class));
+                mock(ChatService.class), mock(ChatRestrictionService.class));
         TransactionSynchronizationManager.initSynchronization();
     }
 

@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { restrictMember } from '../api/chatRestrictions.ts'
 import { fetchFollowStatus } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
 import ChatPanel from './ChatPanel.tsx'
 import styles from './ChatPanel.module.css'
-import type { ChatMessage } from './useChat.ts'
+import type { ChatDonationMessage, ChatMessage } from './useChat.ts'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
+vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn(() => new Promise(() => {})) }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: vi.fn(), follow: vi.fn(), unfollow: vi.fn() }))
 // 팝업 안쪽은 DonationModal.test.tsx가 본다. 여기서는 열렸는지만 본다
 vi.mock('./DonationModal.tsx', () => ({ default: () => <div role="dialog" aria-label="후원 팝업" /> }))
@@ -58,8 +60,7 @@ class FakeWebSocket {
     }
   }
 
-  receive(message: ChatMessage
-    | { type: 'DONATION'; nickname: string; amount: number; text: string; badge: null; sentAt: number }) {
+  receive(message: ChatMessage | ChatDonationMessage) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -325,5 +326,104 @@ describe('ChatPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '😀' }))
 
     expect(input.value).toBe('안녕😀')
+  })
+
+  // 회원 7이 채널을 보는 중. ownChannel이면 팔로우 여부 조회가 내 채널이라고(400) 답한다
+  async function watchAsMember(ownChannel: boolean) {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'STREAMER' })
+    if (ownChannel) {
+      fetchFollowStatusMock.mockRejectedValue(new ApiError(400, {
+        code: 'CANNOT_FOLLOW_OWN_CHANNEL', message: '내 채널은 팔로우할 수 없습니다',
+      }))
+    } else {
+      fetchFollowStatusMock.mockResolvedValue({ following: false })
+    }
+    renderPanel()
+    await screen.findByRole('textbox', { name: '채팅 입력' })
+    const socket = FakeWebSocket.instances[0]!
+    act(() => {
+      socket.receive({ type: 'CHAT', memberId: 7, nickname: '하늘', text: '내 채팅', badge: 'STREAMER', sentAt: 1 })
+      socket.receive({ type: 'CHAT', memberId: 31, nickname: '철수', text: '철수 채팅', badge: null, sentAt: 2 })
+      socket.receive({ type: 'DONATION', memberId: 32, nickname: '민수', amount: 1000, text: '민수 후원', badge: null, sentAt: 3 })
+    })
+    return socket
+  }
+
+  async function expectDialogFor(memberId: number, nickname: string) {
+    const dialog = within(screen.getByRole('dialog', { name: '활동 제한' }))
+    expect(dialog.getByText(nickname)).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: '제한' }))
+    await waitFor(() => expect(vi.mocked(restrictMember).mock.lastCall?.[0]).toMatchObject({ memberId }))
+  }
+
+  it('should open the restriction dialog when a chat nickname is clicked in my channel', async () => {
+    await watchAsMember(true)
+
+    fireEvent.click(await screen.findByRole('button', { name: '철수' }))
+
+    await expectDialogFor(31, '철수')
+  })
+
+  it('should open the restriction dialog when a donation nickname is clicked in my channel', async () => {
+    await watchAsMember(true)
+
+    fireEvent.click(await screen.findByRole('button', { name: '민수' }))
+
+    await expectDialogFor(32, '민수')
+  })
+
+  it("should make only other members' nicknames clickable when my own message is in the list", async () => {
+    await watchAsMember(true)
+
+    expect(await screen.findByRole('button', { name: '철수' })).toBeTruthy()
+    expect(screen.getByText('하늘')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '하늘' })).toBeNull()
+  })
+
+  it('should never show the member id when chats and donations carry it', async () => {
+    const socket = await watchAsMember(true)
+    act(() => {
+      socket.receive({ type: 'CHAT', memberId: 987654, nickname: '별이', text: '별이 채팅', badge: null, sentAt: 4 })
+      socket.receive({ type: 'DONATION', memberId: 987654, nickname: '별이', amount: 500, text: '별이 후원', badge: null, sentAt: 5 })
+    })
+
+    expect(screen.getByText('별이 채팅')).toBeTruthy()
+    expect(screen.getByText('별이 후원')).toBeTruthy()
+    expect(document.body.innerHTML).not.toContain('987654')
+  })
+
+  it('should not make nicknames clickable when the channel belongs to someone else', async () => {
+    await watchAsMember(false)
+    // 팔로우 여부 조회가 끝나야 나온다
+    await screen.findByRole('button', { name: '후원하기' })
+
+    expect(screen.getByText('철수')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '철수' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '민수' })).toBeNull()
+  })
+
+  it('should not make nicknames clickable when the visitor is not logged in', async () => {
+    const unauthenticated = new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' })
+    fetchMeMock.mockRejectedValue(unauthenticated)
+    fetchFollowStatusMock.mockRejectedValue(unauthenticated)
+    renderPanel()
+    await screen.findByRole('button', { name: '후원하기' })
+
+    act(() => FakeWebSocket.instances[0]!.receive({
+      type: 'CHAT', memberId: 31, nickname: '철수', text: '철수 채팅', badge: null, sentAt: 1,
+    }))
+
+    expect(screen.getByText('철수')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '철수' })).toBeNull()
+  })
+
+  it('should stop nicknames being clickable when LOGIN_REQUIRED arrives in my channel', async () => {
+    const socket = await watchAsMember(true)
+    await screen.findByRole('button', { name: '철수' })
+
+    act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
+
+    expect(screen.getByText('철수')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '철수' })).toBeNull()
   })
 })

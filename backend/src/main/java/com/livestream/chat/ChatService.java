@@ -56,7 +56,8 @@ public class ChatService {
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
 
     public ChatService(MemberMapper memberMapper, StringRedisTemplate redis, ObjectMapper objectMapper,
-                       FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
+                       FindByIndexNameSessionRepository<? extends Session> sessionRepository,
+                       ChatRestrictionMapper restrictionMapper) {
         this.memberMapper = memberMapper;
         this.redis = redis;
         this.objectMapper = objectMapper;
