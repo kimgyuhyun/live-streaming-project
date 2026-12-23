@@ -16,6 +16,9 @@ import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 
 vi.mock('../api/broadcastStats.ts', () => ({ fetchBroadcastStats: vi.fn() }))
 vi.mock('../api/chatSettings.ts', () => ({ fetchChatSettings: vi.fn(), updateAudience: vi.fn(), updateSlowMode: vi.fn() }))
+vi.mock('../api/chatBannedWords.ts', () => ({
+  fetchBannedWords: vi.fn(async () => []), addBannedWord: vi.fn(), deleteBannedWord: vi.fn(),
+}))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn() }))
 vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn(() => new Promise(() => {})) }))
@@ -230,13 +233,14 @@ describe('ChatMenu', () => {
 })
 
 describe('StudioDashboardPage', () => {
-  it('should hide rules and banned words when showing the dashboard and all three settings controls', async () => {
+  it('should offer 금칙어 설정 and hide unsupported settings when showing the dashboard and all three settings controls', async () => {
     renderControls()
     await screen.findByRole('combobox', { name: '참여 범위' })
     expect(screen.getByRole('link', { name: '채팅 설정' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: '금칙어 설정' })).toBeTruthy()
     expect(settingsPanel().getByRole('radiogroup', { name: '참여 범위' })).toBeTruthy()
     expect(openMenu().getByRole('menuitem', { name: /저속 모드/ })).toBeTruthy()
-    expect(document.body.textContent).not.toMatch(/본인인증|이모티콘 모드|첫 채팅 하이라이트|채팅 규칙|금칙어|운영자|채팅 이용 권한/)
+    expect(document.body.textContent).not.toMatch(/본인인증|이모티콘 모드|첫 채팅 하이라이트|채팅 규칙|운영자|채팅 이용 권한/)
     fireEvent.click(openMenu().getByRole('menuitem', { name: /참여 범위/ }))
     expect(openMenu().getByText('팔로워 전용')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/운영자/)

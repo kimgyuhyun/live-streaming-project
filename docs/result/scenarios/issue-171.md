@@ -205,3 +205,25 @@ AC에 없는 목록 API의 모양·순서와 권한은 [정상] `StudioChatBanne
 | 거절된 글이 도배·저속 기록을 써서 고쳐 쓴 다음 글까지 막힌다 | 시나리오 | [경계] `ChatService.send` — should leave the rate and slow mode records unchanged when a banned word is rejected |
 | 결합 문자를 남용한 단어가 열 길이를 넘어 500이 난다 | 시나리오 | [경계] `ChatBannedWordService.register` — should accept 200 code points and reject 201 with INVALID_INPUT when 20 visible characters carry combining marks |
 | 화면에 이전 회원의 금칙어가 보인다 | 시나리오 | [예외] `BannedWords` — should keep word lists separate when another member signs in |
+
+---
+
+## Red 기록
+
+### 기존 구현으로 통과
+
+- `should answer 403 on list register and delete when the member is not a streamer` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:66`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
+
+### 실행 결과
+
+- 백엔드: Gradle 종료 코드 1. 105건 중 28건 실패. 새 테스트 27건과 기대값을 바꾼 `should reload from the database when an access or rules copy lacks a required field` 1건이다. 새 테스트는 모두 `not implemented`이고, 바꾼 테스트는 사본에 `bannedWords`가 없어 단언에서 실패했다.
+- 프론트엔드: Vitest 종료 코드 1. 53건 중 7건 실패. `BannedWords` 5건은 `not implemented`, 대시보드 2건은 "금칙어 설정" 링크를 찾지 못했다.
+- 테스트가 금칙어를 DB에 직접 넣고 세므로 V30을 이 단계에서 함께 만들었다.

@@ -1,0 +1,37 @@
+package com.livestream.chat;
+
+import com.livestream.member.LoginMember;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+// 스튜디오 > 방송 관리 > 설정의 금칙어(#171). 채널은 로그인한 회원의 것이고 요청에서 받지 않는다
+@RestController
+@RequestMapping("/api/studio/chat-banned-words")
+class StudioChatBannedWordController {
+
+    @GetMapping
+    List<BannedWord> list(@AuthenticationPrincipal LoginMember member) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    BannedWord register(@AuthenticationPrincipal LoginMember member, @RequestBody RegisterBannedWordRequest request) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void delete(@AuthenticationPrincipal LoginMember member, @PathVariable long id) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+}
