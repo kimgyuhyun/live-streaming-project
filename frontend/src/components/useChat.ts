@@ -6,16 +6,18 @@ const RETRY_JITTER_MS = 1000
 
 export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
+  memberId?: number
   nickname?: string
   text?: string
   badge: 'STREAMER' | null
   sentAt?: number
-  code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE' | 'RATE_LIMITED'
+  code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE' | 'RATE_LIMITED' | 'RESTRICTED' | 'CHECK_FAILED'
   message?: string
 }
 
 export interface ChatDonationMessage {
   type: 'DONATION'
+  memberId?: number
   nickname: string
   amount: number
   text?: string
@@ -23,13 +25,23 @@ export interface ChatDonationMessage {
   sentAt?: number
 }
 
+// 활동을 제한한 회원의 지난 글을 지우라는 사건. 받기 전에 온 글에만 적용한다.
+// 제한이 풀린 뒤에 온 글까지 가리지 않도록 회원 번호를 기억해 두고 거르지 않는다
+export interface ChatHide {
+  type: 'HIDE'
+  memberId: number
+}
+
 export function useChat(channelId: number): {
   messages: (ChatMessage | ChatDonationMessage)[]
+  // 받은 순서대로 최근 200개. messages에는 이미 적용돼 있고, 따로 대기열을 둔 오버레이가 쓴다
+  hides: ChatHide[]
   send(text: string): void
   loginRequired: boolean
   reconnecting: boolean
 } {
   const [messages, setMessages] = useState<(ChatMessage | ChatDonationMessage)[]>([])
+  const [hides, setHides] = useState<ChatHide[]>([])
   const [loginRequired, setLoginRequired] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const socketRef = useRef<WebSocket | null>(null)
@@ -61,11 +73,19 @@ export function useChat(channelId: number): {
       socket.addEventListener('message', (event) => {
         if (socketRef.current !== socket) return
         try {
-          const received = JSON.parse(event.data as string) as ChatMessage | ChatDonationMessage
+          const received = JSON.parse(event.data as string) as ChatMessage | ChatDonationMessage | ChatHide
+          if (received.type === 'HIDE') {
+            if (!Number.isSafeInteger(received.memberId)) return
+            const hide: ChatHide = { type: 'HIDE', memberId: received.memberId }
+            setMessages((current) => current.filter((item) => item.memberId !== hide.memberId))
+            setHides((current) => [...current, hide].slice(-200))
+            return
+          }
           let message: ChatMessage | ChatDonationMessage
           if (received.type === 'CHAT') {
             message = {
               type: 'CHAT',
+              memberId: received.memberId,
               nickname: received.nickname,
               text: received.text,
               badge: received.badge === 'STREAMER' ? received.badge : null,
@@ -75,6 +95,7 @@ export function useChat(channelId: number): {
             if (typeof received.nickname !== 'string' || !Number.isSafeInteger(received.amount)) return
             message = {
               type: 'DONATION',
+              memberId: received.memberId,
               nickname: received.nickname,
               amount: received.amount,
               text: typeof received.text === 'string' ? received.text : undefined,
@@ -111,5 +132,5 @@ export function useChat(channelId: number): {
     }
   }, [])
 
-  return { messages, send, loginRequired, reconnecting }
+  return { messages, hides, send, loginRequired, reconnecting }
 }

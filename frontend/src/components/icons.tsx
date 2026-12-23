@@ -449,16 +449,6 @@ export function GaugeIcon(props: IconProps) {
   )
 }
 
-// 사람 + 빗금(활동 제한)
-export function UserOffIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="10" cy="8" r="4" />
-      <path d="M3 20a7 7 0 0 1 11-5.7M16 16l5 5M21 16l-5 5" />
-    </Svg>
-  )
-}
-
 // 화면 + 위쪽 화살표(동영상 업로드)
 export function UploadIcon(props: IconProps) {
   return (

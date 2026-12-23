@@ -102,12 +102,8 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
             long channelId = channelIdOf(session);
             boolean streamer = memberId.equals(session.getAttributes().get("channelOwnerId"));
             ChatSendResult result = chatService.send(channelId, memberId, sessionId, text, streamer);
-            if (result == ChatSendResult.LOGIN_REQUIRED) {
-                sendError(session, "LOGIN_REQUIRED", "로그인이 필요합니다");
-            } else if (result == ChatSendResult.BROADCAST_ENDED) {
-                sendError(session, "BROADCAST_ENDED", "방송이 종료되었습니다");
-            } else if (result == ChatSendResult.RATE_LIMITED) {
-                sendError(session, "RATE_LIMITED", "잠시 후 다시 보내 주세요");
+            if (result.code() != ChatSendResult.Code.SENT) {
+                sendError(session, result.code().name(), result.message());
             }
         } catch (JsonProcessingException e) {
             sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");

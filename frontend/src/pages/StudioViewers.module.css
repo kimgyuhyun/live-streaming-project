@@ -1,4 +1,4 @@
-/* 스튜디오 > 시청자 관리(팔로워·활동 제한). 제목(또는 탭) 아래에 카드를 쌓는다 */
+/* 스튜디오 > 시청자 관리(팔로워·활동 제한). 제목 아래에 카드를 쌓는다 */
 .page {
   display: flex;
   flex-direction: column;
@@ -10,13 +10,6 @@
 .title {
   font-size: var(--font-size-lg);
   font-weight: 800;
-}
-
-/* 탭 안에서 카드를 쌓는다 */
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
 }
 
 .card {
@@ -153,48 +146,6 @@
   opacity: 0.6;
 }
 
-/* 활동 제한: 위쪽 탭 */
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-5);
-}
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 0 var(--space-1);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-lg);
-  font-weight: 800;
-  cursor: pointer;
-}
-
-.tab:hover,
-.tab:focus-visible {
-  outline: none;
-  color: var(--color-text);
-}
-
-.tabActive {
-  border-bottom-color: var(--color-link);
-  color: var(--color-link);
-}
-
-.badge {
-  min-width: 1.25rem;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-raised);
-  color: var(--color-link);
-  font-size: var(--font-size-xs);
-  text-align: center;
-}
-
 /* 활동 제한 추가: 이름 | 입력 + 버튼 */
 .addRow {
   display: grid;
@@ -256,7 +207,7 @@
   content: '· ';
 }
 
-/* 목록 제목 줄: 왼쪽 "목록 N", 오른쪽 검색 */
+/* 목록 제목 줄: 왼쪽 "목록", 오른쪽 검색 */
 .listHead {
   display: flex;
   flex-wrap: wrap;
@@ -268,9 +219,4 @@
 .listTitle {
   font-size: var(--font-size-md);
   font-weight: 700;
-}
-
-.listCount {
-  margin-left: var(--space-1);
-  color: var(--color-link);
 }

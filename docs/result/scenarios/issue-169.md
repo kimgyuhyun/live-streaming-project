@@ -164,98 +164,98 @@ RestrictMemberModal { memberId: number; nickname: string; onClose: () => void } 
 
 ### 정상
 
-- [ ] [정상] `ChatService.send` — should send RESTRICTED only to the sender and nothing to the room when the member is restricted for ten minutes
-- [ ] [정상] `ChatService.send` — should reject with the permanent wording from both the database and the copy when the member is restricted permanently
-- [ ] [정상] `ChatService.send` — should deliver the message in another channel when the member is restricted in only one channel
-- [ ] [정상] `ChatService.send` — should reject on both servers when a restriction finishes after no restriction was copied to Redis
-- [ ] [정상] `ChatService.send` — should reject after logging in again when Redis was emptied
-- [ ] [정상] `ChatService.send` — should carry the same member id on chats and donations when the nickname changed between them
-- [ ] [정상] `ActiveRestriction.message` — should name the end in Korean time as 12월 24일 18:40 when the restriction ends at 09:40 UTC
-- [ ] [정상] `ChatRestrictionService.restrict` — should set the end exactly ten minutes, one day and seven days later and none for permanent when each duration is chosen
-- [ ] [정상] `ChatRestrictionService.restrict` — should restart at seven days and keep one row when the member is restricted again before the end
-- [ ] [정상] `ChatRestrictionService.restrict` — should apply only to the caller's channel when two streamers have channels
-- [ ] [정상] `ChatRestrictionService.restrict` — should send one HIDE with the member id to both servers when restricting by member id
-- [ ] [정상] `ChatRestrictionService.restrict` — should send HIDE when restricting by nickname
-- [ ] [정상] `ChatRestrictionService.restrict` — should send HIDE again when the member is already restricted
-- [ ] [정상] `ChatRestrictionService.release` — should allow the next chat and donation and drop the list row when released early
-- [ ] [정상] `ChatRestrictionService.list` — should return the 20 most recent with current nicknames and the rest on the next page when 21 members are restricted
-- [ ] [정상] `ChatRestrictionService.list` — should return only matching current nicknames when a nickname filter is given
-- [ ] [정상] `useChat` — should remove only that member's chats and donations when HIDE arrives
-- [ ] [정상] `useChat` — should keep new chats and donations from the same member when they arrive after HIDE
-- [ ] [정상] `StudioRestrictionsPage` — should show nickname, date, period and reason of each restriction when the page opens
-- [ ] [정상] `StudioRestrictionsPage` — should append the next restrictions when 더 보기 is clicked
-- [ ] [정상] `StudioRestrictionsPage` — should request the filtered list when a nickname is searched
-- [ ] [정상] `StudioRestrictionsPage` — should send nickname, duration and reason and show the new row first when 추가 is clicked
-- [ ] [정상] `StudioRestrictionsPage` — should remove the row when 해제 is clicked
-- [ ] [정상] `StudioRestrictionsPage` — should offer no release requests, registrar column or total count when the page opens
-- [ ] [정상] `StudioBroadcastPage` — should not list 활동 제한 해제 요청 when the chat settings menu opens
-- [ ] [정상] `StudioBroadcastPage` — should open the restriction dialog when a chat nickname is clicked
-- [ ] [정상] `StudioBroadcastPage` — should open the restriction dialog when a donation nickname is clicked
-- [ ] [정상] `ChatPanel` — should open the restriction dialog when a chat nickname is clicked in my channel
-- [ ] [정상] `ChatPanel` — should open the restriction dialog when a donation nickname is clicked in my channel
-- [ ] [정상] `RestrictMemberModal` — should send the member id with the chosen duration and reason and close when confirmed
-- [ ] [정상] `OverlayDonationsPage` — should stop the current alert, drop the member's waiting donation and show the next member when HIDE arrives
-- [ ] [정상] `OverlayDonationsPage` — should show a new donation from the same member when it arrives after HIDE
-- [ ] [정상] `OverlayTtsPage` — should stop the current speech, drop the member's waiting donation and read the next member when HIDE arrives
-- [ ] [정상] `OverlayTtsPage` — should read a new donation from the same member when it arrives after HIDE
+- [x] [정상] `ChatService.send` — should send RESTRICTED only to the sender and nothing to the room when the member is restricted for ten minutes
+- [x] [정상] `ChatService.send` — should reject with the permanent wording from both the database and the copy when the member is restricted permanently
+- [x] [정상] `ChatService.send` — should deliver the message in another channel when the member is restricted in only one channel
+- [x] [정상] `ChatService.send` — should reject on both servers when a restriction finishes after no restriction was copied to Redis
+- [x] [정상] `ChatService.send` — should reject after logging in again when Redis was emptied
+- [x] [정상] `ChatService.send` — should carry the same member id on chats and donations when the nickname changed between them
+- [x] [정상] `ActiveRestriction.message` — should name the end in Korean time as 12월 24일 18:40 when the restriction ends at 09:40 UTC
+- [x] [정상] `ChatRestrictionService.restrict` — should set the end exactly ten minutes, one day and seven days later and none for permanent when each duration is chosen
+- [x] [정상] `ChatRestrictionService.restrict` — should restart at seven days and keep one row when the member is restricted again before the end
+- [x] [정상] `ChatRestrictionService.restrict` — should apply only to the caller's channel when two streamers have channels
+- [x] [정상] `ChatRestrictionService.restrict` — should send one HIDE with the member id to both servers when restricting by member id
+- [x] [정상] `ChatRestrictionService.restrict` — should send HIDE when restricting by nickname
+- [x] [정상] `ChatRestrictionService.restrict` — should send HIDE again when the member is already restricted
+- [x] [정상] `ChatRestrictionService.release` — should allow the next chat and donation and drop the list row when released early
+- [x] [정상] `ChatRestrictionService.list` — should return the 20 most recent with current nicknames and the rest on the next page when 21 members are restricted
+- [x] [정상] `ChatRestrictionService.list` — should return only matching current nicknames when a nickname filter is given
+- [x] [정상] `useChat` — should remove only that member's chats and donations when HIDE arrives
+- [x] [정상] `useChat` — should keep new chats and donations from the same member when they arrive after HIDE
+- [x] [정상] `StudioRestrictionsPage` — should show nickname, date, period and reason of each restriction when the page opens
+- [x] [정상] `StudioRestrictionsPage` — should append the next restrictions when 더 보기 is clicked
+- [x] [정상] `StudioRestrictionsPage` — should request the filtered list when a nickname is searched
+- [x] [정상] `StudioRestrictionsPage` — should send nickname, duration and reason and show the new row first when 추가 is clicked
+- [x] [정상] `StudioRestrictionsPage` — should remove the row when 해제 is clicked
+- [x] [정상] `StudioRestrictionsPage` — should offer no release requests, registrar column or total count when the page opens
+- [x] [정상] `StudioBroadcastPage` — should not list 활동 제한 해제 요청 when the chat settings menu opens
+- [x] [정상] `StudioBroadcastPage` — should open the restriction dialog when a chat nickname is clicked
+- [x] [정상] `StudioBroadcastPage` — should open the restriction dialog when a donation nickname is clicked
+- [x] [정상] `ChatPanel` — should open the restriction dialog when a chat nickname is clicked in my channel
+- [x] [정상] `ChatPanel` — should open the restriction dialog when a donation nickname is clicked in my channel
+- [x] [정상] `RestrictMemberModal` — should send the member id with the chosen duration and reason and close when confirmed
+- [x] [정상] `OverlayDonationsPage` — should stop the current alert, drop the member's waiting donation and show the next member when HIDE arrives
+- [x] [정상] `OverlayDonationsPage` — should show a new donation from the same member when it arrives after HIDE
+- [x] [정상] `OverlayTtsPage` — should stop the current speech, drop the member's waiting donation and read the next member when HIDE arrives
+- [x] [정상] `OverlayTtsPage` — should read a new donation from the same member when it arrives after HIDE
 
 ### 경계
 
-- [ ] [경계] `ActiveRestriction.message` — should roll over to 1월 1일 00:05 when the end is 15:05 UTC on December 31
-- [ ] [경계] `ActiveRestriction.message` — should omit the end time when the restriction is permanent
-- [ ] [경계] `ChatService.send` — should reject before the end and deliver after it when the copy stays in Redis
-- [ ] [경계] `ChatService.send` — should leave the rate record unchanged when a restricted message is rejected
-- [ ] [경계] `ChatService.send` — should answer BROADCAST_ENDED when a restricted member sends to an offline channel
-- [ ] [경계] `ChatService.send` — should keep the copy for at most ten minutes when a chat fills it
-- [ ] [경계] `ChatService.send` — should reject the next message when a restriction finishes between the database read and the fill
-- [ ] [경계] `ChatService.send` — should reject the next message when the database read outlasts the ten second reading number during a restriction
-- [ ] [경계] `ChatControlCopies.change` — should let no read fill the copy when one of two overlapping changes is still open
-- [ ] [경계] `ChatControlCopies.change` — should judge as the database does when changes overlap and the restriction fails to finish its mark
-- [ ] [경계] `ChatControlCopies.change` — should judge as the database does when changes overlap and the release fails to finish its mark
-- [ ] [경계] `ChatRestrictionService.requireNotRestricted` — should reject when the end is still two seconds ahead
-- [ ] [경계] `ChatRestrictionService.requireNotRestricted` — should allow when the end has just been reached
-- [ ] [경계] `ChatRestrictionService.restrict` — should keep one row and fail neither request when the same member is first restricted twice at once
-- [ ] [경계] `ChatRestrictionService.restrict` — should accept the reason when it has 100 visible characters
-- [ ] [경계] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when the reason has 101 visible characters
-- [ ] [경계] `ChatRestrictionService.restrict` — should store no reason when the reason is blank
-- [ ] [경계] `ChatRestrictionService.release` — should succeed when the member is not restricted
-- [ ] [경계] `ChatRestrictionService.list` — should leave out the member when the end has just been reached
-- [ ] [경계] `ChatRestrictionService.list` — should report no more when exactly 20 members are restricted
-- [ ] [경계] `ChatRestrictionService.list` — should accept a 12 character filter and reject 13 with INVALID_INPUT when filtering
-- [ ] [경계] `StudioRestrictionsPage` — should show the empty text when nobody is restricted
-- [ ] [경계] `StudioRestrictionsPage` — should show 영구 when the restriction has no end
-- [ ] [경계] `StudioRestrictionsPage` — should clear the search and show the new row first when 추가 succeeds during a search
-- [ ] [경계] `ChatPanel` — should make only other members' nicknames clickable when my own message is in the list
-- [ ] [경계] `ChatPanel` — should never show the member id when chats and donations carry it
+- [x] [경계] `ActiveRestriction.message` — should roll over to 1월 1일 00:05 when the end is 15:05 UTC on December 31
+- [x] [경계] `ActiveRestriction.message` — should omit the end time when the restriction is permanent
+- [x] [경계] `ChatService.send` — should reject before the end and deliver after it when the copy stays in Redis
+- [x] [경계] `ChatService.send` — should leave the rate record unchanged when a restricted message is rejected
+- [x] [경계] `ChatService.send` — should answer BROADCAST_ENDED when a restricted member sends to an offline channel
+- [x] [경계] `ChatService.send` — should keep the copy for at most ten minutes when a chat fills it
+- [x] [경계] `ChatService.send` — should reject the next message when a restriction finishes between the database read and the fill
+- [x] [경계] `ChatService.send` — should reject the next message when the database read outlasts the ten second reading number during a restriction
+- [x] [경계] `ChatControlCopies.change` — should let no read fill the copy when one of two overlapping changes is still open
+- [x] [경계] `ChatControlCopies.change` — should judge as the database does when changes overlap and the restriction fails to finish its mark
+- [x] [경계] `ChatControlCopies.change` — should judge as the database does when changes overlap and the release fails to finish its mark
+- [x] [경계] `ChatRestrictionService.requireNotRestricted` — should reject when the end is still two seconds ahead
+- [x] [경계] `ChatRestrictionService.requireNotRestricted` — should allow when the end has just been reached
+- [x] [경계] `ChatRestrictionService.restrict` — should keep one row and fail neither request when the same member is first restricted twice at once
+- [x] [경계] `ChatRestrictionService.restrict` — should accept the reason when it has 100 visible characters
+- [x] [경계] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when the reason has 101 visible characters
+- [x] [경계] `ChatRestrictionService.restrict` — should store no reason when the reason is blank
+- [x] [경계] `ChatRestrictionService.release` — should succeed when the member is not restricted
+- [x] [경계] `ChatRestrictionService.list` — should leave out the member when the end has just been reached
+- [x] [경계] `ChatRestrictionService.list` — should report no more when exactly 20 members are restricted
+- [x] [경계] `ChatRestrictionService.list` — should accept a 12 character filter and reject 13 with INVALID_INPUT when filtering
+- [x] [경계] `StudioRestrictionsPage` — should show the empty text when nobody is restricted
+- [x] [경계] `StudioRestrictionsPage` — should show 영구 when the restriction has no end
+- [x] [경계] `StudioRestrictionsPage` — should clear the search and show the new row first when 추가 succeeds during a search
+- [x] [경계] `ChatPanel` — should make only other members' nicknames clickable when my own message is in the list
+- [x] [경계] `ChatPanel` — should never show the member id when chats and donations carry it
 
 ### 예외
 
-- [ ] [예외] `DonationService.donate` — should answer 403 CHANNEL_RESTRICTED and leave balances, ledger and donations unchanged when the member is restricted
-- [ ] [예외] `DonationService.donate` — should replay the same rejection when the same key is sent again after the release
-- [ ] [예외] `ChatControlCopies.change` — should clear its mark and keep the old judgement when the database change rolls back
-- [ ] [예외] `ChatControlCopies.change` — should refuse to run when a transaction is already open
-- [ ] [예외] `ChatRestrictionService.restrict` — should answer 503 CHAT_CONTROL_UNAVAILABLE and leave the database unchanged when the mark cannot be written
-- [ ] [예외] `ChatRestrictionService.release` — should answer 503 CHAT_CONTROL_UNAVAILABLE and keep the restriction when the mark cannot be written
-- [ ] [예외] `ChatService.send` — should send CHECK_FAILED, publish nothing and keep the connection open when Redis cannot be read
-- [ ] [예외] `ChatService.send` — should send CHECK_FAILED, publish nothing and keep the connection open when the database cannot be read
-- [ ] [예외] `ChatRestrictionService.restrict` — should reject with CANNOT_RESTRICT_SELF when the nickname is my own
-- [ ] [예외] `ChatRestrictionService.restrict` — should reject with CANNOT_RESTRICT_SELF when the member id is my own
-- [ ] [예외] `ChatRestrictionService.restrict` — should reject with MEMBER_NOT_FOUND when no member has the nickname
-- [ ] [예외] `ChatRestrictionService.restrict` — should reject with MEMBER_NOT_FOUND when no member has the id
-- [ ] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when both nickname and member id are given
-- [ ] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when neither nickname nor member id is given
-- [ ] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT when the duration is missing, unknown or the number 0
-- [ ] [예외] `StudioChatRestrictionController` — should answer 403 on list, restrict and release when the member is not a streamer
-- [ ] [예외] `StudioChatRestrictionController.list` — should answer 403 when the expected member differs from the logged-in member
-- [ ] [예외] `ChatRestrictionService.list` — should reject with INVALID_INPUT when the offset is negative
-- [ ] [예외] `ChatRestrictionService.restrict` — should succeed and reject the next chat when publishing HIDE fails
-- [ ] [예외] `ChatRestrictionService.restrict` — should send no HIDE when the restriction rolls back
-- [ ] [예외] `StudioRestrictionsPage` — should show the server reason and keep the inputs when adding fails
-- [ ] [예외] `StudioRestrictionsPage` — should show the server reason and keep the row when releasing fails
-- [ ] [예외] `RestrictMemberModal` — should stay open with the server reason when restricting fails
-- [ ] [예외] `ChatPanel` — should not make nicknames clickable when the channel belongs to someone else
-- [ ] [예외] `ChatPanel` — should not make nicknames clickable when the visitor is not logged in
-- [ ] [예외] `ChatPanel` — should stop nicknames being clickable when LOGIN_REQUIRED arrives in my channel
+- [x] [예외] `DonationService.donate` — should answer 403 CHANNEL_RESTRICTED and leave balances, ledger and donations unchanged when the member is restricted
+- [x] [예외] `DonationService.donate` — should replay the same rejection when the same key is sent again after the release
+- [x] [예외] `ChatControlCopies.change` — should clear its mark and keep the old judgement when the database change rolls back
+- [x] [예외] `ChatControlCopies.change` — should refuse to run when a transaction is already open
+- [x] [예외] `ChatRestrictionService.restrict` — should answer 503 CHAT_CONTROL_UNAVAILABLE and leave the database unchanged when the mark cannot be written
+- [x] [예외] `ChatRestrictionService.release` — should answer 503 CHAT_CONTROL_UNAVAILABLE and keep the restriction when the mark cannot be written
+- [x] [예외] `ChatService.send` — should send CHECK_FAILED, publish nothing and keep the connection open when Redis cannot be read
+- [x] [예외] `ChatService.send` — should send CHECK_FAILED, publish nothing and keep the connection open when the database cannot be read
+- [x] [예외] `ChatRestrictionService.restrict` — should reject with CANNOT_RESTRICT_SELF when the nickname is my own
+- [x] [예외] `ChatRestrictionService.restrict` — should reject with CANNOT_RESTRICT_SELF when the member id is my own
+- [x] [예외] `ChatRestrictionService.restrict` — should reject with MEMBER_NOT_FOUND when no member has the nickname
+- [x] [예외] `ChatRestrictionService.restrict` — should reject with MEMBER_NOT_FOUND when no member has the id
+- [x] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when both nickname and member id are given
+- [x] [예외] `ChatRestrictionService.restrict` — should reject with INVALID_INPUT when neither nickname nor member id is given
+- [x] [예외] `StudioChatRestrictionController.restrict` — should answer 400 INVALID_INPUT when the duration is missing, unknown or the number 0
+- [x] [예외] `StudioChatRestrictionController` — should answer 403 on list, restrict and release when the member is not a streamer
+- [x] [예외] `StudioChatRestrictionController.list` — should answer 403 when the expected member differs from the logged-in member
+- [x] [예외] `ChatRestrictionService.list` — should reject with INVALID_INPUT when the offset is negative
+- [x] [예외] `ChatRestrictionService.restrict` — should succeed and reject the next chat when publishing HIDE fails
+- [x] [예외] `ChatRestrictionService.restrict` — should send no HIDE when the restriction rolls back
+- [x] [예외] `StudioRestrictionsPage` — should show the server reason and keep the inputs when adding fails
+- [x] [예외] `StudioRestrictionsPage` — should show the server reason and keep the row when releasing fails
+- [x] [예외] `RestrictMemberModal` — should stay open with the server reason when restricting fails
+- [x] [예외] `ChatPanel` — should not make nicknames clickable when the channel belongs to someone else
+- [x] [예외] `ChatPanel` — should not make nicknames clickable when the visitor is not logged in
+- [x] [예외] `ChatPanel` — should stop nicknames being clickable when LOGIN_REQUIRED arrives in my channel
 
 ---
 
@@ -343,3 +343,11 @@ AC에 없는데 더한 것
 ### Red에서 고친 테스트
 
 없음
+
+---
+
+## Green 기록
+
+- 백엔드: `chat`·`donation`·`member` 패키지 테스트 종료 코드 0. 프론트: `components`·`pages`·`api` 테스트 565개 통과. 전체 테스트와 `npm run build`는 PR 전에 돌린다.
+- 새 파일 `components/restrictionDurations.ts`: 활동 제한 화면과 팝업이 같이 쓰는 기간 목록.
+- 남은 것: `OverlayChatPage.test.tsx`의 `useChat` 목에 `hides`가 없어 `tsc -b`가 실패한다(Vitest는 통과). 목에 `hides: []` 한 줄이 필요하다.

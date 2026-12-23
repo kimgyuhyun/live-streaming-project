@@ -137,6 +137,26 @@
   font-weight: 600;
 }
 
+/* 내 채널에서 누르면 활동 제한 창을 여는 닉네임 */
+.nicknameButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nickname.nicknameButton {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.nicknameButton:hover,
+.nicknameButton:focus-visible {
+  text-decoration: underline;
+}
+
 .streamerBadge {
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
