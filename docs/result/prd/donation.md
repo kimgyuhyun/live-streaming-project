@@ -298,6 +298,7 @@
 | 응답 | 충전 201 `{amount, balance}`, 후원 201 `{donationId, amount, balance}`. 실패는 기존 `{code, message}` | 화면이 보유 포인트를 다시 읽지 않고 바로 고친다 |
 | 오류 코드 | `POINT_REQUEST_KEY_REQUIRED`(400) · `POINT_REQUEST_IN_PROGRESS`(409) · `POINT_REQUEST_KEY_REUSED`(422) · `POINT_INSUFFICIENT`(409) · `POINT_BALANCE_LIMIT`(409) · `DONATION_NOT_LIVE`(409) · `DONATION_OWN_CHANNEL`(400) · `POINT_RATE_LIMITED`(429) · 금액·메시지 규칙은 `INVALID_INPUT` | 문구는 사양 8절 표. 401이면 화면이 "로그인이 풀렸다"로 읽으므로 쓰지 않는다(`MEMBER_PASSWORD_MISMATCH`와 같은 이유) |
 | 방송 중 확인 | 후원 트랜잭션 안에서 `broadcast`(`ended_at IS NULL`)를 읽어 `broadcast_id`를 기록. 없으면 `DONATION_NOT_LIVE` | 돈이 움직이는 판정은 강한 일관성(표준 5절). Redis 사본 `chat:live`는 1분까지 어긋난다. 확인 직후 방송이 끝나면 그 후원은 끝난 방송에 남는다(확인 순간에는 방송 중이었다) |
+| 활동 제한·금칙어 확인 (2026-12-23, #57) | 방송 중 확인 뒤, 포인트를 빼기 전에 같은 트랜잭션에서 DB로 확인한다. 거절은 `CHANNEL_RESTRICTED`(403)·`BANNED_WORD`(400). 후원 알림에 `memberId`를 더한다. 자세한 것은 `prd/chat.md` C4·C5 | 후원 메시지가 채팅에 뜬다. 채팅만 막으면 후원으로 글을 띄울 수 있다 |
 | 후원자 닉네임 | 트랜잭션 안에서 `member`를 읽어 `donation.donor_nickname`에 남긴다 | 사양: 후원할 때의 닉네임. 받은 후원 내역도 같은 이름을 보인다 |
 | 메시지 | 채팅과 같은 정리(제어 문자 → 공백, 앞뒤 공백 제거, `BreakIterator`로 0~100자). 화면은 `Intl.Segmenter` | 사양 8절. 채팅 정리 함수를 같이 쓴다(#63이 만든 것) |
 | 후원 알림 | 커밋 뒤(`TransactionSynchronization.afterCommit`) `chat:{채널ID}`에 `{"type":"DONATION","nickname","amount","text","badge":null,"sentAt"}`를 한 번 발행. 실패는 로그만. 채팅 도배 제한을 거치지 않는다 | 사양: 빠질 수 있음을 허용. 표준 5절: 알림성 이벤트에 아웃박스를 쓰지 않는다. 커밋 전에 발행하면 롤백된 후원이 알림으로 나간다(표준 4절) |
