@@ -6,7 +6,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -105,13 +108,10 @@ class NginxBroadcastListCacheTest {
         @Test
         @DisplayName("should not store a response to a request with snapshot in the first-batch cache")
         void doesNotStoreSnapshotResponses() throws Exception {
-            // 앞 테스트가 담은 첫 묶음이 만료되게 기다린다. 그 뒤 snapshot 요청의 응답이 $uri 키에 담기면 다음 첫 묶음 요청이 HIT가 된다
-            Thread.sleep(2100);
-            get("/api/broadcasts?snapshot=3&offset=20");
+            // 가짜 Spring의 답은 요청마다 다르다. snapshot 요청의 응답이 $uri 키에 담기면 바로 다음 첫 묶음 요청이 같은 답을 받는다
+            String snapshotBody = get("/api/broadcasts?snapshot=3&offset=20").body();
 
-            HttpResponse<String> first = get("/api/broadcasts");
-
-            assertThat(first.headers().firstValue("X-Cache-Status").orElse(null)).isNotEqualTo("HIT");
+            assertThat(get("/api/broadcasts").body()).isNotEqualTo(snapshotBody);
         }
 
         @Test
@@ -126,10 +126,29 @@ class NginxBroadcastListCacheTest {
         @DisplayName("should ask Spring again when /api/broadcasts is requested after 1 second")
         void asksSpringAgainAfterOneSecond() throws Exception {
             cacheStatus("/api/broadcasts");
-            // nginx의 캐시 시각은 초 단위라 1초 캐시가 1~2초 남는다. 2초를 넘겨 확실히 지나게 한다
-            Thread.sleep(2100);
+            // 캐시가 만료될 때까지 최대 10초 다시 묻는다. 도커 가상 머신의 시계가 뒤로 가면 1초짜리 캐시도 더 오래 남는다
+            long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            String status = cacheStatus("/api/broadcasts");
+            while ("HIT".equals(status) && System.nanoTime() < deadline) {
+                Thread.sleep(200);
+                status = cacheStatus("/api/broadcasts");
+            }
 
-            assertThat(cacheStatus("/api/broadcasts")).isEqualTo("EXPIRED");
+            assertThat(status).isEqualTo("EXPIRED");
+        }
+
+        // 위 테스트는 만료를 10초까지 기다리므로 캐시 시간이 길어져도 통과한다. 시간은 설정에서 바로 확인한다
+        @Test
+        @DisplayName("should keep only 200 answers and for 1 second in the location of /api/broadcasts")
+        void keepsAnswersForOneSecond() throws Exception {
+            List<String> location = Files.readAllLines(NGINX_CONF).stream()
+                    .map(String::strip)
+                    .dropWhile(line -> !line.equals("location = /api/broadcasts {"))
+                    .takeWhile(line -> !line.equals("}"))
+                    .toList();
+
+            assertThat(location).filteredOn(line -> line.startsWith("proxy_cache_valid"))
+                    .containsExactly("proxy_cache_valid 200 1s;");
         }
 
         @Test
