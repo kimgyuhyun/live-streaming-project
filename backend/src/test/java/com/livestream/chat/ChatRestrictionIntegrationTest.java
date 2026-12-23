@@ -1171,6 +1171,17 @@ class ChatRestrictionIntegrationTest {
         }
 
         @Test
+        @DisplayName("should answer 400 INVALID_INPUT and restrict nobody when the member id is a decimal")
+        void rejectsDecimalMemberId() throws Exception {
+            postRestriction("{\"memberId\":" + viewer.id() + ".9,\"duration\":\"PERMANENT\"}")
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM chat_restriction WHERE channel_id = ?",
+                    Integer.class, channelId)).isZero();
+        }
+
+        @Test
         @DisplayName("should answer 403 on list, restrict and release when the member is not a streamer")
         void rejectsNonStreamer() throws Exception {
             Viewer target = newViewer();
