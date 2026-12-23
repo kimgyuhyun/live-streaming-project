@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchAlertSettings, type DonationAlertSettings } from '../api/donationAlertSettings.ts'
-import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
+import { useChat, type ChatDonationMessage, type ChatHide, type ChatMessage } from '../components/useChat.ts'
 import OverlayDonationsPage, { DONATION_ALERT_MS } from './OverlayDonationsPage.tsx'
 
 vi.mock('../components/useChat.ts', () => ({ useChat: vi.fn() }))
@@ -16,6 +16,7 @@ const soundOn: DonationAlertSettings = {
 const startTone = vi.fn()
 const gain = { value: 0 }
 let messages: (ChatMessage | ChatDonationMessage)[] = []
+let hides: ChatHide[] = []
 
 function donation(nickname: string, amount: number, text?: string): ChatDonationMessage {
   return { type: 'DONATION', nickname, amount, text, badge: null }
@@ -39,6 +40,7 @@ function receive(rerender: (ui: ReturnType<typeof page>) => void, ...next: (Chat
 
 beforeEach(() => {
   messages = []
+  hides = []
   fetchSettings.mockReset().mockResolvedValue(soundOn)
   startTone.mockReset()
   gain.value = 0
@@ -51,7 +53,7 @@ beforeEach(() => {
     close = async () => {}
   })
   useChatMock.mockReset()
-  useChatMock.mockImplementation(() => ({ messages, send: vi.fn(), loginRequired: false, reconnecting: false }))
+  useChatMock.mockImplementation(() => ({ messages, hides, send: vi.fn(), loginRequired: false, reconnecting: false }))
   vi.useFakeTimers()
 })
 
@@ -186,5 +188,36 @@ describe('OverlayDonationsPage', () => {
 
     act(() => { vi.advanceTimersByTime(5000) })
     expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  // HIDE를 받은 훅처럼 그 회원의 글을 빼고 사건을 더한다. 다시 그리기는 다음 receive가 한다
+  function hideMember(memberId: number) {
+    messages = messages.filter((message) => message.memberId !== memberId)
+    hides = [...hides, { type: 'HIDE', memberId }]
+  }
+
+  it("should stop the current alert, drop the member's waiting donation and show the next member when HIDE arrives", () => {
+    const { rerender } = render(page())
+    receive(rerender, { ...donation('철수', 1000), memberId: 31 }, { ...donation('철수', 2000), memberId: 31 },
+      { ...donation('민수', 500), memberId: 32 })
+    expect(screen.getByRole('status').textContent).toBe('철수님이 1,000P 후원')
+
+    hideMember(31)
+    receive(rerender)
+
+    expect(screen.getByRole('status').textContent).toBe('민수님이 500P 후원')
+    act(() => { vi.advanceTimersByTime(DONATION_ALERT_MS) })
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  // HIDE와 새 후원이 한 번에 그려져도 새 후원은 남아야 한다
+  it('should show a new donation from the same member when it arrives after HIDE', () => {
+    const { rerender } = render(page())
+    receive(rerender, { ...donation('철수', 1000), memberId: 31 })
+
+    hideMember(31)
+    receive(rerender, { ...donation('철수', 700), memberId: 31 })
+
+    expect(screen.getByRole('status').textContent).toBe('철수님이 700P 후원')
   })
 })

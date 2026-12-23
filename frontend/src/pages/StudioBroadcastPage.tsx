@@ -22,9 +22,9 @@ import {
   PlusIcon,
   SearchIcon,
   SmileIcon,
-  UserOffIcon,
 } from '../components/icons.tsx'
-import { useChat } from '../components/useChat.ts'
+import RestrictMemberModal from '../components/RestrictMemberModal.tsx'
+import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
 import form from '../styles/form.module.css'
 import { hlsUrl } from './broadcastView.ts'
 import { isValidChannelTag } from './channelTags.ts'
@@ -96,7 +96,7 @@ function StudioBroadcastPage() {
           </div>
         </div>
 
-        <StudioChat channelId={id} settings={chatSettings} />
+        <StudioChat channelId={id} memberId={memberId} settings={chatSettings} />
         <QuickSettings settings={chatSettings} onChange={setChatSettings} />
       </div>
     </div>
@@ -529,7 +529,12 @@ type ChatSettings = { audience: Audience; emoticonMode: boolean; slowMode: boole
 
 const AUDIENCE_LABEL: Record<Audience, string> = { all: '모든 사용자', followers: '팔로워', managers: '운영자' }
 
-function StudioChat({ channelId, settings }: { channelId: number; settings: ChatSettings }) {
+function StudioChat({ channelId, memberId: myId, settings }: {
+  channelId: number
+  memberId: number
+  settings: ChatSettings
+}) {
+  const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const chat = useChat(channelId)
   const [message, setMessage] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
@@ -538,6 +543,12 @@ function StudioChat({ channelId, settings }: { channelId: number; settings: Chat
     const messages = messagesRef.current
     if (messages) messages.scrollTop = messages.scrollHeight
   }, [chat.messages])
+
+  // 이 화면은 언제나 내 채널이다. 내 글만 빼고 닉네임을 누르면 활동 제한 창을 연다
+  function selectAuthor({ memberId, nickname }: ChatMessage | ChatDonationMessage) {
+    if (memberId === undefined || nickname === undefined || memberId === myId) return undefined
+    return () => setRestricting({ memberId, nickname })
+  }
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -556,11 +567,13 @@ function StudioChat({ channelId, settings }: { channelId: number; settings: Chat
         {chat.messages.length === 0 && <p className={chatStyles.empty}>아직 채팅이 없습니다</p>}
         {chat.messages.map((item, index) => item.type === 'CHAT' ? (
           <p className={chatStyles.message} key={`${item.sentAt}-${index}`}>
-            {item.nickname && <ChatAuthor nickname={item.nickname} badge={item.badge} />}
+            {item.nickname && (
+              <ChatAuthor nickname={item.nickname} badge={item.badge} onSelect={selectAuthor(item)} />
+            )}
             <span>{item.text}</span>
           </p>
         ) : item.type === 'DONATION' ? (
-          <ChatDonation {...item} key={`${item.sentAt}-${index}`} />
+          <ChatDonation {...item} onSelect={selectAuthor(item)} key={`${item.sentAt}-${index}`} />
         ) : (
           <p className={chatStyles.notice} role="status" key={`error-${index}`}>{item.message}</p>
         ))}
@@ -582,12 +595,13 @@ function StudioChat({ channelId, settings }: { channelId: number; settings: Chat
           <button className={parts.primaryButton} type="submit">채팅</button>
         </form>
       )}
+      {restricting && <RestrictMemberModal {...restricting} onClose={() => setRestricting(null)} />}
     </section>
   )
 }
 
 // ⋮를 누르면 아래로 펼치는 채팅 설정 메뉴. 밖을 누르거나 Esc로 닫는다.
-// 각 줄은 아직 하위 화면이 없어 모양만 있다. 클린봇·활동 제한·후원 랭킹 값은 고정 글자다
+// 각 줄은 아직 하위 화면이 없어 모양만 있다. 클린봇·후원 랭킹 값은 고정 글자다
 function ChatMenu({ settings }: { settings: ChatSettings }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -613,7 +627,6 @@ function ChatMenu({ settings }: { settings: ChatSettings }) {
     { label: '채팅 이용 권한', value: AUDIENCE_LABEL[settings.audience], Icon: ChatIcon, more: true },
     { label: '이모티콘 모드', value: settings.emoticonMode ? '사용' : '사용 안 함', Icon: SmileIcon, more: true },
     { label: '저속 모드', value: settings.slowMode ? '사용' : '사용 안 함', Icon: GaugeIcon, more: true },
-    { label: '활동 제한 해제 요청', value: '0건', Icon: UserOffIcon, more: false },
     { label: '주간 후원 랭킹', value: '노출', Icon: ChartIcon, more: true },
   ]
 

@@ -8,7 +8,7 @@ const SPEECH_TIMEOUT_MS = 30_000
 
 function OverlayTtsPage() {
   const channelId = Number(useParams().channelId)
-  const { messages } = useChat(channelId)
+  const { messages, hides } = useChat(channelId)
   const [started, setStarted] = useState(false)
   const seen = useRef(new WeakSet<object>())
   const [queue, setQueue] = useState<ChatDonationMessage[]>([])
@@ -20,8 +20,15 @@ function OverlayTtsPage() {
       seen.current.add(message)
       if (started && message.type === 'DONATION') fresh.push(message)
     }
-    if (fresh.length > 0) setQueue((waiting) => [...waiting, ...fresh])
-  }, [messages, started])
+    // messages에 남은 후원은 모두 HIDE 뒤에 온 것이다. 기다리던 것에서만 빼고 나서 더한다
+    const freshHides = hides.filter((hide) => !seen.current.has(hide))
+    for (const hide of freshHides) seen.current.add(hide)
+    if (fresh.length === 0 && freshHides.length === 0) return
+    setQueue((waiting) => [
+      ...waiting.filter((donation) => !freshHides.some((hide) => hide.memberId === donation.memberId)),
+      ...fresh,
+    ])
+  }, [messages, hides, started])
 
   const current = queue[0]
   useEffect(() => {
@@ -33,7 +40,7 @@ function OverlayTtsPage() {
       if (!active) return
       active = false
       window.clearTimeout(timeout)
-      setQueue((waiting) => waiting.slice(1))
+      setQueue((waiting) => waiting.filter((donation) => donation !== current))
     }
 
     void fetchPlaybackSettings(channelId).then((settings) => {

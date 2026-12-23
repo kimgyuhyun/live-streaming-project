@@ -21,6 +21,12 @@
         WHERE email = #{email}
     </select>
 
+    <select id="findByNickname" resultType="com.livestream.member.Member">
+        SELECT id, email, password_hash, nickname, role
+        FROM member
+        WHERE nickname = #{nickname}
+    </select>
+
     <select id="findById" resultType="com.livestream.member.Member">
         SELECT id, email, password_hash, nickname, role
         FROM member

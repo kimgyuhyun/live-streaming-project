@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.chat.ChatRestrictionMapper">
+
+    <!-- 끝이 지금과 같거나 앞이면 풀린 것이다. NULL이면 영구다 -->
+    <sql id="active">
+        (r.expires_at IS NULL OR r.expires_at &gt; SYS_EXTRACT_UTC(SYSTIMESTAMP))
+    </sql>
+
+    <!-- ChatRestrictionItem의 순서와 같아야 한다 -->
+    <sql id="item">
+        r.member_id, m.nickname, r.reason,
+        FROM_TZ(r.restricted_at, '+00:00') AS restricted_at, FROM_TZ(r.expires_at, '+00:00') AS expires_at
+    </sql>
+
+    <!-- 영구는 minutes가 NULL이라 expires_at도 NULL이 된다 -->
+    <insert id="merge">
+        MERGE INTO chat_restriction r
+        USING (SELECT #{channelId} AS channel_id, #{memberId} AS member_id,
+                      SYS_EXTRACT_UTC(SYSTIMESTAMP) AS started_at FROM dual) s
+        ON (r.channel_id = s.channel_id AND r.member_id = s.member_id)
+        WHEN MATCHED THEN
+            UPDATE SET r.reason = #{reason,jdbcType=VARCHAR}, r.restricted_at = s.started_at,
+                       r.expires_at = s.started_at
+                           + NUMTODSINTERVAL(#{duration.minutes,jdbcType=NUMERIC}, 'MINUTE')
+        WHEN NOT MATCHED THEN
+            INSERT (channel_id, member_id, reason, restricted_at, expires_at)
+            VALUES (s.channel_id, s.member_id, #{reason,jdbcType=VARCHAR}, s.started_at,
+                    s.started_at + NUMTODSINTERVAL(#{duration.minutes,jdbcType=NUMERIC}, 'MINUTE'))
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM chat_restriction WHERE channel_id = #{channelId} AND member_id = #{memberId}
+    </delete>
+
+    <!-- member_id를 함께 읽는다. 읽은 열이 모두 NULL이면 MyBatis가 행이 없는 것으로 돌려줘 영구 제한이 풀린다 -->
+    <select id="findActive" resultType="com.livestream.chat.ActiveRestriction">
+        SELECT r.member_id, FROM_TZ(r.expires_at, '+00:00') AS expires_at
+        FROM chat_restriction r
+        WHERE r.channel_id = #{channelId} AND r.member_id = #{memberId}
+          AND <include refid="active"/>
+    </select>
+
+    <select id="findItem" resultType="com.livestream.chat.ChatRestrictionItem">
+        SELECT <include refid="item"/>
+        FROM chat_restriction r
+        JOIN member m ON m.id = r.member_id
+        WHERE r.channel_id = #{channelId} AND r.member_id = #{memberId}
+    </select>
+
+    <select id="findActiveItems" resultType="com.livestream.chat.ChatRestrictionItem">
+        SELECT <include refid="item"/>
+        FROM chat_restriction r
+        JOIN member m ON m.id = r.member_id
+        WHERE r.channel_id = #{channelId}
+          AND <include refid="active"/>
+        <if test="nickname != null and nickname != ''">
+            AND INSTR(LOWER(m.nickname), LOWER(#{nickname})) &gt; 0
+        </if>
+        ORDER BY r.restricted_at DESC, r.member_id DESC
+        OFFSET #{offset} ROWS FETCH NEXT #{limit} ROWS ONLY
+    </select>
+</mapper>

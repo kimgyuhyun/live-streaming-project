@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { useChat, type ChatMessage } from './useChat.ts'
+import { useChat, type ChatDonationMessage, type ChatHide, type ChatMessage } from './useChat.ts'
 
 class FakeWebSocket {
   static instances: FakeWebSocket[] = []
@@ -43,7 +43,7 @@ class FakeWebSocket {
     }
   }
 
-  receive(message: ChatMessage) {
+  receive(message: ChatMessage | ChatDonationMessage | ChatHide) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -156,5 +156,46 @@ describe('useChat', () => {
     unmount()
     advanceTimers(31_000)
     expect(FakeWebSocket.instances).toHaveLength(3)
+  })
+
+  function openRoom() {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    FakeWebSocket.instances.length = 0
+    const { result } = renderHook(() => useChat(7))
+    const socket = FakeWebSocket.instances[0]!
+    const texts = () => result.current.messages.map((message) => message.text)
+    return { result, socket, texts }
+  }
+
+  it("should remove only that member's chats and donations when HIDE arrives", () => {
+    const { result, socket, texts } = openRoom()
+    act(() => {
+      socket.receive({ type: 'CHAT', memberId: 31, nickname: '철수', text: '이전 이름', badge: null })
+      socket.receive({ type: 'CHAT', memberId: 32, nickname: '민수', text: '민수 채팅', badge: null })
+      socket.receive({ type: 'CHAT', memberId: 31, nickname: '영희', text: '새 이름', badge: null })
+      socket.receive({ type: 'DONATION', memberId: 31, nickname: '영희', amount: 1000, text: '영희 후원', badge: null })
+      socket.receive({ type: 'DONATION', memberId: 32, nickname: '민수', amount: 500, text: '민수 후원', badge: null })
+    })
+    expect(texts()).toHaveLength(5)
+
+    act(() => socket.receive({ type: 'HIDE', memberId: 31 }))
+
+    expect(texts()).toEqual(['민수 채팅', '민수 후원'])
+    expect(result.current.hides).toEqual([{ type: 'HIDE', memberId: 31 }])
+  })
+
+  it('should keep new chats and donations from the same member when they arrive after HIDE', () => {
+    const { socket, texts } = openRoom()
+    act(() => {
+      socket.receive({ type: 'CHAT', memberId: 31, nickname: '철수', text: '지난 글', badge: null })
+      socket.receive({ type: 'HIDE', memberId: 31 })
+      socket.receive({ type: 'CHAT', memberId: 31, nickname: '철수', text: '풀린 뒤 채팅', badge: null })
+    })
+
+    act(() => socket.receive({
+      type: 'DONATION', memberId: 31, nickname: '철수', amount: 1000, text: '풀린 뒤 후원', badge: null,
+    }))
+
+    expect(texts()).toEqual(['풀린 뒤 채팅', '풀린 뒤 후원'])
   })
 })

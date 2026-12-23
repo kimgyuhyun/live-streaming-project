@@ -2,6 +2,7 @@ package com.livestream.donation;
 
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
+import com.livestream.chat.ChatRestrictionService;
 import com.livestream.chat.ChatService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
@@ -31,17 +32,20 @@ public class DonationService {
     private final ChannelMapper channelMapper;
     private final MemberMapper memberMapper;
     private final ChatService chatService;
+    private final ChatRestrictionService chatRestrictionService;
 
     public DonationService(PointMapper pointMapper, DonationMapper donationMapper, ChannelMapper channelMapper,
-                           MemberMapper memberMapper, ChatService chatService) {
+                           MemberMapper memberMapper, ChatService chatService,
+                           ChatRestrictionService chatRestrictionService) {
         this.pointMapper = pointMapper;
         this.donationMapper = donationMapper;
         this.channelMapper = channelMapper;
         this.memberMapper = memberMapper;
         this.chatService = chatService;
+        this.chatRestrictionService = chatRestrictionService;
     }
 
-    // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 후원자 HOLD 차감 → 스트리머 EARN 슬롯 하나에 더하기
+    // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 활동 제한 → 후원자 HOLD 차감 → 스트리머 EARN 슬롯 하나에 더하기
     // → 원장 DONATE·RECEIVE와 donation(같은 transfer_id). 모두 한 트랜잭션이다
     @Transactional
     public DonationResponse donate(long memberId, long channelId, long amount, String message) {
@@ -61,6 +65,7 @@ public class DonationService {
         if (broadcastId == null) {
             throw new BusinessException(ErrorCode.DONATION_NOT_LIVE);
         }
+        chatRestrictionService.requireNotRestricted(channelId, memberId);
 
         HoldChange hold = subtractHold(memberId, amount);
         long streamerId = channel.getMemberId();
@@ -77,7 +82,7 @@ public class DonationService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                chatService.publishDonation(channelId, nickname, amount, text);
+                chatService.publishDonation(channelId, memberId, nickname, amount, text);
             }
         });
         return new DonationResponse(donation.getId(), amount, hold.getAvailableBalance());

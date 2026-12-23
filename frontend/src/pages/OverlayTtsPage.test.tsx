@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchAlertSettings, type DonationAlertSettings } from '../api/donationAlertSettings.ts'
-import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
+import { useChat, type ChatDonationMessage, type ChatHide, type ChatMessage } from '../components/useChat.ts'
 import OverlayTtsPage from './OverlayTtsPage.tsx'
 
 vi.mock('../api/donationAlertSettings.ts', () => ({ fetchAlertSettings: vi.fn() }))
@@ -16,6 +16,7 @@ const initial: DonationAlertSettings = {
   soundEnabled: true, soundVolume: 70, ttsEnabled: true, ttsVolume: 54, ttsRate: 'FASTER',
 }
 let messages: (ChatDonationMessage | ChatMessage)[]
+let hides: ChatHide[]
 
 function page() {
   return (
@@ -47,7 +48,8 @@ function signal(index: number, event: 'onend' | 'onerror') {
 
 beforeEach(() => {
   messages = []
-  vi.mocked(useChat).mockImplementation(() => ({ messages, send: vi.fn(), loginRequired: false, reconnecting: false }))
+  hides = []
+  vi.mocked(useChat).mockImplementation(() => ({ messages, hides, send: vi.fn(), loginRequired: false, reconnecting: false }))
   fetchSettings.mockReset().mockResolvedValue(initial)
   speak.mockReset()
   cancel.mockReset()
@@ -184,5 +186,42 @@ describe('OverlayTtsPage', () => {
     expect(fetchSettings.mock.calls).toEqual([[7], [7]])
     expect(speak).toHaveBeenNthCalledWith(1, expect.objectContaining({ volume: 0.9, rate: 1.3 }))
     expect(speak).toHaveBeenNthCalledWith(2, expect.objectContaining({ volume: 0.54, rate: 1.6 }))
+  })
+
+  // HIDE를 받은 훅처럼 그 회원의 글을 빼고 사건을 더한다. 다시 그리기는 다음 receive가 한다
+  function hideMember(memberId: number) {
+    messages = messages.filter((message) => message.memberId !== memberId)
+    hides = [...hides, { type: 'HIDE', memberId }]
+  }
+
+  function spoken() {
+    return speak.mock.calls.map(([utterance]) => utterance.text)
+  }
+
+  it("should stop the current speech, drop the member's waiting donation and read the next member when HIDE arrives", async () => {
+    const { rerender } = render(page())
+    start()
+    await receive(rerender, { ...donation('철수', '첫째'), memberId: 31 }, { ...donation('철수', '둘째'), memberId: 31 },
+      { ...donation('민수'), memberId: 32 })
+    expect(spoken()).toEqual(['철수님이 1,000P 후원. 첫째'])
+    expect(cancel).not.toHaveBeenCalled()
+
+    hideMember(31)
+    await receive(rerender)
+
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(spoken()).toEqual(['철수님이 1,000P 후원. 첫째', '민수님이 1,000P 후원'])
+  })
+
+  // HIDE와 새 후원이 한 번에 그려져도 새 후원은 읽어야 한다
+  it('should read a new donation from the same member when it arrives after HIDE', async () => {
+    const { rerender } = render(page())
+    start()
+    await receive(rerender, { ...donation('철수', '지난 후원'), memberId: 31 })
+
+    hideMember(31)
+    await receive(rerender, { ...donation('철수', '새 후원'), memberId: 31 })
+
+    expect(spoken()).toEqual(['철수님이 1,000P 후원. 지난 후원', '철수님이 1,000P 후원. 새 후원'])
   })
 })

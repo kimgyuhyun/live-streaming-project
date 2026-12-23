@@ -127,6 +127,11 @@ class OperatorAccountIntegrationTest {
             }
 
             @Override
+            public Optional<Member> findByNickname(String nickname) {
+                return memberMapper.findByNickname(nickname);
+            }
+
+            @Override
             public Optional<Member> findById(long id) {
                 return memberMapper.findById(id);
             }

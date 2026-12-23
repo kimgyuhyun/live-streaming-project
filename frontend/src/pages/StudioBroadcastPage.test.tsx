@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory } from '../api/categories.ts'
 import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import { restrictMember } from '../api/chatRestrictions.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchMe, type MemberResponse } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
@@ -13,6 +14,7 @@ import StudioBroadcastPage from './StudioBroadcastPage.tsx'
 vi.mock('../api/broadcastStats.ts', () => ({ fetchBroadcastStats: vi.fn() }))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn() }))
+vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn(() => new Promise(() => {})) }))
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 // jsdom에는 MediaSource가 없다. 미리보기 플레이어는 이름만 남긴다
 vi.mock('./LivePlayer.tsx', () => ({ HlsPlayer: ({ src }: { src: string }) => <p>재생 {src}</p> }))
@@ -365,7 +367,6 @@ describe('StudioBroadcastPage', () => {
       '채팅 이용 권한모든 사용자',
       '이모티콘 모드사용 안 함',
       '저속 모드사용 안 함',
-      '활동 제한 해제 요청0건',
       '주간 후원 랭킹노출',
     ])
   })
@@ -609,5 +610,61 @@ describe('StudioChat', () => {
 
     const row = within(chat).getByText('별빛님이 1,000P 후원').parentElement!
     expect(within(row).getByText('응원해요')).toBeTruthy()
+  })
+
+  it('should not list 활동 제한 해제 요청 when the chat settings menu opens', async () => {
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '채팅 설정' }))
+
+    const menu = within(screen.getByRole('menu', { name: '채팅 설정' }))
+    expect(menu.getByRole('menuitem', { name: /저속 모드/ })).toBeTruthy()
+    expect(menu.queryByRole('menuitem', { name: /해제 요청/ })).toBeNull()
+  })
+
+  async function clickAuthor(message: object, nickname: string) {
+    renderPage()
+    const chat = within(await screen.findByRole('region', { name: '채팅' }))
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(
+      new MessageEvent('message', { data: JSON.stringify(message) })))
+    fireEvent.click(chat.getByRole('button', { name: nickname }))
+  }
+
+  async function expectDialogFor(memberId: number, nickname: string) {
+    const dialog = within(screen.getByRole('dialog', { name: '활동 제한' }))
+    expect(dialog.getByText(nickname)).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: '제한' }))
+    await waitFor(() => expect(vi.mocked(restrictMember).mock.lastCall?.[0]).toMatchObject({ memberId }))
+  }
+
+  it('should open the restriction dialog when a chat nickname is clicked', async () => {
+    await clickAuthor({ type: 'CHAT', memberId: 31, nickname: '철수', text: '안녕', badge: null, sentAt: 1 }, '철수')
+
+    await expectDialogFor(31, '철수')
+  })
+
+  it('should open the restriction dialog when a donation nickname is clicked', async () => {
+    await clickAuthor({ type: 'DONATION', memberId: 32, nickname: '민수', amount: 1000, badge: null, sentAt: 1 }, '민수')
+
+    await expectDialogFor(32, '민수')
+  })
+
+  it('should not make my own nickname clickable when my chat and donation are in the list', async () => {
+    renderPage()
+    const chat = within(await screen.findByRole('region', { name: '채팅' }))
+    act(() => {
+      for (const message of [
+        { type: 'CHAT', memberId: 12, nickname: '방송인', text: '내 채팅', badge: null, sentAt: 1 },
+        { type: 'DONATION', memberId: 12, nickname: '방송인', amount: 1000, text: '내 후원', badge: null, sentAt: 2 },
+        { type: 'CHAT', memberId: 31, nickname: '철수', text: '안녕', badge: null, sentAt: 3 },
+      ]) {
+        ChatSocket.roomConnections[0]!.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }))
+      }
+    })
+
+    expect(chat.getByText('내 채팅')).toBeTruthy()
+    expect(chat.getByText('내 후원')).toBeTruthy()
+    expect(chat.getByRole('button', { name: '철수' })).toBeTruthy()
+    expect(chat.queryByRole('button', { name: /방송인/ })).toBeNull()
   })
 })

@@ -16,7 +16,7 @@ function isDonation(message: ChatMessage | ChatDonationMessage): message is Chat
 // 들어온 순서대로 하나씩 DONATION_ALERT_MS 동안 보여 준다. 채팅은 지난 기록을 다시 보내지 않아 재연결해도 겹치지 않는다
 function OverlayDonationsPage() {
   const channelId = Number(useParams().channelId)
-  const { messages } = useChat(channelId)
+  const { messages, hides } = useChat(channelId)
   useTransparentPage()
   // 채팅 목록은 최근 200개만 남기므로 위치가 아니라 메시지 객체로 본 것을 가린다
   const seen = useRef(new WeakSet<object>())
@@ -33,8 +33,15 @@ function OverlayDonationsPage() {
     const fresh = messages.filter((message) => !seen.current.has(message))
     for (const message of fresh) seen.current.add(message)
     const donations = fresh.filter(isDonation)
-    if (donations.length > 0) setQueue((waiting) => [...waiting, ...donations])
-  }, [messages])
+    // messages에 남은 후원은 모두 HIDE 뒤에 온 것이다. 기다리던 것에서만 빼고 나서 더한다
+    const freshHides = hides.filter((hide) => !seen.current.has(hide))
+    for (const hide of freshHides) seen.current.add(hide)
+    if (donations.length === 0 && freshHides.length === 0) return
+    setQueue((waiting) => [
+      ...waiting.filter((donation) => !freshHides.some((hide) => hide.memberId === donation.memberId)),
+      ...donations,
+    ])
+  }, [messages, hides])
 
   const current = queue[0]
   useEffect(() => {
@@ -55,7 +62,7 @@ function OverlayDonationsPage() {
 
     const timer = window.setTimeout(() => {
       handleSound(DEFAULT_ALERT_SETTINGS)
-      setQueue((waiting) => waiting.slice(1))
+      setQueue((waiting) => waiting.filter((donation) => donation !== current))
     }, DONATION_ALERT_MS)
     void fetchPlaybackSettings(channelId).then(handleSound)
 

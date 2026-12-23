@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { ApiError } from '../api/client.ts'
+import { fetchFollowStatus } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
 import tip from '../styles/tooltip.module.css'
 import ChatAuthor from './ChatAuthor.tsx'
@@ -8,7 +10,8 @@ import ChatDonation from './ChatDonation.tsx'
 import DonateButton from './DonateButton.tsx'
 import styles from './ChatPanel.module.css'
 import { CoinIcon, MegaphoneIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
-import { useChat } from './useChat.ts'
+import RestrictMemberModal from './RestrictMemberModal.tsx'
+import { useChat, type ChatDonationMessage, type ChatMessage } from './useChat.ts'
 
 // 이모티콘 버튼으로 여는 목록. 코드 한 점(code point)짜리 유니코드 이모지만 둔다
 const EMOJIS = [
@@ -29,6 +32,14 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const chat = useChat(channelId)
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const isAnonymous = member.data === undefined
+  // 내 채널이면 400이다. 후원 버튼과 같은 쿼리라 요청이 늘지 않는다
+  const followStatus = useQuery({
+    queryKey: ['follow', channelId],
+    queryFn: () => fetchFollowStatus(channelId),
+    retry: false,
+  })
+  const ownChannel = followStatus.error instanceof ApiError && followStatus.error.status === 400
+  const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const emojiRef = useRef<HTMLDivElement>(null)
@@ -58,6 +69,13 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   function pickEmoji(emoji: string) {
     setMessage((text) => text + emoji)
     setEmojiOpen(false)
+  }
+
+  // 내 채널에서 남의 닉네임을 누르면 활동 제한 창을 연다. 누를 수 없으면 undefined
+  function selectAuthor({ memberId, nickname }: ChatMessage | ChatDonationMessage) {
+    if (!ownChannel || chat.loginRequired || member.data === undefined) return undefined
+    if (memberId === undefined || nickname === undefined || memberId === member.data.id) return undefined
+    return () => setRestricting({ memberId, nickname })
   }
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -98,11 +116,13 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
         {chat.messages.map((item, index) =>
           item.type === 'CHAT' ? (
             <p className={styles.message} key={String(item.sentAt ?? index) + '-' + index}>
-              {item.nickname && <ChatAuthor nickname={item.nickname} badge={item.badge} />}
+              {item.nickname && (
+                <ChatAuthor nickname={item.nickname} badge={item.badge} onSelect={selectAuthor(item)} />
+              )}
               <span>{item.text}</span>
             </p>
           ) : item.type === 'DONATION' ? (
-            <ChatDonation {...item} key={String(item.sentAt ?? index) + '-' + index} />
+            <ChatDonation {...item} onSelect={selectAuthor(item)} key={String(item.sentAt ?? index) + '-' + index} />
           ) : (
             <p className={styles.notice} role="status" key={'error-' + index}>
               {item.message}
@@ -171,6 +191,7 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
           </div>
         </div>
       )}
+      {restricting && <RestrictMemberModal {...restricting} onClose={() => setRestricting(null)} />}
     </aside>
   )
 }
