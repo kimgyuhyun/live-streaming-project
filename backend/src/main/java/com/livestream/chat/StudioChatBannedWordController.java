@@ -1,6 +1,7 @@
 package com.livestream.chat;
 
 import com.livestream.member.LoginMember;
+import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -31,7 +32,8 @@ class StudioChatBannedWordController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    BannedWord register(@AuthenticationPrincipal LoginMember member, @RequestBody RegisterBannedWordRequest request) {
+    BannedWord register(@AuthenticationPrincipal LoginMember member,
+                        @Valid @RequestBody RegisterBannedWordRequest request) {
         return bannedWordService.register(member.id(), request.word());
     }
 
