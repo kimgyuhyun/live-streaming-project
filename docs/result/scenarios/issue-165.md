@@ -515,3 +515,20 @@ AC 4:
 ### 결함 수정 (코드 리뷰 🟡 2)
 
 판 만료 예외도 `VIEWER_COUNT_UNAVAILABLE` 503으로 바꾼다. `LiveCategoryServiceTest`의 기대값을 "예외를 그대로 던진다"에서 "`VIEWER_COUNT_UNAVAILABLE`을 던진다"로 바꿨다(사용자 승인). 고치기 전에는 이 테스트만 실패했고(12개 중 1개), 고친 뒤 12개 모두 통과했다. 비로그인 사용자가 이 코드를 503으로 받는 것은 `LiveCategoryControllerTest`가 확인한다.
+
+## 보안 점검
+
+`security-scope`가 `LiveCategoryService.java`(로그), `SecurityConfig.java`(인증), `nginx.conf`(설정)를 짚어 스캔했다. 타입 검사 통과, `npm audit` 0건. Trivy는 예외 대장(`backend/.trivyignore.yaml`)에 없는 취약점 3종 때문에 종료 코드 1이다. 이 브랜치는 의존성을 바꾸지 않았고 `main`도 같은 버전을 쓴다.
+
+🔴 0. 아래 셋은 운영 의존성이지만 취약한 기능을 쓰는 코드가 없어 즉시 수정으로 두지 않았다.
+
+- 🟡 1 — `tomcat-embed-core` 10.1.59의 CVE-2026-118028(critical). 10.1.62에서 고쳐졌다
+  - 재작성 규칙(`RewriteValve`)의 `[F]`·`[G]`·`[R]` 플래그 결함이다. `backend/src`와 `infra`에 `RewriteValve`와 재작성 설정이 없다(grep 0건)
+  - 고치는 방법: `backend/build.gradle.kts`의 `tomcat.version`과 `gradle.lockfile`을 올린다
+- ⚪ CVE-2026-59414(critical) — `spring-boot-autoconfigure`, `spring-boot-actuator-autoconfigure` 3.5.16. Trivy에 3.5 계열의 수정 버전이 없다
+  - `EndpointRequest`·`PathRequest`로 만든 보안 규칙이 끝의 `/`를 잘못 다루는 결함이다. 운영 코드는 둘 다 쓰지 않는다. `SecurityConfig`는 경로를 문자열로 적고, 나머지는 모두 로그인을 요구한다
+- ⚪ CVE-2026-47889(high) — `spring-web` 6.2.19. Trivy가 알려 주는 수정 버전은 7.0.9뿐이다
+  - WebFlux를 Jetty에서 돌릴 때만 해당한다. `gradle.lockfile`에 WebFlux와 Jetty가 없다
+- ⚪ 새 공개 API — 응답은 카테고리 이름과 합계뿐이라 회원 정보가 없다. 입력을 받지 않고, 쿼리 문자열로 캐시를 지나칠 수 없으며, IP당 요청 제한이 걸려 있다
+- ⚪ 새 로그 — Redis 예외와 스택만 남는다. 회원 정보와 비밀값은 없다. 응답에는 정해진 문구만 나간다
+- 비밀값: 바뀐 코드와 `srcGlobs`에서 0건. 커밋된 `.env` 없음. 브라우저에 `console` 출력 추가 없음
