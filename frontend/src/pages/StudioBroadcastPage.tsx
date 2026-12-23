@@ -4,6 +4,7 @@ import { Link, useOutletContext } from 'react-router'
 import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory, type Category } from '../api/categories.ts'
 import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import type { Audience } from '../api/chatSettings.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
 import type { MemberResponse } from '../api/members.ts'
@@ -21,7 +22,6 @@ import {
   MoreVerticalIcon,
   PlusIcon,
   SearchIcon,
-  SmileIcon,
 } from '../components/icons.tsx'
 import RestrictMemberModal from '../components/RestrictMemberModal.tsx'
 import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
@@ -29,7 +29,9 @@ import form from '../styles/form.module.css'
 import { hlsUrl } from './broadcastView.ts'
 import { isValidChannelTag } from './channelTags.ts'
 import { HlsPlayer } from './LivePlayer.tsx'
+import SlowModeControls from './SlowModeControls.tsx'
 import styles from './StudioBroadcastPage.module.css'
+import { AUDIENCES, useChatSettings, type SettingsControls } from './useChatSettings.ts'
 // 버튼·스위치·라디오·안내 글은 설정 화면과 같은 모양을 쓴다
 import parts from './StudioSettingsPage.module.css'
 
@@ -52,11 +54,7 @@ function StudioBroadcastPage() {
     enabled: channel.isSuccess,
     refetchInterval: BROADCAST_REFETCH_INTERVAL,
   })
-  const [chatSettings, setChatSettings] = useState<ChatSettings>({
-    audience: 'all',
-    emoticonMode: false,
-    slowMode: false,
-  })
+  const chatSettings = useChatSettings(memberId)
 
   if (channel.isPending) return null
   if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
@@ -97,7 +95,7 @@ function StudioBroadcastPage() {
         </div>
 
         <StudioChat channelId={id} memberId={memberId} settings={chatSettings} />
-        <QuickSettings settings={chatSettings} onChange={setChatSettings} />
+        <QuickSettings settings={chatSettings} />
       </div>
     </div>
   )
@@ -522,17 +520,10 @@ const REPLAYS = [
   { value: 'none', label: '다시보기 없음' },
 ] as const
 
-type Audience = 'all' | 'followers' | 'managers'
-
-// 채팅 ⋮ 메뉴와 빠른 설정이 같이 보여 주는 값. 저장할 API가 아직 없어 이 화면에만 남는다
-type ChatSettings = { audience: Audience; emoticonMode: boolean; slowMode: boolean }
-
-const AUDIENCE_LABEL: Record<Audience, string> = { all: '모든 사용자', followers: '팔로워', managers: '운영자' }
-
 function StudioChat({ channelId, memberId: myId, settings }: {
   channelId: number
   memberId: number
-  settings: ChatSettings
+  settings: SettingsControls
 }) {
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const chat = useChat(channelId)
@@ -601,9 +592,9 @@ function StudioChat({ channelId, memberId: myId, settings }: {
 }
 
 // ⋮를 누르면 아래로 펼치는 채팅 설정 메뉴. 밖을 누르거나 Esc로 닫는다.
-// 각 줄은 아직 하위 화면이 없어 모양만 있다. 클린봇·후원 랭킹 값은 고정 글자다
-function ChatMenu({ settings }: { settings: ChatSettings }) {
+function ChatMenu({ settings }: { settings: SettingsControls }) {
   const [open, setOpen] = useState(false)
+  const [view, setView] = useState<'main' | 'audience' | 'slow'>('main')
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -622,11 +613,13 @@ function ChatMenu({ settings }: { settings: ChatSettings }) {
     }
   }, [open])
 
+  const current = settings.settings
   const items = [
     { label: '클린봇', value: '켜짐', Icon: BotIcon, more: false },
-    { label: '채팅 이용 권한', value: AUDIENCE_LABEL[settings.audience], Icon: ChatIcon, more: true },
-    { label: '이모티콘 모드', value: settings.emoticonMode ? '사용' : '사용 안 함', Icon: SmileIcon, more: true },
-    { label: '저속 모드', value: settings.slowMode ? '사용' : '사용 안 함', Icon: GaugeIcon, more: true },
+    { label: '참여 범위', value: AUDIENCES.find(item => item.value === current?.audience)?.label,
+      Icon: ChatIcon, more: true, select: () => setView('audience') },
+    { label: '저속 모드', value: current && `${current.slowModeEnabled ? '사용' : '사용 안 함'} · ${current.slowModeSeconds}초`,
+      Icon: GaugeIcon, more: true, select: () => setView('slow') },
     { label: '주간 후원 랭킹', value: '노출', Icon: ChartIcon, more: true },
   ]
 
@@ -638,15 +631,46 @@ function ChatMenu({ settings }: { settings: ChatSettings }) {
         aria-label="채팅 설정"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          setView('main')
+          setOpen(!open)
+        }}
       >
         <MoreVerticalIcon className={styles.iconSvg} />
       </button>
       {open && (
         <ul className={styles.menu} role="menu" aria-label="채팅 설정">
-          {items.map(({ label, value, Icon, more }) => (
+          {view !== 'main' && (
+            <li role="none">
+              <button type="button" className={styles.menuItem} onClick={() => setView('main')}>뒤로</button>
+            </li>
+          )}
+          {view === 'audience' && AUDIENCES.map(({ value, label }) => (
+            <li key={value} role="none">
+              <button
+                className={styles.menuItem}
+                type="button"
+                role="menuitemradio"
+                aria-checked={current?.audience === value}
+                disabled={settings.saving}
+                onClick={() => {
+                  settings.setAudience(value)
+                  setView('main')
+                }}
+              >
+                {label}
+              </button>
+            </li>
+          ))}
+          {view === 'slow' && (
+            <li className={styles.quickItem} role="none">
+              <span>저속 모드</span>
+              <SlowModeControls settings={settings} />
+            </li>
+          )}
+          {view === 'main' && items.map(({ label, value, Icon, more, select }) => (
             <li key={label} role="none">
-              <button className={styles.menuItem} type="button" role="menuitem">
+              <button className={styles.menuItem} type="button" role="menuitem" onClick={select} disabled={!!select && !current}>
                 <Icon className={styles.menuIcon} />
                 <span className={styles.menuLabel}>{label}</span>
                 <span className={styles.menuValue}>{value}</span>
@@ -654,26 +678,15 @@ function ChatMenu({ settings }: { settings: ChatSettings }) {
               </button>
             </li>
           ))}
+          {settings.error && <li role="alert" className={form.error}>{settings.error}</li>}
         </ul>
       )}
     </div>
   )
 }
 
-// 설정 화면의 채팅 설정을 방송 중에 빨리 바꾸는 칸. 저장할 API가 아직 없어 모양만 있고, 알림 설정만 이동한다
-function QuickSettings({ settings, onChange }: { settings: ChatSettings; onChange: (settings: ChatSettings) => void }) {
-  const [firstChatHighlight, setFirstChatHighlight] = useState(true)
-
-  const switches = [
-    {
-      label: '이모티콘 모드',
-      checked: settings.emoticonMode,
-      onChange: (emoticonMode: boolean) => onChange({ ...settings, emoticonMode }),
-    },
-    { label: '저속 모드', checked: settings.slowMode, onChange: (slowMode: boolean) => onChange({ ...settings, slowMode }) },
-    { label: '첫 채팅 하이라이트', checked: firstChatHighlight, onChange: setFirstChatHighlight },
-  ]
-
+function QuickSettings({ settings }: { settings: SettingsControls }) {
+  const current = settings.settings
   return (
     <section className={styles.panel} aria-label="빠른 설정">
       <div className={styles.panelHead}>
@@ -681,32 +694,27 @@ function QuickSettings({ settings, onChange }: { settings: ChatSettings; onChang
       </div>
       <p className={styles.quickGroup}>방송 설정</p>
       <ul className={styles.quickList}>
-        <li className={styles.quickItem}>
-          <label htmlFor="quick-audience">채팅 이용 권한</label>
-          <select
-            id="quick-audience"
-            className={styles.select}
-            value={settings.audience}
-            onChange={(e) => onChange({ ...settings, audience: e.target.value as Audience })}
-          >
-            <option value="all">모두</option>
-            <option value="followers">팔로워</option>
-            <option value="managers">운영자</option>
-          </select>
-        </li>
-        {switches.map(({ label, checked, onChange }) => (
-          <li key={label} className={styles.quickItem}>
-            <span>{label}</span>
-            <input
-              className={parts.switch}
-              type="checkbox"
-              role="switch"
-              aria-label={label}
-              checked={checked}
-              onChange={(e) => onChange(e.target.checked)}
-            />
-          </li>
-        ))}
+        {current && (
+          <>
+            <li className={styles.quickItem}>
+              <label htmlFor="quick-audience">참여 범위</label>
+              <select
+                id="quick-audience"
+                className={styles.select}
+                value={current.audience}
+                disabled={settings.saving}
+                onChange={e => settings.setAudience(e.target.value as Audience)}
+              >
+                {AUDIENCES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </li>
+            <li className={styles.quickItem}>
+              <span>저속 모드</span>
+              <SlowModeControls settings={settings} />
+            </li>
+          </>
+        )}
+        {settings.error && <li role="alert" className={form.error}>{settings.error}</li>}
         <li>
           <Link className={`${styles.quickItem} ${styles.quickButton}`} to={ALERTS_PATH}>
             알림 설정

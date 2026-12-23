@@ -104,47 +104,47 @@ React Query(서버에서 읽은 값을 화면 간 공유하는 도구) 키는 `[
 
 ### 정상
 
-- [ ] [정상] `ChatSettingsService.get` — should return ALL disabled and five seconds when the channel has no settings
-- [ ] [정상] `ChatSettingsService.updateAudience` — should preserve independent settings across broadcasts when both fields are saved and the interval changes while off
-- [ ] [정상] `StudioChatSettingsController` — should return full owner settings when GET and both PUTs use the signed in channel
-- [ ] [정상] `ChatService.send` — should allow reading and donations when a nonfollower cannot write in a followers only channel
-- [ ] [정상] `ChatService.send` — should deliver immediately after follow and reject immediately after unfollow when access was cached
-- [ ] [정상] `ChatService.send` — should apply audience and interval changes on both servers when copies are warm and after eviction
-- [ ] [정상] `ChatService.send` — should use one send script and no database reads when all copies are warm
-- [ ] [정상] `ChatService.send` — should isolate slow mode when another member sends or the same member changes channels
-- [ ] [정상] `ChatService.send` — should allow the next send when sixty seconds becomes three or off after five seconds
-- [ ] [정상] `ChatService.publishDonation` — should deliver without resetting the last chat time when donating during slow mode
-- [ ] [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls
-- [ ] [정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings
-- [ ] [정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings
-- [ ] [정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu
-- [ ] [정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode
-- [ ] [정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls
+- [x] [정상] `ChatSettingsService.get` — should return ALL disabled and five seconds when the channel has no settings
+- [x] [정상] `ChatSettingsService.updateAudience` — should preserve independent settings across broadcasts when both fields are saved and the interval changes while off
+- [x] [정상] `StudioChatSettingsController` — should return full owner settings when GET and both PUTs use the signed in channel
+- [x] [정상] `ChatService.send` — should allow reading and donations when a nonfollower cannot write in a followers only channel
+- [x] [정상] `ChatService.send` — should deliver immediately after follow and reject immediately after unfollow when access was cached
+- [x] [정상] `ChatService.send` — should apply audience and interval changes on both servers when copies are warm and after eviction
+- [x] [정상] `ChatService.send` — should use one send script and no database reads when all copies are warm
+- [x] [정상] `ChatService.send` — should isolate slow mode when another member sends or the same member changes channels
+- [x] [정상] `ChatService.send` — should allow the next send when sixty seconds becomes three or off after five seconds
+- [x] [정상] `ChatService.publishDonation` — should deliver without resetting the last chat time when donating during slow mode
+- [x] [정상] `ChatSettingsSections` — should save audience switch and interval immediately when edited in settings and reflect them in both broadcast controls
+- [x] [정상] `QuickSettings` — should save audience switch and interval immediately when edited in quick settings and reflect them in menu and settings
+- [x] [정상] `ChatMenu` — should save audience switch and interval inside the menu when edited and reflect them in quick settings and settings
+- [x] [정상] `StudioBroadcastPage` — should show only supported settings with current values when opening the chat menu
+- [x] [정상] `StudioBroadcastPage` — should show the saved interval in the menu when quick settings enable slow mode
+- [x] [정상] `StudioDashboardPage` — should hide rules and banned words when showing the dashboard and all three settings controls
 
 ### 경계
 
-- [ ] [경계] `ChatSettingsService.updateSlowMode` — should accept exactly three five ten thirty and sixty when checking each interval and its neighbors
-- [ ] [경계] `ChatSettingsService.updateAudience` — should keep both values when first audience and slow mode saves overlap
-- [ ] [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode
-- [ ] [경계] `ChatService.send` — should avoid caching stale rules when settings change between database read and refill
-- [ ] [경계] `ChatService.send` — should avoid caching stale access when follow commits between database read and refill
-- [ ] [경계] `ChatService.send` — should avoid caching stale access when unfollow commits between database read and refill
-- [ ] [경계] `ChatService.send` — should send only the sender a seven second error without extending either limit when retrying after three and a half seconds
-- [ ] [경계] `ChatService.send` — should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds
-- [ ] [경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled
-- [ ] [경계] `ChatService.send` — should reload from the database when an access or rules copy lacks a required field
+- [x] [경계] `ChatSettingsService.updateSlowMode` — should accept exactly three five ten thirty and sixty when checking each interval and its neighbors
+- [x] [경계] `ChatSettingsService.updateAudience` — should keep both values when first audience and slow mode saves overlap
+- [x] [경계] `ChatService.send` — should deliver just one message when one member sends five concurrently across two servers in ten second slow mode
+- [x] [경계] `ChatService.send` — should avoid caching stale rules when settings change between database read and refill
+- [x] [경계] `ChatService.send` — should avoid caching stale access when follow commits between database read and refill
+- [x] [경계] `ChatService.send` — should avoid caching stale access when unfollow commits between database read and refill
+- [x] [경계] `ChatService.send` — should send only the sender a seven second error without extending either limit when retrying after three and a half seconds
+- [x] [경계] `ChatService.send` — should deny at 9999 milliseconds and deliver at 10000 when the interval is ten seconds
+- [x] [경계] `ChatService.send` — should allow five rapid owner messages and rate limit the sixth when followers only and slow mode are enabled
+- [x] [경계] `ChatService.send` — should reload from the database when an access or rules copy lacks a required field
 
 ### 예외
 
-- [ ] [예외] `StudioChatSettingsController` — should return INVALID_INPUT when audience or slow mode fields are missing null or invalid
-- [ ] [예외] `StudioChatSettingsController` — should forbid all three settings endpoints when the member is not a streamer
-- [ ] [예외] `ChatWebSocketHandler` — should send only the sender FOLLOWERS_ONLY and publish nothing when a nonfollower writes
-- [ ] [예외] `ChatWebSocketHandler` — should send only RESTRICTED when a restricted nonfollower writes in followers only mode
-- [ ] [예외] `ChatSettingsService` — should return 503 and preserve both fields when marking either settings change fails
-- [ ] [예외] `FollowService` — should return 503 and preserve membership and follower count when marking follow or unfollow fails
-- [ ] [예외] `ChatService.send` — should return CHECK_FAILED without publishing when rules cannot be loaded or remain unknown after three calls
-- [ ] [예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls
-- [ ] [예외] `useChatSettings` — should keep settings separate when another member signs in
+- [x] [예외] `StudioChatSettingsController` — should return INVALID_INPUT when audience or slow mode fields are missing null or invalid
+- [x] [예외] `StudioChatSettingsController` — should forbid all three settings endpoints when the member is not a streamer
+- [x] [예외] `ChatWebSocketHandler` — should send only the sender FOLLOWERS_ONLY and publish nothing when a nonfollower writes
+- [x] [예외] `ChatWebSocketHandler` — should send only RESTRICTED when a restricted nonfollower writes in followers only mode
+- [x] [예외] `ChatSettingsService` — should return 503 and preserve both fields when marking either settings change fails
+- [x] [예외] `FollowService` — should return 503 and preserve membership and follower count when marking follow or unfollow fails
+- [x] [예외] `ChatService.send` — should return CHECK_FAILED without publishing when rules cannot be loaded or remain unknown after three calls
+- [x] [예외] `useChatSettings` — should restore prior values and show the reason when saving fails in any of the three controls
+- [x] [예외] `useChatSettings` — should keep settings separate when another member signs in
 
 핵심 경합 테스트는 Oracle과 Redis를 공유하는 두 서버 인스턴스에서 실행한다. 동시에 보낸 5건은 전송 결과와 구독자가 받은 수를 함께 센다. 옛 값 재기록은 실제 DB 조회가 끝나고 사본을 채우기 직전에 멈춰 변경을 커밋한 뒤 다시 진행한다. 사본 내용과 다음 메시지의 판정을 함께 확인한다.
 
@@ -281,3 +281,12 @@ Vitest 종료 코드 1. StudioBroadcastPage.test.tsx 42건 중 기존 34건 통�
 - `should keep settings separate when another member signs in`
 
 시나리오 대조 결과는 35개 중 누락·초과·개수 불일치 모두 0개다.
+
+## Green 기록
+
+- #170 35건(백엔드 27건·프론트 8건) 모두 통과했다. 관련 테스트까지 합쳐 백엔드 206건, 프론트 78건이 통과했다. 시나리오 수·이름 불일치 0건이다.
+- 서비스 생성자 변경에 맞춰 테스트 세 파일의 주입 인자를 조정했다. 최초 실행에서 운영자 요청에 FORBIDDEN 대신 STUDIO_TERMS_NOT_AGREED가 먼저 왔다. 약관에 동의한 별도 운영자를 준비하고 403과 코드 단언은 유지했다. 해당 클래스 73건을 재실행한 뒤 관련 묶음을 다시 실행했다.
+- V29로 chat_setting을 추가했다. #169 ChatControlCopies와 오류 코드·문구를 발신 연결에만 보내는 ChatWebSocketHandler는 그대로 쓴다.
+- 동일 회원의 두 서버 동시 전송 5건은 저속 모드 적용 전 SENT 5건, 적용 후 SENT 1건·SLOW_MODE 4건이었다. 구독자는 1건만 받았고 도배 기록은 1건이었다.
+- 설정 변경·팔로우·취소 각 1건에서 DB 조회와 재채움 사이 변경을 커밋했다. 재채움 뒤 옛 사본은 각 0건이었고 다음 전송은 각각 FOLLOWERS_ONLY·SENT·FOLLOWERS_ONLY였다. Red에서는 사본 준비가 끝나지 않아 이 세 경합의 방어 전 재기록 수는 미확인이다.
+- 프론트 앱 타입 검사와 변경 파일 린트를 실행했다. 실제 화면은 미확인이다. 커버리지 측정 명령은 설정되어 있지 않다.
