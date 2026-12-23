@@ -41,6 +41,11 @@ function BannedWords({ memberId }: { memberId: number }): ReactElement {
     save.mutate({ add: word })
   }
 
+  // 창을 닫거나 입력을 고치면 지난 실패를 지운다. 저장 중에 지우면 그 저장의 실패를 알릴 수 없다
+  function clearFailure() {
+    if (save.isError) save.reset()
+  }
+
   const failure = save.error ?? query.error
   const alert = failure && <p className={parts.error} role="alert">{errorMessage(failure)}</p>
 
@@ -63,7 +68,15 @@ function BannedWords({ memberId }: { memberId: number }): ReactElement {
           <div className={modal.dialog} role="dialog" aria-modal="true" aria-labelledby="banned-words-title">
             <div className={modal.head}>
               <h2 id="banned-words-title" className={modal.title}>금칙어 관리</h2>
-              <button className={modal.close} type="button" aria-label="닫기" onClick={() => setOpen(false)}>
+              <button
+                className={modal.close}
+                type="button"
+                aria-label="닫기"
+                onClick={() => {
+                  clearFailure()
+                  setOpen(false)
+                }}
+              >
                 <CloseIcon className={modal.closeIcon} />
               </button>
             </div>
@@ -74,7 +87,10 @@ function BannedWords({ memberId }: { memberId: number }): ReactElement {
                   aria-label="금칙어"
                   placeholder="금칙어를 입력해 주세요."
                   value={word}
-                  onChange={(e) => setWord(e.target.value)}
+                  onChange={(e) => {
+                    clearFailure()
+                    setWord(e.target.value)
+                  }}
                 />
                 <button
                   className={parts.primaryButton}
