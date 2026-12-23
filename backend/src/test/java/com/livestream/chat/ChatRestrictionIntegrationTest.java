@@ -779,6 +779,24 @@ class ChatRestrictionIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject the owner's sixth message at 5000 ms and allow it at 5001 ms when five messages were sent at time zero with followers only and slow mode enabled")
+        void ownerRateWindow() {
+            AtomicInteger elapsed = fixedClock();
+            followersOnly();
+            enable(60);
+            for (int i = 0; i < 5; i++) {
+                assertThat(firstChatService.send(channelId, streamer.id(), login, "방송인", true))
+                        .isEqualTo(ChatSendResult.SENT);
+            }
+            elapsed.set(5000);
+            assertThat(firstChatService.send(channelId, streamer.id(), login, "방송인", true))
+                    .isEqualTo(ChatSendResult.RATE_LIMITED);
+            elapsed.set(5001);
+            assertThat(firstChatService.send(channelId, streamer.id(), login, "방송인", true))
+                    .isEqualTo(ChatSendResult.SENT);
+        }
+
+        @Test
         @DisplayName("should reload from the database when an access or rules copy lacks a required field")
         void incompleteCopies() throws Exception {
             followersOnly();
