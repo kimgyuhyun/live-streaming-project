@@ -103,47 +103,47 @@ React Query 키는 `['chatBannedWords', memberId]`다. `StudioDashboardPage`와 
 
 ### 정상
 
-- [ ] [정상] `StudioChatBannedWordController` — should return the created word and list only the caller's words newest first when words are registered
-- [ ] [정상] `ChatBannedWordService.comparable` — should give the same text when only spaces case or jamo composition differ
-- [ ] [정상] `ChatService.send` — should apply a registration and a deletion to the next message on both servers when copies are warm and after eviction
-- [ ] [정상] `ChatService.send` — should deliver the owner's message when it contains a banned word
-- [ ] [정상] `ChatService.send` — should deliver the word in another channel when only one channel bans it
-- [ ] [정상] `ChatService.send` — should use one send script and no database reads when the copy holds 100 words and the message has 200 characters
-- [ ] [정상] `DonationService.donate` — should accept a donation without a message when the channel has a banned word
-- [ ] [정상] `BannedWords` — should update the list and the count when a word is added and deleted in the window
-- [ ] [정상] `BannedWords` — should warn that a short word may block other words when the window opens
-- [ ] [정상] `StudioDashboardPage` — should scroll to the banned word row of the settings page when 금칙어 설정 is clicked
-- [ ] [정상] `StudioDashboardPage` — should offer 금칙어 설정 and hide unsupported settings when showing the dashboard and all three settings controls
+- [x] [정상] `StudioChatBannedWordController` — should return the created word and list only the caller's words newest first when words are registered
+- [x] [정상] `ChatBannedWordService.comparable` — should give the same text when only spaces case or jamo composition differ
+- [x] [정상] `ChatService.send` — should apply a registration and a deletion to the next message on both servers when copies are warm and after eviction
+- [x] [정상] `ChatService.send` — should deliver the owner's message when it contains a banned word
+- [x] [정상] `ChatService.send` — should deliver the word in another channel when only one channel bans it
+- [x] [정상] `ChatService.send` — should use one send script and no database reads when the copy holds 100 words and the message has 200 characters
+- [x] [정상] `DonationService.donate` — should accept a donation without a message when the channel has a banned word
+- [x] [정상] `BannedWords` — should update the list and the count when a word is added and deleted in the window
+- [x] [정상] `BannedWords` — should warn that a short word may block other words when the window opens
+- [x] [정상] `StudioDashboardPage` — should scroll to the banned word row of the settings page when 금칙어 설정 is clicked
+- [x] [정상] `StudioDashboardPage` — should offer 금칙어 설정 and hide unsupported settings when showing the dashboard and all three settings controls
 
 ### 경계
 
-- [ ] [경계] `ChatService.send` — should match symbols literally when the banned words contain a dot or a percent sign
-- [ ] [경계] `ChatBannedWordService.register` — should accept 1 and 20 visible characters and reject 0 and 21 with INVALID_INPUT when registering
-- [ ] [경계] `ChatBannedWordService.register` — should reject with INVALID_INPUT when the word has only ideographic or no-break spaces
-- [ ] [경계] `ChatBannedWordService.register` — should accept 200 code points and reject 201 with INVALID_INPUT when 20 visible characters carry combining marks
-- [ ] [경계] `ChatBannedWordService.register` — should answer BANNED_WORD_DUPLICATED when only spaces and case differ even at 100 words
-- [ ] [경계] `ChatBannedWordService.register` — should accept the 100th word and answer BANNED_WORD_LIMIT for the 101st when registering one by one
-- [ ] [경계] `ChatBannedWordService.register` — should register only one and keep 100 words when two servers add different words at once to 99
-- [ ] [경계] `ChatBannedWordService.register` — should register only one when two servers add the same word at once
-- [ ] [경계] `ChatService.send` — should avoid caching the old word list when a registration commits between database read and refill
-- [ ] [경계] `ChatService.send` — should avoid caching the old word list when a deletion commits between database read and refill
-- [ ] [경계] `ChatService.send` — should reject a banned word when the rules copy was written without a word list
-- [ ] [경계] `ChatService.send` — should answer RESTRICTED then FOLLOWERS_ONLY then BANNED_WORD when several rules reject the same message
-- [ ] [경계] `ChatService.send` — should leave the rate and slow mode records unchanged when a banned word is rejected
+- [x] [경계] `ChatService.send` — should match symbols literally when the banned words contain a dot or a percent sign
+- [x] [경계] `ChatBannedWordService.register` — should accept 1 and 20 visible characters and reject 0 and 21 with INVALID_INPUT when registering
+- [x] [경계] `ChatBannedWordService.register` — should reject with INVALID_INPUT when the word has only ideographic or no-break spaces
+- [x] [경계] `ChatBannedWordService.register` — should accept 200 code points and reject 201 with INVALID_INPUT when 20 visible characters carry combining marks
+- [x] [경계] `ChatBannedWordService.register` — should answer BANNED_WORD_DUPLICATED when only spaces and case differ even at 100 words
+- [x] [경계] `ChatBannedWordService.register` — should accept the 100th word and answer BANNED_WORD_LIMIT for the 101st when registering one by one
+- [x] [경계] `ChatBannedWordService.register` — should register only one and keep 100 words when two servers add different words at once to 99
+- [x] [경계] `ChatBannedWordService.register` — should register only one when two servers add the same word at once
+- [x] [경계] `ChatService.send` — should avoid caching the old word list when a registration commits between database read and refill
+- [x] [경계] `ChatService.send` — should avoid caching the old word list when a deletion commits between database read and refill
+- [x] [경계] `ChatService.send` — should reject a banned word when the rules copy was written without a word list
+- [x] [경계] `ChatService.send` — should answer RESTRICTED then FOLLOWERS_ONLY then BANNED_WORD when several rules reject the same message
+- [x] [경계] `ChatService.send` — should leave the rate and slow mode records unchanged when a banned word is rejected
 
 ### 예외
 
-- [ ] [예외] `ChatWebSocketHandler` — should send only the sender BANNED_WORD without the word and publish nothing when spaces case or jamo differ
-- [ ] [예외] `DonationService.donate` — should answer 400 BANNED_WORD and leave balances ledger and donations unchanged when the message has a banned word
-- [ ] [예외] `DonationService.donate` — should replay the same BANNED_WORD rejection when the same key is sent again after the word is deleted
-- [ ] [예외] `ChatBannedWordService.delete` — should keep the word when another streamer deletes it by id
-- [ ] [예외] `ChatBannedWordService` — should answer 503 CHAT_CONTROL_UNAVAILABLE and leave the database unchanged when marking a registration or a deletion fails
-- [ ] [예외] `StudioChatBannedWordController` — should answer 400 INVALID_INPUT when the word is missing or null
-- [ ] [예외] `StudioChatBannedWordController` — should answer 403 on list register and delete when the member is not a streamer
-- [ ] [예외] `ChatService.send` — should return CHECK_FAILED and publish nothing when the banned words cannot be read
-- [ ] [예외] `BannedWords` — should show the reason and keep the input when adding a word fails
-- [ ] [예외] `BannedWords` — should show the reason and keep the row when deleting a word fails
-- [ ] [예외] `BannedWords` — should keep word lists separate when another member signs in
+- [x] [예외] `ChatWebSocketHandler` — should send only the sender BANNED_WORD without the word and publish nothing when spaces case or jamo differ
+- [x] [예외] `DonationService.donate` — should answer 400 BANNED_WORD and leave balances ledger and donations unchanged when the message has a banned word
+- [x] [예외] `DonationService.donate` — should replay the same BANNED_WORD rejection when the same key is sent again after the word is deleted
+- [x] [예외] `ChatBannedWordService.delete` — should keep the word when another streamer deletes it by id
+- [x] [예외] `ChatBannedWordService` — should answer 503 CHAT_CONTROL_UNAVAILABLE and leave the database unchanged when marking a registration or a deletion fails
+- [x] [예외] `StudioChatBannedWordController` — should answer 400 INVALID_INPUT when the word is missing or null
+- [x] [예외] `StudioChatBannedWordController` — should answer 403 on list register and delete when the member is not a streamer
+- [x] [예외] `ChatService.send` — should return CHECK_FAILED and publish nothing when the banned words cannot be read
+- [x] [예외] `BannedWords` — should show the reason and keep the input when adding a word fails
+- [x] [예외] `BannedWords` — should show the reason and keep the row when deleting a word fails
+- [x] [예외] `BannedWords` — should keep word lists separate when another member signs in
 
 ---
 
@@ -227,3 +227,17 @@ AC에 없는 목록 API의 모양·순서와 권한은 [정상] `StudioChatBanne
 - 백엔드: Gradle 종료 코드 1. 105건 중 28건 실패. 새 테스트 27건과 기대값을 바꾼 `should reload from the database when an access or rules copy lacks a required field` 1건이다. 새 테스트는 모두 `not implemented`이고, 바꾼 테스트는 사본에 `bannedWords`가 없어 단언에서 실패했다.
 - 프론트엔드: Vitest 종료 코드 1. 53건 중 7건 실패. `BannedWords` 5건은 `not implemented`, 대시보드 2건은 "금칙어 설정" 링크를 찾지 못했다.
 - 테스트가 금칙어를 DB에 직접 넣고 세므로 V30을 이 단계에서 함께 만들었다.
+
+## Green 기록
+
+- 이번 이슈의 시나리오 35건(백엔드 28건·프론트 7건)이 모두 통과했다. 같은 영역까지 합쳐 백엔드 `com.livestream.chat`·`com.livestream.donation` 513건, 프론트 `src/pages`·`src/components` 569건이 통과했다.
+- 장치를 빼면 테스트가 실패하는지 한 번씩 확인하고 되돌렸다.
+  - 채널 행 잠금을 빼면 99개에서 동시에 등록한 두 건이 모두 등록에 성공했고(한 건만 성공해야 한다), 같은 단어의 동시 등록은 유니크 제약에 걸려 `DuplicateKeyException`이 났다. 잠금을 두면 한 건만 성공한다.
+  - Lua `string.find`의 "글자 그대로" 인자를 빼면 "a.b"가 "acb"를 막았다.
+- `ChatWebSocketHandler`는 결과 코드와 문구를 그대로 내보내 고치지 않았다.
+- 금칙어 관리 창의 틀은 `PointChargeModal.module.css`를 가져다 썼다.
+- 실제 화면은 미확인이다. 커버리지 측정 명령은 설정되어 있지 않다.
+
+### 준비 코드 수정
+
+- `DonationServiceTest.java`의 `setUp`, `ChatRestrictionIntegrationTest.java`의 `readingBefore`·`reportsDatabaseFailure`, `ChatWebSocketIntegrationTest.java`의 닉네임 변경 테스트: 생성자에 `ChatBannedWordService` 인자를 더했다. 두 생성자가 금칙어 확인을 받기 때문이다. 단언은 그대로다.

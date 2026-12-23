@@ -11,7 +11,7 @@ export interface ChatMessage {
   text?: string
   badge: 'STREAMER' | null
   sentAt?: number
-  code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE' | 'RATE_LIMITED' | 'RESTRICTED' | 'FOLLOWERS_ONLY' | 'SLOW_MODE' | 'CHECK_FAILED'
+  code?: 'LOGIN_REQUIRED' | 'INVALID_MESSAGE' | 'RATE_LIMITED' | 'RESTRICTED' | 'FOLLOWERS_ONLY' | 'BANNED_WORD' | 'SLOW_MODE' | 'CHECK_FAILED'
   message?: string
 }
 

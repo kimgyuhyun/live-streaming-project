@@ -59,6 +59,9 @@ public class ChatService {
                 if rules and rules.slowModeSeconds == nil then
                     rules = read_copy(KEYS[8], KEYS[9], ARGV[9], ARGV[11], 'slowModeSeconds')
                 end
+                if rules and rules.bannedWords == nil then
+                    rules = read_copy(KEYS[8], KEYS[9], ARGV[9], ARGV[11], 'bannedWords')
+                end
                 if not rules then table.insert(unknown, 'RULES') end
             end
             if #unknown > 1 then return unknown end
@@ -71,6 +74,12 @@ public class ChatService {
             end
             if rules and rules.audience == 'FOLLOWERS' and not access.following then
                 return {'FOLLOWERS_ONLY'}
+            end
+            if rules then
+                for _, word in ipairs(rules.bannedWords) do
+                    -- 마지막 인자 true: 단어를 패턴이 아니라 적힌 글자 그대로 찾는다
+                    if string.find(ARGV[12], word, 1, true) then return {'BANNED_WORD'} end
+                end
             end
             redis.call('ZREMRANGEBYSCORE', rateKey, '-inf', '(' .. (now - 5000))
             if redis.call('ZCARD', rateKey) >= 5 then return {'RATE_LIMITED'} end
@@ -173,6 +182,7 @@ public class ChatService {
             case BROADCAST_ENDED -> ChatSendResult.BROADCAST_ENDED;
             case RATE_LIMITED -> ChatSendResult.RATE_LIMITED;
             case FOLLOWERS_ONLY -> ChatSendResult.FOLLOWERS_ONLY;
+            case BANNED_WORD -> ChatSendResult.BANNED_WORD;
             case SLOW_MODE -> ChatSendResult.slowMode(Integer.parseInt(result.get(1)));
             case CHECK_FAILED -> ChatSendResult.CHECK_FAILED;
             case RESTRICTED -> ChatSendResult.restricted(new ActiveRestriction(memberId, endOf(result.get(1))));
@@ -194,8 +204,11 @@ public class ChatService {
     }
 
     private String readRules(long channelId) {
+        ChatSettings settings = settingsService.forChannel(channelId);
+        ChatRules rules = new ChatRules(settings.audience(), settings.slowModeEnabled(), settings.slowModeSeconds(),
+                bannedWordService.normalizedWords(channelId));
         try {
-            return objectMapper.writeValueAsString(settingsService.forChannel(channelId));
+            return objectMapper.writeValueAsString(rules);
         } catch (JsonProcessingException failure) {
             throw new org.springframework.dao.DataRetrievalFailureException("Could not encode chat rules", failure);
         }
@@ -222,7 +235,8 @@ public class ChatService {
                         "chat:slow:" + channelId + ":" + memberId),
                 "chat:" + channelId, text, String.valueOf(System.currentTimeMillis()), String.valueOf(streamer),
                 UUID.randomUUID().toString(), String.valueOf(memberId), nicknameFromDb,
-                String.valueOf(MemberService.NICKNAME_CACHE_TTL.toSeconds()), readId, accessFromDb, rulesFromDb);
+                String.valueOf(MemberService.NICKNAME_CACHE_TTL.toSeconds()), readId, accessFromDb, rulesFromDb,
+                ChatBannedWordService.comparable(text));
     }
 
     private void publish(long channelId, long memberId, String nickname, String text) {

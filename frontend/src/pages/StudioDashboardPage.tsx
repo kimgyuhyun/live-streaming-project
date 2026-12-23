@@ -29,7 +29,7 @@ const BROADCAST_GUIDE: { title: string; description: string; Icon: ComponentType
   },
 ]
 
-// 스튜디오 첫 화면. 방송하기·채팅 설정·방송 관리 > 설정만 이동한다.
+// 스튜디오 첫 화면. 방송하기·채팅 설정·금칙어 설정·방송 관리 > 설정만 이동한다.
 // 동영상 업로드·기념일은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
 function StudioDashboardPage() {
   return (
@@ -132,12 +132,16 @@ function StudioDashboardPage() {
                 <ul className={styles.bullets}>
                   <li>참여 범위</li>
                   <li>저속 모드</li>
+                  <li>금칙어 설정</li>
                 </ul>
               </div>
             </div>
             <div className={styles.buttons}>
               <Link className={styles.secondaryButton} to={SETTINGS_PATH}>
                 채팅 설정
+              </Link>
+              <Link className={styles.secondaryButton} to={`${SETTINGS_PATH}#banned-words`}>
+                금칙어 설정
               </Link>
             </div>
           </section>

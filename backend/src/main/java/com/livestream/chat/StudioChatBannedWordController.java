@@ -18,20 +18,26 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/studio/chat-banned-words")
 class StudioChatBannedWordController {
 
+    private final ChatBannedWordService bannedWordService;
+
+    StudioChatBannedWordController(ChatBannedWordService bannedWordService) {
+        this.bannedWordService = bannedWordService;
+    }
+
     @GetMapping
     List<BannedWord> list(@AuthenticationPrincipal LoginMember member) {
-        throw new UnsupportedOperationException("not implemented");
+        return bannedWordService.list(member.id());
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     BannedWord register(@AuthenticationPrincipal LoginMember member, @RequestBody RegisterBannedWordRequest request) {
-        throw new UnsupportedOperationException("not implemented");
+        return bannedWordService.register(member.id(), request.word());
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void delete(@AuthenticationPrincipal LoginMember member, @PathVariable long id) {
-        throw new UnsupportedOperationException("not implemented");
+        bannedWordService.delete(member.id(), id);
     }
 }

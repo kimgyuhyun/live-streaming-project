@@ -49,8 +49,8 @@ public class DonationService {
         this.chatBannedWordService = chatBannedWordService;
     }
 
-    // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 활동 제한 → 후원자 HOLD 차감 → 스트리머 EARN 슬롯 하나에 더하기
-    // → 원장 DONATE·RECEIVE와 donation(같은 transfer_id). 모두 한 트랜잭션이다
+    // 확인 순서(이슈 본문): 금액·메시지 → 채널 → 내 채널 → 방송 중 → 활동 제한 → 금칙어 → 후원자 HOLD 차감
+    // → 스트리머 EARN 슬롯 하나에 더하기 → 원장 DONATE·RECEIVE와 donation(같은 transfer_id). 모두 한 트랜잭션이다
     @Transactional
     public DonationResponse donate(long memberId, long channelId, long amount, String message) {
         String text = message == null ? "" : MessageText.normalize(message);
@@ -70,6 +70,7 @@ public class DonationService {
             throw new BusinessException(ErrorCode.DONATION_NOT_LIVE);
         }
         chatRestrictionService.requireNotRestricted(channelId, memberId);
+        chatBannedWordService.requireNoBannedWord(channelId, text);
 
         HoldChange hold = subtractHold(memberId, amount);
         long streamerId = channel.getMemberId();
