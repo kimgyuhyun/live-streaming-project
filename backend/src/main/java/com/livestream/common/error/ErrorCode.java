@@ -33,6 +33,10 @@ public enum ErrorCode {
     CHANNEL_RESTRICTED(HttpStatus.FORBIDDEN, "이 채널에서 활동이 제한되었습니다"),
     // 채팅이 읽는 사본에 "변경 중"을 적지 못해 DB도 바꾸지 않았다(PRD chat C4)
     CHAT_CONTROL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "잠시 후 다시 시도해 주세요"),
+    // 어떤 단어인지는 알려 주지 않는다
+    BANNED_WORD(HttpStatus.BAD_REQUEST, "사용할 수 없는 단어가 있습니다"),
+    BANNED_WORD_DUPLICATED(HttpStatus.CONFLICT, "이미 등록된 금칙어입니다"),
+    BANNED_WORD_LIMIT(HttpStatus.CONFLICT, "금칙어는 100개까지 등록할 수 있습니다"),
     STUDIO_TERMS_NOT_AGREED(HttpStatus.FORBIDDEN, "스튜디오 약관에 동의해야 합니다"),
     STUDIO_TERMS_REQUIRED(HttpStatus.BAD_REQUEST, "필수 약관에 모두 동의해 주세요"),
     FREE_CHARGE_DISABLED(HttpStatus.NOT_FOUND, "지금은 충전할 수 없습니다"),

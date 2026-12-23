@@ -1,0 +1,22 @@
+/* 금칙어 관리 창의 입력칸과 목록. 창의 틀은 PointChargeModal.module.css를 쓴다 */
+.input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.item button {
+  flex-shrink: 0;
+}

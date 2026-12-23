@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.chat.ChatBannedWordMapper">
+
+    <!-- 열 순서는 BannedWord의 순서와 같아야 한다 -->
+    <select id="findByChannelId" resultType="com.livestream.chat.BannedWord">
+        SELECT id, word FROM chat_banned_word WHERE channel_id = #{channelId} ORDER BY id DESC
+    </select>
+
+    <select id="findNormalizedWords" resultType="string" fetchSize="100">
+        SELECT normalized_word FROM chat_banned_word WHERE channel_id = #{channelId}
+    </select>
+
+    <select id="findByNormalizedWord" resultType="com.livestream.chat.BannedWord">
+        SELECT id, word FROM chat_banned_word
+        WHERE channel_id = #{channelId} AND normalized_word = #{normalizedWord}
+    </select>
+
+    <select id="count" resultType="int">
+        SELECT COUNT(*) FROM chat_banned_word WHERE channel_id = #{channelId}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO chat_banned_word (channel_id, word, normalized_word)
+        VALUES (#{channelId}, #{word}, #{normalizedWord})
+    </insert>
+
+    <delete id="delete">
+        DELETE FROM chat_banned_word WHERE id = #{id} AND channel_id = #{channelId}
+    </delete>
+</mapper>
