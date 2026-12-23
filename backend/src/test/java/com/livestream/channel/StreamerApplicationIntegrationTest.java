@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.member.LoginRequest;
@@ -24,7 +25,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -67,7 +67,7 @@ class StreamerApplicationIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private static String newEmail() {

@@ -3,6 +3,7 @@ package com.livestream.donation;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
 import com.livestream.member.MemberService;
@@ -15,7 +16,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -54,7 +54,7 @@ class DonationPerfSqlTest {
     }
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private VerifyResult verify() throws IOException {

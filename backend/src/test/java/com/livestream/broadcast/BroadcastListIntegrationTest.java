@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -18,7 +19,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.BeforeEach;
@@ -67,7 +67,7 @@ class BroadcastListIntegrationTest {
     }
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000_000, 1_000_000_000));
+        return UniqueSuffix.next();
     }
 
     // 회원·채널을 만들고 그 채널에서 startedAt에 시작한 진행 중 방송을 넣는다

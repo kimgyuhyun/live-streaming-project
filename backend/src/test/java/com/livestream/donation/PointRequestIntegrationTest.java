@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
 import com.livestream.channel.Channel;
 import com.livestream.channel.ChannelMapper;
 import com.livestream.common.error.BusinessException;
@@ -115,7 +116,7 @@ class PointRequestIntegrationTest {
     private GenericContainer<?> redisContainer;
 
     private static String unique() {
-        return String.valueOf(ThreadLocalRandom.current().nextInt(100_000, 1_000_000));
+        return UniqueSuffix.next();
     }
 
     private static String newKey() {
