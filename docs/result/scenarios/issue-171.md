@@ -144,6 +144,9 @@ React Query 키는 `['chatBannedWords', memberId]`다. `StudioDashboardPage`와 
 - [x] [예외] `BannedWords` — should show the reason and keep the input when adding a word fails
 - [x] [예외] `BannedWords` — should show the reason and keep the row when deleting a word fails
 - [x] [예외] `BannedWords` — should keep word lists separate when another member signs in
+- [ ] [예외] `BannedWords` — should clear the reason and keep the input when the window is closed after adding a word fails
+- [ ] [예외] `BannedWords` — should clear the reason when the input is edited after adding a word fails
+- [ ] [예외] `BannedWords` — should clear the reason when the window is closed after deleting a word fails
 
 ---
 
@@ -188,11 +191,11 @@ React Query 키는 `['chatBannedWords', memberId]`다. `StudioDashboardPage`와 
 | 6 99개에서 동시 등록 | 테스트 | [경계] `ChatBannedWordService.register` — should register only one and keep 100 words when two servers add different words at once to 99<br>[경계] `ChatBannedWordService.register` — should accept the 100th word and answer BANNED_WORD_LIMIT for the 101st when registering one by one |
 | 7 남의 금칙어, 등록·지우기 503과 DB 불변 | 테스트 | [예외] `ChatBannedWordService.delete` — should keep the word when another streamer deletes it by id<br>[예외] `ChatBannedWordService` — should answer 503 CHAT_CONTROL_UNAVAILABLE and leave the database unchanged when marking a registration or a deletion fails |
 | 8 100개·200자에서 스크립트 한 번, DB 0번 | 테스트 | [정상] `ChatService.send` — should use one send script and no database reads when the copy holds 100 words and the message has 200 characters<br>뺀 경계: 100개와 200자는 들어올 수 있는 최댓값이다. 101개는 등록에서, 201자는 `ChatWebSocketHandler`에서 거절된다 |
-| 9 목록·개수, 짧은 단어 안내, 실패 이유와 입력 유지, 대시보드 이동 | 테스트 | [정상] `BannedWords` — should update the list and the count when a word is added and deleted in the window<br>[정상] `BannedWords` — should warn that a short word may block other words when the window opens<br>[예외] `BannedWords` — should show the reason and keep the input when adding a word fails<br>[예외] `BannedWords` — should show the reason and keep the row when deleting a word fails<br>[정상] `StudioDashboardPage` — should scroll to the banned word row of the settings page when 금칙어 설정 is clicked<br>[정상] `StudioDashboardPage` — should offer 금칙어 설정 and hide unsupported settings when showing the dashboard and all three settings controls |
+| 9 목록·개수, 짧은 단어 안내, 실패 이유와 입력 유지, 대시보드 이동 | 테스트 | [정상] `BannedWords` — should update the list and the count when a word is added and deleted in the window<br>[정상] `BannedWords` — should warn that a short word may block other words when the window opens<br>[예외] `BannedWords` — should show the reason and keep the input when adding a word fails<br>[예외] `BannedWords` — should show the reason and keep the row when deleting a word fails<br>[예외] `BannedWords` — should clear the reason and keep the input when the window is closed after adding a word fails<br>[예외] `BannedWords` — should clear the reason when the input is edited after adding a word fails<br>[예외] `BannedWords` — should clear the reason when the window is closed after deleting a word fails<br>[정상] `StudioDashboardPage` — should scroll to the banned word row of the settings page when 금칙어 설정 is clicked<br>[정상] `StudioDashboardPage` — should offer 금칙어 설정 and hide unsupported settings when showing the dashboard and all three settings controls |
 
 AC에 없는 목록 API의 모양·순서와 권한은 [정상] `StudioChatBannedWordController` — should return the created word and list only the caller's words newest first when words are registered, [예외] `StudioChatBannedWordController` — should answer 403 on list register and delete when the member is not a streamer 이 확인한다.
 
-**커버리지:** AC 9개 / 시나리오 35개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 9개 / 시나리오 38개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 ---
 
