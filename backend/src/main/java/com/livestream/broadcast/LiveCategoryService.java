@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 // 카테고리별 시청자 수·방송 수(#165, PRD viewer V6). 요청마다 합치고 nginx가 1초 담는다.
 // 살아 있는 판이 있으면 그 판에 있는 방송만 센다(막 시작한 방송은 다음 판부터). 없으면 진행 중 방송을 모두 세고 시청자 수를 뺀다
@@ -53,7 +54,8 @@ class LiveCategoryService {
                             broadcasts.stream().mapToLong(row -> counts.get(row.broadcastId())).sum()))
                     .sorted(POPULARITY)
                     .toList();
-        } catch (RedisConnectionFailureException | QueryTimeoutException e) {
+        } catch (RedisConnectionFailureException | QueryTimeoutException | ResponseStatusException e) {
+            // ResponseStatusException은 읽는 도중 판이 만료됐을 때 ViewerSnapshot이 던진다. 그대로 내보내면 비로그인 사용자는 401을 받는다
             log.error("Live category counts unavailable", e);
             throw new BusinessException(ErrorCode.VIEWER_COUNT_UNAVAILABLE);
         }
