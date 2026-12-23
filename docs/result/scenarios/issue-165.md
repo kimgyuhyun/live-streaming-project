@@ -68,7 +68,7 @@ function formatViewers(n: number): string
 | 상황 | 에러 코드 | HTTP |
 | --- | --- | --- |
 | Redis 연결 실패·시간 초과 | `BusinessException(VIEWER_COUNT_UNAVAILABLE)` | 503 |
-| 읽는 도중 판 만료 | `ViewerSnapshot`이 던지는 `ResponseStatusException` 그대로 | 503 |
+| 읽는 도중 판 만료 | `ViewerSnapshot`이 던지는 `ResponseStatusException`을 `BusinessException(VIEWER_COUNT_UNAVAILABLE)`로 바꾼다 | 503 |
 
 ### 컴포넌트 Props
 
@@ -141,7 +141,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 
 - [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE without a database query when Redis cannot connect
 - [x] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when Redis times out while reading viewer counts
-- [x] [예외] `findLiveCategories` — should pass on the 503 of the snapshot when it expires while viewer counts are read
+- [ ] [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when the snapshot expires while viewer counts are read
 - [x] [예외] `GET /api/broadcasts/categories` — should answer 503 with code VIEWER_COUNT_UNAVAILABLE to a guest when viewer counts cannot be read
 - [x] [예외] `nginx live category cache` — should not store a 503 when Spring fails
 - [x] [예외] `nginx rate limit` — should answer 429 to some of 60 category requests when one IP sends them at once
@@ -214,7 +214,7 @@ LiveCategoriesError(props: { fetching: boolean; onRetry: () => void }): ReactEle
 | 오프라인에서 요청이 멈춰 있다가 다시 연결될 때 스스로 나간다. 그동안 안내도 없다 | 시나리오 | [예외] `useLiveCategories` — should show the failure notice instead of waiting for a connection when the browser is offline |
 | 처음 실패한 뒤 다시 받는 동안 조회 상태가 처음으로 돌아가 안내가 사라진다 | 시나리오 | [예외] `useLiveCategories` — should keep the notice and disable only 다시 시도 while retrying when nothing was received before |
 | 새로고침을 연달아 누르면 누른 만큼 요청이 나간다 | 시나리오 | [경계] `useLiveCategories` — should send no extra request when refresh is clicked again while one is in flight |
-| 집계가 밀려 조회 도중 판이 만료되면 시청자 수가 0으로 보인다 | 이미 막힘 + 시나리오 | `ViewerSnapshot.readSearchCounts`가 읽은 뒤 판을 다시 확인한다. [예외] `findLiveCategories` — should pass on the 503 of the snapshot when it expires while viewer counts are read |
+| 집계가 밀려 조회 도중 판이 만료되면 시청자 수가 0으로 보인다 | 이미 막힘 + 시나리오 | `ViewerSnapshot.readSearchCounts`가 읽은 뒤 판을 다시 확인한다. [예외] `findLiveCategories` — should throw VIEWER_COUNT_UNAVAILABLE when the snapshot expires while viewer counts are read |
 
 ---
 
