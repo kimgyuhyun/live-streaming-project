@@ -259,3 +259,136 @@ AC 6의 배치, AC 10, AC 11의 절차와 결과를 여기에 남긴다. 사용�
 
 - 백엔드 `com.livestream.broadcast`·`com.livestream.common` 패키지와 `NginxRateLimitTest`: 전부 통과, 종료 코드 0. 프론트 전체(Vitest): 520개 통과, 종료 코드 0. 타입 검사와 lint 통과.
 - 이슈의 목록에 없는 새 파일: `LiveCategoriesError.module.css`(안내의 스타일)
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-23). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+테스트 위치의 백엔드 파일은 `backend/src/test/java/com/livestream/broadcast/`, 구현 파일은 `backend/src/main/java/com/livestream/broadcast/` 아래다. 프론트 파일은 `frontend/src/` 아래다.
+
+### AC 1 — Given 음악 둘(7·0명), 공부 하나(3명), 카테고리 없는 방송(10명), When 비로그인 조회, Then 음악(7, 2), 공부(3, 1) 두 줄
+
+✅ 충족
+- 테스트: `should return only 음악 with 7 viewers and 2 broadcasts …` (LiveCategoryIntegrationTest.java:92), `should put a category with 6 viewers and 1 broadcast before …` (LiveCategoryServiceTest.java:85)
+- 구현: `LiveCategoryService.findLiveCategories()` (LiveCategoryService.java), `findLiveCategoryRows` (BroadcastMapper.xml, `JOIN category`가 카테고리 없는 방송을 뺀다), `SecurityConfig`의 공개 GET 목록
+- 근거: 실제 Oracle·Redis와 보안 필터를 거친 세션 없는 요청이 200이고, JSON을 STRICT로 비교해 순서·필드·줄 수를 모두 단언한다. 시청자 수가 방송 수보다 앞서는 것은 6명/1개와 5명/2개로 가른다
+
+### AC 2 — Given 모두 5명인 공부(2개), 음악(1개), 저스트 채팅(1개), When 조회, Then 공부, 저스트 채팅, 음악
+
+✅ 충족
+- 테스트: `should order 공부, 저스트 채팅, 음악 …` (LiveCategoryServiceTest.java:96)
+- 구현: `POPULARITY` 비교자와 `byCategory`의 `sortOrder` 정렬 (LiveCategoryService.java)
+- 근거: 입력을 음악, 저스트 채팅, 공부 순서로 섞어 넣고 `containsExactly`로 순서를 단언한다
+
+### AC 3 — Given 판 뒤에 종료·이동·시작, When 조회, Then 끝난 방송과 새 방송은 빠지고 옮긴 방송은 공부에 더해진다. DB 1번, 시청자 수 한 번에
+
+✅ 충족
+- 테스트: `should leave out the ended and the newly started broadcast …` (LiveCategoryIntegrationTest.java:103), `should query the database once and read every viewer count in one batch …` (LiveCategoryServiceTest.java:69)
+- 구현: `counts.containsKey` 거르기 (LiveCategoryService.java), `ended_at IS NULL` (BroadcastMapper.xml), `ViewerSnapshot.readSearchCounts`의 `multiGet` 1회 (ViewerSnapshot.java:232)
+- 근거: 끝난 방송 20명이 음악에서 빠지고, 옮긴 4명이 공부 2명에 더해져 6명/2개가 된다. 새 방송은 있던 카테고리(음악)와 없던 카테고리(그림) 둘 다로 확인한다. 방송 30개에서 매퍼 호출 1번뿐임을 `verifyNoMoreInteractions`로, 시청자 수 읽기 1번을 `verify`로 확인한다
+
+### AC 4 — Given 살아 있는 판이 없음, When 조회, Then 200, `viewerCount` 없이 방송 수·정해진 순서. Redis 연결 불가면 503 `VIEWER_COUNT_UNAVAILABLE`
+
+⚠️ 부분 충족
+- 테스트: `should return 200 without viewerCount …` (LiveCategoryIntegrationTest.java:123), Redis 실패 2개 (LiveCategoryServiceTest.java:121, 131), `should answer 503 with code …` (LiveCategoryControllerTest.java:40)
+- 구현: `currentSnapshot().filter(viewerSnapshot::isSearchSnapshotAlive)` (LiveCategoryService.java)
+- 충족한 것: 판 번호가 아예 없을 때의 200·필드 생략·순서, Redis 연결 실패와 시간 초과의 503과 코드
+- 빠진 것: **`viewers:current`는 남아 있는데 가리키는 판이 없는 경우를 확인하는 테스트가 없다.** `viewers:current`에는 만료가 없으므로(ViewerSnapshot.java 상단 주석) 집계가 2분 넘게 멈췄을 때와, 방송이 0개이다가 첫 방송이 시작했을 때는 모두 이 경우다. PRD V6이 "살아 있는 판이 없으면"의 예로 든 두 상황이다. 지금 테스트는 `CURRENT_KEY`를 지워(LiveCategoryIntegrationTest.java:54) 판 번호 자체가 없는 상태만 만든다
+- 잡지 못하는 결함: 구현에서 `.filter(viewerSnapshot::isSearchSnapshotAlive)`를 빼면 `readSearchCounts`가 판이 없다고 503을 던져 AC가 깨진다. 그래도 지금 테스트는 모두 통과한다(테스트 본문을 읽고 판단했다. 변이 검사는 하지 않았다)
+- 구현은 코드를 읽은 바로는 맞다. 부족한 것은 테스트다
+- 명령과 출력: `grep -rn "CURRENT_KEY\|isSearchSnapshotAlive" backend/src/test` → LiveCategory 테스트에서는 `LiveCategoryIntegrationTest.java:54`(삭제)와 `LiveCategoryServiceTest.java:54`(`willReturn(true)`) 두 줄뿐이다. `willReturn(false)`는 다른 서비스의 테스트(BroadcastSearchServiceTest, BroadcastExploreServiceTest)에만 있다
+
+### AC 5 — Given nginx를 거친 조회, When 1초 안에 같은 주소와 `?x=1`, Then 캐시. 3초 뒤 새 답, 503은 안 담음, `/api/broadcasts`와 안 섞임
+
+✅ 충족
+- 테스트: NginxLiveCategoryCacheTest.java:95, 103, 111, 124, 139
+- 구현: `location = /api/broadcasts/categories` (infra/nginx/nginx.conf:154)
+- 근거: 저장소의 `nginx.conf`를 실제 nginx 컨테이너에 넣어 확인한다. 두 주소 모두 `HIT`, 3초 뒤 `EXPIRED`이고 본문이 바뀐다. 503 다음 요청은 200에 `MISS`나 `EXPIRED`다. 두 주소가 모두 `HIT`일 때 본문이 각자의 주소로 시작한다
+- 뺀 경계(1초 직전·직후): nginx의 캐시 시각이 초 단위라 1~2초 사이가 흔들린다는 이유가 성립한다. AC도 3초 뒤를 요구한다
+
+### AC 6 — Given 카테고리 12개, When 메인을 열면, Then 서버 순서로 앞 10개 카드. 누르면 `/lives?categoryId={ID}`. `viewerCount`가 없으면 그 자리만 빈다
+
+✅ 충족
+- 테스트: `should show the first 10 categories in server order …` (pages/HomePage.test.tsx:264), `should open the lives filtered by that category …` (:284), `should leave out only the viewer count …` (:293)
+- 수동 확인(배치): `## 수동 확인` 결과 1. 1920·1024·360px에서 카드 10장이 1·3·5줄로 모두 보인다. 절차와 결과가 있고 `auto-fill, minmax(9rem, 1fr)`(pages/HomePage.module.css)와 맞는다
+- 구현: `categories.slice(0, CATEGORIES_SHOWN)`과 `CategoryCard`의 `Link` (pages/HomePage.tsx)
+- 근거: 가짜 응답을 시청자 수 순이 아니게 두어 화면이 다시 정렬하면 실패한다. 카드 10장의 글자를 전부 비교한다
+- 뺀 경계(10개·11개): 12개에서 정확히 10개가 나오므로 이유가 성립한다
+
+### AC 7 — Given 카테고리 12개, When 사이드바, Then 앞 3개, "더보기"로 10개. 줄을 누르면 거른 전체 방송, 덮어 연 사이드바가 닫힌다
+
+✅ 충족
+- 테스트: components/Sidebar.test.tsx:177(앞 3개), :188(10개), :199(이동과 `onClose`), :217(정확히 3개), :225(4개)
+- 구현: `PopularCategories` (components/Sidebar.tsx), `onClose={() => setDrawerOpen(false)}` (layouts/RootLayout.tsx:54)
+- 근거: 3개와 4개로 "더보기" 경계를 양쪽에서 확인한다. 줄을 누르면 주소가 `/lives?categoryId=44`가 되고 `onClose`가 1번 불린다. `onClose`가 덮은 사이드바를 닫는 것은 기존 레이아웃 코드에서 확인했다
+- 뺀 경계(10개·11개): AC 6과 같은 이유로 성립한다
+
+### AC 8 — Given 메인과 사이드바가 함께 보임, When 열고 새로고침, Then 1번씩만 조회하고 같이 바뀐다. 창을 다시 눌러도 조회 안 함. 빈 안내
+
+✅ 충족
+- 테스트: components/useLiveCategories.test.tsx:136(여는 때 1번), :143(누른 때 1번, 두 칸 동시), :187(창 포커스), :179(빈 안내), :211(연달아 눌러도 1번)
+- 구현: `useLiveCategories()` (components/useLiveCategories.ts)
+- 근거: 실제 `HomePage`와 `Sidebar`를 함께 띄우고 앱처럼 기본 설정의 `QueryClient`를 쓴다. 두 칸의 글자와 호출 횟수를 같이 단언한다. 지연 로딩 경로가 없어(`grep "lazy("` 0건) 실제 앱에서도 두 칸이 함께 붙는다. 수동 확인 3의 조회 횟수(1번, 합계 2번)와도 맞는다
+
+### AC 9 — Given 503이거나 3초 안에 답 없음, When 메인을 열면, Then 두 칸에 안내와 "다시 시도", 인기 LIVE 유지. 전 숫자 유지, 다시 받는 동안 버튼만 막힘, 성공하면 안내 사라짐
+
+✅ 충족
+- 테스트: components/useLiveCategories.test.tsx:248(503, 인기 LIVE), :224(2,999ms), :235(3,000ms), :268(전 숫자 유지), :279·:292(다시 받는 동안), :168(성공 뒤)
+- 신호 전달: `should request /api/broadcasts/categories with the given abort signal …` (api/broadcasts.test.ts:7)
+- 구현: `fetchWithTimeout`과 `failed` 계산 (components/useLiveCategories.ts), `LiveCategoriesError` (components/LiveCategoriesError.tsx)
+- 근거: 시간 제한을 양쪽 경계로 확인한다. 다시 받는 동안은 받은 숫자가 있을 때와 없을 때를 나눠 안내 유지, "다시 시도" 비활성, 새로고침 버튼 활성을 단언한다
+
+### AC 10 — Given 데모 채널 4개, When `demo/setup.mjs`, Then 저스트 채팅, 음악, 공부, 저스트 채팅. 손으로 바꾼 뒤 다시 돌려도 같음
+
+✅ 충족 (수동 확인)
+- 기록: `## 수동 확인` 결과 2. 절차, 네 채널의 값을 읽은 방법, 둘째를 그림으로 바꾸고 다시 돌린 결과가 있다
+- 구현: `DEMO_CATEGORIES`, `demoCategoryIds()`, `categoryIds[(i - 1) % categoryIds.length]` (demo/setup.mjs)
+- 근거: 코드가 4번째를 저스트 채팅으로 돌려 쓰고 매번 `PUT /studio/category`로 덮어써 기록과 맞는다. 첫 재실행이 429로 멈춘 것은 확인용 요청에 이어 쉬지 않고 돌린 탓으로 적혀 있고, 몇 초 뒤 통과했다. 이 검증에서 스크립트를 다시 돌리지는 않았다
+
+### AC 11 — Given 로컬 도커와 데모 방송 3개, When 스튜디오에서 카테고리를 바꾸고 10초 뒤 사이드바 새로고침, Then 메인과 사이드바에 바뀐 카테고리
+
+✅ 충족 (수동 확인)
+- 기록: `## 수동 확인` 결과 3. 절차, 바꾸기 전후의 순서, 조회 횟수가 있다
+- 근거: 화면 대신 API로 바꾼 것은 충분하다고 본다. 이 AC가 보는 것은 바뀐 값이 집계·캐시·두 칸까지 전해지는지이고, 그 구간은 실제 스택과 브라우저로 밟았다. 스튜디오 화면은 이번 변경에 없고 같은 `PUT /api/studio/category`를 부른다(api/categories.ts:14, pages/StudioBroadcastPage.tsx:444). 화면이 그 함수를 부르는 것은 기존 테스트(pages/StudioBroadcastPage.test.tsx:295)가 확인한다
+- 결과의 순서(저스트 채팅, 그림, 공부)는 정해진 순서(43, 46, 50)와 맞는다. 확인에 쓴 커밋 1904281과 지금 HEAD의 차이는 이 문서뿐이다. 이 검증에서 다시 재현하지는 않았다
+
+### 요약
+
+```
+AC 11개 중 — ✅ 10 / ⚠️ 1 / ❌ 0
+```
+
+### 추가 시나리오 제안
+
+AC 4:
+
+```
+- [ ] [경계] `GET /api/broadcasts/categories` — should return 200 without viewerCount when viewers:current still points to a snapshot that has no keys
+```
+
+`writeSnapshot(Map.of())`로 빈 판을 공개한 뒤 `goLive(MUSIC)`를 하고 조회하면 된다. 방송이 0개이다가 첫 방송이 시작한 상황과 같고, 만료된 판과도 Redis 상태가 같다. 기대값은 `[{"categoryId": 44, "name": "음악", "liveCount": 1}]`이다. 구현이 이미 맞아 보이므로 처음부터 통과할 것으로 예상한다.
+
+### 가짜 테스트
+
+없음.
+
+### 실행한 명령
+
+1. `cat .claude/harness.json` → 설정 확인
+2. `git status --short`, `git diff --stat main...HEAD` → 작업 트리 깨끗함, 31개 파일 변경
+3. `cat docs/result/scenarios/issue-165.md` → AC 대조표와 수동 확인 기록을 읽음
+4. `sed`·`grep`으로 `docs/result/prd/viewer.md`의 V6과 test-scenarios `SKILL.md`의 ② 문단 → 결정과 경계 기준 확인
+5. `git diff main...HEAD -- backend/src/main infra demo frontend/src`(테스트·CSS 제외) → 구현 전체를 읽음
+6. `cat -n` LiveCategoryControllerTest·LiveCategoryIntegrationTest·LiveCategoryServiceTest·NginxLiveCategoryCacheTest, useLiveCategories.test.tsx, `git diff`로 NginxRateLimitTest·Sidebar·HomePage·broadcasts·formatViewers 테스트와 HomePage.module.css → 테스트 본문을 읽음
+7. `cat ViewerSnapshot.java` → `viewers:current`에 만료가 없고, 판이 없으면 `readSearchCounts`가 503을 던지는 것을 확인
+8. `grep`으로 카테고리 ID·정해진 순서(V16 마이그레이션), `studio/category`·`updateCategory` 사용처, 테스트 이름과 줄 번호 → 위 근거의 위치 확인
+9. `npx vitest run useLiveCategories HomePage Sidebar broadcasts formatViewers` → 6개 파일 64개 통과, 종료 코드 0
+10. `docker ps` → 떠 있는 컨테이너 이름만 확인
+11. `./gradlew test --rerun --tests "LiveCategory*" --tests "NginxLiveCategoryCacheTest" --tests "NginxRateLimitTest"` → 종료 코드 0. 결과 XML에서 1+3+7+5+19 = 35개, 실패 0, 건너뜀 0
+12. `git diff --stat 1904281 HEAD` → 이 문서만 다름
+13. `grep`으로 `<Sidebar`·`lazy(` 사용처, `cat -n RootLayout.tsx` → 지연 로딩 없음, `onClose` 연결 확인
+14. `grep -rn "CURRENT_KEY\|isSearchSnapshotAlive" backend/src/test` → AC 4의 빈 곳 확인
+
+백엔드 전체 테스트는 이 검증에서도 돌리지 않았다.
