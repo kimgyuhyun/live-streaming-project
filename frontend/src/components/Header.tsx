@@ -44,7 +44,8 @@ function Header({ menuExpanded, onMenuClick }: Props) {
     mutationFn: logout,
     onSuccess: () => {
       setMenuOpen(false)
-      queryClient.resetQueries({ queryKey: ['me'] })
+      // 나간 회원의 조회 값이 다음에 로그인한 회원에게 보이지 않게 모두 비운다
+      queryClient.resetQueries()
     },
   })
 

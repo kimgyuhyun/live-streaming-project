@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchStudioTerms } from '../api/studioTerms.ts'
@@ -145,6 +145,17 @@ describe('Header', () => {
     expect(items.map((item) => item.textContent)).toEqual(['스튜디오', '내 채널', '로그아웃'])
   })
 
+  it('should drop every cached value of the member when the member logs out', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(['myChannel'], { name: '하늘의 채널' })
+    renderWithRoutes(queryClient)
+    fireEvent.click(await screen.findByRole('button', { name: '내 메뉴' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+
+    await waitFor(() => expect(queryClient.getQueryData(['myChannel'])).toBeUndefined())
+  })
+
   it('should go to the studio from the profile menu when a streamer has agreed', async () => {
     vi.mocked(fetchStudioTerms).mockResolvedValueOnce({ agreed: true })
     renderWithRoutes()
@@ -184,9 +195,9 @@ function renderAnonymousSearch() {
 
 afterEach(() => vi.unstubAllGlobals())
 
-function renderWithRoutes() {
+function renderWithRoutes(queryClient = new QueryClient()) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/']}>
         <Header menuExpanded onMenuClick={() => {}} />
         <Routes>

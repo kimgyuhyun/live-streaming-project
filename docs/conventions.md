@@ -81,6 +81,9 @@ React + Vite + TypeScript. E2E(Playwright)는 `frontend/playwright.config.ts`가
 
 화면을 만들거나 고치기 전에 `docs/design.md`(레이아웃·스타일 규칙)를 읽는다.
 
+- 로그인한 회원의 데이터는 쿼리 키에 회원 ID를 넣는다. 다른 탭에서 계정이 바뀔 수 있다.
+- 저장 응답을 캐시에 넣기 전에 그 키의 진행 중인 조회를 취소한다(`await queryClient.cancelQueries`). 늦게 온 옛 조회가 방금 저장한 값을 덮는다. 같은 값을 바꾸는 요청이 겹칠 수 있으면 응답을 넣지 말고 다시 조회한다.
+
 ### 테스트
 
 Vitest + jsdom + `@testing-library/react`(#12에서 넣음). 설정은 `vite.config.ts`의 `test`.
