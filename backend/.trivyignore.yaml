@@ -117,5 +117,6 @@ vulnerabilities:
     expired_at: 2027-03-10
     statement: >-
       의존 경로는 spring-boot-starter-web → spring-webmvc (gradle.lockfile:173).
-      Spring MVC 함수형 라우팅에서 ServerResponse.sse()를 쓰지 않는다.
-      2027-03-10 재검토. #176의 SSE 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
+      Spring MVC 함수형 라우팅의 SSE만 해당한다. 알림 연결(NotificationStreams.java)은 애너테이션 컨트롤러의
+      SseEmitter로 보내고, 내용은 줄바꿈이 이스케이프된 JSON 한 줄이라 이벤트가 갈라지지 않는다.
+      2027-03-10 재검토. ServerResponse.sse() 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
