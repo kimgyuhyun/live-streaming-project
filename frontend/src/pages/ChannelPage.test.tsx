@@ -464,7 +464,7 @@ describe('ChannelPage', () => {
 
     await screen.findByRole('button', { name: '팔로잉' })
 
-    expect(screen.queryByRole('button', { name: '알림 설정' })).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '방송 시작 알림' })).not.toBeNull()
   })
 
   it('should not show the notification bell before the member follows the channel', async () => {
@@ -473,7 +473,9 @@ describe('ChannelPage', () => {
 
     await screen.findByRole('button', { name: '팔로우' })
 
-    expect(screen.queryByRole('button', { name: '알림 설정' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '방송 시작 알림' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '팔로우' }))
+    await screen.findByRole('button', { name: '방송 시작 알림', pressed: true })
   })
 
   it('should not show the follow button when the streamer opens their own channel', async () => {

@@ -180,3 +180,26 @@
 ## 팔로워 1만 명 확인
 
 합격 기준에 포함하지 않는다. 테스트용 Oracle에서 알림을 켠 팔로워 1만 명을 준비해 생성 작업을 한 번 실행하고 로그의 만든 수와 소요 시간을 적는다. 아직 실행하지 않았다.
+
+## Red 기록
+
+### 기존 구현으로 통과
+
+- `should reject all three inbox operations when unauthenticated` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:45,67`
+- `should reject both notification settings when unauthenticated` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:45,67`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+- `should not show the notification bell before the member follows the channel`은 바뀐 이름의 버튼이 없어도 통과했다. 팔로우 직후 켜진 버튼까지 확인해 실패했다.
+- `should exclude withdrawn and muted followers when they opt out before delivery`는 준비 시 미구현 매퍼를 불렀다. DB 시각을 직접 읽어 설정 요청 204 대신 404로 실패했다.
+- `should enable existing follows from migration time when upgrading from V30`는 V31 미등록으로 실행 전에 Flyway 오류가 났다. 목표 버전 지정 전 적용할 목록에 31이 있는지 단언해 실패했다.
+
+### 실행 결과
+
+- Gradle 종료 1. 39개 중 인증 2개 통과, 나머지 37개는 알림 테이블·V31 부재, 응답 상태·필드 불일치로 실패했다. 수정한 마이그레이션만 다시 실행해 1개 단언 실패를 확인했다.
+- Vitest 종료 1. 새 19개 모두 실패했다. NotificationBell 12개는 미구현 예외, 두 헤더와 FollowButton 7개는 숫자·버튼 불일치다. ChannelPage 재실행은 47개 중 버튼 이름 관련 2개 실패, 나머지 45개 통과다.
+- check-scenarios 결과 시나리오 58개, 추가 테스트 58개, 불일치 0개다.
