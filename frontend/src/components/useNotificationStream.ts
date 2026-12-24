@@ -37,7 +37,10 @@ export function useNotificationStream(handlers: Handlers): void {
         retryDelay = INITIAL_RETRY_DELAY_MS
         // 연결이 없던 동안 온 알림까지 맞춘다. 브라우저가 스스로 다시 붙었을 때도 같다
         readUnread().catch((failure: unknown) => {
-          if (source === opened && isSignedOut(failure)) disconnect()
+          if (source !== opened) return
+          disconnect()
+          // 연결을 그대로 두면 다음에 열릴 때까지 숫자가 틀린 채로 남는다
+          if (!isSignedOut(failure)) scheduleRetry()
         })
       })
       opened.addEventListener('notification', (event) => {

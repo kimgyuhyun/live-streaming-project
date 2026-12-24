@@ -100,7 +100,7 @@ class NotificationStreams implements MessageListener, SmartLifecycle {
     @Scheduled(fixedRate = 25, timeUnit = TimeUnit.SECONDS)
     void heartbeat() {
         for (Connection connection : connections()) {
-            if (connection.isSending()) {
+            if (connection.isStuck()) {
                 remove(connection);
                 connection.close(() -> { });
             } else {
@@ -155,14 +155,19 @@ class NotificationStreams implements MessageListener, SmartLifecycle {
         private final Queue<SseEventBuilder> pending = new ArrayDeque<>();
         private boolean sending;
         private boolean closed;
+        private long finished;
+        private long finishedAtLastSignal = -1;
 
         Connection(long memberId, SseEmitter emitter) {
             this.memberId = memberId;
             this.emitter = emitter;
         }
 
-        synchronized boolean isSending() {
-            return sending;
+        // 앞 신호 뒤로 끝난 전송이 없는데 아직 보내는 중이면 막힌 것이다. 보내는 중이라는 것만으로는 막혔는지 모른다
+        synchronized boolean isStuck() {
+            boolean stuck = sending && finished == finishedAtLastSignal;
+            finishedAtLastSignal = finished;
+            return stuck;
         }
 
         // 한 연결의 느린 전송이 다른 연결을 기다리게 하지 않는다
@@ -182,6 +187,7 @@ class NotificationStreams implements MessageListener, SmartLifecycle {
             while ((event = next()) != null) {
                 try {
                     emitter.send(event);
+                    finishOne();
                 } catch (IOException | IllegalStateException gone) {
                     // 상대가 떠났거나 쓰기 제한 시간을 넘겼다. 응답은 서블릿 컨테이너가 끝낸다
                     remove(this);
@@ -195,6 +201,10 @@ class NotificationStreams implements MessageListener, SmartLifecycle {
             SseEventBuilder event = pending.poll();
             sending = event != null;
             return event;
+        }
+
+        private synchronized void finishOne() {
+            finished++;
         }
 
         private synchronized void discard() {
