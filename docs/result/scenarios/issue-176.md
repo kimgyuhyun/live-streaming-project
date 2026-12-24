@@ -27,7 +27,7 @@
   - `onMessage(Message message, byte[] pattern): void`(Redis 수신), `heartbeat(): void`(25초마다), `stop(): void`(서버를 내릴 때)
   - 연결마다 가상 스레드로 보낸다. 시간이 다 된 연결은 스스로 끝맺는다.
 - `NotificationRedisConfig.notificationRedisMessageListenerContainer(RedisConnectionFactory, NotificationStreams): RedisMessageListenerContainer`. 서버가 뜰 때 `notification:new`를 한 번 구독하고 연결이 드나들어도 바꾸지 않는다.
-- `NotificationController.stream(LoginMember member): SseEmitter` — `GET /api/me/notifications/stream`.
+- `NotificationStreamController.stream(LoginMember member): SseEmitter` — `GET /api/me/notifications/stream`. 알림함과 컨트롤러를 나눈 이유는 「Green 기록」에 있다.
 - 연결 시간은 `app.notification.stream-timeout`, 기본 `30m`. `application.yml`에는 적지 않고 테스트만 짧게 준다.
 
 화면
@@ -38,7 +38,7 @@
 
 ### 설정
 
-- `SecurityConfig`: 닫히는 연결의 뒷처리(ASYNC 디스패치)만 통과시킨다. 처음 들어온 요청은 이미 권한 검사를 지났다. 경로 규칙은 그대로다. 재현되지 않으면 고치지 않는다.
+- `SecurityConfig`(재현되지 않아 고치지 않았다): 닫히는 연결의 뒷처리(ASYNC 디스패치)만 통과시킨다. 처음 들어온 요청은 이미 권한 검사를 지났다. 경로 규칙은 그대로다. 재현되지 않으면 고치지 않는다.
 - `infra/nginx/nginx.conf`: `location = /api/me/notifications/stream`에 `proxy_buffering off`, 새 영역 `notification_per_ip`로 `limit_conn 10`, 429. 요청 수 제한은 `/api/`와 같다.
 - `application.yml`: `server.tomcat.connection-timeout: 5s`, `server.tomcat.keep-alive-timeout: 60s` (아래 "실측" 참고. 이슈의 "건드리는 것" 밖이라 2026-12-25 따로 승인받았다)
 - `CLAUDE.md`: "가상 스레드" 값을 "사용 안 함(채팅·알림 전송 일부에서만 직접 띄운다)"로 바꾼다.
@@ -83,50 +83,50 @@
 
 ### 정상
 
-- [ ] [정상] `NotificationStreams` — should deliver the channel name and title to two followers on different servers but not to a member who does not follow when one server creates the notification
-- [ ] [정상] `NotificationStreams` — should deliver to every open connection of the same member when a notification arrives
-- [ ] [정상] `NotificationStreams` — should keep receiving on the open connection and on a new one when Redis stops and starts again
-- [ ] [정상] `NotificationStreams` — should close open connections and finish shutting down within five seconds when the server stops
-- [ ] [정상] `NotificationStreams` — should close the connection without warning or error logs when the time limit passes for a member who is still signed in
-- [ ] [정상] `nginx.conf` — should keep the stream open for 70 quiet seconds and pass the next notification at once when the connection goes through nginx
-- [ ] [정상] `NotificationBell` — should raise the count by one and show the channel name and title linking to the channel when a notification arrives
-- [ ] [정상] `NotificationBell` — should replace the notice and count both when another notification arrives while one is shown
-- [ ] [정상] `NotificationBell` — should put the item on top and mark it read without a notice when a notification arrives while the inbox is open
-- [ ] [정상] `useNotificationStream` — should read unread notifications once each time the stream opens when the browser reconnects by itself
-- [ ] [정상] `useNotificationStream` — should close the stream while the tab is hidden and open a new one when the tab is visible again
+- [x] [정상] `NotificationStreams` — should deliver the channel name and title to two followers on different servers but not to a member who does not follow when one server creates the notification
+- [x] [정상] `NotificationStreams` — should deliver to every open connection of the same member when a notification arrives
+- [x] [정상] `NotificationStreams` — should keep receiving on the open connection and on a new one when Redis stops and starts again
+- [x] [정상] `NotificationStreams` — should close open connections and finish shutting down within five seconds when the server stops
+- [x] [정상] `NotificationStreams` — should close the connection without warning or error logs when the time limit passes for a member who is still signed in
+- [x] [정상] `nginx.conf` — should keep the stream open for 70 quiet seconds and pass the next notification at once when the connection goes through nginx
+- [x] [정상] `NotificationBell` — should raise the count by one and show the channel name and title linking to the channel when a notification arrives
+- [x] [정상] `NotificationBell` — should replace the notice and count both when another notification arrives while one is shown
+- [x] [정상] `NotificationBell` — should put the item on top and mark it read without a notice when a notification arrives while the inbox is open
+- [x] [정상] `useNotificationStream` — should read unread notifications once each time the stream opens when the browser reconnects by itself
+- [x] [정상] `useNotificationStream` — should close the stream while the tab is hidden and open a new one when the tab is visible again
 
 ### 경계
 
-- [ ] [경계] `NotificationStreams` — should not read recipients from the database when no member is connected
-- [ ] [경계] `NotificationStreams` — should close the connection without warning or error logs when the time limit passes after the member signed out
-- [ ] [경계] `NotificationStreams` — should limit a connection to 30 minutes when no other limit is configured
-- [ ] [경계] `NotificationStreams` — should send the first empty signal by itself within 25 seconds when the connection is quiet
-- [ ] [경계] `NotificationStreams` — should close a connection immediately when it opens while the server is stopping
-- [ ] [경계] `NotificationScheduler` — should not publish when no notification was created
-- [ ] [경계] `nginx.conf` — should accept ten streams and reject the eleventh with a 429 JSON body while the same address still opens ten chat connections
-- [ ] [경계] `NotificationBell` — should keep the notice at 4999 milliseconds and remove it at 5000 milliseconds when nothing else arrives
-- [ ] [경계] `NotificationBell` — should raise only the count when the member is viewing that channel page
-- [ ] [경계] `NotificationBell` — should count once when the same notification was already in the unread lookup before it arrived on the stream
-- [ ] [경계] `NotificationBell` — should count a notification that arrives during an unread lookup whose response does not contain it
-- [ ] [경계] `NotificationBell` — should ignore a late notification when the inbox already listed it as read
-- [ ] [경계] `NotificationBell` — should correct the count without showing a past notice when the tab becomes visible again
-- [ ] [경계] `NotificationBell` — should load and mark the whole first page when a notification arrives after the first page failed
-- [ ] [경계] `useNotificationStream` — should wait one second first and never more than 30 seconds when reopening keeps failing
+- [x] [경계] `NotificationStreams` — should not read recipients from the database when no member is connected
+- [x] [경계] `NotificationStreams` — should close the connection without warning or error logs when the time limit passes after the member signed out
+- [x] [경계] `NotificationStreams` — should limit a connection to 30 minutes when no other limit is configured
+- [x] [경계] `NotificationStreams` — should send the first empty signal by itself within 25 seconds when the connection is quiet
+- [x] [경계] `NotificationStreams` — should close a connection immediately when it opens while the server is stopping
+- [x] [경계] `NotificationScheduler` — should not publish when no notification was created
+- [x] [경계] `nginx.conf` — should accept ten streams and reject the eleventh with a 429 JSON body while the same address still opens ten chat connections
+- [x] [경계] `NotificationBell` — should keep the notice at 4999 milliseconds and remove it at 5000 milliseconds when nothing else arrives
+- [x] [경계] `NotificationBell` — should raise only the count when the member is viewing that channel page
+- [x] [경계] `NotificationBell` — should count once when the same notification was already in the unread lookup before it arrived on the stream
+- [x] [경계] `NotificationBell` — should count a notification that arrives during an unread lookup whose response does not contain it
+- [x] [경계] `NotificationBell` — should ignore a late notification when the inbox already listed it as read
+- [x] [경계] `NotificationBell` — should correct the count without showing a past notice when the tab becomes visible again
+- [x] [경계] `NotificationBell` — should load and mark the whole first page when a notification arrives after the first page failed
+- [x] [경계] `useNotificationStream` — should wait one second first and never more than 30 seconds when reopening keeps failing
 
 ### 예외
 
-- [ ] [예외] `NotificationStreams` — should deliver at once to a healthy connection when another connection is blocked
-- [ ] [예외] `NotificationStreams` — should drop a blocked connection by the second signal and send nothing more to it when it never finishes sending
-- [ ] [예외] `NotificationStreams` — should drop a connection when sending to it fails
-- [ ] [예외] `NotificationStreams` — should leave no warning or error logs when the next signal finds that the browser has already left
-- [ ] [예외] `NotificationStreams` — should finish shutting down within the five second budget when a real client stopped reading
-- [ ] [예외] `NotificationStreams` — should reject the stream with 401 when unauthenticated
-- [ ] [예외] `NotificationScheduler` — should keep every created notification and process the next broadcast when publishing fails
-- [ ] [예외] `NotificationScheduler` — should keep broadcast viewing and chat functional when publishing fails
-- [ ] [예외] `NotificationBell` — should keep the item and restore only the count when marking an arrived notification fails
-- [ ] [예외] `NotificationBell` — should show the signed out screen and stop reconnecting when the unread lookup returns 401
-- [ ] [예외] `useNotificationStream` — should reopen after a rejected response only when the unread lookup succeeds
-- [ ] [예외] `overlay` — should open no stream and show no notice when an OBS overlay page is shown
+- [x] [예외] `NotificationStreams` — should deliver at once to a healthy connection when another connection is blocked
+- [x] [예외] `NotificationStreams` — should drop a blocked connection by the second signal and send nothing more to it when it never finishes sending
+- [x] [예외] `NotificationStreams` — should drop a connection when sending to it fails
+- [x] [예외] `NotificationStreams` — should leave no warning or error logs when the next signal finds that the browser has already left
+- [x] [예외] `NotificationStreams` — should finish shutting down within the five second budget when a real client stopped reading
+- [x] [예외] `NotificationStreams` — should reject the stream with 401 when unauthenticated
+- [x] [예외] `NotificationScheduler` — should keep every created notification and process the next broadcast when publishing fails
+- [x] [예외] `NotificationScheduler` — should keep broadcast viewing and chat functional when publishing fails
+- [x] [예외] `NotificationBell` — should keep the item and restore only the count when marking an arrived notification fails
+- [x] [예외] `NotificationBell` — should show the signed out screen and stop reconnecting when the unread lookup returns 401
+- [x] [예외] `useNotificationStream` — should reopen after a rejected response only when the unread lookup succeeds
+- [x] [예외] `overlay` — should open no stream and show no notice when an OBS overlay page is shown
 
 ---
 
@@ -201,3 +201,42 @@
 
 - 백엔드(Gradle, 종료 코드 1): 새 테스트 20개 중 19개 실패, 1개 통과(위 선언). `NotificationIntegrationTest`의 기존 테스트는 모두 통과. 실패 이유는 `not implemented`, 스트림이 200 대신 500(stub이 던진 예외), 발행이 불리지 않음이다.
 - 프론트(Vitest, 종료 코드 1): 새 테스트 17개 중 16개 실패, 1개 통과(위 선언). `Header`·`StudioLayout`·`NotificationBell`의 기존 테스트는 모두 통과. 실패 이유는 훅의 `not implemented`와 연결이 열리지 않음이다.
+
+## 안내 화면 확인
+
+Chrome을 창 없이 띄워 실제 두 헤더와 스타일을 모의 응답으로 그리고 알림 하나를 연결로 보냈다. 안내의 좌표는 getBoundingClientRect로 읽었다. 화면 높이는 300px이다.
+
+| 화면 | 안내 좌우 | 안내 위아래 | 링크의 표시 폭 / 내용 폭 |
+| --- | --- | --- | --- |
+| 360px 일반 헤더, 짧은 제목 | 16~329px(스크롤 막대를 뺀 폭 345px) | 208~284px | 311 / 311px |
+| 360px 일반·스튜디오 헤더, 띄어쓰기 없는 긴 이름과 제목 | 16~329px | 124~284px | 311 / 311px |
+| 1024px 일반 헤더 | 673~993px(폭 1009px) | 208~284px | 318 / 318px |
+
+캡처에서 안내는 아래 오른쪽에 있고, 긴 글은 줄이 바뀌어 잘리지 않았다. 가로 스크롤은 생기지 않았다. 5초 동안 방송 화면의 오른쪽 아래(채팅 입력 자리)를 덮을 수 있다. 자리는 V8이 정했다.
+
+## Green 기록
+
+### 구현하면서 정한 것
+
+- **로그아웃한 회원의 연결이 닫힐 때의 오류는 재현되지 않았다.** 연결 시간을 2초로 준 실제 앱에서 세션을 지운 뒤 닫히게 했고 경고·오류·접근 거부 기록이 없었다. 그래서 SecurityConfig를 고치지 않았다.
+- **대신 탭을 닫은 상대에게 보낼 때마다 톰캣이 오류 로그 두 건을 남기는 것을 찾았다.** 시나리오 한 줄(`should leave no warning or error logs when the next signal finds that the browser has already left`)을 더하고 실패를 본 뒤 고쳤다. 승인받은 37개에 없던 것이다.
+- 그 처리(IOException)를 알림함과 같은 컨트롤러에 두면 요청 본문을 읽다 난 오류까지 받아 400이 200으로 바뀐다(기존 테스트가 잡았다). 그래서 스트림만 `NotificationStreamController`로 나눴다. 주소와 응답은 승인받은 그대로다.
+- 연결을 열면 `retry:3000`을 먼저 보낸다. Spring은 첫 이벤트를 보낼 때 응답 헤더를 보내므로, 없으면 화면이 연결된 것을 다음 신호까지(최대 25초) 모른다. 3초는 크롬의 기본값과 같다.
+
+### 준비 코드 수정
+
+없음(Red에서 미리 찾은 것만 고쳤다)
+
+### 장치에 기대는 테스트
+
+- `should finish shutting down within the five second budget when a real client stopped reading` — backend/src/main/resources/application.yml:41
+- `should accept ten streams and reject the eleventh with a 429 JSON body while the same address still opens ten chat connections` — infra/nginx/nginx.conf:110
+- `should drop a blocked connection by the second signal and send nothing more to it when it never finishes sending` — backend/src/main/java/com/livestream/notification/NotificationStreams.java:103
+- `should close a connection immediately when it opens while the server is stopping` — backend/src/main/java/com/livestream/notification/NotificationStreams.java:74
+- `should close the connection without warning or error logs when the time limit passes for a member who is still signed in` — backend/src/main/java/com/livestream/notification/NotificationStreams.java:53
+- `should leave no warning or error logs when the next signal finds that the browser has already left` — backend/src/main/java/com/livestream/notification/NotificationStreamController.java:32
+
+### 실행 결과
+
+- 백엔드: 알림 패키지와 `SecurityConfigTest`·`NginxChatConnectionLimitTest`·`NginxRateLimitTest` 86개 통과, 건너뜀 0. 3분 12초(그중 70초는 조용한 연결 시나리오가 실제로 기다린다)
+- 프론트: `src/components`·`src/layouts`·`router.test.tsx` 191개 통과, 린트 새 경고 없음
