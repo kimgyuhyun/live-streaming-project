@@ -385,3 +385,81 @@ AC를 맡은 가짜 테스트는 없다.
 10. npx vitest run (훅·종·router·Header·StudioLayout 5개 파일)  → 54개 통과
 11. git diff --name-only main...HEAD | grep -ciE "db/migration|SecurityConfig" → 0
 ```
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-25). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ Redis Pub/Sub 채널 `notification:new`, 전용 수신 컨테이너 — backend/src/main/java/com/livestream/notification/NotificationRedisConfig.java, NotificationPublisher.java
+- ✅ API `GET /api/me/notifications/stream` 추가 — backend/src/main/java/com/livestream/notification/NotificationStreamController.java, NotificationStreams.java
+- ✅ 이벤트 내용과 조회 두 개(`findNew`, `findRecipients`) — backend/src/main/java/com/livestream/notification/NewNotification.java, NotificationMapper.java, backend/src/main/resources/mapper/notification/NotificationMapper.xml
+- ✅ 만드는 작업에 발행 추가 — backend/src/main/java/com/livestream/notification/NotificationScheduler.java
+- ✅ 종 부품과 연결 훅 — frontend/src/components/NotificationBell.tsx, NotificationBell.module.css, useNotificationStream.ts, frontend/src/api/notifications.ts
+- ✅ 테스트용 가짜 연결(운영 코드에서 import하지 않는다) — frontend/src/components/fakeEventSource.ts
+- ✅ 알림 연결 전용 경로와 IP당 10개 — infra/nginx/nginx.conf
+- ✅ "가상 스레드" 값 — CLAUDE.md
+- ✅ Tomcat 시간 두 줄(이슈 목록 밖이지만 사람이 시나리오 게이트에서 승인) — backend/src/main/resources/application.yml
+- ✅ 저장 구조: 새 마이그레이션 없음 — backend/src/main/resources/db/migration
+- ✅ 기존 테스트의 준비 코드만 수정(생성자 인자, `EventSource` 가짜, `QueryClientProvider`, `show`의 시작 경로). 바뀌거나 지워진 단언·이름·입력이 없다 — backend/src/test/java/com/livestream/notification/NotificationIntegrationTest.java, frontend/src/components/NotificationBell.test.tsx, frontend/src/components/Header.test.tsx, frontend/src/layouts/StudioLayout.test.tsx
+목록에 있으나 바뀌지 않음:
+- `SecurityConfig.java`와 공통 예외 처리(필요할 때만 고치기로 한 항목)
+
+### 🔴 1 — 25초 신호가 알림 전달과 겹치면 멀쩡한 연결을 막힌 연결로 보고 닫고, 아직 안 보낸 알림을 버린다
+- 위치: `backend/src/main/java/com/livestream/notification/NotificationStreams.java:103` (`:164`, `:176`, `:200`)
+- 상황: 팔로워 여러 명이 붙어 있는 서버에서 새 알림을 나눠 보내는 중에 25초 신호가 돈다 → 전송이 방금 예약됐을 뿐인 정상 연결까지 목록에서 빠지고 닫힌다. 대기 중이던 알림은 지워진다. 그 회원의 화면에는 안내가 뜨지 않고, 숫자는 브라우저가 3초 뒤 다시 붙어 읽을 때까지 틀린다. 안내는 그 뒤에도 뜨지 않는다
+- 근거: `send`는 가상 스레드를 띄우기 전에 `sending = true`로 바꾼다(`:176` 앞). 그래서 `isSending()`은 "막혔다"가 아니라 "보낼 것이 남았다"는 뜻이다. `heartbeat`는 이 값만 보고 `remove`와 `close`를 부르고, `close`의 `discard()`가 `pending`을 비운다. api 컨테이너는 `cpus: 1.0`(`compose.yml:44`)이라 가상 스레드를 실제로 돌리는 스레드가 하나로 잡힌다. 연결이 많을수록 뒤쪽 연결이 `sending = true`로 기다리는 시간이 길고, 신호가 그 사이에 들면 한꺼번에 여럿이 끊긴다. 자주 겹치지는 않지만 정상 연결이 알림을 잃는 경로다(AC 7 "정상 연결은 바로 받는다"). V8의 "앞 전송이 아직 끝나지 않았거나"를 글자 그대로 옮긴 결과지만, 그 문장은 「느린 연결」을 고르는 규칙이다
+- 고칠 방향: 앞 신호 때부터 같은 전송이 계속 막혀 있을 때만 뺀다(예: 신호 때 진행 중인 전송을 기억해 다음 신호 때도 같은 전송이면 뺀다). Tomcat이 막힌 쓰기를 5초에 끝내므로 한 신호를 더 기다려도 쌓이지 않는다. 기존 `should drop a blocked connection by the second signal ...`은 그대로 통과해야 한다
+- 제안 시나리오: - [ ] [예외] `NotificationStreams` — should keep the connection and deliver both notifications when one signal fires while the first is still being sent and the second is waiting, and the first then finishes
+- 순서 만들기: `write()`를 래치로 멈춘 emitter를 등록하고 `onMessage(41)`, `onMessage(42)`, `heartbeat()`를 차례로 한 번씩 부른 뒤 래치를 푼다. 지금 코드는 42를 보내지 않고 `completed`가 된다
+
+### 🔴 2 — 연결이 열린 직후 안 읽은 것을 한 번 못 읽으면, 연결이 살아 있는 동안(최대 30분) 숫자가 틀린 채로 남는다
+- 위치: `frontend/src/components/useNotificationStream.ts:39`, `frontend/src/components/NotificationBell.tsx:52`
+- 상황: 안 읽은 알림이 5개인 회원이 탭으로 돌아온다. 연결은 열렸는데 바로 뒤의 안 읽은 것 조회가 한 번 실패한다(nginx의 429, Redis가 잠깐 끊겼을 때의 503, 네트워크 전환) → 숫자가 사라지고 다시 읽지 않는다. 그 상태에서 새 알림이 오면 종에 "1"이 보인다(실제는 6). 탭을 가렸다 돌아오거나, 알림함을 열거나, 30분 뒤 다시 붙을 때까지 그대로다
+- 근거: `open` 처리의 `catch`는 401만 다루고 다른 실패는 버린다(`:39`부터). 연결이 열려 있어 `error`도 `scheduleRetry`도 불리지 않는다. `readUnread`는 실패하면 알던 숫자를 지우고 그사이 온 것만 남기며(`:52`), `receive`는 그 빈 집합에 새 ID를 더한다(`:76`). V7의 "못 읽으면 숫자만 보이지 않는다"는 지켜지지만 틀린 숫자 "1"은 그 규칙에도 없고, AC 5·사양 7절의 "다시 연결되면 숫자가 맞춰진다"에 어긋난다. 이번 변경 전에는 연결로 더하는 숫자가 없어 틀린 숫자가 보이는 경로는 없었다
+- 고칠 방향: 열린 뒤의 조회가 401이 아닌 이유로 실패하면 이미 있는 다시 열기 경로(간격을 늘려 먼저 읽고, 성공하면 연다)로 보낸다
+- 제안 시나리오: - [ ] [예외] `useNotificationStream` — should read unread notifications again after the retry delay when the lookup right after the stream opens fails without a 401
+- 순서 만들기: `readUnread`를 첫 번째만 실패하게 하고 연결을 연 뒤, 가짜 시계를 최대 2초 넘겨 두 번째 조회가 불리는지 본다. 연결에서 `error`를 내지 않아야 한다
+
+### 🟡 1 — 로그아웃한 화면으로 바꾸는 규칙이 두 곳에 복사됐다
+- 위치: `frontend/src/components/NotificationBell.tsx:55`, `frontend/src/components/Header.tsx:49`
+- 어긋난 규칙: 이번 변경이 만든 중복. 무엇을 비우고 무엇을 남길지(`channel` 제외)가 같은 조건문으로 두 번 적혀 있고, 주석이 "Header의 로그아웃과 같다"고 말로만 묶는다. 한쪽만 바뀌면 로그인이 풀린 회원의 값이 다음 회원에게 보일 수 있다
+- 바꿀 방향: 비우는 함수 하나를 두고 두 곳에서 부른다
+
+### ⚪ 1 — `.notice`의 `z-index: 30`은 헤더 안에서만 통한다
+- `frontend/src/components/NotificationBell.module.css:37`. 헤더가 `position: sticky; z-index: 10`이라 안내는 페이지에서 10으로 겹친다. 좁은 화면에서 펼친 사이드바(15·20)와 스튜디오 채팅 메뉴(20)가 안내를 덮는다. "모달(40)보다 아래"라는 주석의 결과는 맞고 데이터에는 영향이 없다
+
+### ⚪ 2 — 다시 여는 간격 세 상수가 `useChat.ts`와 똑같이 한 번 더 적혔다
+- `frontend/src/components/useNotificationStream.ts:6`. V8이 "`useChat.ts`와 같은 간격"으로 정했다. 더하는 시간까지 30초로 자르는 계산은 서로 달라 값만 같다
+
+### 앞 agent의 주장에 대한 판단
+- 컨트롤러 분리: 타당하다. `@ExceptionHandler`는 원인 예외까지 맞춰 보고 컨트롤러 안의 것이 먼저 잡히므로, 깨진 JSON(원인이 `IOException`)이 알림함에서 200으로 바뀔 수 있다. 읽어서 판단했고 재현하지 않았다
+- `retry:3000`: 타당하다. V8과 부딪히지 않는다
+- `connection-timeout: 5s`: 다른 경로를 틀리게 만드는 입력을 찾지 못했다. nginx가 요청과 응답을 모아 주고받고, 쉬는 연결은 `keep-alive-timeout: 60s`가 지킨다
+- Redis 장애(310afd9, fd4c509): 같은 결함이 없다. 310afd9는 연결이 드나들 때 구독을 바꾸다 어긋난 것인데, 알림은 서버가 뜰 때 한 번만 구독하고 연결이 빠질 때 Redis를 부르지 않는다. fd4c509의 빠른 실패(503)는 화면의 다시 열기 경로로 이어진다. 다만 연결이 이미 열린 뒤의 503은 🔴 2다
+- V8·사양 7절과 어긋난 것: 🔴 2 말고는 찾지 못했다
+
+요약: 🔴 2 / 🟡 1 / ⚪ 2 · 범위 ❌ 0
+
+### 판단하지 않은 것
+- 안내가 방송 화면의 채팅 입력 자리를 5초 덮는 것 — V8이 정한 자리라 결함으로 보지 않았다
+- 서버를 다시 띄울 때 모든 화면이 3초 뒤 한꺼번에 다시 붙는 부하 — 다시 붙기를 브라우저에 맡긴 것은 V8의 결정이고 측정은 배포 후다
+- 앱이 뜰 때 Redis가 꺼져 있으면 구독이 예외를 내는 것 — 문서 「실측」에 이미 적혀 있고 세션 저장소도 같은 때 실패한다
+- 로그아웃한 회원의 연결이 닫힐 때 오류가 없다는 주장 — 테스트가 있다는 것만 확인했다. 왜 재현되지 않는지는 확인 안 함
+- AC 충족, 비밀값·의존성·개인정보 — `harness:ac-verifier`와 `/harness:security-review`의 몫이다
+
+### 실행한 명령 목록
+1. `git status --short`, `git log main..HEAD`, `git diff main...HEAD --stat` — 범위 확인. 29개 파일, 작업 폴더는 깨끗함
+2. `git diff main...HEAD -- backend/src/main infra CLAUDE.md`, `-- frontend/src` — 운영 코드 변경 읽기
+3. `sed`·`cat`으로 이 문서, PRD V7·V8, 사양 7절, `docs/conventions.md` 읽기 — 대조 기준
+4. `git show 310afd9 fd4c509 -- backend/src/main` — 앞선 Redis 장애 결함의 원인 확인
+5. `cat`으로 알림·채팅·보안 설정·`application.yml`·`nginx.conf`·`Header.tsx`·`StudioLayout.tsx`·`useChat.ts` 읽기 — 주변 코드
+6. `git diff main...HEAD`로 기존 테스트 4개와 `NotificationSchedulerTest` 읽기, 새 스트림·훅 테스트 `cat` — 준비 코드만 바뀌었고, 두 🔴를 짚는 테스트가 없음
+7. `git diff --diff-filter=M ... | grep '^-[^-]'` — 기존 테스트에서 지운 줄은 import와 준비 코드 7줄뿐
+8. `git diff main...HEAD | grep -nE '^\+.*(@Disabled|it\.skip|test\.skip|assumeTrue)'` — 이 문서의 글 2줄만 걸림
+9. `git diff --name-only main...HEAD | grep -E 'db/migration|SecurityConfig|GlobalExceptionHandler'` — 결과 없음
+10. `javap -p -c`로 spring-webmvc 6.2.19의 `ResponseBodyEmitter` — 보내기와 닫기가 같은 `ReentrantLock`을 쓴다. 막힌 닫기가 다른 가상 스레드를 붙잡지 않는다
+11. `grep -rn z-index`, `grep -n cpus compose.yml`, `grep -rn RedisMessageListenerContainer backend/src/main` — ⚪ 1과 🔴 1의 근거, 채팅은 `@Qualifier`로 자기 컨테이너만 받는다
+테스트는 돌리지 않았다. 두 🔴는 코드를 읽어 찾은 것이고 실행해서 재현하지 않았다
