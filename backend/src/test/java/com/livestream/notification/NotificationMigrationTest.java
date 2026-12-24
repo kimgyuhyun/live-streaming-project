@@ -47,8 +47,13 @@ class NotificationMigrationTest {
                 var pending = Flyway.configure().dataSource(source).load().info().pending();
                 assertThat(pending).extracting(info -> info.getVersion().toString()).contains("31");
                 assertThat(Flyway.configure().dataSource(source).target("31").load().migrate().migrationsExecuted).isOne();
-                assertThat(db.queryForObject("SELECT COUNT(*) FROM follow WHERE notify_since BETWEEN ? AND SYSTIMESTAMP",
-                        Integer.class, before)).isOne();
+                // Docker의 시계는 1초 안팎씩 뒤로 갈 수 있어 앞뒤로 1분을 더 본다. 팔로우한 때(하루 전)로 채우면 여전히 걸린다.
+                // SYSTIMESTAMP를 그대로 비교하면 notify_since를 세션 시간대로 읽어 한국에서는 9시간 뒤까지 통과한다
+                String filledNow = """
+                        SELECT COUNT(*) FROM follow
+                        WHERE notify_since BETWEEN ? AND CAST(SYSTIMESTAMP AS TIMESTAMP) + INTERVAL '1' MINUTE
+                        """;
+                assertThat(db.queryForObject(filledNow, Integer.class, before.minusMinutes(1))).isOne();
             } finally {
                 system.execute("DROP USER " + schema + " CASCADE");
             }
