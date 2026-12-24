@@ -56,6 +56,25 @@ public class FollowService {
         return followMapper.exists(memberId, channelId);
     }
 
+    FollowStatusResponse status(long memberId, long channelId) {
+        checkFollowable(memberId, channelId);
+        return followMapper.status(memberId, channelId);
+    }
+
+    void enableNotifications(long memberId, long channelId) {
+        checkFollowable(memberId, channelId);
+        if (followMapper.enableNotifications(memberId, channelId) == 0) {
+            throw new BusinessException(ErrorCode.NOT_FOLLOWING);
+        }
+    }
+
+    void disableNotifications(long memberId, long channelId) {
+        checkFollowable(memberId, channelId);
+        if (followMapper.disableNotifications(memberId, channelId) == 0) {
+            throw new BusinessException(ErrorCode.NOT_FOLLOWING);
+        }
+    }
+
     // 21개를 물어 20개를 돌려주고, 21번째가 있으면 hasMore true. offset이 음수면 INVALID_INPUT(#38)
     public FollowingResponse following(long memberId, int offset) {
         if (offset < 0) {

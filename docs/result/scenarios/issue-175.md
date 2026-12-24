@@ -52,70 +52,70 @@
 
 ### 정상
 
-- [ ] [정상] `run` — should deliver once to only two enabled followers when one follower is muted and another member does not follow
-- [ ] [정상] `run` — should exclude late follows and reactivations when a broadcast has already started
-- [ ] [정상] `run` — should exclude withdrawn and muted followers when they opt out before delivery
-- [ ] [정상] `run` — should notify demo followers when a short broadcast has already ended
-- [ ] [정상] `run` — should notify when only another channel recently ended a broadcast
-- [ ] [정상] `list` — should keep the saved title and use the current channel name for missing titles when a channel is renamed
-- [ ] [정상] `NotificationBell` — should show channel names titles and start times and link to the channel when an ended broadcast is selected
-- [ ] [정상] `NotificationBell` — should clear the badge and highlight three new items only until closed when the inbox opens
-- [ ] [정상] `markRead` — should persist a common read time for three items when the member returns
-- [ ] [정상] `NotificationBell` — should highlight the next page too when all 21 new items are marked on opening
-- [ ] [정상] `NotificationBell` — should refresh only on mount and tab return when the header stays mounted
-- [ ] [정상] `FollowButton` — should toggle the pressed state icon and tooltip both ways when the member changes 방송 시작 알림
-- [ ] [정상] `status` — should persist mute and reactivation across requests and default to enabled when following again
-- [ ] [정상] `migration` — should enable existing follows from migration time when upgrading from V30
-- [ ] [정상] `markRead` — should leave another inbox and unread count untouched when one member lists and reads shared broadcast numbers
-- [ ] [정상] `disableNotifications` — should preserve delivered items and other members settings when muting and unfollowing
+- [x] [정상] `run` — should deliver once to only two enabled followers when one follower is muted and another member does not follow
+- [x] [정상] `run` — should exclude late follows and reactivations when a broadcast has already started
+- [x] [정상] `run` — should exclude withdrawn and muted followers when they opt out before delivery
+- [x] [정상] `run` — should notify demo followers when a short broadcast has already ended
+- [x] [정상] `run` — should notify when only another channel recently ended a broadcast
+- [x] [정상] `list` — should keep the saved title and use the current channel name for missing titles when a channel is renamed
+- [x] [정상] `NotificationBell` — should show channel names titles and start times and link to the channel when an ended broadcast is selected
+- [x] [정상] `NotificationBell` — should clear the badge and highlight three new items only until closed when the inbox opens
+- [x] [정상] `markRead` — should persist a common read time for three items when the member returns
+- [x] [정상] `NotificationBell` — should highlight the next page too when all 21 new items are marked on opening
+- [x] [정상] `NotificationBell` — should refresh only on mount and tab return when the header stays mounted
+- [x] [정상] `FollowButton` — should toggle the pressed state icon and tooltip both ways when the member changes 방송 시작 알림
+- [x] [정상] `status` — should persist mute and reactivation across requests and default to enabled when following again
+- [x] [정상] `migration` — should enable existing follows from migration time when upgrading from V30
+- [x] [정상] `markRead` — should leave another inbox and unread count untouched when one member lists and reads shared broadcast numbers
+- [x] [정상] `disableNotifications` — should preserve delivered items and other members settings when muting and unfollowing
 
 ### 경계
 
-- [ ] [경계] `run` — should include equal times but exclude one second later when comparing activation with broadcast start
-- [ ] [경계] `run` — should suppress the restart when the previous broadcast ended 9 minutes 59 seconds earlier
-- [ ] [경계] `run` — should deliver the restart when the previous broadcast ended exactly 10 minutes earlier
-- [ ] [경계] `run` — should deliver once per member when two workers compete and run again
-- [ ] [경계] `create` — should reject duplicate records and orphan deliveries when writing directly to the database
-- [ ] [경계] `run` — should deliver a missing notice when the broadcast is 9 minutes 59 seconds old
-- [ ] [경계] `run` — should stop retrying when the broadcast is exactly 10 minutes old
-- [ ] [경계] `list` — should report no more items when there are exactly 20 deliveries
-- [ ] [경계] `list` — should return the newest 20 then the last item without overlap when there are 21 deliveries
-- [ ] [경계] `NotificationBell` — should show 받은 알림이 없습니다 without marking when the inbox is empty
-- [ ] [경계] `list` — should include every unread ID from the first query only when more than 100 are unread
-- [ ] [경계] `markRead` — should leave smaller and larger late IDs unread when they arrive between listing and marking
-- [ ] [경계] `NotificationBell` — should show the remaining count when a delayed delivery arrives before marking
-- [ ] [경계] `markRead` — should return null and preserve the original read time when the same IDs are submitted again
-- [ ] [경계] `markRead` — should mark all selected unread items when there are 1001 IDs
-- [ ] [경계] `NotificationBell` — should skip marking when the first page contains only previously read items and the unread set is empty
-- [ ] [경계] `unread` — should return the newest 100 IDs in descending order when 101 are unread
-- [ ] [경계] `Header` — should show 99 and open the inbox when 99 are unread
-- [ ] [경계] `Header` — should show 99+ when 100 are unread
-- [ ] [경계] `StudioHeader` — should show 99 and then 99+ and open the same inbox when the count reaches 100
-- [ ] [경계] `Header` — should hide both header bells when logged out
-- [ ] [경계] `enableNotifications` — should preserve activation time when already enabled and allow repeated mute
-- [ ] [경계] `status` — should return both flags false when the member does not follow
-- [ ] [경계] `run` — should purge all 1001 expired deliveries and their notice only once when two purgers compete with 29 day data present
-- [ ] [경계] `run` — should retain notices one second short of 30 days and remove exactly 30 day notices when purging 1000 deliveries
-- [ ] [경계] `markRead` — should accept ID one and before one when using the minimum valid number
+- [x] [경계] `run` — should include equal times but exclude one second later when comparing activation with broadcast start
+- [x] [경계] `run` — should suppress the restart when the previous broadcast ended 9 minutes 59 seconds earlier
+- [x] [경계] `run` — should deliver the restart when the previous broadcast ended exactly 10 minutes earlier
+- [x] [경계] `run` — should deliver once per member when two workers compete and run again
+- [x] [경계] `create` — should reject duplicate records and orphan deliveries when writing directly to the database
+- [x] [경계] `run` — should deliver a missing notice when the broadcast is 9 minutes 59 seconds old
+- [x] [경계] `run` — should stop retrying when the broadcast is exactly 10 minutes old
+- [x] [경계] `list` — should report no more items when there are exactly 20 deliveries
+- [x] [경계] `list` — should return the newest 20 then the last item without overlap when there are 21 deliveries
+- [x] [경계] `NotificationBell` — should show 받은 알림이 없습니다 without marking when the inbox is empty
+- [x] [경계] `list` — should include every unread ID from the first query only when more than 100 are unread
+- [x] [경계] `markRead` — should leave smaller and larger late IDs unread when they arrive between listing and marking
+- [x] [경계] `NotificationBell` — should show the remaining count when a delayed delivery arrives before marking
+- [x] [경계] `markRead` — should return null and preserve the original read time when the same IDs are submitted again
+- [x] [경계] `markRead` — should mark all selected unread items when there are 1001 IDs
+- [x] [경계] `NotificationBell` — should skip marking when the first page contains only previously read items and the unread set is empty
+- [x] [경계] `unread` — should return the newest 100 IDs in descending order when 101 are unread
+- [x] [경계] `Header` — should show 99 and open the inbox when 99 are unread
+- [x] [경계] `Header` — should show 99+ when 100 are unread
+- [x] [경계] `StudioHeader` — should show 99 and then 99+ and open the same inbox when the count reaches 100
+- [x] [경계] `Header` — should hide both header bells when logged out
+- [x] [경계] `enableNotifications` — should preserve activation time when already enabled and allow repeated mute
+- [x] [경계] `status` — should return both flags false when the member does not follow
+- [x] [경계] `run` — should purge all 1001 expired deliveries and their notice only once when two purgers compete with 29 day data present
+- [x] [경계] `run` — should retain notices one second short of 30 days and remove exactly 30 day notices when purging 1000 deliveries
+- [x] [경계] `markRead` — should accept ID one and before one when using the minimum valid number
 
 ### 예외
 
-- [ ] [예외] `run` — should roll back a failed broadcast and finish the other then deliver once to everyone when retrying
-- [ ] [예외] `run` — should keep broadcast start viewing and chat functional when notification creation fails
-- [ ] [예외] `markRead` — should reject absent empty null or nonpositive IDs when marking notifications
-- [ ] [예외] `list` — should reject before zero when requesting the next page
-- [ ] [예외] `NotificationController` — should reject all three inbox operations when unauthenticated
-- [ ] [예외] `FollowController` — should reject both notification settings when unauthenticated
-- [ ] [예외] `enableNotifications` — should reject both changes with NOT_FOLLOWING when the channel is not followed
-- [ ] [예외] `enableNotifications` — should reject both changes with CANNOT_FOLLOW_OWN_CHANNEL when the member owns the channel
-- [ ] [예외] `enableNotifications` — should reject both changes with CHANNEL_NOT_FOUND when the channel is missing
-- [ ] [예외] `NotificationBell` — should keep the count and offer 다시 시도 without marking when the first page fails
-- [ ] [예외] `NotificationBell` — should keep earlier items and retry the same page when loading more fails
-- [ ] [예외] `FollowButton` — should restore the old state and show 알림 설정을 바꾸지 못했습니다 when saving fails
-- [ ] [예외] `FollowButton` — should refresh follow status when saving returns 409
-- [ ] [예외] `NotificationBell` — should silently restore the badge from the server when marking fails
-- [ ] [예외] `NotificationBell` — should hide only the badge when unread lookup fails
-- [ ] [예외] `NotificationBell` — should discard previous inbox results when the signed in member changes
+- [x] [예외] `run` — should roll back a failed broadcast and finish the other then deliver once to everyone when retrying
+- [x] [예외] `run` — should keep broadcast start viewing and chat functional when notification creation fails
+- [x] [예외] `markRead` — should reject absent empty null or nonpositive IDs when marking notifications
+- [x] [예외] `list` — should reject before zero when requesting the next page
+- [x] [예외] `NotificationController` — should reject all three inbox operations when unauthenticated
+- [x] [예외] `FollowController` — should reject both notification settings when unauthenticated
+- [x] [예외] `enableNotifications` — should reject both changes with NOT_FOLLOWING when the channel is not followed
+- [x] [예외] `enableNotifications` — should reject both changes with CANNOT_FOLLOW_OWN_CHANNEL when the member owns the channel
+- [x] [예외] `enableNotifications` — should reject both changes with CHANNEL_NOT_FOUND when the channel is missing
+- [x] [예외] `NotificationBell` — should keep the count and offer 다시 시도 without marking when the first page fails
+- [x] [예외] `NotificationBell` — should keep earlier items and retry the same page when loading more fails
+- [x] [예외] `FollowButton` — should restore the old state and show 알림 설정을 바꾸지 못했습니다 when saving fails
+- [x] [예외] `FollowButton` — should refresh follow status when saving returns 409
+- [x] [예외] `NotificationBell` — should silently restore the badge from the server when marking fails
+- [x] [예외] `NotificationBell` — should hide only the badge when unread lookup fails
+- [x] [예외] `NotificationBell` — should discard previous inbox results when the signed in member changes
 
 ---
 
@@ -175,11 +175,23 @@
 
 ## 좁은 화면 확인
 
-화면의 실제 크기와 잘림은 jsdom에서 판단할 수 없다. 브라우저 폭 360px에서 로그인 후 일반·스튜디오 헤더의 종과 99+가 가려지지 않는지, 각각 열었을 때 같은 목록이 화면 안에 보이는지 확인한다. 첫 열기에서 읽음 처리되므로 헤더별로 읽지 않은 알림을 다시 준비한다. 결과는 아직 확인하지 않았다.
+화면의 실제 크기와 잘림은 jsdom에서 판단할 수 없다. 브라우저 폭 360px에서 로그인 후 일반·스튜디오 헤더의 종과 99+가 가려지지 않는지, 각각 열었을 때 같은 목록이 화면 안에 보이는지 확인한다. 첫 열기에서 읽음 처리되므로 헤더별로 읽지 않은 알림을 다시 준비한다. Green에서는 헤드리스 브라우저가 화면을 반환하지 않아 실제 폭은 미확인이다.
 
 ## 팔로워 1만 명 확인
 
-합격 기준에 포함하지 않는다. 테스트용 Oracle에서 알림을 켠 팔로워 1만 명을 준비해 생성 작업을 한 번 실행하고 로그의 만든 수와 소요 시간을 적는다. 아직 실행하지 않았다.
+테스트용 Oracle에 알림을 켠 팔로워 1만 명과 방송 하나를 준비해 NotificationScheduler.run을 한 번 실행했다. 작업 로그는 `broadcastId=1 count=10000 elapsedMs=595`였고 DB의 notification도 10,000행이었다. 로컬 한 번의 생성 시간이며 합격 기준이나 배포 환경의 화면 표시 시간이 아니다.
+
+## 색인 확인
+
+테스트 컨테이너의 별도 Oracle 사용자로 방송 10만 행, 알림 30만 행에 통계를 갱신했다. 색인을 하나씩 만들기 전후에 각각 한 번 예열한 뒤 JDBC로 조회를 마칠 때까지 5번 잰 중앙값이다. 실제 실행 계획은 DBMS_XPLAN.DISPLAY_CURSOR의 ALLSTATS LAST로 확인했다.
+
+| 조회 | 전 → 후 계획 | 전 → 후 중앙값 | 결과 행 |
+| --- | --- | --- | --- |
+| 10분 안에 시작한 방송 | TABLE ACCESS FULL → IX_BROADCAST_STARTED RANGE SCAN | 2.757 → 1.604ms | 9 |
+| 읽지 않은 번호 최대 100개 | TABLE ACCESS FULL → IX_NOTIFICATION_UNREAD RANGE SCAN DESCENDING | 10.994 → 2.881ms | 30 |
+| 지울 방송의 회원 1,000명 | 기본 키 FAST FULL SCAN → IX_NOTIFICATION_BROADCAST RANGE SCAN | 11.650 → 4.499ms | 1,000 |
+
+앞 방송을 찾는 부분은 NO_UNNEST로 같은 채널의 기존 IDX_BROADCAST_CHANNEL_STARTED를 쓰게 했다. 삭제 대상은 회원 번호 조회만 쟀다.
 
 ## Red 기록
 
@@ -203,3 +215,20 @@
 - Gradle 종료 1. 39개 중 인증 2개 통과, 나머지 37개는 알림 테이블·V31 부재, 응답 상태·필드 불일치로 실패했다. 수정한 마이그레이션만 다시 실행해 1개 단언 실패를 확인했다.
 - Vitest 종료 1. 새 19개 모두 실패했다. NotificationBell 12개는 미구현 예외, 두 헤더와 FollowButton 7개는 숫자·버튼 불일치다. ChannelPage 재실행은 47개 중 버튼 이름 관련 2개 실패, 나머지 45개 통과다.
 - check-scenarios 결과 시나리오 58개, 추가 테스트 58개, 불일치 0개다.
+
+## Green 기록
+
+관련 패키지와 화면에서 서버 114개와 화면 610개가 통과했다. 추가 시나리오 58개가 모두 포함됐다. 타입 검사 통과, 린트는 기존 MyPointsPage의 경고 2개가 남았다. 커버리지 명령은 설정되어 있지 않다.
+
+### 준비 코드 수정
+
+- `backend/src/test/java/com/livestream/follow/FollowControllerTest.java:74` — 조회 메서드와 두 상태값을 준비했다.
+- `frontend/src/pages/ChannelPage.test.tsx:69,352,379,390,411,435,446,462`, `frontend/src/components/ChatPanel.test.tsx:107,185,195,339`, `frontend/src/components/DonateButton.test.tsx:25`, `frontend/src/pages/LivePlayer.test.tsx:115` — 팔로우 응답에 notifying을 추가했다.
+- `frontend/src/components/Header.test.tsx:10` — 헤더 표시 때 읽는 미읽음 번호를 빈 배열로 준비했다.
+
+### 장치에 기대는 테스트
+
+- `should reject duplicate records and orphan deliveries when writing directly to the database` — `backend/src/main/resources/db/migration/V31__create_notification.sql:10,19,21` 방송과 알림 기본 키, 방송 기록을 가리키는 외래 키. 방송 기록 기본 키를 뺄 때는 참조 외래 키도 함께 뺀다.
+- `should deliver once per member when two workers compete and run again` — `backend/src/main/resources/db/migration/V31__create_notification.sql:10,19,21` 두 기본 키와 참조 외래 키.
+- `should roll back a failed broadcast and finish the other then deliver once to everyone when retrying` — `backend/src/main/java/com/livestream/notification/NotificationService.java:22` 생성 작업의 트랜잭션.
+- `should purge all 1001 expired deliveries and their notice only once when two purgers compete with 29 day data present` — `backend/src/main/java/com/livestream/notification/NotificationPurger.java:24` Redis 잠금 획득 검사.

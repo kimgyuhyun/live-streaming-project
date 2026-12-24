@@ -55,11 +55,12 @@ export function WalletIcon(props: IconProps) {
   )
 }
 
-export function BellIcon(props: IconProps) {
+export function BellIcon({ muted, ...props }: IconProps & { muted?: boolean }) {
   return (
     <Svg {...props}>
       <path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z" />
       <path d="M10 20a2 2 0 0 0 4 0" />
+      {muted && <path d="M3 3l18 18" />}
     </Svg>
   )
 }

@@ -4,10 +4,11 @@ import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
 // 둥근 버튼·아이콘 버튼·프로필 메뉴는 사이트 헤더와 모양이 같다
 import common from './Header.module.css'
-import { BellIcon, HelpIcon, MenuIcon, PlusIcon, UserIcon } from './icons.tsx'
+import { HelpIcon, MenuIcon, PlusIcon, UserIcon } from './icons.tsx'
+import NotificationBell from './NotificationBell.tsx'
 import styles from './StudioHeader.module.css'
 
-// 스튜디오 헤더. 만들기·도움말·알림은 아직 기능이 없어 모양만 있다
+// 스튜디오 헤더. 만들기·도움말은 아직 기능이 없어 모양만 있다
 function StudioHeader({ onMenuClick }: { onMenuClick: () => void }) {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const [menuOpen, setMenuOpen] = useState(false)
@@ -42,9 +43,7 @@ function StudioHeader({ onMenuClick }: { onMenuClick: () => void }) {
         <button className={common.iconButton} type="button" aria-label="도움말">
           <HelpIcon className={common.icon} />
         </button>
-        <button className={common.iconButton} type="button" aria-label="알림">
-          <BellIcon className={common.icon} />
-        </button>
+        {me.data && <NotificationBell memberId={me.data.id} />}
         {me.data && (
           <div className={common.profile} ref={profileRef}>
             <button

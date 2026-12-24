@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 export interface NotificationItem {
   broadcastId: number
   channelId: number
@@ -21,14 +23,17 @@ export interface ReadResponse {
   readAt: string | null
 }
 
-export async function fetchNotifications(before?: number): Promise<NotificationPage> {
-  throw new Error('not implemented')
+export function fetchNotifications(before?: number): Promise<NotificationPage> {
+  return api<NotificationPage>(`/me/notifications${before === undefined ? '' : '?before=' + before}`)
 }
 
-export async function fetchUnreadNotifications(): Promise<UnreadResponse> {
-  throw new Error('not implemented')
+export function fetchUnreadNotifications(): Promise<UnreadResponse> {
+  return api<UnreadResponse>('/me/notifications/unread')
 }
 
-export async function markNotificationsRead(broadcastIds: number[]): Promise<ReadResponse> {
-  throw new Error('not implemented')
+export function markNotificationsRead(broadcastIds: number[]): Promise<ReadResponse> {
+  return api<ReadResponse>('/me/notifications/read', {
+    method: 'PUT',
+    body: JSON.stringify({ broadcastIds }),
+  })
 }

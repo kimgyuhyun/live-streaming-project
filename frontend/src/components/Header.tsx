@@ -6,9 +6,9 @@ import { fetchMe } from '../api/members.ts'
 import { isValidSearchQuery, SEARCH_QUERY_GUIDANCE } from '../api/search.ts'
 import tip from '../styles/tooltip.module.css'
 import styles from './Header.module.css'
+import NotificationBell from './NotificationBell.tsx'
 import { useStudioEntry } from './useStudioEntry.tsx'
 import {
-  BellIcon,
   KeyIcon,
   MenuIcon,
   SearchIcon,
@@ -144,9 +144,7 @@ function Header({ menuExpanded, onMenuClick }: Props) {
             <Link className={`${styles.iconButton} ${styles.wide}`} to="/me/points" aria-label="내 포인트">
               <WalletIcon className={styles.icon} />
             </Link>
-            <button className={`${styles.iconButton} ${styles.wide}`} type="button" aria-label="알림">
-              <BellIcon className={styles.icon} />
-            </button>
+            <NotificationBell memberId={me.data.id} />
             <button className={`${styles.iconButton} ${styles.wide}`} type="button" aria-label="키">
               <KeyIcon className={styles.icon} />
             </button>
