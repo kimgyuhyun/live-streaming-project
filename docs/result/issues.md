@@ -2779,3 +2779,311 @@ PRD: docs/result/prd/chat.md
 - [ ] Given 설정 화면, When "금칙어 관리"를 열어 등록하고 지우면, Then 목록과 "등록된 금칙어 N개"가 바뀌고, 짧은 단어는 다른 말까지 막을 수 있다는 안내가 보인다. 실패하면 이유가 보이고 입력은 남는다. 대시보드의 "금칙어 설정"은 이 칸으로 간다
 
 PRD: docs/result/prd/chat.md
+
+---
+
+# 방송 시작 알림 (#60, #175·#176)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-24). 큰 이슈 #60 아래에 #175·#176을 둔다. 라벨 `viewer`.
+> 근거: `docs/result/spec-fixed.md` 7절 "방송 시작 알림", `docs/result/prd/viewer.md` V7·V8
+
+| # | 제목 | 선행 | 루프 |
+| --- | --- | --- | --- |
+| 175 | 팔로우한 채널이 방송을 시작하면 알림함에 쌓인다 | 없음 | 승인 |
+| 176 | 사이트를 열어 두면 새 알림이 바로 뜬다 | #175 | 승인 |
+
+둘로 나눈 이유: #175만으로 알림함을 쓸 수 있다. #176은 서버 두 대 사이 전달·오래 열린 연결·nginx를 다뤄 검토할 것이 다르고, 합치면 PR 하나로 한 번에 볼 수 없다.
+
+---
+
+## #175 팔로우한 채널이 방송을 시작하면 알림함에 쌓인다
+
+3초마다 도는 작업이 막 시작한 방송을 찾아 채널 알림을 켠 팔로워마다 알림을 만들고, 회원은 두 헤더의 종으로 알림함을 연다. 팔로우 버튼 옆의 종으로 채널마다 끄고 켠다. 새 알림의 숫자는 화면을 열거나 다시 볼 때 바뀐다. **승인 루프** — 서버 2대가 같이 도는 작업이 방송 한 번에 회원당 알림 하나만 만드는 규칙을 처음 만든다(PRD viewer V7).
+
+AC가 10개를 넘지만 나누지 않는다. 만들기·보기·끄기·지우기가 같은 테이블 셋을 쓰고, 하나라도 빠지면 알림함이 제대로 동작하지 않는다.
+
+**선행**: 없음
+
+## 건드리는 것
+- 저장 구조: 테이블 `broadcast_notice`·`notification` 추가, `follow.notify_since` 열 추가, `broadcast(started_at)` 색인 추가, `notification`의 읽지 않은 줄 색인과 `(broadcast_id, member_id)` 색인 추가(마이그레이션 번호는 구현할 때 main의 마지막 다음). 지우기 잠금용 Redis 키 하나
+- API: `GET /api/me/notifications`, `GET /api/me/notifications/unread`, `PUT /api/me/notifications/read`, `PUT·DELETE /api/channels/{id}/follow/notifications` 추가. `GET /api/channels/{id}/follow` 응답에 `notifying` 추가. 새 오류 코드 `NOT_FOLLOWING`(409)
+- 고칠 기존 파일: `FollowController.java`, `FollowService.java`, `FollowMapper.java`·`FollowMapper.xml`, `FollowStatusResponse.java`, `ErrorCode.java`, `Header.tsx`·`Header.module.css`, `StudioHeader.tsx`, `FollowButton.tsx`·`ChannelPage.module.css`, `icons.tsx`, `api/follows.ts`, 관련 테스트
+
+## 이 이슈에서 정한 것
+- `BroadcastService`는 고치지 않는다. 작업이 `broadcast`를 읽어 새 방송을 찾는다(PRD viewer V7)
+- 팔로우 버튼 옆의 종은 이름이 "방송 시작 알림"인 켜고 끄는 버튼이다(`aria-pressed`). 꺼지면 줄이 그어진 종 아이콘으로 바뀌고, 안내 글자는 "알림 끄기"와 "알림 켜기"다
+- 안 읽은 것은 헤더가 처음 보일 때와 가려졌던 탭이 다시 보일 때 읽는다. 주기적으로 묻지 않는다. #176이 여기에 실시간을 더한다
+- 1만 명 확인은 합격 기준이 아니다. 팔로워 1만 명으로 작업을 한 번 돌려 로그의 만든 수와 걸린 시간을 시나리오 문서에 적는다
+
+## Acceptance Criteria
+- [ ] Given 채널 알림을 켠 팔로워 2명, 끈 팔로워 1명, 팔로우하지 않은 회원 1명, When 채널이 방송을 시작하고 작업이 돌면, Then 켠 2명만 알림을 하나씩 받는다. 방송이 시작된 뒤 팔로우하거나 켠 회원, 알림을 만들기 전에 취소하거나 끈 회원은 받지 않는다
+- [ ] Given 앞 방송이 끝난 지 9분 59초에 다시 시작한 방송, When 작업이 돌면, Then 아무도 알림을 받지 않는다. 정확히 10분이면 받는다. 다른 채널의 방송이 방금 끝난 것은 영향이 없다
+- [ ] Given 막 시작한 방송 하나, When 서버 2대의 작업이 동시에 돌거나 같은 작업이 여러 번 돌면, Then 회원마다 알림은 하나다
+- [ ] Given 알림을 만들다 실패함, When 다음 회차가 돌면, Then 받을 회원 모두에게 하나씩 생긴다. 실패한 회차의 알림은 하나도 남지 않고, 같은 회차의 다른 방송은 만들어진다. 시작한 지 10분이 지난 방송은 만들지 않는다. 만들기가 실패해도 방송 시작과 채팅은 그대로 된다
+- [ ] Given 알림 21개를 받은 회원, When 알림함을 열면, Then 최근 20개의 채널 이름·제목·시작한 때가 보이고 더 볼 수 있다. 제목을 정한 적 없는 채널은 "{지금 채널 이름}의 방송"이다. 알림을 누르면 방송이 끝났어도 그 채널 페이지로 간다. 알림이 없으면 "받은 알림이 없습니다"가 보인다
+- [ ] Given 읽지 않은 알림 3개, When 종을 열면, Then 숫자가 없어지고 다시 들어와도 없다. 3개는 목록에서 새것으로 구분된다. 새것이 20개를 넘으면 더 본 묶음에서도 구분된다. 닫았다가 다시 열면 구분되지 않는다. 목록을 받은 뒤 읽음 처리 전에 생긴 알림은 읽지 않은 채 남아 숫자에 보인다
+- [ ] Given 읽지 않은 알림이 99개와 100개, When 화면을 열면, Then 각각 "99"와 "99+"가 보인다. 스튜디오 헤더와 좁은 화면의 종도 같은 숫자와 알림함을 보인다. 비로그인이면 종이 없고 API는 401이다
+- [ ] Given 팔로우한 채널 페이지, When 팔로우 버튼 옆의 종을 누르면, Then 채널 알림이 꺼지고 다시 누르면 켜지며 새로고침해도 유지된다. 취소했다가 다시 팔로우하면 켜져 있다. 이미 팔로우하던 채널은 켜진 것으로 시작한다. 팔로우하지 않은 채널에 부르면 409 `NOT_FOLLOWING`, 자기 채널은 400, 없는 채널은 404다
+- [ ] Given 회원 A와 B, When A가 알림함을 열거나 채널 알림을 끄면, Then B의 알림과 설정은 그대로다. A가 팔로우를 취소하거나 알림을 꺼도 A가 이미 받은 알림은 남는다
+- [ ] Given 목록을 받지 못함, When 종을 열면, Then "알림을 불러오지 못했습니다"와 "다시 시도"가 보이고 숫자는 남는다. 더 보기가 실패하면 받은 목록이 남는다. 채널 알림을 바꾸지 못하면 버튼이 원래대로 돌아가고 "알림 설정을 바꾸지 못했습니다"가 보인다
+- [ ] Given 만든 지 30일이 지난 방송의 알림 1,001개와 29일 된 알림, When 지우기 작업이 서버 2대에서 돌면, Then 한 대만 지우고 30일 지난 것만 모두 없어진다
+
+PRD: docs/result/prd/viewer.md
+
+---
+
+## #176 사이트를 열어 두면 새 알림이 바로 뜬다
+
+로그인한 회원이 보고 있는 탭에 새 알림을 SSE로 보낸다. 새로고침 없이 종의 숫자가 늘고 짧은 안내가 5초 보인다. **승인 루프** — 오래 열린 HTTP 연결을 처음 쓰고, 서버 2대 사이에서 받을 회원에게만 보내는 규칙을 새로 만든다(PRD viewer V8).
+
+**선행**: #175
+
+## 건드리는 것
+- 저장 구조: 테이블 없음. Redis Pub/Sub 채널 `notification:new`
+- API: `GET /api/me/notifications/stream`(SSE) 추가
+- 고칠 기존 파일: #175의 만드는 작업과 종 부품, `infra/nginx/nginx.conf`, `CLAUDE.md`(프로젝트 전제의 "가상 스레드" 값), 관련 테스트. 연결이 닫힐 때의 오류를 막는 데 필요하면 `SecurityConfig.java`와 공통 예외 처리도 고친다. 이때 다른 경로의 권한은 바뀌지 않는다
+
+## 이 이슈에서 정한 것
+- `CLAUDE.md`의 "가상 스레드" 값을 "사용 안 함(채팅·알림 전송 일부에서만 직접 띄운다)"로 바꾼다. 2026-12-24 사용자가 확인했다
+- nginx의 IP당 알림 연결은 채팅(`chat_per_ip`)과 다른 영역으로 센다
+
+## Acceptance Criteria
+- [ ] Given 서로 다른 서버에 붙은 팔로워 2명과 팔로우하지 않은 회원 1명, When 한 서버가 알림을 만들면, Then 팔로워 2명의 화면에서만 새로고침 없이 숫자가 1 늘고 채널 이름과 제목이 보인다. 안내는 5초 뒤 사라지고, 누르면 채널 페이지로 간다
+- [ ] Given 안내가 보이는 중, When 다른 알림이 오면, Then 안내가 새것으로 바뀌고 숫자는 모두 센다. 그 채널 페이지를 보고 있으면 숫자만 늘고 안내는 없다. 알림함이 열려 있으면 목록 맨 위에 들어가고 바로 읽음이 된다
+- [ ] Given 알림이 커밋된 뒤 안 읽은 것을 읽고, 그다음 같은 알림이 연결로 옴, When 숫자를 세면, Then 한 번만 센다. 알림함에서 이미 읽은 알림이 늦게 와도 숫자가 되살아나지 않는다
+- [ ] Given 탭을 가림, When 그사이 알림이 오고 탭으로 돌아오면, Then 가려진 동안은 연결이 없고, 돌아오면 숫자가 맞으며 지난 안내는 뜨지 않는다
+- [ ] Given 연결이 끊기거나 서버가 502를 줌, When 서버가 돌아오면, Then 화면이 다시 붙고 그사이 온 알림까지 숫자가 맞는다. 다시 여는 간격은 1초에서 시작해 30초를 넘지 않는다. 다시 열기 전에 안 읽은 것을 읽지 못하면 연결을 열지 않고 기다린다
+- [ ] Given 로그인이 풀린 회원, When 다시 붙으려 하면, Then 더 시도하지 않고 로그아웃한 화면이 된다. 비로그인으로 스트림을 부르면 401이다. 연결은 30분마다 닫히고 로그인한 회원은 다시 붙는다. 닫힐 때 그사이 로그아웃한 회원의 연결까지 서버에 경고나 오류 로그가 남지 않는다
+- [ ] Given 받지 못하는 연결 하나와 정상 연결 하나, When 알림을 보내면, Then 정상 연결은 바로 받는다. 받지 못하는 연결은 25초 신호가 두 번 지나기 전에 목록에서 빠지고 더 보내지 않는다
+- [ ] Given Redis 발행이 실패함, When 알림을 만들면, Then 알림은 알림함에 남고 방송과 채팅은 그대로다. 다음에 화면을 다시 보면 숫자에 들어 있다
+- [ ] Given nginx를 거친 연결, When 70초 동안 알림이 없다가 하나 오면, Then 연결이 유지되어 바로 온다. 한 IP의 알림 연결 11번째는 429이고, 그때도 채팅 연결은 10개까지 된다
+- [ ] Given 알림 연결이 열려 있음, When 서버를 내리면, Then 연결이 먼저 닫힌다. 받지 못하는 연결이 있어도 알림 연결 때문에 5초 넘게 기다리지 않는다
+- [ ] Given OBS에 얹는 화면(채팅창·후원 알림·TTS), When 알림이 오면, Then 연결도 안내도 없다
+
+PRD: docs/result/prd/viewer.md
+
+---
+
+# 채널 이미지 (#62, #177·#178)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-24). 큰 이슈 #62 아래에 #177·#178을 둔다. #117은 #178로 옮기고 닫았다. 라벨 `channel`.
+> 근거: `docs/result/spec-fixed.md` 3절 "채널 이미지", `docs/result/prd/channel.md` C6·C7
+
+| # | 제목 | 선행 | 루프 |
+| --- | --- | --- | --- |
+| 177 | 채널에 프로필 이미지와 배너를 올린다 | 없음 | 승인 |
+| 178 | 방송 카드에 직접 올린 미리보기 이미지를 보인다 | #177 | 자율 |
+
+둘로 나눈 이유: #177이 저장·확인·정리·자르기를 모두 처음 만들어 이미 PR 하나로 볼 수 있는 만큼 크다. #178은 그것을 가져다 방송하기 화면과 방송 카드에 잇는다.
+
+---
+
+## #177 채널에 프로필 이미지와 배너를 올린다
+
+스트리머가 채널 관리에서 프로필 이미지와 배너를 올리고 바꾸고 지운다. 프로필은 채널이 보이는 모든 자리에, 배너는 채널 페이지와 내 채널 홈에 보인다. **승인 루프** — 사용자가 보낸 파일을 처음 받아 저장하고, 쓰지 않는 파일을 지우는 작업과 서버 2대에서 세는 하루 한도를 새로 만든다(PRD channel C6·C7).
+
+AC가 10개를 넘지만 나누지 않는다. 프로필과 배너는 크기와 보이는 자리만 다르고 같은 API와 화면 부품을 쓴다.
+
+**선행**: 없음
+
+## 건드리는 것
+- 저장 구조: `channel.profile_image`·`channel.banner_image` 열 추가(마이그레이션 번호는 구현할 때 main의 마지막 다음), Docker 볼륨 `channel-images`(api-1·api-2 읽기·쓰기, nginx 읽기 전용), 올린 횟수를 세는 Redis 키와 정리 작업 잠금 키
+- API: `PUT·DELETE /api/studio/images/{kind}`(`profile`·`banner`) 추가. 채널 응답에 `images: {profile, banner}`, 방송 목록·전체 방송·방송 검색·팔로잉 목록·채널 검색 항목과 `GET /api/members/me`에 `profileImage` 추가. 새 오류 코드 `IMAGE_INVALID`(400)·`IMAGE_TOO_LARGE`(413)·`IMAGE_RATE_LIMITED`(429)·`IMAGE_STORE_UNAVAILABLE`(503)
+- 고칠 기존 파일: `compose.yml`, `backend/Dockerfile`(폴더 권한), `infra/nginx/nginx.conf`, `Channel.java`·`ChannelResponse.java`·`ChannelService.java`·`ChannelMapper.java`·`ChannelMapper.xml`·`ChannelSearchItem.java`, `BroadcastListItem.java`·`BroadcastListRow.java`·`BroadcastMapper.xml`, `FollowingChannel.java`·`FollowService.java`·`FollowMapper.xml`, `MemberController.java`·`MemberService.java`·`MemberMapper.java`·`MemberMapper.xml`(내 정보 조회만), `ErrorCode.java`, `frontend/src/api`의 응답 타입, `ChannelManagePage.tsx`, `MyChannelPage.tsx`, `ChannelPage.tsx`, `LiveCard.tsx`, `HomePage.tsx`, `LivesPage.tsx`, `Sidebar.tsx`, `FollowingPage.tsx`, `SearchPage.tsx`, `Header.tsx`, `StudioHeader.tsx`와 스타일, 관련 테스트
+
+## 이 이슈에서 정한 것
+- 응답에 필드가 늘어 깨지는 기존 테스트는 필드를 더해 고친다. 다른 기대값은 바꾸지 않는다
+- 이미지 올리기는 Docker로 띄운 화면(:8000)에서 확인한다. Vite 개발 서버에서는 기본 그림이 보인다
+- 채널 관리의 배너 안내를 "내 채널에 배너를 한 장 등록할 수 있습니다"와 "파일 형식: JPG, PNG, WebP (5MB 이하)"로 바꾸고, 프로필에도 파일 형식 안내를 붙인다. 버튼은 배너가 없으면 "배너 추가", 있으면 "배너 수정"이다
+- 자른 결과는 Chrome에서 세로로 찍은 사진, 투명한 PNG, WebP로 한 번씩 확인해 시나리오 문서에 적는다
+
+## Acceptance Criteria
+- [ ] Given 채널 관리, When 1600×900 JPEG를 프로필로 고르면, Then 가운데가 잘린 정사각형이 먼저 보이고 아직 저장되지 않는다. "저장"을 누르면 320×320으로 저장되어 채널 관리·내 채널·본인의 두 헤더에 바로 보인다. "취소"를 누르면 앞의 이미지로 돌아간다
+- [ ] Given 프로필을 올린 채널, When 다른 사람이 화면을 새로 열면, Then 채널 페이지, 방송 카드(메인·전체 방송·검색·팔로잉), 왼쪽 팔로잉 목록, 팔로잉 화면, 채널 검색 결과에 보인다. 올리지 않은 채널과 불러오지 못한 자리에는 기본 그림이 보인다
+- [ ] Given 배너를 올린 채널, When 채널 페이지와 내 채널 홈을 열면, Then 1200×300 비율의 배너가 보인다. 배너가 없거나 불러오지 못하면 빈자리도 없다. 배너가 없는 스트리머와 운영자의 내 채널 홈에는 "배너 설정하기"가 보이고 채널 관리로 간다. 스튜디오 약관에 동의하기 전에도 보이고, 누르면 약관부터 묻는다. 일반 회원에게, 그리고 채널을 읽는 중이거나 읽지 못했을 때는 보이지 않는다
+- [ ] Given 이미지가 있는 채널, When 새로 올리면, Then 주소가 바뀌고 새 이미지가 보인다. "삭제"를 누르면 확인 창 없이 기본 그림이 되거나 배너 자리가 없어진다. 지우지 못하면 이미지가 그대로 있고 이유가 보인다. 고른 파일이 있는 동안에는 "삭제"가 없다. 없는 것을 지우는 API도 200이다. 프로필을 바꿔도 배너와 채널 이름·소개는 그대로다
+- [ ] Given GIF, 5MB를 넘는 파일, 2,500만 화소를 넘는 파일, 잘라서 79×79가 되는 파일, 글자 파일의 이름을 .jpg로 바꾼 것, When 고르면, Then 서버로 보내지 않고 각각 다른 이유가 보인다. 앞의 이미지는 그대로다
+- [ ] Given API를 직접 부름, When JPEG가 아닌 본문, 321×321, 비율이 맞지 않는 320×200, 79×79를 보내면, Then 400 `IMAGE_INVALID`이고 DB와 폴더는 그대로다. 1MB를 넘으면 413이고, 크기가 정한 값을 넘는 이미지는 그림을 풀지 않고 거절한다. 80×80과 1픽셀 어긋난 비율은 저장된다
+- [ ] Given 촬영 위치가 들어 있고 끝에 다른 데이터가 붙은 JPEG, When 저장하면, Then 저장된 파일에는 둘 다 없다
+- [ ] Given 비로그인·일반 회원·약관에 동의하지 않은 스트리머, When 올리기나 지우기를 부르면, Then 각각 401·403·403이다. 스트리머가 부르면 언제나 자기 채널만 바뀐다. `profile`·`banner`가 아닌 종류는 400 `INVALID_INPUT`이다
+- [ ] Given 한 채널이 1분 안에 5번 올림, When 서버 2대 중 어느 쪽으로든 한 번 더 올리면, Then 429 `IMAGE_RATE_LIMITED`이고 앞의 이미지가 남는다. 1분이 지나면 된다. 24시간 안의 21번째도 429다. 400으로 거절된 것도 횟수에 들고, 지우기와 다른 채널은 막히지 않는다
+- [ ] Given 폴더에 쓸 수 없음, When 올리면, Then 503 `IMAGE_STORE_UNAVAILABLE`이고 앞의 이미지가 그대로 보이며 고른 파일이 남아 다시 누를 수 있다
+- [ ] Given 쓰이는 파일, 만든 지 1시간이 지난 쓰이지 않는 파일, 방금 만든 쓰이지 않는 파일, When 정리 작업이 서버 2대에서 돌면, Then 한 대만 돌고 가운데 것만 지워진다. DB를 읽지 못하면 아무것도 지우지 않는다
+- [ ] Given nginx, When `/images/{22자}.jpg`를 부르면, Then 1년 동안 담아 두라는 헤더와 `nosniff`가 붙은 JPEG가 온다. 임시 파일, 폴더 목록, 그 밖의 이름은 404다. 방송 목록과 채널 조회의 DB·Redis 왕복 수와 nginx 캐시 키는 그대로다
+
+PRD: docs/result/prd/channel.md
+
+---
+
+## #178 방송 카드에 직접 올린 미리보기 이미지를 보인다
+
+스트리머가 방송하기 화면에서 미리보기 이미지를 올리면 방송 카드에 자동 썸네일 대신 보인다. 지우면 썸네일로 돌아간다. #177가 만든 저장·확인·자르기에 종류 하나를 더하고 화면을 잇는다.
+
+**선행**: #177
+
+## 건드리는 것
+- 저장 구조: `channel.preview_image` 열 추가(마이그레이션 번호는 구현할 때 main의 마지막 다음). 정리 작업이 이 열도 본다
+- API: `PUT·DELETE /api/studio/images/{kind}`에 `preview` 추가. 채널 응답의 `images`에 `preview`, 방송 목록·전체 방송·방송 검색·팔로잉 목록 항목에 `previewImage` 추가
+- 고칠 기존 파일: #177의 이미지 종류·정리 작업, `Channel.java`·`ChannelResponse.java`·`ChannelMapper.xml`, `BroadcastListItem.java`·`BroadcastListRow.java`·`BroadcastMapper.xml`, `FollowingChannel.java`·`FollowService.java`·`FollowMapper.xml`, `ChannelService.java`·`ChannelMapper.java`, `frontend/src/api`의 응답 타입, #177의 이미지 고르기·이미지 부품, `LiveCard.tsx`와 이를 쓰는 네 화면(`HomePage.tsx`·`LivesPage.tsx`·`SearchPage.tsx`·`FollowingPage.tsx`), `StudioBroadcastPage.tsx`와 스타일, 관련 테스트
+
+## 자율 루프를 멈추는 조건
+- 위 "건드리는 것"에 없는 저장 구조·API·기존 파일이 필요해진다
+- 방송 목록 경로의 DB·Redis 왕복 수, `nginx.conf`, `ThumbnailFiles.java`·`ThumbnailRound.java`를 고쳐야 한다
+- 기존 테스트의 기대값을 바꿔야 한다 (응답에 새 필드를 더하는 것은 예외)
+
+## Acceptance Criteria
+- [ ] Given 방송하기 화면, When 1920×1080 이미지를 고르고 저장하면, Then 1280×720으로 저장되어 칸에 보이고 새로고침해도 남는다. 5초마다 다시 읽는 중에 저장해도 옛 이미지로 돌아가지 않는다. 고르기·취소·거르는 이유는 프로필과 같고, 319×180은 너무 작다고 거절된다
+- [ ] Given 방송 중이고 미리보기 이미지가 있는 채널, When 메인·전체 방송·검색·팔로잉 화면을 새로 열면, Then 카드에 자동 썸네일 대신 그 이미지가 보인다. 없는 채널은 지금처럼 썸네일이 보인다
+- [ ] Given 미리보기 이미지를 불러오지 못함, When 카드를 그리면, Then 썸네일이 보이고, 썸네일도 없으면 기본 그림이 보인다
+- [ ] Given 미리보기 이미지가 있는 채널, When 방송을 끝내고 다시 시작하면, Then 같은 이미지가 보인다. 지우면 화면을 새로 열 때 바로 썸네일이 보인다(그동안에도 썸네일은 5분마다 만들어진다)
+- [ ] Given 만든 지 1시간이 지난 미리보기 이미지, When 정리 작업이 돌면, Then 쓰이는 것은 남고 바꾸거나 지운 것은 없어진다
+- [ ] Given 프로필을 5번 올린 채널, When 1분 안에 미리보기 이미지를 올리면, Then 429다. 세 종류가 한도를 함께 쓴다
+
+PRD: docs/result/prd/channel.md
+
+---
+
+# 라이브 분석의 시청 지표 (#179)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-24). 검토용 #124는 이 이슈로 옮기고 닫았다. 라벨 `viewer`.
+> 근거: `docs/result/spec-fixed.md` 4절 "라이브 분석의 시청 지표", `docs/result/prd/viewer.md` V9
+
+| # | 제목 | 선행 | 루프 |
+| --- | --- | --- | --- |
+| 179 | 라이브 분석에서 방송을 몇 명이 얼마나 봤는지 본다 | 없음 | 승인 |
+
+하나로 두는 이유: 세는 쪽만 먼저 넣으면 볼 화면이 없고, 화면만 먼저 넣으면 채울 값이 없다.
+`승인`인 이유: V1 집계 회차에 Redis 키와 쓰기를 더한다.
+
+---
+
+## #179 라이브 분석에서 방송을 몇 명이 얼마나 봤는지 본다
+
+스튜디오 라이브 분석에서 비어 있는 재생수, 시청자수, 평균 시청 지속 시간, 평균 시청 지속률, 채팅 참여 비율을 채운다.
+시청 주소에 무작위 번호를 붙이고, 이미 3초마다 도는 시청자 집계가 그 번호를 센다. 방송이 끝나면 숫자만 남긴다.
+
+**선행**: 없음
+
+## 건드리는 것
+- 저장 구조: `broadcast`에 `viewers`·`plays`·`watch_seconds` 열 추가(셋 다 `null` 허용, 마이그레이션 번호는 구현할 때 main의 마지막 다음). Redis HyperLogLog `broadcast:viewers:{방송ID}`·`broadcast:plays:{방송ID}`(만료 24시간), `broadcast:stats:{방송ID}`에 필드 `counted`
+- API: 새 엔드포인트 없음. `GET /api/studio/analytics/live`의 방송 항목에 `viewers`·`plays`·`averageWatchSeconds`·`retentionPercent`·`chatPercent`, 합계에 `averageWatchSeconds`를 뺀 넷을 추가. 시청 주소에 `v`·`p` 추가
+- 고칠 기존 파일: `ViewerCounter.java`, `ViewerSnapshot.java`, `MediaMtxClient.java`, `BroadcastService.java`, `BroadcastMapper.java`·`BroadcastMapper.xml`, `StudioLiveAnalyticsService.java`, `LiveAnalyticsBroadcast.java`, `LiveAnalyticsResponse.java`, `infra/nginx/nginx.conf`, `LivePlayer.tsx`, `StudioLiveAnalyticsPage.tsx`, `liveAnalyticsCsv.ts`, `api/liveAnalytics.ts`, 관련 테스트
+- 기대값을 바꿔도 되는 기존 테스트: `StudioLiveAnalyticsPage.test.tsx`에서 빈칸이 0이기를 기대하는 것과 CSV 전체를 비교하는 것, `ChannelPage.test.tsx`에서 `loadSource`의 주소가 정확히 같기를 기대하는 것(주소 앞부분과 `v`·`p`의 모양을 함께 확인하게 고친다). 그 밖의 백엔드 테스트는 레코드에 늘어난 값만 채우고 기대값은 그대로 둔다
+
+## 이 이슈에서 정한 것
+- 회차마다 지금 보고 있는 세션의 번호를 모두 다시 넣는다 — 한 번 실패해도 다음 회차에서 잡힌다. 버린 대안: 처음 보는 세션만 넣기 — 놓친 시청자를 끝까지 세지 못한다
+- 판을 공개한 뒤에 넣는다 — 통계가 실패해도 동시 시청자 수에 영향이 없다. 버린 대안: 공개하는 스크립트 안에서 넣기 — 보고 있는 수만큼 스크립트가 길어져 Redis를 막는다
+- `query`에는 시청자가 넣은 아무 값이나 온다. `v`와 `p`가 각각 하나씩 있고 `[A-Za-z0-9_-]` 22자일 때만 쓰고, 나머지는 조용히 뺀다. `query`는 어떤 로그에도 적지 않는다
+- 만료를 다시 거는 것은 이미 있는 키에만 된다. 번호가 하나도 들어오지 않은 방송은 키가 없고, `counted`가 있으면 0, 없으면 `null`로 남긴다
+- 번호는 `HlsPlayer` 안에서 붙인다 — 버린 대안: `hlsUrl`에서 붙이기 — 화면을 다시 그릴 때마다 주소가 바뀌어 영상이 끊긴다
+- 화면에서 "0"은 세었더니 없는 것, "-"는 값이 없는 것이다. 방송이 없는 기간도 옆 칸들처럼 "-"다
+- 여러 서버: 집계는 한 회차에 한 대만 하고(V1 잠금), 잠금이 어긋나 두 대가 함께 넣어도 같은 값이라 개수가 같다
+
+## Acceptance Criteria
+- [ ] Given 진행 중 방송을 같은 `v`로 새로고침해 `p`만 다른 세션 2개와 다른 `v`의 세션 1개가 보고 있다, When 집계가 돌고 방송이 끝난다, Then 그 방송에 `viewers` 2, `plays` 3이 남고 두 Redis 키가 지워진다
+- [ ] Given 같은 세션들이 보고 있다, When 집계가 여러 회차 돌고 서버 2대가 번갈아 맡는다, Then `viewers`와 `plays`는 한 회차만 돌았을 때와 같다
+- [ ] Given `query`가 없는 세션, `v`만 있는 세션, 모양이 다른 `v`의 세션, 바이트가 0인 세션이 있다, When 집계가 돈다, Then 이 세션들은 `viewers`·`plays`에 들어가지 않고 동시 시청자 수는 지금 규칙대로 센다
+- [ ] Given 같은 채널을 같은 IP에서 번호가 다른 세션 7개와 번호 없는 세션 3개가 보고 있다, When 집계가 여러 회차 돈다, Then `viewers`는 5다
+- [ ] Given 번호를 넣는 Redis 요청이 실패한다, When 집계가 돈다, Then 동시 시청자 수는 새 값으로 공개되고, 다음 회차가 성공하면 그 시청자가 세진다
+- [ ] Given 평균 동시 시청자가 0.4명인 1시간 방송이 있다, When 방송이 끝난다, Then `watch_seconds`는 1440이고 분석의 시청 시간도 24분이다
+- [ ] Given 동시 시청자 수는 공개됐지만 번호 넣기가 끝까지 실패한 방송과, 번호 넣기는 성공했지만 아무도 보지 않은 방송이 있다, When 둘이 끝난다, Then 앞의 방송은 `viewers`·`plays`가 `null`이고 뒤의 방송은 0이다
+- [ ] Given 방송이 끝날 때 Redis가 실패한다, When 개수를 읽지 못한다, Then 방송은 진행 중으로 남고 다음 1분 대조가 값과 함께 끝낸다. When 읽기는 됐고 키 삭제만 실패한다, Then 방송은 값과 함께 끝나고 채팅도 닫힌다
+- [ ] Given 1시간 방송(재생수 6, 시청자수 4, 시청 시간 7200초, 채팅 참여자 1), 2시간 방송(재생수 1, 시청자수 1, 시청 시간 10000초, 채팅 참여자 3), 이 기능 전에 끝난 방송(채팅 참여자 2)이 있다, When 분석을 조회한다, Then 앞의 둘은 지속 시간 1800초·7200초, 지속률 50.0·100.0, 참여 비율 25.0·100.0이고, 예전 방송은 셋 다 `null`이다. 합계는 `plays` 7, `viewers` 5, 지속률 66.7, 참여 비율 40.0이다. 10초 방송(시청자수 3, 시청 시간 10초)은 지속 시간 3초, 지속률 33.3이다
+- [ ] Given 진행 중 방송이 있다, When 분석을 조회한다, Then 그 방송의 다섯 값은 `null`이고 화면에 "-"로 보인다
+- [ ] Given 위의 세 방송이 있는 기간, When 라이브 분석 화면을 열고 CSV를 내려받는다, Then 숫자 칸은 재생수 "7회", 시청자수 "5명"(작은 글자 "방송별 합계"), 평균 시청 지속률 "66.7%", 채팅 참여자 "6명 (40%)"이다. 표의 첫 방송은 재생수 6, 총 시청자 4, 평균 시청 지속 시간 00:30:00이고 예전 방송은 셋 다 "-"다. CSV의 새 다섯 열은 첫 방송이 `6,4,00:30:00,50,25`, 예전 방송이 `,,,,`다
+- [ ] Given 시청 화면과 스튜디오 방송하기 화면, When 영상을 열고 일시정지했다가 다시 재생하고, 화면이 5초마다 다시 조회하고, 새로고침하고, 다른 채널에 갔다가 돌아온다, Then 시청 주소의 `v`는 계속 같다. `p`는 새로고침할 때와 채널을 옮길 때만 바뀌고, 다시 조회할 때 영상을 새로 열지 않는다. `localStorage`를 쓸 수 없어도 영상은 재생된다
+- [ ] Given 전체 스택에서 `v`·`p`가 붙은 주소로 영상을 본다, When nginx 접속 기록과 앱 로그, MediaMTX 로그를 본다, Then 번호가 남아 있지 않고 영상은 지금처럼 재생된다
+
+AC가 10개를 넘는 이유: 세는 곳, 남기는 곳, 보이는 곳이 한 줄로 이어져 있어 나누면 앞쪽은 확인할 화면이 없다. 새 화면과 엔드포인트가 없어 PR 하나로 볼 수 있다.
+
+PRD: docs/result/prd/viewer.md
+
+---
+
+# 소셜 로그인 (#182, #180·#181)
+
+> 상태: **확정, GitHub 등록 완료** (2026-12-24). 큰 이슈 #182 아래에 #180·#181을 둔다. 검토용 #58은 #182로 옮기고 닫았다. 라벨 `member`.
+> 근거: `docs/result/spec-fixed.md` 2절 "소셜 로그인", `docs/result/prd/member.md` M5
+
+| # | 제목 | 선행 | 루프 |
+| --- | --- | --- | --- |
+| 180 | Google·Kakao·Naver 계정으로 가입하고 로그인한다 | 없음 | 승인 |
+| 181 | 내 정보에서 소셜 계정을 연결하고 해제한다 | #180 | 승인 |
+
+둘로 나눈 이유: #180이 회사와 주고받는 확인, 회원 테이블 변경, 가입 막기를 처음 만들어 이미 PR 하나로 볼 수 있는 만큼 크다. #181은 그 위에 본인 확인과 "마지막 로그인 방법" 규칙을 더한다.
+둘 다 `승인`인 이유: #180은 로그인 경계를, #181은 동시에 해제할 때 깨지는 규칙을 처음 만든다.
+회사에 앱을 등록하지 않아도 두 이슈를 끝낼 수 있다. 자동 테스트는 가짜 회사 서버로 하고, 실제 로그인 확인은 `build-order.md`의 "앱을 등록한 뒤 할 일"에 둔다.
+
+---
+
+## #180 Google·Kakao·Naver 계정으로 가입하고 로그인한다
+
+모양만 있던 소셜 로그인 버튼을 잇는다. 연결된 계정이면 바로 로그인하고, 처음이면 닉네임만 정하고 가입한다.
+회원가입을 막는 설정도 여기서 만든다. 이메일 가입과 소셜 첫 가입을 함께 막는다.
+
+**선행**: 없음
+
+## 건드리는 것
+- 저장 구조: 테이블 `social_account` 추가, `member.email`·`password_hash`를 `null` 허용으로 바꾸고 둘이 함께 있거나 함께 없어야 한다는 CHECK 추가(마이그레이션 번호는 구현할 때 main의 마지막 다음). 세션에 진행 중인 요청과 닉네임을 기다리는 가입, 로그인한 시각
+- API: `GET /api/auth/social`, `POST /api/auth/social/{provider}/start`, `GET /api/auth/social/{provider}/callback`, `POST /api/auth/social/signup` 추가. 새 오류 코드 `SIGNUP_CLOSED`(403), `SOCIAL_SIGNUP_EXPIRED`(409), `MEMBER_PASSWORD_NOT_SET`(409), `SOCIAL_PROVIDER_NOT_FOUND`(404)
+- 고칠 기존 파일: `build.gradle.kts`(`spring-security-oauth2-client`)와 `gradle.lockfile`, `AuthController.java`(세션에 넣는 코드를 함께 쓰게 뺀다), `MemberService.java`, `MemberMapper.java`·`MemberMapper.xml`, `SecurityConfig.java`, `ErrorCode.java`, `application.yml`과 테스트용 `config/application.yml`(가입을 연다), `compose.yml`, `.env.example`, `infra/nginx/nginx.conf`, `CLAUDE.md`(프로젝트 전제의 개인정보 항목), `router.tsx`, `LoginPage.tsx`, `SignUpPage.tsx`, `MyPage.tsx`, `SocialLoginButtons.tsx`, `api/auth.ts`, `api/members.ts`, 관련 테스트
+
+## 이 이슈에서 정한 것
+- 기술 결정은 PRD M5를 따른다. `oauth2Login()` 필터는 켜지 않는다
+- 연결 목적의 시작은 만들지 않는다. 돌아오기는 로그인 목적만 다룬다. 연결은 #181에서 더한다
+- 소셜로 가입한 회원의 내 정보는 이메일 칸에 "없음"을 보이고 비밀번호 변경 칸을 숨긴다. 스트리머 신청 목록 API의 `email`은 `null`이다
+- nginx 접속 기록에서 `?` 뒤를 빼는 형식은 #179와 같은 것을 쓴다. 먼저 하는 이슈가 만든다
+- 가입 화면에도 소셜 버튼을 둔다. 지금은 로그인 화면에만 있다
+- 테스트 설정에서 가입을 열어 가입 API를 쓰는 기존 통합 테스트가 그대로 통과하게 한다. 가입을 닫은 경우만 따로 설정을 바꿔 확인한다
+- 로컬 `.env`에 `APP_SIGNUP_ENABLED=true`가 없으면 회원가입이 막힌다. 합칠 때 사용자에게 알린다
+
+## Acceptance Criteria
+- [ ] Given Google만 등록 값이 있고 가입이 열려 있다, When 로그인 화면과 가입 화면을 연다, Then 두 화면 모두 Google 버튼만 보이고, 등록 값이 하나도 없으면 소셜 로그인 구역이 보이지 않는다
+- [ ] Given 처음 보는 소셜 계정, When 버튼을 누르고 회사 로그인을 마친다, Then 닉네임 화면이 열리고 아직 비로그인이며(`GET /api/members/me`가 401), 닉네임을 정하면 가입과 로그인이 함께 되고 `email`은 `null`이다
+- [ ] Given 연결된 소셜 계정, When 회사 로그인을 마친다, Then 그 회원으로 로그인되어 메인 화면이 열리고, 돌아오기 전후의 세션 ID가 다르며 세션의 유휴 만료는 7일이다
+- [ ] Given 세 회사의 설정, When 시작을 부른다, Then 이동할 주소에 `scope=openid`, 무작위 state·nonce, `code_challenge_method=S256`, 설정한 돌아오는 주소가 들어 있고, 요청의 Host를 바꿔도 돌아오는 주소는 같다
+- [ ] Given 진행 중인 로그인, When state가 다르거나 회사가 다른 요청이 돌아온다, Then `/login?social=expired`로 가고 진행 중인 로그인은 그대로 남아 끝낼 수 있다. 끝낸 요청을 다시 열면 `/me/profile?social=expired`로 가고 "이미 끝났거나 시간이 지난 요청입니다"가 보인다
+- [ ] Given 가짜 회사 서버가 서명·발급자·대상·만료·nonce 중 하나가 틀린 ID 토큰을 준다, When 돌아온다, Then 다섯 경우 모두 `/login?social=failed`로 가고 로그인되지 않는다
+- [ ] Given 회사 화면에서 취소했거나, 회사가 3초 안에 답하지 않거나, 시작한 지 10분이 지났다, When 돌아온다, Then 차례로 `cancelled`, `failed`, `expired`로 가고 화면에 이유가 보이며 다시 누를 수 있다
+- [ ] Given 닉네임 화면, When 이미 있는 닉네임을 넣는다, Then "이미 사용 중인 닉네임입니다"가 보이고 다른 닉네임으로 가입할 수 있다. 10분이 지나 제출하면 로그인 화면으로 가서 시간이 지났다고 알린다
+- [ ] Given 같은 소셜 계정으로 서로 다른 브라우저 두 곳에서 닉네임을 정하는 중이다, When 가입을 동시에 2번 보낸다, Then 회원은 하나만 생기고 두 요청 모두 그 회원으로 로그인된다
+- [ ] Given 가입을 막은 설정, When 이메일로 가입하거나 처음 보는 소셜 계정으로 돌아온다, Then 앞은 403 `SIGNUP_CLOSED`, 뒤는 `/login?social=signup_closed`이고 회원이 생기지 않는다. 연결된 회원은 로그인되고, 화면에는 회원가입 링크와 양식이 보이지 않는다. 설정 값이 없거나 비었을 때도 막힌다
+- [ ] Given 소셜로 가입한 회원, When 내 정보를 열고 비밀번호 변경 API를 부른다, Then 이메일은 "없음"이고 비밀번호 변경 칸이 없으며 API는 409 `MEMBER_PASSWORD_NOT_SET`이다
+- [ ] Given 시작만 누르고 떠난 비로그인 방문자, When 세션의 유휴 만료를 본다, Then 10분이고 Redis 키의 남은 시간은 15분을 넘지 않는다. 로그인한 회원의 세션은 시작을 눌러도 7일 그대로다
+- [ ] Given 전체 스택에서 소셜 로그인을 한 번 했다, When nginx 접속 기록과 앱 로그를 본다, Then 인가 코드, state, 시크릿, 토큰, 소셜 계정의 회원 번호가 남아 있지 않다
+
+AC가 10개를 넘는 이유: 로그인은 정상 흐름보다 막아야 할 경우가 많고, 나누면 확인이 빠진 로그인이 먼저 합쳐진다.
+
+PRD: docs/result/prd/member.md
+
+---
+
+## #181 내 정보에서 소셜 계정을 연결하고 해제한다
+
+이메일로 가입한 회원도 소셜 계정으로 들어올 수 있게 하고, 소셜로 가입한 회원은 다른 회사 계정을 더해 둘 수 있게 한다.
+
+**선행**: #180
+
+## 건드리는 것
+- 저장 구조: 없음. 세션의 진행 중인 요청에 목적(연결)과 회원 id를 더한다
+- API: `GET /api/me/social`, `POST /api/me/social/{provider}/start`, `POST /api/me/social/{provider}/unlink` 추가. 돌아오기가 연결 목적도 다룬다. 새 오류 코드 `SOCIAL_PROVIDER_LINKED`(409), `SOCIAL_LAST_LOGIN_METHOD`(409), `RECENT_LOGIN_REQUIRED`(403)
+- 고칠 기존 파일: #180에서 만든 컨트롤러와 서비스, `MemberService.java`(현재 비밀번호 확인과 다른 세션 지우기를 함께 쓰게 뺀다), `MemberMapper.java`·`MemberMapper.xml`, `ErrorCode.java`, `MyPage.tsx`, `api/members.ts`, 관련 테스트
+
+## 이 이슈에서 정한 것
+- 기술 결정은 PRD M5의 "연결", "본인 확인", "해제"를 따른다
+- 해제는 회원 행을 잠그고 남는 로그인 방법을 센다. 버린 대안: 조건부 DELETE 한 문장 — 두 요청이 서로 다른 행을 지워 둘 다 통과한다
+- 내 정보에는 켜진 회사와 이미 연결한 회사를 보인다. 꺼졌고 연결도 없는 회사는 보이지 않는다
+
+## Acceptance Criteria
+- [ ] Given 이메일로 가입한 회원, When 현재 비밀번호를 넣고 Google 연결을 마친다, Then 내 정보에 연결됨으로 보이고, 로그아웃한 뒤 Google로 로그인하면 같은 회원이다
+- [ ] Given 이메일로 가입한 회원, When 틀린 비밀번호로 연결이나 해제를 시작한다, Then `MEMBER_PASSWORD_MISMATCH`이고, 5번 틀리면 로그인과 함께 15분 막힌다. 비밀번호를 빼면 400이고 횟수에 세지 않는다
+- [ ] Given 소셜로 가입한 회원, When 로그인한 지 10분 안에 다른 회사를 연결한다, Then 연결된다. 10분이 지났으면 403 `RECENT_LOGIN_REQUIRED`이고 "다시 로그인한 뒤 바꿀 수 있습니다"가 보인다
+- [ ] Given 다른 회원에게 연결된 소셜 계정, When 내 계정에 연결한다, Then `/me/profile?social=already_linked`로 가서 이유가 보이고 두 회원의 연결은 그대로다
+- [ ] Given 이미 Google을 연결한 회원, When Google 연결을 다시 시작한다, Then 409 `SOCIAL_PROVIDER_LINKED`다. 서로 다른 브라우저 두 곳에서 함께 시작해 서로 다른 계정으로 돌아오면 먼저 온 것만 연결되고 뒤의 것은 `already_linked`다
+- [ ] Given 연결을 시작한 뒤 로그아웃했거나 다른 회원으로 로그인했다, When 회사에서 돌아온다, Then 로그아웃했으면 `/login?social=expired`, 다른 회원이면 `/me/profile?social=expired`로 가고 누구에게도 연결되지 않는다
+- [ ] Given 비밀번호 없이 연결 2개인 회원, When 두 연결을 동시에 해제한다, Then 하나만 해제되고 다른 요청은 409 `SOCIAL_LAST_LOGIN_METHOD`다. 서버 2대에서도 같다
+- [ ] Given 비밀번호 없이 켜진 회사와 꺼진 회사를 하나씩 연결한 회원, When 켜진 회사를 해제한다, Then 409 `SOCIAL_LAST_LOGIN_METHOD`이고, 꺼진 회사는 해제된다
+- [ ] Given 두 기기에서 로그인한 회원, When 한 기기에서 연결을 해제한다, Then 그 기기는 로그인이 유지되고 다른 기기는 풀리며, 해제한 계정으로는 이 회원에 로그인할 수 없다. 연결하지 않은 회사를 해제하면 204이고 다른 기기의 로그인도 그대로다
+- [ ] Given 비로그인, When 연결·해제·연결 조회 API를 부른다, Then 401이다
+
+PRD: docs/result/prd/member.md
