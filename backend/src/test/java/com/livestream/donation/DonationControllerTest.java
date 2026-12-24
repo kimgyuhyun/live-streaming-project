@@ -3,6 +3,7 @@ package com.livestream.donation;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willReturn;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -85,6 +86,16 @@ class DonationControllerTest {
                             .content("{\"amount\":300,\"message\":\"화이팅\"}"))
                     .andExpect(status().isCreated())
                     .andExpect(content().json("{\"donationId\":900,\"amount\":300,\"balance\":700}", JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should return 400 with code INVALID_INPUT without donating when the amount has a fraction")
+        void rejectsFraction() throws Exception {
+            mockMvc.perform(post(DONATE_PATH).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"amount\":1000.9,\"message\":\"\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            verifyNoInteractions(donationService);
         }
 
         @Test
