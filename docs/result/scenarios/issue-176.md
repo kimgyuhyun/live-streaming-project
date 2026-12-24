@@ -130,8 +130,8 @@
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `NotificationStreams` — should keep the connection and deliver both notifications when one signal fires while the first is still being sent and the second is waiting, and the first then finishes
-- [ ] [예외] `useNotificationStream` — should read unread notifications again after the retry delay when the lookup right after the stream opens fails without a 401
+- [x] [예외] `NotificationStreams` — should keep the connection and deliver both notifications when one signal fires while the first is still being sent and the second is waiting, and the first then finishes
+- [x] [예외] `useNotificationStream` — should read unread notifications again after the retry delay when the lookup right after the stream opens fails without a 401
 
 ---
 
@@ -468,3 +468,25 @@ AC를 맡은 가짜 테스트는 없다.
 10. `javap -p -c`로 spring-webmvc 6.2.19의 `ResponseBodyEmitter` — 보내기와 닫기가 같은 `ReentrantLock`을 쓴다. 막힌 닫기가 다른 가상 스레드를 붙잡지 않는다
 11. `grep -rn z-index`, `grep -n cpus compose.yml`, `grep -rn RedisMessageListenerContainer backend/src/main` — ⚪ 1과 🔴 1의 근거, 채팅은 `@Qualifier`로 자기 컨테이너만 받는다
 테스트는 돌리지 않았다. 두 🔴는 코드를 읽어 찾은 것이고 실행해서 재현하지 않았다
+
+### 결함 처리
+
+2026-12-25 사용자가 둘 다 고치기로 정했다. V8 「느린 연결」의 문장도 함께 고쳤다.
+
+- 🔴 1: 고침 — 25초 신호 때 "앞 신호 뒤로 끝난 전송이 없는데 아직 보내는 중"인 연결만 뺀다. 42를 보내지 않아 실패하는 것을 본 뒤 고쳤다. 막힌 연결 판정을 바꿨으므로 그 조건을 `false`로 두고 돌려 `should drop a blocked connection by the second signal ...`이 실패하는 것을 확인하고 되돌렸다
+- 🔴 2: 고침 — 열린 뒤의 조회가 401이 아닌 이유로 실패하면 연결을 닫고 다시 열기 경로로 보낸다. 다시 읽지 않아 실패하는 것(조회 1번, 기대 3번)을 본 뒤 고쳤다
+- 남긴 것: 알림함을 연 채 온 알림의 읽음 처리와 그 뒤의 숫자 조회가 둘 다 실패하면, 다음에 다시 읽을 때까지 숫자가 틀릴 수 있다
+
+두 결함 모두 저장된 데이터가 어긋나는 것이 아니어서 재리뷰하지 않았다.
+
+실행 결과: 알림 패키지 63개 중 62개 통과, 화면 192개 통과. 실패한 하나는 `NotificationMigrationTest`의 `should enable existing follows from migration time when upgrading from V30`(`:51`, 기대 1, 실제 0)이고, 이 브랜치가 바꾸지 않은 코드다. 이어서 세 번 따로 돌렸을 때는 모두 통과했다. 이 테스트는 DB 시각이 뒤로 가지 않는다고 가정한다. 실패 뒤 새 컨테이너에서 80초를 재 보니 Docker의 시계가 0.6~1.5초씩 네 번 뒤로 갔다. 이것이 원인으로 보이지만 실패한 순간의 시계를 잰 것은 아니다.
+
+## 리팩터
+
+- **고친 것:** 없음
+- **손대지 않은 것:** 코드 리뷰 🟡 1. 중복이 두 번째이고(세 번째부터 뽑는다), 합치려면 이번 이슈가 바꾸지 않은 `Header.tsx`를 고쳐야 한다. 장부에 남겼다
+- **테스트:** 코드를 바꾸지 않아 다시 돌리지 않았다
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 장부
