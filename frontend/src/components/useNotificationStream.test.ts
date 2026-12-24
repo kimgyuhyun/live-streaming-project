@@ -109,4 +109,19 @@ describe('useNotificationStream', () => {
     await act(() => vi.advanceTimersByTimeAsync(1000))
     expect(FakeEventSource.instances).toHaveLength(3)
   })
+
+  it('should read unread notifications again after the retry delay when the lookup right after the stream opens fails without a 401', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    readUnread.mockRejectedValueOnce(new Error('503'))
+    start()
+    await act(() => vi.advanceTimersByTimeAsync(999))
+    expect(readUnread).toHaveBeenCalledTimes(1)
+
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    // 다시 열기 전에 한 번, 열린 뒤에 한 번 읽는다
+    expect(readUnread).toHaveBeenCalledTimes(3)
+    // 열린 연결은 늘 하나다
+    expect(FakeEventSource.instances.map(stream => stream.readyState))
+      .toEqual([FakeEventSource.CLOSED, FakeEventSource.OPEN])
+  })
 })

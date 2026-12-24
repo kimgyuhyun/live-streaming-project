@@ -148,6 +148,30 @@ class NotificationStreamsTest {
         }
 
         @Test
+        @DisplayName("should keep the connection and deliver both notifications when one signal fires while the first is still being sent and the second is waiting, and the first then finishes")
+        void keepsBusy() {
+            var busy = new BlockedEmitter();
+            streams.register(1, busy);
+            when(mapper.findRecipients(anyLong())).thenReturn(List.of(1L));
+
+            streams.onMessage(notification(41), null);
+            await().atMost(SOON).until(() -> busy.attempts.size() == 1);
+            streams.onMessage(notification(42), null);
+            streams.heartbeat();
+            release.countDown();
+
+            await().atMost(SOON).untilAsserted(() -> {
+                assertThat(busy.attempts).anySatisfy(sent -> assertThat(sent).contains("\"broadcastId\":41"));
+                assertThat(busy.attempts).anySatisfy(sent -> assertThat(sent).contains("\"broadcastId\":42"));
+            });
+            // 목록에 남아 있어 다음 알림도 받는다
+            streams.onMessage(notification(43), null);
+            await().atMost(SOON).untilAsserted(() -> assertThat(busy.attempts)
+                    .anySatisfy(sent -> assertThat(sent).contains("\"broadcastId\":43")));
+            assertThat(busy.completed).isFalse();
+        }
+
+        @Test
         @DisplayName("should drop a connection when sending to it fails")
         void dropsFailed() {
             var broken = new RecordingEmitter() {
