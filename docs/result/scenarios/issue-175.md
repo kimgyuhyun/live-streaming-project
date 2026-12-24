@@ -543,3 +543,24 @@ Oracle 통합 테스트 40개 중 2개, 화면 테스트 22개 중 3개가 수�
 ## 리팩터
 
 생략 — 리뷰 🟡 0
+
+## 보안 점검
+
+- 🔴 즉시 수정 0건. Java·테스트 컴파일과 TypeScript 빌드 모드 검사 통과. npm audit 0건. Trivy는 기존 예외 적용 후 7건(고유 CVE 6건)으로 종료 1이다.
+- 🟡 권장 수정 0건.
+- ⚪ 기존 대장 8건은 재검토일 2027-03-10 전이다. backend/.trivyignore.yaml에 적힌 Spring 뷰·보안 설정·로그 직렬화·서버 종류와 테스트 전용 의존성의 조건이 이번 변경에 없다. 예외 수가 3건을 넘는다.
+- ⚪ 새 경고는 아래와 같다. Gradle runtimeClasspath에 포함되지만 공지에 적힌 사용 조건이 없다. 해당 기능 도입 전 또는 2027-03-10에 재검토하고 패치 적용 뒤 예외를 제거한다.
+
+| backend/gradle.lockfile 줄 | 경고와 의존 경로 | 판정 근거 |
+| --- | --- | --- |
+| 59 | [47857](https://spring.io/security/cve-2026-47857/)·[47863](https://spring.io/security/cve-2026-47863/) MEDIUM, starter-data-redis → lettuce-core → reactor-core 3.7.19 | 운영 코드와 Lettuce 6.6.0, Spring Data Redis·Commons 3.5.13 클래스에서 windowTimeout·bufferTimeout 호출을 찾지 못했다. |
+| 157 | [59273](https://spring.io/security/cve-2026-59273/) MEDIUM, starter-security → spring-security-web 6.5.11 | ELRequestMatcher에 요청을 바인딩하는 코드가 없다. |
+| 154, 157 | [59276](https://spring.io/security/cve-2026-59276/) MEDIUM, starter-security → spring-security-web·core 6.5.11 | SecurityConfig.java 79행은 BCrypt다. Digest 필터, KeyBasedPersistenceTokenService, Password4j, InMemoryOAuth2AuthorizationService를 쓰지 않는다. |
+| 161 | [59282](https://spring.io/security/cve-2026-59282/) HIGH, starter-web → spring-beans 6.2.19 | 사용자가 지정한 필드 경로로 자동 확장 목록을 바인딩하지 않는다. 알림 번호는 JSON 본문을 역직렬화한다. |
+| 173 | [59313](https://spring.io/security/cve-2026-59313/) CRITICAL, starter-web → spring-webmvc 6.2.19 | 함수형 RouterFunction·ServerResponse.sse 경로가 없다. #176에서 SSE 도입 전 다시 확인한다. |
+
+운영 코드·성능 스크립트에서 비밀값과 클라이언트 공개 접두사, 콘솔 출력을 확인했다. 성능 스크립트의 비밀번호는 환경변수 또는 빈 값이다. 작업 트리와 브랜치에 .env 변경은 없다. NotificationScheduler는 방송 번호·건수·시간과 실패 예외를 기록하며 가입 정보나 요청 본문을 직접 기록하지 않는다. 세션 쿠키와 비밀번호 저장은 변경하지 않았다. 로그인 회원으로 조회·변경하고 번호의 형식과 범위를 검사한다. 읽을 수 없는 본문은 GlobalExceptionHandler.java 43~44행에서 INVALID_INPUT으로 응답한다.
+
+전체 서버 빌드·테스트 1,444개(건너뜀 0), 프런트 린트·빌드·테스트 617개와 perf lint 통과. MyPointsPage.tsx 148·159행 경고와 Vite의 500kB 초과 경고가 남았다. 별도 Trivy 감사의 신규 6개 CVE는 대장에 추가하지 않았다.
+
+전체 검증: {verify} 통과, 코드 지문 8adedeaf2892b49db619af848aaf5948c9fca558
