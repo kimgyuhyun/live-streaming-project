@@ -16,8 +16,9 @@ function LoginPage() {
   const mutation = useMutation({
     mutationFn: login,
     onSuccess: async () => {
-      // 이전 회원의 조회 값이 남지 않게 모두 비우고 다시 불러온다
-      await queryClient.resetQueries()
+      // 이전 회원의 조회 값이 남지 않게 모두 비우고, 머리글에 쓸 내 정보만 기다린다
+      void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
+      await queryClient.resetQueries({ queryKey: ['me'] })
       navigate('/')
     },
   })

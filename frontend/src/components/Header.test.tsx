@@ -156,6 +156,19 @@ describe('Header', () => {
     await waitFor(() => expect(queryClient.getQueryData(['myChannel'])).toBeUndefined())
   })
 
+  it('should keep the public channel being watched when the member logs out', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(['channel', 7], { id: 7, live: true })
+    queryClient.setQueryData(['myChannel'], { name: '하늘의 채널' })
+    renderWithRoutes(queryClient)
+    fireEvent.click(await screen.findByRole('button', { name: '내 메뉴' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+
+    await waitFor(() => expect(queryClient.getQueryData(['myChannel'])).toBeUndefined())
+    expect(queryClient.getQueryData(['channel', 7])).toEqual({ id: 7, live: true })
+  })
+
   it('should go to the studio from the profile menu when a streamer has agreed', async () => {
     vi.mocked(fetchStudioTerms).mockResolvedValueOnce({ agreed: true })
     renderWithRoutes()
