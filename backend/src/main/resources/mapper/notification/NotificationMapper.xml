@@ -35,6 +35,19 @@
         WHERE n.broadcast_id = #{broadcastId} AND f.notify_since &lt;= n.started_at
     </insert>
 
+    <select id="findNew" resultType="com.livestream.notification.NewNotification">
+        SELECT n.broadcast_id, n.channel_id, c.name AS channel_name,
+               NVL(n.title, c.name || '의 방송') AS title,
+               FROM_TZ(n.started_at, '+00:00') AS started_at
+        FROM broadcast_notice n JOIN channel c ON c.id = n.channel_id
+        WHERE n.broadcast_id = #{broadcastId}
+    </select>
+
+    <!-- 팔로워가 많은 채널은 1만 줄이다. 드라이버 기본값(10줄)이면 1,000번 오간다 -->
+    <select id="findRecipients" resultType="long" fetchSize="1000">
+        SELECT member_id FROM notification WHERE broadcast_id = #{broadcastId}
+    </select>
+
     <sql id="unreadIds">
         SELECT CASE WHEN read_at IS NULL THEN broadcast_id END AS broadcast_id
         FROM notification

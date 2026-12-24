@@ -35,6 +35,12 @@ spring:
 server:
   # nginx가 넘긴 X-Forwarded-For를 Tomcat이 실제 사용자 IP로 쓴다. 내부 프록시 대역에서 온 것만 믿는다
   forward-headers-strategy: native
+  tomcat:
+    # 상대가 요청을 보내다, 또는 응답을 받다 멈췄을 때 기다리는 시간. 기본값은 60초다.
+    # 받지 않는 알림 연결의 전송이 이 시간에 끝나야 서버를 내릴 때 오래 붙잡히지 않는다(#176, PRD viewer V8)
+    connection-timeout: 5s
+    # 쉬는 연결은 위 값을 따라 줄어들지 않게 원래 값을 적는다. MediaMTX가 연결을 다시 쓴다
+    keep-alive-timeout: 60s
   servlet:
     session:
       cookie:

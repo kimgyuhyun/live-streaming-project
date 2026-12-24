@@ -18,10 +18,13 @@ class NotificationScheduler {
     private static final Logger log = LoggerFactory.getLogger(NotificationScheduler.class);
     private final NotificationMapper mapper;
     private final NotificationService service;
+    private final NotificationPublisher publisher;
 
-    NotificationScheduler(NotificationMapper mapper, NotificationService service) {
+    NotificationScheduler(NotificationMapper mapper, NotificationService service,
+                          NotificationPublisher publisher) {
         this.mapper = mapper;
         this.service = service;
+        this.publisher = publisher;
     }
 
     @Bean(defaultCandidate = false)
@@ -40,6 +43,10 @@ class NotificationScheduler {
                 int count = service.create(id);
                 log.info("방송 시작 알림 broadcastId={} count={} elapsedMs={}",
                         id, count, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+                // 커밋한 뒤다. 발행 실패는 publish가 따로 기록하고 이 회차를 멈추지 않는다
+                if (count > 0) {
+                    publisher.publish(id);
+                }
             } catch (DuplicateKeyException duplicate) {
                 // 다른 서버가 같은 방송의 알림을 이미 만들었다.
                 log.debug("방송 시작 알림 중복 broadcastId={}", id);

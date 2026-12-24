@@ -9,6 +9,9 @@ export interface NotificationItem {
   readAt: string | null
 }
 
+// 알림 스트림으로 막 도착한 알림. 읽은 때는 아직 없다
+export type NewNotification = Omit<NotificationItem, 'readAt'>
+
 export interface NotificationPage {
   items: NotificationItem[]
   hasMore: boolean
