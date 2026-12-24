@@ -230,7 +230,7 @@ Chrome을 창 없이 띄워 실제 두 헤더와 스타일을 모의 응답으�
 
 ### 준비 코드 수정
 
-없음(Red에서 미리 찾은 것만 고쳤다)
+- `frontend/src/pages/StudioDonationsPage.test.tsx:54` — 가짜 `EventSource`를 둔다. 스튜디오 화면 전체를 그려 종이 연결을 여는데 jsdom에 `EventSource`가 없다. PR 전 전체 검증에서 테스트 3개가 실패해 찾았다. 단언은 그대로다
 
 ### 장치에 기대는 테스트
 
