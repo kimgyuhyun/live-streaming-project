@@ -4,8 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -16,6 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.UniqueSuffix;
 import com.livestream.broadcast.BroadcastService;
@@ -23,6 +30,7 @@ import com.livestream.chat.ChatService;
 import com.livestream.follow.FollowService;
 import com.livestream.member.LoginMember;
 import com.livestream.member.Role;
+import io.lettuce.core.RedisException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -34,12 +42,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -117,7 +129,7 @@ class NotificationIntegrationTest {
     }
 
     private void run() {
-        new NotificationScheduler(frozen(), service).run();
+        new NotificationScheduler(frozen(), service, mock(NotificationPublisher.class)).run();
     }
 
     private List<Long> recipients(long id) {
@@ -207,7 +219,7 @@ class NotificationIntegrationTest {
                 return List.of(id);
             }).when(worker).findPending(now.minusMinutes(10));
             try (var pool = Executors.newSingleThreadExecutor()) {
-                var task = pool.submit(new NotificationScheduler(worker, service)::run);
+                var task = pool.submit(new NotificationScheduler(worker, service, mock(NotificationPublisher.class))::run);
                 try {
                     assertThat(selected.await(5, TimeUnit.SECONDS)).isTrue();
                     await().atMost(5, TimeUnit.SECONDS).until(() -> mapper.databaseNow().isAfter(startedAt.plusMinutes(10)));
@@ -409,6 +421,64 @@ class NotificationIntegrationTest {
             repository.save(session);
             Object result = chat.send(channel, viewer, session.getId(), "테스트", false);
             assertThat(result).hasFieldOrPropertyWithValue("message", null);
+            assertThat(result.toString()).isEqualTo("SENT");
+        }
+    }
+
+    @Nested
+    @ExtendWith(OutputCaptureExtension.class)
+    class PublishFailure {
+        private final StringRedisTemplate offline = mock(StringRedisTemplate.class);
+
+        // Redis가 끊긴 동안 거절된 명령은 이 모양으로 온다(RedisConfig)
+        private void runOffline() {
+            doThrow(new RedisSystemException("rejected", new RedisException("Currently not connected. Commands are rejected.")))
+                    .when(offline).convertAndSend(anyString(), any());
+            new NotificationScheduler(frozen(), service,
+                    new NotificationPublisher(mapper, offline, new ObjectMapper().findAndRegisterModules())).run();
+        }
+
+        private void assertAttempted(long broadcastId) {
+            verify(offline).convertAndSend(eq("notification:new"),
+                    argThat(body -> body.toString().contains("\"broadcastId\":" + broadcastId + ",")));
+        }
+
+        @Test
+        @DisplayName("should keep every created notification and process the next broadcast when publishing fails")
+        void keepsNotifications(CapturedOutput output) {
+            activate(viewer, now.minusHours(1));
+            long otherChannel = channel(member());
+            db.update("INSERT INTO follow(member_id, channel_id, notify_since) VALUES (?, ?, ?)",
+                    viewer, otherChannel, now.minusHours(1));
+            long first = live();
+            long second = start(otherChannel, now, null);
+
+            runOffline();
+
+            assertAttempted(first);
+            assertAttempted(second);
+            assertThat(service.unread(viewer).broadcastIds()).containsExactly(second, first);
+            assertThat(output.getAll()).contains("발행 실패 broadcastId=" + first, "발행 실패 broadcastId=" + second)
+                    .doesNotContain("생성 실패 broadcastId=" + first, "생성 실패 broadcastId=" + second);
+        }
+
+        @Test
+        @DisplayName("should keep broadcast viewing and chat functional when publishing fails")
+        void independent() throws Exception {
+            activate(viewer, now.minusMinutes(1));
+            broadcasts.onAvailable("live/" + channel);
+            now = mapper.databaseNow();
+
+            runOffline();
+
+            assertAttempted(number("SELECT id FROM broadcast WHERE channel_id = ?", channel));
+            mvc.perform(get("/api/channels/{id}", channel)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.live").value(true));
+            @SuppressWarnings("unchecked")
+            var repository = (SessionRepository<Session>) sessions;
+            Session session = repository.createSession();
+            repository.save(session);
+            Object result = chat.send(channel, viewer, session.getId(), "테스트", false);
             assertThat(result.toString()).isEqualTo("SENT");
         }
     }

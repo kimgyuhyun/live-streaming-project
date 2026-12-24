@@ -183,3 +183,20 @@
 | 안 읽은 것을 읽는 사이에 온 알림을 늦은 응답이 지운다 | 시나리오 | [경계] `NotificationBell` — should count a notification that arrives during an unread lookup whose response does not contain it |
 | 첫 조회가 실패한 알림함에 알림이 끼어들면 "다시 시도"가 그 뒤 묶음만 불러 나머지가 빠진다 | 시나리오 | [경계] `NotificationBell` — should load and mark the whole first page when a notification arrives after the first page failed |
 | 서버를 내리는 5초 사이에 화면이 다시 붙어 종료를 붙잡는다 | 시나리오 | [경계] `NotificationStreams` — should close a connection immediately when it opens while the server is stopping |
+
+## Red 기록
+
+### 기존 구현으로 통과
+- `should reject the stream with 401 when unauthenticated` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:70`
+- `should open no stream and show no notice when an OBS overlay page is shown` — `frontend/src/router.tsx:83`
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
+
+### 실행 결과
+
+- 백엔드(Gradle, 종료 코드 1): 새 테스트 20개 중 19개 실패, 1개 통과(위 선언). `NotificationIntegrationTest`의 기존 테스트는 모두 통과. 실패 이유는 `not implemented`, 스트림이 200 대신 500(stub이 던진 예외), 발행이 불리지 않음이다.
+- 프론트(Vitest, 종료 코드 1): 새 테스트 17개 중 16개 실패, 1개 통과(위 선언). `Header`·`StudioLayout`·`NotificationBell`의 기존 테스트는 모두 통과. 실패 이유는 훅의 `not implemented`와 연결이 열리지 않음이다.

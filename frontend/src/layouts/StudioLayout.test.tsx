@@ -6,6 +6,7 @@ import { fetchMyChannel } from '../api/channels.ts'
 import { fetchMe } from '../api/members.ts'
 import { fetchStreamKey } from '../api/streamKey.ts'
 import { fetchStudioTerms } from '../api/studioTerms.ts'
+import { FakeEventSource } from '../components/fakeEventSource.ts'
 import StudioSettingsPage from '../pages/StudioSettingsPage.tsx'
 import StudioLayout from './StudioLayout.tsx'
 
@@ -36,6 +37,7 @@ function renderStudio() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('EventSource', FakeEventSource)
   fetchMeMock.mockReset().mockResolvedValue({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER' })
   fetchMyChannelMock
     .mockReset()

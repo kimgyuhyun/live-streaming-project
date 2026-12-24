@@ -18,10 +18,13 @@ class NotificationScheduler {
     private static final Logger log = LoggerFactory.getLogger(NotificationScheduler.class);
     private final NotificationMapper mapper;
     private final NotificationService service;
+    private final NotificationPublisher publisher;
 
-    NotificationScheduler(NotificationMapper mapper, NotificationService service) {
+    NotificationScheduler(NotificationMapper mapper, NotificationService service,
+                          NotificationPublisher publisher) {
         this.mapper = mapper;
         this.service = service;
+        this.publisher = publisher;
     }
 
     @Bean(defaultCandidate = false)
