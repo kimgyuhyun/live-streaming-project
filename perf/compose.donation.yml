@@ -10,6 +10,8 @@ services:
     ports: !reset []
   redis:
     ports: !reset []
+    # 회차마다 빈 Redis로 시작한다. 볼륨을 쓰면 앞 회차의 값이 남는다
+    volumes: !reset []
   mediamtx:
     ports: !reset []
   nginx:

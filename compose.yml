@@ -67,6 +67,11 @@ services:
 
   redis:
     image: redis:8.8.4-alpine
+    # 쓰기를 로그(AOF)로 남긴다. 기본 스냅샷만 쓰면 갑자기 꺼졌을 때 몇 분 전으로 돌아가, 새 로그인이 사라지고
+    # 지운 채팅 권한 사본이 되살아난다(PRD chat C4)
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -128,6 +133,7 @@ services:
 
 volumes:
   oracle-data:
+  redis-data:
   thumbnails:
 
 networks:
