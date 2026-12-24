@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FakeEventSource } from '../components/fakeEventSource.ts'
 import { router } from '../router.tsx'
 
 vi.mock('./StudioDashboardPage.tsx', () => ({ default: () => <h1>대시보드</h1> }))
@@ -51,6 +52,7 @@ async function renderStudio(path: string) {
 beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-31T15:40:00Z'))
   fetchMock.mockClear()
+  vi.stubGlobal('EventSource', FakeEventSource)
   vi.stubGlobal('fetch', fetchMock)
 })
 
