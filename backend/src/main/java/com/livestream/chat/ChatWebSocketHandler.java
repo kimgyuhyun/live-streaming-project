@@ -12,6 +12,8 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import org.apache.tomcat.websocket.Constants;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
@@ -29,6 +31,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @Component
 class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListener {
 
+    private static final Logger log = LoggerFactory.getLogger(ChatWebSocketHandler.class);
     private static final int SEND_TIME_LIMIT_MS = 5_000;
     private static final int BUFFER_SIZE_LIMIT_BYTES = 256 * 1024;
     private static final int RECEIVE_SIZE_LIMIT_BYTES = 4 * 1024;
@@ -119,7 +122,12 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 connection.discardPending();
             }
             if (connections.isEmpty()) {
-                listenerContainer.removeMessageListener(this, new ChannelTopic(CHAT_CHANNEL_PREFIX + id));
+                try {
+                    listenerContainer.removeMessageListener(this, new ChannelTopic(CHAT_CHANNEL_PREFIX + id));
+                } catch (RuntimeException failure) {
+                    // Redis가 끊겨 구독을 끊지 못해도 방은 지운다. 빈 방이 남으면 다음 입장이 다시 구독하지 않아 채팅을 받지 못한다
+                    log.warn("could not unsubscribe chat channel {} ({})", id, failure.getClass().getSimpleName());
+                }
                 return null;
             }
             return connections;

@@ -44,7 +44,9 @@ function Header({ menuExpanded, onMenuClick }: Props) {
     mutationFn: logout,
     onSuccess: () => {
       setMenuOpen(false)
-      queryClient.resetQueries({ queryKey: ['me'] })
+      // 나간 회원의 조회 값이 다음에 로그인한 회원에게 보이지 않게 비운다.
+      // 채널 정보는 누구에게나 같은 공개 값이라 남긴다. 비우면 보던 방송과 채팅이 처음부터 다시 연결된다
+      queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== 'channel' })
     },
   })
 

@@ -14,6 +14,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +30,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
-// 처리하지 못한 예외는 서블릿 컨테이너가 /error로 다시 보내고, 그 경로는 로그인을 요구해 401이 된다.
+// 처리하지 못한 예외는 서블릿 컨테이너가 /error로 다시 보내고, 그 경로가 막혀 있으면 401이 된다.
 // MockMvc는 /error로 다시 보내지 않으므로 실제 포트를 열어 비로그인으로 부른다
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @Import(TestcontainersConfiguration.class)
@@ -99,6 +100,25 @@ class BroadcastSearchUnavailableTest {
             willThrow(new QueryTimeoutException("timed out")).given(viewerSnapshot).currentSnapshot();
 
             expectUnavailable(path);
+        }
+
+        @Test
+        @DisplayName("should answer 500 instead of 401 to a guest when the server fails with an unexpected error")
+        void unexpectedError() {
+            given(mapper.findLiveSearchCandidates(any())).willThrow(new IllegalStateException("unexpected"));
+
+            assertThat(http.getForEntity(SEARCH, Map.class).getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+
+        @Test
+        @DisplayName("should answer 503 with code SERVICE_UNAVAILABLE to a guest when Redis fails where no service handles it")
+        void redisFailsWithoutHandler() {
+            willThrow(new RedisConnectionFailureException("offline")).given(viewerSnapshot).currentSnapshot();
+
+            ResponseEntity<Map> response = http.getForEntity("/api/broadcasts", Map.class);
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+            assertThat(response.getBody()).containsEntry("code", "SERVICE_UNAVAILABLE");
         }
 
         private List<BroadcastSearchCandidate> expireSnapshot() {

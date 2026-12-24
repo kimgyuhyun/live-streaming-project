@@ -3,6 +3,7 @@ package com.livestream.broadcast;
 import com.livestream.channel.ChannelTagRules;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import com.livestream.common.redis.RedisUnavailable;
 import com.livestream.common.text.SearchText;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -17,8 +18,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.QueryTimeoutException;
-import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -125,8 +125,11 @@ class BroadcastSearchService {
                 default -> RANK_ORDER;
             };
             return byRank(snapshot, candidates, after, details, order, sort.equals("LATEST"));
-        } catch (RedisConnectionFailureException | QueryTimeoutException | ResponseStatusException e) {
-            // ResponseStatusException은 읽는 도중 판이 만료됐을 때 ViewerSnapshot이 던진다. 그대로 내보내면 비로그인 사용자는 401을 받는다
+        } catch (DataAccessException | ResponseStatusException e) {
+            if (e instanceof DataAccessException failure && !RedisUnavailable.matches(failure)) {
+                throw e;
+            }
+            // ResponseStatusException은 읽는 도중 판이 만료됐을 때 ViewerSnapshot이 던진다. 그대로 내보내면 오류 코드와 안내 문구가 없는 응답이 나간다
             log.error("Broadcast search viewer counts unavailable", e);
             throw new BusinessException(ErrorCode.VIEWER_COUNT_UNAVAILABLE);
         }

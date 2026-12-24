@@ -9,7 +9,7 @@
   "conventions": "docs/conventions.md",
   "securityExceptions": "backend/.trivyignore.yaml",
   "yellowLedger": "docs/result/yellow-ledger.md",
-  "designTokens": "",
+  "designTokens": "frontend/src/styles/global.css",
   "baseBranch": "main",
   "branch": "feat/{domain}/issue-{N}",
   "test": "(cd backend && JAVA_HOME=\"${JAVA_HOME:-$HOME/.jdks/liberica-21.0.7}\" ./gradlew test); b=$?; (cd frontend && npm test); f=$?; [ $b -eq 0 ] && [ $f -eq 0 ]",

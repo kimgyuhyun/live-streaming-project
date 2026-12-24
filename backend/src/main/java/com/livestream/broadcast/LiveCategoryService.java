@@ -2,6 +2,7 @@ package com.livestream.broadcast;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import com.livestream.common.redis.RedisUnavailable;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,8 +10,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.QueryTimeoutException;
-import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -54,8 +54,11 @@ class LiveCategoryService {
                             broadcasts.stream().mapToLong(row -> counts.get(row.broadcastId())).sum()))
                     .sorted(POPULARITY)
                     .toList();
-        } catch (RedisConnectionFailureException | QueryTimeoutException | ResponseStatusException e) {
-            // ResponseStatusException은 읽는 도중 판이 만료됐을 때 ViewerSnapshot이 던진다. 그대로 내보내면 비로그인 사용자는 401을 받는다
+        } catch (DataAccessException | ResponseStatusException e) {
+            if (e instanceof DataAccessException failure && !RedisUnavailable.matches(failure)) {
+                throw e;
+            }
+            // ResponseStatusException은 읽는 도중 판이 만료됐을 때 ViewerSnapshot이 던진다. 그대로 내보내면 오류 코드와 안내 문구가 없는 응답이 나간다
             log.error("Live category counts unavailable", e);
             throw new BusinessException(ErrorCode.VIEWER_COUNT_UNAVAILABLE);
         }

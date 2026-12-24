@@ -17,6 +17,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import io.lettuce.core.RedisException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -35,6 +36,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -391,7 +393,8 @@ class BroadcastSearchServiceTest {
     }
 
     private static Stream<DataAccessException> redisReadFailures() {
-        return Stream.of(new RedisConnectionFailureException("offline"), new QueryTimeoutException("timed out"));
+        return Stream.of(new RedisConnectionFailureException("offline"), new QueryTimeoutException("timed out"),
+                new RedisSystemException("rejected", new RedisException("Currently not connected. Commands are rejected.")));
     }
 
     private void accepts(String untrimmed, String expected) {

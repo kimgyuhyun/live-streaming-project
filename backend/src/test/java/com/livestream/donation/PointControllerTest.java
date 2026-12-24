@@ -3,6 +3,7 @@ package com.livestream.donation;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willReturn;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -119,6 +120,15 @@ class PointControllerTest {
             mockMvc.perform(post(CHARGE_PATH).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON).content("{\"amount\":10000}"))
                     .andExpect(status().isConflict())
                     .andExpect(jsonPath("$.code").value("POINT_BALANCE_LIMIT"));
+        }
+
+        @Test
+        @DisplayName("should return 400 with code INVALID_INPUT without charging when the amount has a fraction")
+        void rejectsFraction() throws Exception {
+            mockMvc.perform(post(CHARGE_PATH).header(KEY_HEADER, KEY).contentType(MediaType.APPLICATION_JSON).content("{\"amount\":1000.9}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            verifyNoInteractions(pointService);
         }
 
         @Test
