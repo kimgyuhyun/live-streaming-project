@@ -121,11 +121,11 @@
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `run` — should skip an expired broadcast when a latch pauses the worker after candidate selection at nine minutes and fifty nine seconds until the database clock passes ten minutes
-- [ ] [예외] `markRead` — should return INVALID_INPUT and leave broadcast seven unread when the request contains the fractional ID 7.9
-- [ ] [경계] `NotificationBell` — should highlight item twenty one on the next page when a deferred mark returns null after another tab marks all twenty one IDs from the first snapshot
-- [ ] [경계] `NotificationBell` — should keep the new unread badge when a deferred empty first page resolves after a tab return lookup reports one new ID
-- [ ] [경계] `FollowButton` — should keep the bell muted when a deferred status refetch started with cached notifications enabled resolves with the old value after disabling succeeds
+- [x] [경계] `run` — should skip an expired broadcast when a latch pauses the worker after candidate selection at nine minutes and fifty nine seconds until the database clock passes ten minutes
+- [x] [예외] `markRead` — should return INVALID_INPUT and leave broadcast seven unread when the request contains the fractional ID 7.9
+- [x] [경계] `NotificationBell` — should highlight item twenty one on the next page when a deferred mark returns null after another tab marks all twenty one IDs from the first snapshot
+- [x] [경계] `NotificationBell` — should keep the new unread badge when a deferred empty first page resolves after a tab return lookup reports one new ID
+- [x] [경계] `FollowButton` — should keep the bell muted when a deferred status refetch started with cached notifications enabled resolves with the old value after disabling succeeds
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
