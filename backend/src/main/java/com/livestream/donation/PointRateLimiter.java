@@ -2,11 +2,11 @@ package com.livestream.donation;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import com.livestream.common.redis.RedisUnavailable;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.QueryTimeoutException;
-import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Component;
@@ -43,10 +43,13 @@ class PointRateLimiter {
         Long allowed;
         try {
             allowed = redis.execute(ACQUIRE, List.of(RATE_KEY_PREFIX + memberId), requestKey);
-        } catch (RedisConnectionFailureException | QueryTimeoutException unavailable) {
+        } catch (DataAccessException failure) {
+            if (!RedisUnavailable.matches(failure)) {
+                throw failure;
+            }
             // 횟수 제한만 건너뛴다. 포인트의 정합성은 DB 트랜잭션이 지킨다.
             log.warn("point rate limiter could not reach Redis, allowing request: {}",
-                    unavailable.getClass().getSimpleName());
+                    failure.getClass().getSimpleName());
             return;
         }
         if (allowed == 0) {

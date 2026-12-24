@@ -2,6 +2,7 @@ package com.livestream.common.security;
 
 import com.livestream.common.error.ErrorCode;
 import com.livestream.common.error.ErrorResponseWriter;
+import jakarta.servlet.DispatcherType;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +48,8 @@ class SecurityConfig {
                                 (request, response, e) -> ErrorResponseWriter.write(response, ErrorCode.FORBIDDEN)))
                 .addFilterAfter(new OriginValidationFilter(allowedOrigins), HeaderWriterFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        // 처리하지 못한 예외는 톰캣이 /error로 다시 보낸다. 막으면 비로그인 요청의 500이 401로 나간다
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/members").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/portone").permitAll()

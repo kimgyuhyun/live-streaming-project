@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
+import io.lettuce.core.RedisException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -133,6 +135,14 @@ class LiveCategoryServiceTest {
             snapshotAlive();
             given(mapper.findLiveCategoryRows()).willReturn(List.of(music(1)));
             given(snapshots.readSearchCounts(SNAPSHOT, List.of(1L))).willThrow(new QueryTimeoutException("timed out"));
+
+            unavailable(service::findLiveCategories);
+        }
+
+        @Test
+        @DisplayName("should throw VIEWER_COUNT_UNAVAILABLE when Redis rejects commands while disconnected")
+        void handlesRejection() {
+            given(snapshots.currentSnapshot()).willThrow(new RedisSystemException("rejected", new RedisException("Currently not connected. Commands are rejected.")));
 
             unavailable(service::findLiveCategories);
         }
