@@ -40,6 +40,8 @@ class MemberServiceTest {
     private MemberService memberService;
 
     private static final String IP = "203.0.113.10";
+    // 운영 강도 10은 한 번에 약 60ms라 테스트마다 쌓인다. 운영 강도는 SecurityConfigTest가 지킨다
+    private static final int FAST_STRENGTH = 4;
     private LoginAttemptLimiter loginAttemptLimiter;
     private FindByIndexNameSessionRepository<Session> sessionRepository;
 
@@ -48,7 +50,8 @@ class MemberServiceTest {
         memberMapper = mock(MemberMapper.class);
         loginAttemptLimiter = mock(LoginAttemptLimiter.class);
         sessionRepository = mockSessionRepository();
-        memberService = new MemberService(memberMapper, new BCryptPasswordEncoder(), loginAttemptLimiter, sessionRepository);
+        memberService = new MemberService(
+                memberMapper, new BCryptPasswordEncoder(FAST_STRENGTH), loginAttemptLimiter, sessionRepository);
         // insert는 DB가 만든 id를 채워 준다
         willAnswer(invocation -> {
             invocation.<Member>getArgument(0).setId(1L);
@@ -143,7 +146,7 @@ class MemberServiceTest {
         }
 
         private Member storedMember() {
-            Member member = new Member(EMAIL, new BCryptPasswordEncoder().encode(PASSWORD), "시청자1", Role.MEMBER);
+            Member member = new Member(EMAIL, new BCryptPasswordEncoder(FAST_STRENGTH).encode(PASSWORD), "시청자1", Role.MEMBER);
             member.setId(1L);
             return member;
         }
@@ -187,7 +190,7 @@ class MemberServiceTest {
         @Test
         @DisplayName("should compare password against a dummy hash once when email does not exist")
         void comparesDummyHashOnceForUnknownEmail() {
-            PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
+            PasswordEncoder encoder = spy(new BCryptPasswordEncoder(FAST_STRENGTH));
             MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
 
             catchThrowable(() -> service.login(new LoginRequest("nobody@example.com", PASSWORD), IP));
@@ -199,7 +202,7 @@ class MemberServiceTest {
         @Test
         @DisplayName("should compare against a bcrypt hash when email does not exist")
         void comparesAgainstBcryptHashForUnknownEmail() {
-            PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
+            PasswordEncoder encoder = spy(new BCryptPasswordEncoder(FAST_STRENGTH));
             MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
             ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
 
@@ -213,7 +216,7 @@ class MemberServiceTest {
         @Test
         @DisplayName("should count the attempt before comparing password")
         void countsBeforeComparing() {
-            PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
+            PasswordEncoder encoder = spy(new BCryptPasswordEncoder(FAST_STRENGTH));
             given(memberMapper.findByEmail(EMAIL)).willReturn(Optional.of(storedMember()));
             MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
 
@@ -235,7 +238,7 @@ class MemberServiceTest {
         @Test
         @DisplayName("should not compare password when attempts are blocked")
         void skipsComparisonWhenBlocked() {
-            PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
+            PasswordEncoder encoder = spy(new BCryptPasswordEncoder(FAST_STRENGTH));
             MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
             willThrow(new RetryLaterException(ErrorCode.MEMBER_LOGIN_BLOCKED, 600))
                     .given(loginAttemptLimiter).acquire(EMAIL, IP);
@@ -274,7 +277,7 @@ class MemberServiceTest {
     private static final String NEW_PASSWORD = "newpass99";
 
     private Member savedMember() {
-        Member member = new Member("viewer@example.com", new BCryptPasswordEncoder().encode(CURRENT_PASSWORD),
+        Member member = new Member("viewer@example.com", new BCryptPasswordEncoder(FAST_STRENGTH).encode(CURRENT_PASSWORD),
                 "시청자1", Role.MEMBER);
         member.setId(MEMBER_ID);
         return member;
@@ -419,7 +422,7 @@ class MemberServiceTest {
         @Test
         @DisplayName("should count the attempt before comparing current password")
         void countsBeforeComparing() {
-            PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
+            PasswordEncoder encoder = spy(new BCryptPasswordEncoder(FAST_STRENGTH));
             MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
 
             service.changePassword(MEMBER_ID, new ChangePasswordRequest(CURRENT_PASSWORD, NEW_PASSWORD),
@@ -442,7 +445,7 @@ class MemberServiceTest {
         @Test
         @DisplayName("should not compare current password when attempts are blocked")
         void skipsComparisonWhenBlocked() {
-            PasswordEncoder encoder = spy(new BCryptPasswordEncoder());
+            PasswordEncoder encoder = spy(new BCryptPasswordEncoder(FAST_STRENGTH));
             MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
             willThrow(new RetryLaterException(ErrorCode.MEMBER_LOGIN_BLOCKED, 600))
                     .given(loginAttemptLimiter).acquire("viewer@example.com", IP);
