@@ -11,7 +11,7 @@ interface NotificationMapper {
 
     List<Long> findPending(LocalDateTime after);
 
-    void insertNotice(long broadcastId);
+    int insertNotice(long broadcastId);
 
     int insertNotifications(long broadcastId);
 

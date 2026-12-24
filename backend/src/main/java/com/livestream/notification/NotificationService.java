@@ -21,7 +21,9 @@ class NotificationService {
 
     @Transactional
     int create(long broadcastId) {
-        mapper.insertNotice(broadcastId);
+        if (mapper.insertNotice(broadcastId) == 0) {
+            return 0;
+        }
         return mapper.insertNotifications(broadcastId);
     }
 

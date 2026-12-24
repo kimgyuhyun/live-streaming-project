@@ -1,10 +1,16 @@
 package com.livestream.notification;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.livestream.member.LoginMember;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import java.io.IOException;
 import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -33,7 +39,18 @@ class NotificationController {
         return service.unread(member.id());
     }
 
-    record ReadRequest(@NotEmpty List<@NotNull @Positive Long> broadcastIds) {
+    record ReadRequest(@NotEmpty @JsonDeserialize(contentUsing = BroadcastId.class)
+                       List<@NotNull @Positive Long> broadcastIds) {
+    }
+
+    static class BroadcastId extends JsonDeserializer<Long> {
+        @Override
+        public Long deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT)) {
+                return (Long) context.handleUnexpectedToken(Long.class, parser);
+            }
+            return parser.getLongValue();
+        }
     }
 
     @PutMapping("/read")

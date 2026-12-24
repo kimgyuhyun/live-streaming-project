@@ -525,3 +525,17 @@ AC 11개 중 — ✅ 10 / ⚠️ 1 / ❌ 0
 59. `$jar = (Get-ChildItem "$HOME\.gradle\caches\modules-2\files-2.1\com.fasterxml.jackson.core\jackson-databind\2.21.7" -Recurse -Filter 'jackson-databind-2.21.7.jar' | Select-Object -First 1).FullName; & "$HOME\.jdks\liberica-21.0.7\bin\javap.exe" -classpath $jar -c -p com.fasterxml.jackson.databind.deser.std.StdDeserializer | Select-String '119:.*getLongValue|119:.*getValueAsLong|117:.*getLongValue|117:.*getValueAsLong' -Context 1,2` — Long 변환 분기의 정수 추출 명령 확인
 60. `rg -n 'jackson-core:' backend/gradle.lockfile` — JSON 파서 버전 확인
 61. `$jar = (Get-ChildItem "$HOME\.gradle\caches\modules-2\files-2.1\com.fasterxml.jackson.core\jackson-core\2.21.7" -Recurse -Filter 'jackson-core-2.21.7.jar' | Select-Object -First 1).FullName; & "$HOME\.jdks\liberica-21.0.7\bin\javap.exe" -classpath $jar -c -p com.fasterxml.jackson.core.base.ParserBase | Select-String 'd2l|f2l' -Context 3,2` — d2l 절삭 명령 확인
+
+### 결함 처리
+
+Oracle 통합 테스트 40개 중 2개, 화면 테스트 22개 중 3개가 수정 전에 실패했다. 아래 다섯 시나리오의 단언을 유지하고 수정 후 같은 범위를 다시 실행해 40개와 22개가 모두 통과했다.
+
+| 리뷰 | 재현 조건 | 수정 전 → 후 | 조치 |
+| --- | --- | --- | --- |
+| 🔴 1 | 9분 59초 후보 조회를 확인하고 작업을 멈춘 뒤 Oracle 시각이 10분을 넘으면 재개 | 방송 기록 1건 → 0건, 수정 후 수신자 0명 | 저장 SQL에서도 시한을 검사하고 기록이 없으면 전달하지 않는다. |
+| 🔴 2 | 7.9와 실제 생성된 방송 번호에 .9를 붙여 읽음 요청 | HTTP 200, 미읽음 0건 → 400 INVALID_INPUT, 미읽음 1건 | 해당 요청에서 정수 토큰만 받는다. |
+| 🔴 3 | 21개를 요청한 뒤 다른 탭이 먼저 처리해 읽음 시각이 null로 돌아오는 응답을 지연시켰다. 다음 묶음에는 다른 탭의 시각을 담았다. | 새 알림 표시 20개 → 21개 | 닫을 때까지 첫 조회의 미읽음 번호도 기억한다. |
+| 🔴 4 | 탭 복귀 조회가 1을 표시한 뒤 앞선 빈 목록을 반환 | 숫자 사라짐 → 1 유지 | 목록 요청 뒤 시작한 숫자 조회를 보호한다. |
+| 🔴 5 | 상태 재조회가 진행 중인 것을 확인하고 끄기 성공 뒤 이전 상태를 반환 | 캐시의 notifying true → false, 수정 후 버튼도 꺼짐 | 저장 성공 시 해당 채널의 진행 중인 조회를 취소하고 캐시를 바꾼다. |
+
+기존 savedTitle 테스트에서 한 시간 전 방송을 지금 생성하면 기한에 걸려 두 제목 중 하나만 남았다. 첫 방송의 준비 시각을 5분 전 시작·4분 전 종료로 바꿨다. 이 테스트는 후보 선별을 거치지 않고 생성 서비스를 직접 호출한다. 이름 두 건, 저장한 제목과 기본 제목, 시작 시각 단언은 그대로다.

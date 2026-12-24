@@ -42,7 +42,8 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
 
   const notifications = useMutation({
     mutationFn: (next: boolean) => next ? enableNotifications(channelId) : disableNotifications(channelId),
-    onSuccess: (_, notifying) => {
+    onSuccess: async (_, notifying) => {
+      await queryClient.cancelQueries({ queryKey: ['follow', channelId], exact: true })
       queryClient.setQueryData(['follow', channelId], { following: true, notifying })
     },
     onError: (error) => {

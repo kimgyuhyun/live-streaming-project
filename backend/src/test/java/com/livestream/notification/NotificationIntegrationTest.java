@@ -431,7 +431,7 @@ class NotificationIntegrationTest {
         @DisplayName("should keep the saved title and use the current channel name for missing titles when a channel is renamed")
         void savedTitle() throws Exception {
             activate(viewer, now.minusHours(1));
-            long first = start(channel, now.minusHours(1), now.minusMinutes(30));
+            long first = start(channel, now.minusMinutes(5), now.minusMinutes(4));
             service.create(first);
             db.update("UPDATE channel SET title = '시작' WHERE id = ?", channel);
             long second = live();

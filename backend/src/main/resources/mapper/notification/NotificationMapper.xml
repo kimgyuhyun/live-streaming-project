@@ -25,6 +25,7 @@
         SELECT b.id, b.channel_id, c.title, b.started_at
         FROM broadcast b JOIN channel c ON c.id = b.channel_id
         WHERE b.id = #{broadcastId}
+          AND b.started_at &gt; CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '10' MINUTE
     </insert>
 
     <insert id="insertNotifications">

@@ -24,6 +24,7 @@ function MemberBell() {
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [readAt, setReadAt] = useState<string | null>(null)
+  const [unreadAtOpen, setUnreadAtOpen] = useState<Set<number> | null>(null)
 
   async function refreshCount() {
     const request = ++requests.current.count
@@ -52,6 +53,7 @@ function MemberBell() {
     setOpen(false)
     setItems([])
     setReadAt(null)
+    setUnreadAtOpen(null)
     setHasMore(false)
   }
 
@@ -73,6 +75,7 @@ function MemberBell() {
 
   async function load() {
     const current = requests.current.session
+    const countRequest = requests.current.count
     const before = items.at(-1)?.broadcastId
     setLoading(true)
     setFailed(false)
@@ -84,9 +87,13 @@ function MemberBell() {
       if (before !== undefined) return
 
       // 첫 조회에 포함된 번호만 읽는다. 뒤늦게 만들어진 작은 번호도 남겨 둔다.
-      requests.current.count++
-      setCount(0)
+      if (requests.current.count === countRequest) {
+        requests.current.count++
+        setCount(0)
+      }
       if (!page.items.length || !page.unreadBroadcastIds.length) return
+      // 다른 탭이 먼저 읽으면 이 탭에는 읽음 시각이 돌아오지 않는다.
+      setUnreadAtOpen(new Set(page.unreadBroadcastIds))
       try {
         const marked = await markNotificationsRead(page.unreadBroadcastIds)
         if (requests.current.session === current) setReadAt(marked.readAt)
@@ -125,7 +132,9 @@ function MemberBell() {
           {items.map(item => (
             <Link className={styles.item} key={item.broadcastId} to={`/channels/${item.channelId}`} onClick={close}>
               <strong>{item.channelName}</strong>
-              {(item.readAt === null || item.readAt === readAt) && <span className={styles.fresh}>새 알림</span>}
+              {(item.readAt === null || item.readAt === readAt || unreadAtOpen?.has(item.broadcastId)) && (
+                <span className={styles.fresh}>새 알림</span>
+              )}
               <span className={styles.title}>{item.title}</span>
               <time dateTime={item.startedAt}>{new Date(item.startedAt).toLocaleString('ko-KR')}</time>
             </Link>
