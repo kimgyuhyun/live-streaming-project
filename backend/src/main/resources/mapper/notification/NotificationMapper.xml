@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.notification.NotificationMapper">
+
+    <select id="databaseNow" resultType="java.time.LocalDateTime">
+        SELECT CAST(SYSTIMESTAMP AS TIMESTAMP) FROM dual
+    </select>
+
+    <select id="findPending" resultType="long">
+        SELECT b.id
+        FROM broadcast b
+        WHERE b.started_at &gt; #{after}
+          AND NOT EXISTS (SELECT 1 FROM broadcast_notice n WHERE n.broadcast_id = b.id)
+          AND NOT EXISTS (
+              SELECT /*+ NO_UNNEST */ 1 FROM broadcast p
+              WHERE p.channel_id = b.channel_id
+                AND p.started_at &lt; b.started_at
+                AND p.ended_at &gt; b.started_at - INTERVAL '10' MINUTE
+          )
+        ORDER BY b.id
+    </select>
+
+    <insert id="insertNotice" timeout="10">
+        INSERT INTO broadcast_notice (broadcast_id, channel_id, title, started_at)
+        SELECT b.id, b.channel_id, c.title, b.started_at
+        FROM broadcast b JOIN channel c ON c.id = b.channel_id
+        WHERE b.id = #{broadcastId}
+          AND b.started_at &gt; CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '10' MINUTE
+    </insert>
+
+    <insert id="insertNotifications">
+        INSERT INTO notification (member_id, broadcast_id)
+        SELECT f.member_id, n.broadcast_id
+        FROM broadcast_notice n JOIN follow f ON f.channel_id = n.channel_id
+        WHERE n.broadcast_id = #{broadcastId} AND f.notify_since &lt;= n.started_at
+    </insert>
+
+    <sql id="unreadIds">
+        SELECT CASE WHEN read_at IS NULL THEN broadcast_id END AS broadcast_id
+        FROM notification
+        WHERE CASE WHEN read_at IS NULL THEN member_id END = #{memberId}
+    </sql>
+
+    <!-- Oracle은 한 문장에서 같은 시점을 읽는다. 첫 묶음과 읽음 처리 대상을 따로 조회하면
+         그 사이 재시도로 늦게 들어온 더 작은 방송 번호도 읽음으로 바뀔 수 있다. -->
+    <select id="findPage" resultType="com.livestream.notification.NotificationItem">
+        SELECT n.broadcast_id, n.channel_id, c.name AS channel_name,
+               NVL(n.title, c.name || '의 방송') AS title,
+               FROM_TZ(n.started_at, '+00:00') AS started_at, FROM_TZ(p.read_at, '+00:00') AS read_at
+        FROM (
+            SELECT broadcast_id, read_at FROM notification WHERE member_id = #{memberId}
+            <if test="before != null">AND broadcast_id &lt; #{before}</if>
+            ORDER BY broadcast_id DESC FETCH FIRST #{limit} ROWS ONLY
+        ) p
+        JOIN broadcast_notice n ON n.broadcast_id = p.broadcast_id
+        JOIN channel c ON c.id = n.channel_id
+        <if test="before == null">
+            UNION ALL
+            SELECT u.broadcast_id, 0, NULL, NULL, NULL, NULL FROM (<include refid="unreadIds"/>) u
+        </if>
+        ORDER BY broadcast_id DESC
+    </select>
+
+    <select id="findUnread" resultType="long">
+        <include refid="unreadIds"/>
+        ORDER BY broadcast_id DESC FETCH FIRST 100 ROWS ONLY
+    </select>
+
+    <update id="markRead" timeout="5">
+        UPDATE notification SET read_at = #{readAt}
+        WHERE member_id = #{memberId} AND read_at IS NULL AND broadcast_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <select id="findExpired" resultType="long">
+        SELECT broadcast_id FROM broadcast_notice WHERE created_at &lt;= #{cutoff}
+    </select>
+
+    <delete id="deleteExpiredBatch" timeout="10">
+        DELETE FROM notification WHERE broadcast_id = #{broadcastId} AND ROWNUM &lt;= 1000
+    </delete>
+
+    <delete id="deleteNotice" timeout="10">
+        DELETE FROM broadcast_notice WHERE broadcast_id = #{broadcastId}
+    </delete>
+</mapper>

@@ -22,7 +22,7 @@ afterEach(() => {
 type Viewer = 'member' | 'loggedOut' | 'own'
 
 function renderButton(viewer: Viewer, live: boolean) {
-  if (viewer === 'member') fetchFollowStatusMock.mockResolvedValue({ following: false })
+  if (viewer === 'member') fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
   if (viewer === 'loggedOut') fetchFollowStatusMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED' }))
   if (viewer === 'own') {
     fetchFollowStatusMock.mockRejectedValue(new ApiError(400, { code: 'CANNOT_FOLLOW_OWN_CHANNEL' }))

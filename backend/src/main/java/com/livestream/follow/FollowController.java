@@ -35,7 +35,19 @@ class FollowController {
 
     @GetMapping("/api/channels/{channelId}/follow")
     FollowStatusResponse status(@PathVariable long channelId, @AuthenticationPrincipal LoginMember loginMember) {
-        return new FollowStatusResponse(followService.isFollowing(loginMember.id(), channelId));
+        return followService.status(loginMember.id(), channelId);
+    }
+
+    @PutMapping("/api/channels/{channelId}/follow/notifications")
+    ResponseEntity<Void> enableNotifications(@PathVariable long channelId, @AuthenticationPrincipal LoginMember member) {
+        followService.enableNotifications(member.id(), channelId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/api/channels/{channelId}/follow/notifications")
+    ResponseEntity<Void> disableNotifications(@PathVariable long channelId, @AuthenticationPrincipal LoginMember member) {
+        followService.disableNotifications(member.id(), channelId);
+        return ResponseEntity.noContent().build();
     }
 
     // 내가 팔로우한 채널(#38). offset이 없으면 0

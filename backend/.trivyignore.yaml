@@ -69,3 +69,53 @@ vulnerabilities:
       WebFlux를 Jetty 12 Core에서 실행할 때 쿠키의 SameSite가 빠지는 결함이다.
       Tomcat 서블릿으로 실행하고 gradle.lockfile에 WebFlux와 Jetty가 없어 예외를 수용한다.
       2027-03-10 재검토. WebFlux 또는 Jetty 도입 전 재판단하고, 패치가 포함된 Spring을 사용하면 예외를 제거한다.
+  - id: CVE-2026-47857
+    purls:
+      - "pkg:maven/io.projectreactor/reactor-core@3.7.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-data-redis → lettuce-core → reactor-core (gradle.lockfile:59).
+      운영 코드와 Lettuce·Spring Data Redis·Commons에서 Flux.windowTimeout을 호출하지 않는다.
+      2027-03-10 재검토. fairBackpressure를 켠 windowTimeout 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
+  - id: CVE-2026-47863
+    purls:
+      - "pkg:maven/io.projectreactor/reactor-core@3.7.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-data-redis → lettuce-core → reactor-core (gradle.lockfile:59).
+      운영 코드와 Lettuce·Spring Data Redis·Commons에서 Flux.bufferTimeout을 호출하지 않는다.
+      2027-03-10 재검토. fairBackpressure를 켠 bufferTimeout 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
+  - id: CVE-2026-59273
+    purls:
+      - "pkg:maven/org.springframework.security/spring-security-web@6.5.11"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-security → spring-security-web (gradle.lockfile:157).
+      외부 입력을 ELRequestMatcher 속성에 바인딩하지 않는다.
+      2027-03-10 재검토. ELRequestMatcher 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
+  - id: CVE-2026-59276
+    purls:
+      - "pkg:maven/org.springframework.security/spring-security-core@6.5.11"
+      - "pkg:maven/org.springframework.security/spring-security-web@6.5.11"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-security → spring-security-web → spring-security-core (gradle.lockfile:154,157).
+      SecurityConfig.java:79는 BCrypt를 쓰며 DigestAuthenticationFilter, KeyBasedPersistenceTokenService,
+      Password4j, InMemoryOAuth2AuthorizationService를 쓰지 않는다.
+      2027-03-10 재검토. 해당 인증 방식 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
+  - id: CVE-2026-59282
+    purls:
+      - "pkg:maven/org.springframework/spring-beans@6.2.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web → spring-webmvc → spring-beans (gradle.lockfile:161).
+      사용자 지정 속성 경로를 자동 확장 목록에 바인딩하지 않는다. 알림 번호는 JSON 본문에서 읽는다.
+      2027-03-10 재검토. 자동 확장 목록 바인딩 도입 전 재판단하고 패치 적용 후 예외를 제거한다.
+  - id: CVE-2026-59313
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    expired_at: 2027-03-10
+    statement: >-
+      의존 경로는 spring-boot-starter-web → spring-webmvc (gradle.lockfile:173).
+      Spring MVC 함수형 라우팅에서 ServerResponse.sse()를 쓰지 않는다.
+      2027-03-10 재검토. #176의 SSE 도입 전 재판단하고 패치 적용 후 예외를 제거한다.

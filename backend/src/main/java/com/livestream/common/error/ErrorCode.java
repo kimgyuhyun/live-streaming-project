@@ -27,6 +27,7 @@ public enum ErrorCode {
     // 시청자 수가 있는 Redis에 닿지 못했다
     VIEWER_COUNT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "시청자 수를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요"),
     CANNOT_FOLLOW_OWN_CHANNEL(HttpStatus.BAD_REQUEST, "내 채널은 팔로우할 수 없습니다"),
+    NOT_FOLLOWING(HttpStatus.CONFLICT, "팔로우한 채널이 아닙니다"),
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다"),
     CANNOT_RESTRICT_SELF(HttpStatus.BAD_REQUEST, "자기 자신은 제한할 수 없습니다"),
     // 막힌 회원의 후원. 기간이 있으면 풀리는 때를 붙인 문구로 바꿔 보낸다(ChannelRestrictedException)

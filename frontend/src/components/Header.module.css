@@ -112,7 +112,7 @@
   outline-color: var(--color-focus);
 }
 
-/* 좁은 화면에서는 숨기는 아이콘 버튼 (지갑·알림·키·테마) */
+/* 좁은 화면에서는 숨기는 아이콘 버튼 (지갑·키·테마) */
 .wide {
   display: none;
 }
@@ -200,6 +200,26 @@
 
 .menuItem:hover {
   background: var(--color-surface-raised);
+}
+
+@media (max-width: 479px) {
+  .header {
+    padding-inline: var(--space-2);
+  }
+
+  .header,
+  .left,
+  .right {
+    gap: var(--space-1);
+  }
+
+  .right .pillButton {
+    padding-inline: var(--space-2);
+  }
+
+  .right .pillIcon {
+    display: none;
+  }
 }
 
 @media (min-width: 768px) {

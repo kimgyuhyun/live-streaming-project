@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   fetchChannelMock.mockReset()
   // 따로 정하지 않으면 팔로우하지 않은 회원으로 본다
-  fetchFollowStatusMock.mockReset().mockResolvedValue({ following: false })
+  fetchFollowStatusMock.mockReset().mockResolvedValue({ following: false, notifying: false })
   followMock.mockReset().mockResolvedValue(undefined)
   unfollowMock.mockReset().mockResolvedValue(undefined)
   hls.instances.length = 0
@@ -349,7 +349,7 @@ describe('ChannelPage', () => {
 
   it('should show 팔로잉 when the member already follows the channel', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 3))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
 
     renderPage()
 
@@ -376,7 +376,7 @@ describe('ChannelPage', () => {
 
   it('should change the button back to 팔로우 when the member clicks 팔로잉', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 4))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
@@ -387,7 +387,7 @@ describe('ChannelPage', () => {
 
   it('should show 팔로워 3명 when the member clicks 팔로잉 on a channel with 4 followers', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 4))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
@@ -408,7 +408,7 @@ describe('ChannelPage', () => {
 
   it('should send unfollow for channel 7 when the member clicks 팔로잉', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 4))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
@@ -432,7 +432,7 @@ describe('ChannelPage', () => {
 
   it('should ask 팔로우 취소 안내 with the channel name when the member clicks 팔로잉', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 4))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
@@ -443,7 +443,7 @@ describe('ChannelPage', () => {
 
   it('should keep following without sending unfollow when the member clicks 닫기 in 팔로우 취소 안내', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 4))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '팔로잉' }))
@@ -459,12 +459,12 @@ describe('ChannelPage', () => {
 
   it('should show the notification bell next to 팔로잉 while the member follows the channel', async () => {
     fetchChannelMock.mockResolvedValue(channel(false, false, 4))
-    fetchFollowStatusMock.mockResolvedValue({ following: true })
+    fetchFollowStatusMock.mockResolvedValue({ following: true, notifying: true })
     renderPage()
 
     await screen.findByRole('button', { name: '팔로잉' })
 
-    expect(screen.queryByRole('button', { name: '알림 설정' })).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '방송 시작 알림' })).not.toBeNull()
   })
 
   it('should not show the notification bell before the member follows the channel', async () => {
@@ -473,7 +473,9 @@ describe('ChannelPage', () => {
 
     await screen.findByRole('button', { name: '팔로우' })
 
-    expect(screen.queryByRole('button', { name: '알림 설정' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '방송 시작 알림' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '팔로우' }))
+    await screen.findByRole('button', { name: '방송 시작 알림', pressed: true })
   })
 
   it('should not show the follow button when the streamer opens their own channel', async () => {

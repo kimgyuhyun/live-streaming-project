@@ -9,8 +9,23 @@
         USING (SELECT #{memberId} AS member_id, #{channelId} AS channel_id FROM dual) s
         ON (f.member_id = s.member_id AND f.channel_id = s.channel_id)
         WHEN NOT MATCHED THEN
-            INSERT (member_id, channel_id) VALUES (s.member_id, s.channel_id)
+            INSERT (member_id, channel_id, notify_since) VALUES (s.member_id, s.channel_id, SYSTIMESTAMP)
     </insert>
+
+    <select id="status" resultType="com.livestream.follow.FollowStatusResponse">
+        SELECT COUNT(*) AS following, COUNT(notify_since) AS notifying
+        FROM follow WHERE member_id = #{memberId} AND channel_id = #{channelId}
+    </select>
+
+    <update id="enableNotifications" timeout="5">
+        UPDATE follow SET notify_since = NVL(notify_since, SYSTIMESTAMP)
+        WHERE member_id = #{memberId} AND channel_id = #{channelId}
+    </update>
+
+    <update id="disableNotifications" timeout="5">
+        UPDATE follow SET notify_since = NULL
+        WHERE member_id = #{memberId} AND channel_id = #{channelId}
+    </update>
 
     <delete id="delete">
         DELETE FROM follow WHERE member_id = #{memberId} AND channel_id = #{channelId}

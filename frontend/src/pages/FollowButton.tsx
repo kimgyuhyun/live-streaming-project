@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ChannelResponse } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
-import { fetchFollowStatus, follow, unfollow } from '../api/follows.ts'
+import { disableNotifications, enableNotifications, fetchFollowStatus, follow, unfollow } from '../api/follows.ts'
+import tip from '../styles/tooltip.module.css'
 import ConfirmModal from '../components/ConfirmModal.tsx'
 import { BellIcon, HeartIcon } from '../components/icons.tsx'
 import styles from './ChannelPage.module.css'
@@ -31,10 +32,22 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
     mutationFn: (next: boolean) => (next ? follow(channelId) : unfollow(channelId)),
     // 채널 조회가 1초 캐시라 다시 묻지 않고 받아 둔 값을 고친다
     onSuccess: (_, next) => {
-      queryClient.setQueryData(['follow', channelId], { following: next })
+      queryClient.setQueryData(['follow', channelId], { following: next, notifying: next })
+      notifications.reset()
       queryClient.setQueryData<ChannelResponse>(['channel', channelId], (channel) =>
         channel && { ...channel, followerCount: channel.followerCount + (next ? 1 : -1) },
       )
+    },
+  })
+
+  const notifications = useMutation({
+    mutationFn: (next: boolean) => next ? enableNotifications(channelId) : disableNotifications(channelId),
+    onSuccess: async (_, notifying) => {
+      await queryClient.cancelQueries({ queryKey: ['follow', channelId], exact: true })
+      queryClient.setQueryData(['follow', channelId], { following: true, notifying })
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) void status.refetch()
     },
   })
 
@@ -44,6 +57,7 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
   if (status.isError && !loggedOut) return null
 
   const following = status.data?.following ?? false
+  const notifying = status.data?.notifying ?? false
   const onClick = () => {
     if (loggedOut) navigate('/login')
     else if (following) setConfirmingUnfollow(true)
@@ -56,16 +70,26 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
         className={`${styles.button} ${following ? styles.following : styles.primary}`}
         type="button"
         onClick={onClick}
-        disabled={toggle.isPending}
+        disabled={toggle.isPending || notifications.isPending}
       >
         <HeartIcon className={styles.buttonIcon} filled={following} />
         {following ? '팔로잉' : '팔로우'}
       </button>
-      {/* 모양만 있다: 방송 시작 알림은 알림 검토 이슈(#60)에서 정한다 */}
       {following && (
-        <button className={`${styles.button} ${styles.round}`} type="button" aria-label="알림 설정">
-          <BellIcon className={styles.buttonIcon} />
+        <button
+          className={`${styles.button} ${styles.round} ${tip.tooltip}`}
+          type="button"
+          aria-label="방송 시작 알림"
+          aria-pressed={notifying}
+          data-tooltip={notifying ? '알림 끄기' : '알림 켜기'}
+          disabled={notifications.isPending || toggle.isPending}
+          onClick={() => notifications.mutate(!notifying)}
+        >
+          <BellIcon className={styles.buttonIcon} muted={!notifying} />
         </button>
+      )}
+      {notifications.isError && (
+        <span className={styles.notificationError} role="alert">알림 설정을 바꾸지 못했습니다</span>
       )}
       {confirmingUnfollow && (
         <ConfirmModal

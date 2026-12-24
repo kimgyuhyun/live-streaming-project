@@ -16,6 +16,12 @@ public interface FollowMapper {
 
     boolean exists(@Param("memberId") long memberId, @Param("channelId") long channelId);
 
+    FollowStatusResponse status(@Param("memberId") long memberId, @Param("channelId") long channelId);
+
+    int enableNotifications(@Param("memberId") long memberId, @Param("channelId") long channelId);
+
+    int disableNotifications(@Param("memberId") long memberId, @Param("channelId") long channelId);
+
     // 내가 팔로우한 채널을 방송 중 먼저 → 팔로우 시각 최근 순으로 offset부터 limit개. title은 저장값 그대로(NULL 가능)
     List<FollowingChannel> findFollowing(@Param("memberId") long memberId,
                                          @Param("offset") int offset, @Param("limit") int limit);

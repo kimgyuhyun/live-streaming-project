@@ -1,0 +1,85 @@
+.bell {
+  position: relative;
+  width: var(--filter-control-height);
+  height: var(--filter-control-height);
+}
+
+.badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.inbox {
+  position: absolute;
+  top: 100%;
+  right: var(--space-2);
+  width: min(23rem, 95vw);
+  max-height: 75dvh;
+  overflow-y: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.inbox h2 {
+  padding: var(--space-3);
+  font-size: var(--font-size-lg);
+}
+
+.inbox p {
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.item {
+  display: block;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.fresh {
+  margin-left: var(--space-2);
+  color: var(--color-link);
+  font-size: var(--font-size-sm);
+}
+
+.title {
+  display: block;
+  margin-block: var(--space-1);
+}
+
+.item time {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.inbox button {
+  width: 100%;
+  min-height: var(--filter-control-height);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.item:hover,
+.item:focus-visible,
+.bell:focus-visible {
+  background: var(--color-surface-raised);
+}
+
+.inbox button:hover,
+.inbox button:focus-visible {
+  background: var(--color-border);
+}

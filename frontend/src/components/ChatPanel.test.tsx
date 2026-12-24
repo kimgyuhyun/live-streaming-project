@@ -104,7 +104,7 @@ function openRetry() {
 
 async function openMemberChat() {
   fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
-  fetchFollowStatusMock.mockResolvedValue({ following: false })
+  fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
   renderPanel()
   await screen.findByRole('textbox', { name: '채팅 입력' })
   vi.useFakeTimers()
@@ -182,7 +182,7 @@ describe('ChatPanel', () => {
 
   it('should open the donation popup from 후원하기 when a member watches a live channel', async () => {
     fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
-    fetchFollowStatusMock.mockResolvedValue({ following: false })
+    fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
     renderPanel()
 
     fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
@@ -192,7 +192,7 @@ describe('ChatPanel', () => {
 
   it('should open the donation popup outside the chat form so the popup form is not nested', async () => {
     fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
-    fetchFollowStatusMock.mockResolvedValue({ following: false })
+    fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
     renderPanel()
 
     fireEvent.click(await screen.findByRole('button', { name: '후원하기' }))
@@ -336,7 +336,7 @@ describe('ChatPanel', () => {
         code: 'CANNOT_FOLLOW_OWN_CHANNEL', message: '내 채널은 팔로우할 수 없습니다',
       }))
     } else {
-      fetchFollowStatusMock.mockResolvedValue({ following: false })
+      fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
     }
     renderPanel()
     await screen.findByRole('textbox', { name: '채팅 입력' })

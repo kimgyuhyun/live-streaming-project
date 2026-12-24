@@ -210,7 +210,7 @@
 - **알림** `notification(member_id, broadcast_id, created_at, read_at)`, 기본 키 `(member_id, broadcast_id)`. `broadcast_id`는 `broadcast_notice`를 가리킨다. 채널 이름은 저장하지 않고 볼 때의 이름을 보인다. (기획 판단)
 - **만드는 작업:** 방송마다 한 트랜잭션에서 `broadcast_notice` 한 줄을 넣고 알림을 만든다. 서버 2대가 같은 방송을 잡으면 늦은 쪽이 기본 키에 걸려 그만둔다. 도중에 실패하면 둘 다 되돌아가고 다음 회차가 다시 한다. 한 방송의 실패가 다른 방송을 막지 않는다. 만든 수와 걸린 시간을 로그에 남긴다.
 - 3초 작업은 스레드 1개짜리 전용 스케줄러에서 돈다(`ChargePaymentRecheckScheduler`와 같다). 공용 스케줄러를 쓰면 1만 줄을 쓰는 동안 3초 시청자 집계와 자리를 다툰다. (기획 판단)
-- **읽음:** 알림함의 첫 묶음을 받은 뒤, 그 묶음의 맨 위 방송 ID까지 읽음 처리를 부른다. 그 회원의 읽지 않은 알림 중 방송 ID가 그 값 이하인 것에 같은 시각을 `read_at`으로 쓴다. 그사이 새로 온 알림은 읽지 않은 채 남는다. 첫 묶음이 비었으면 부르지 않는다. (기획 판단)
+- **읽음:** 첫 묶음과 그 회원이 읽지 않은 방송 ID 전체를 한 번의 조회로 가져온다. 20개를 넘겨 다음 묶음에 있는 것도 포함한다. 화면은 받은 ID 전체를 한 번에 읽음 처리하고, 목록이나 ID가 비었으면 부르지 않는다. 서버는 로그인한 회원의 해당 ID 중 아직 읽지 않은 알림에만 같은 시각을 `read_at`으로 쓴다. 조회 뒤에 재시도로 생긴 알림은 방송 ID가 작아도 읽지 않은 채 남는다. 읽음 처리 뒤 안 읽은 것을 다시 조회해 숫자에 반영한다.
 - **새로 온 것 구분:** 읽음 처리가 쓴 시각을 돌려준다. 화면은 알림함을 연 동안 받은 시각을 모두 기억하고, `readAt`이 비었거나 그중 하나인 알림을 새것으로 보인다. 새 알림이 20개를 넘어 다음 묶음으로 넘어가도 구분된다. 닫으면 잊는다. (기획 판단)
 - 첫 묶음을 못 받으면 읽음 처리를 부르지 않아 숫자가 남는다. 읽음 처리만 실패하면 안내 없이 안 읽은 것을 다시 읽어 숫자를 되돌린다. (기획 판단)
 - **안 읽은 수:** 서버는 읽지 않은 알림의 방송 ID를 최근 것부터 100개까지 준다. 화면은 이 ID와 V8로 받은 ID를 합쳐 세므로 같은 알림을 두 번 세지 않는다. 목록에서 이미 받았거나 읽음 처리한 ID가 뒤늦게 V8로 오면 버린다. 100개면 "99+"로 보인다. 읽지 않은 줄만 담는 색인을 둔다. (기획 판단)
@@ -219,9 +219,9 @@
 
 | API (모두 로그인 필요) | 동작 |
 | --- | --- |
-| `GET /api/me/notifications?before={방송 ID}` | 방송 ID 내림차순 20개. `{items: [{broadcastId, channelId, channelName, title, startedAt, readAt}], hasMore}`. 읽지 않았으면 `readAt`은 `null`. `before`가 없으면 처음부터, 1보다 작으면 400 `INVALID_INPUT` |
+| `GET /api/me/notifications?before={방송 ID}` | 방송 ID 내림차순 20개. `{items: [{broadcastId, channelId, channelName, title, startedAt, readAt}], hasMore, unreadBroadcastIds}`. 읽지 않았으면 `readAt`은 `null`. `before`가 없으면 첫 묶음과 같은 시점에 읽지 않은 방송 ID 전체를 `unreadBroadcastIds`에 담는다(100개 제한 없음). 더 보기에서는 빈 배열이다. `before`가 1보다 작으면 400 `INVALID_INPUT` |
 | `GET /api/me/notifications/unread` | `{broadcastIds}`. 읽지 않은 알림의 방송 ID, 최근 것부터 0~100개 |
-| `PUT /api/me/notifications/read` | 본문 `{upTo}`(방송 ID). 그 값 이하의 읽지 않은 알림을 읽음으로. 200 `{readAt}`. 바뀐 것이 없으면 `readAt`은 `null`. `upTo`가 없거나 1보다 작으면 400 `INVALID_INPUT` |
+| `PUT /api/me/notifications/read` | 본문 `{broadcastIds}`에 첫 묶음에서 받은 `unreadBroadcastIds` 전체를 보낸다. 해당 회원의 배열에 든 읽지 않은 알림만 읽음으로 바꾼다. 200 `{readAt}`. 바뀐 것이 없으면 `readAt`은 `null`. 배열이 없거나 비었거나 원소가 null 또는 1보다 작으면 400 `INVALID_INPUT` |
 | `PUT`·`DELETE /api/channels/{id}/follow/notifications` | 채널 알림 켜기·끄기. 204, 여러 번 불러도 같다. 없는 채널은 404, 자기 채널은 400으로 팔로우 API와 같다. 그 밖에 팔로우하지 않은 채널이면 409 `NOT_FOLLOWING`(새 코드) |
 | `GET /api/channels/{id}/follow` | 응답에 `notifying`을 더한다. 팔로우하지 않았으면 `false` |
 
@@ -230,6 +230,7 @@
 **Consequences**
 - 얻는 것: 안 읽은 수와 목록은 자기 알림만 읽는다. 같은 방송을 두 번 처리해도 알림은 하나다(기본 키).
 - 떠안는 것: 방송 시작마다 팔로워 수만큼 쓴다. 1만 명을 만드는 시간은 확인 안 함. 구현할 때 1만 명으로 한 번 돌려 작업 로그의 시간을 적는다. 기록일 뿐 이슈의 합격 기준이 아니다. 10초 목표는 배포 후에 잰다.
+- 떠안는 것: 알림함을 열 때 읽지 않은 알림 수만큼 방송 ID를 주고받는다. 헤더 숫자만 읽을 때는 최대 100개다.
 - 떠안는 것: 팔로워 1만 명 채널이 매일 한 번 방송하면 30일에 30만 줄이 쌓인다.
 - **다시 여는 조건:** 한 방송의 알림을 만드는 데 10초가 넘게 걸리면 큰 채널만 볼 때 계산하는 C를 검토한다.
 

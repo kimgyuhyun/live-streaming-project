@@ -133,8 +133,15 @@
   font-weight: 700;
 }
 
+.notificationError {
+  flex-basis: 100%;
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+
 .round {
-  width: 2.25rem;
+  width: var(--filter-control-height);
+  height: var(--filter-control-height);
   padding: 0;
   justify-content: center;
 }
