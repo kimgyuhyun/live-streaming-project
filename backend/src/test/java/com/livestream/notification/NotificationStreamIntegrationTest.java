@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +34,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.oracle.OracleContainer;
@@ -208,6 +210,32 @@ class NotificationStreamIntegrationTest {
             try (var rejected = SseClient.open("http://localhost:" + port(server) + STREAM, login.cookie())) {
                 assertThat(rejected.response.statusCode()).isEqualTo(401);
             }
+        }
+
+        @Test
+        @DisplayName("should leave no warning or error logs when the next signal finds that the browser has already left")
+        void browserLeft(CapturedOutput output) throws Exception {
+            var server = server();
+            var data = new StreamTestData(server);
+            var streams = server.getBean(NotificationStreams.class);
+            var client = connect(server, data.login(data.follower()));
+            assertThat(openMembers(streams)).hasSize(1);
+            int before = output.getAll().length();
+
+            client.close();
+            // 상대가 떠난 것은 몇 번 써 봐야 드러난다
+            await().atMost(SOON).pollInterval(Duration.ofMillis(200)).until(() -> {
+                streams.heartbeat();
+                return openMembers(streams).isEmpty();
+            });
+            // 남은 뒷처리까지 끝난 뒤에 본다. 종료는 진행 중인 요청을 기다린다
+            server.close();
+
+            assertQuiet(output.getAll().substring(before));
+        }
+
+        private static Map<?, ?> openMembers(NotificationStreams streams) {
+            return (Map<?, ?>) ReflectionTestUtils.getField(streams, "connectionsByMember");
         }
 
         private static void assertQuiet(String log) {

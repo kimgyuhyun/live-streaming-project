@@ -118,6 +118,7 @@
 - [ ] [예외] `NotificationStreams` — should deliver at once to a healthy connection when another connection is blocked
 - [ ] [예외] `NotificationStreams` — should drop a blocked connection by the second signal and send nothing more to it when it never finishes sending
 - [ ] [예외] `NotificationStreams` — should drop a connection when sending to it fails
+- [ ] [예외] `NotificationStreams` — should leave no warning or error logs when the next signal finds that the browser has already left
 - [ ] [예외] `NotificationStreams` — should finish shutting down within the five second budget when a real client stopped reading
 - [ ] [예외] `NotificationStreams` — should reject the stream with 401 when unauthenticated
 - [ ] [예외] `NotificationScheduler` — should keep every created notification and process the next broadcast when publishing fails
@@ -170,7 +171,7 @@
 | 10. 서버를 내리면 먼저 닫힌다. 막혀도 5초를 넘기지 않는다 | 테스트 | close open connections and finish shutting down, finish shutting down within the five second budget(읽지 않는 실제 접속) |
 | 11. OBS 화면에는 연결도 안내도 없다 | 테스트 | `overlay` |
 
-**커버리지:** AC 11개 / 시나리오 37개 / 미커버 0개 / 테스트 아닌 확인 1개(AC 1의 자리·폭)
+**커버리지:** AC 11개 / 시나리오 38개 / 미커버 0개 / 테스트 아닌 확인 1개(AC 1의 자리·폭)
 
 ---
 
