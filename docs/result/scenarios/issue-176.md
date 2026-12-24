@@ -128,6 +128,11 @@
 - [x] [예외] `useNotificationStream` — should reopen after a rejected response only when the unread lookup succeeds
 - [x] [예외] `overlay` — should open no stream and show no notice when an OBS overlay page is shown
 
+### 리뷰 후 추가
+
+- [ ] [예외] `NotificationStreams` — should keep the connection and deliver both notifications when one signal fires while the first is still being sent and the second is waiting, and the first then finishes
+- [ ] [예외] `useNotificationStream` — should read unread notifications again after the retry delay when the lookup right after the stream opens fails without a 401
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
