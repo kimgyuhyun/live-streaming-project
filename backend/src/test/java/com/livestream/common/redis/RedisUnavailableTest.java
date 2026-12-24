@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.lettuce.core.RedisCommandExecutionException;
 import io.lettuce.core.RedisException;
 import io.lettuce.core.RedisLoadingException;
+import java.sql.SQLTimeoutException;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -45,6 +46,7 @@ class RedisUnavailableTest {
 
     private static Stream<DataAccessException> others() {
         return Stream.of(new RedisSystemException("script", new RedisCommandExecutionException("ERR script")),
-                new DuplicateKeyException("ORA-00001"));
+                new DuplicateKeyException("ORA-00001"),
+                new QueryTimeoutException("ORA-01013", new SQLTimeoutException("ORA-01013")));
     }
 }

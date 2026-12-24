@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.lettuce.core.RedisException;
 import jakarta.websocket.Session;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +28,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.redis.connection.Message;
+import org.springframework.data.redis.listener.ChannelTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.data.redis.listener.Topic;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -53,6 +57,27 @@ class ChatWebSocketHandlerTest {
             handler.afterConnectionEstablished(session);
 
             assertThat(properties).containsEntry("org.apache.tomcat.websocket.BLOCKING_SEND_TIMEOUT", 5000L);
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatWebSocketHandler.afterConnectionClosed")
+    class ConnectionClosed {
+
+        @Test
+        @DisplayName("should subscribe again for the next viewer when the last viewer left while Redis was disconnected")
+        void subscribesAgainAfterFailedUnsubscribe() {
+            var container = mock(RedisMessageListenerContainer.class);
+            var handler = new ChatWebSocketHandler(mock(ChatService.class), container, new ObjectMapper());
+            var last = chatSession("last", Map.of("channelId", 7L));
+            handler.afterConnectionEstablished(last);
+            doThrow(new RedisException("Currently not connected. Commands are rejected."))
+                    .when(container).removeMessageListener(any(), any(Topic.class));
+
+            handler.afterConnectionClosed(last, CloseStatus.NORMAL);
+            handler.afterConnectionEstablished(chatSession("next", Map.of("channelId", 7L)));
+
+            verify(container, times(2)).addMessageListener(handler, new ChannelTopic("chat:7"));
         }
     }
 

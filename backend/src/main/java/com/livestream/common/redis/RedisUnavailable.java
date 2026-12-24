@@ -2,6 +2,7 @@ package com.livestream.common.redis;
 
 import io.lettuce.core.RedisCommandExecutionException;
 import io.lettuce.core.RedisLoadingException;
+import java.sql.SQLException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -20,6 +21,8 @@ public final class RedisUnavailable {
             Throwable cause = failure.getCause();
             return !(cause instanceof RedisCommandExecutionException) || cause instanceof RedisLoadingException;
         }
-        return failure instanceof RedisConnectionFailureException || failure instanceof QueryTimeoutException;
+        // DB의 시간 초과도 같은 예외로 온다
+        return failure instanceof RedisConnectionFailureException
+                || failure instanceof QueryTimeoutException && !(failure.getCause() instanceof SQLException);
     }
 }
