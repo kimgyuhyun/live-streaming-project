@@ -51,6 +51,40 @@ afterEach(() => {
 })
 
 describe('NotificationBell', () => {
+  it('should highlight item twenty one on the next page when a deferred mark returns null after another tab marks all twenty one IDs from the first snapshot', async () => {
+    let finish!: (value: { readAt: null }) => void
+    mark.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    list.mockResolvedValueOnce(page(ids(21).slice(0, 20), ids(21), true))
+      .mockResolvedValueOnce(page([1], [], false, readAt))
+    show()
+    await open()
+    await waitFor(() => expect(mark).toHaveBeenCalledWith(ids(21)))
+    expect(screen.getAllByText('새 알림')).toHaveLength(20)
+    await act(async () => finish({ readAt: null }))
+    fireEvent.click(await screen.findByRole('button', { name: '더 보기' }))
+    await screen.findByText('방송 1')
+    expect(list).toHaveBeenLastCalledWith(2)
+    expect(screen.getAllByText('새 알림')).toHaveLength(21)
+  })
+
+  it('should keep the new unread badge when a deferred empty first page resolves after a tab return lookup reports one new ID', async () => {
+    let finish!: (value: ReturnType<typeof page>) => void
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    unread.mockResolvedValueOnce({ broadcastIds: [] }).mockResolvedValue({ broadcastIds: [7] })
+    show()
+    await open()
+    expect(list).toHaveBeenCalledTimes(1)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    await screen.findByText('1')
+    expect(unread).toHaveBeenCalledTimes(2)
+    await act(async () => finish(page([])))
+    await screen.findByText('받은 알림이 없습니다')
+    expect(screen.getByRole('button', { name: '알림' }).textContent).toBe('1')
+  })
+
   it('should show channel names titles and start times and link to the channel when an ended broadcast is selected', async () => {
     list.mockResolvedValue(page([42]))
     show()

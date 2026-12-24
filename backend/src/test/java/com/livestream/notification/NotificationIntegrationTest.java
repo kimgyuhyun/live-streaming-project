@@ -2,6 +2,9 @@ package com.livestream.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -23,6 +26,7 @@ import com.livestream.member.Role;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -186,6 +190,37 @@ class NotificationIntegrationTest {
 
     @Nested
     class Generate {
+        @Test
+        @DisplayName("should skip an expired broadcast when a latch pauses the worker after candidate selection at nine minutes and fifty nine seconds until the database clock passes ten minutes")
+        void expiresWhileWaiting() throws Exception {
+            activate(viewer, now.minusHours(1));
+            LocalDateTime startedAt = now.minusSeconds(599);
+            long id = start(channel, startedAt, null);
+            var selected = new CountDownLatch(1);
+            var resume = new CountDownLatch(1);
+            var worker = frozen();
+            doAnswer(call -> {
+                List<Long> pending = mapper.findPending(call.getArgument(0));
+                assertThat(pending).contains(id);
+                selected.countDown();
+                assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
+                return List.of(id);
+            }).when(worker).findPending(now.minusMinutes(10));
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var task = pool.submit(new NotificationScheduler(worker, service)::run);
+                try {
+                    assertThat(selected.await(5, TimeUnit.SECONDS)).isTrue();
+                    await().atMost(5, TimeUnit.SECONDS).until(() -> mapper.databaseNow().isAfter(startedAt.plusMinutes(10)));
+                    assertThat(task.isDone()).isFalse();
+                } finally {
+                    resume.countDown();
+                }
+                task.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(notices(id)).isZero();
+            assertThat(recipients(id)).isEmpty();
+        }
+
         @Test
         @DisplayName("should deliver once to only two enabled followers when one follower is muted and another member does not follow")
         void enabledOnly() throws Exception {
@@ -380,6 +415,18 @@ class NotificationIntegrationTest {
 
     @Nested
     class Inbox {
+        @Test
+        @DisplayName("should return INVALID_INPUT and leave broadcast seven unread when the request contains the fractional ID 7.9")
+        void fractionalId() throws Exception {
+            long id = notice(now);
+            deliver(viewer, id);
+            var response = read(viewer, "{\"broadcastIds\":[7.9," + id + ".9]}");
+            long unread = number("SELECT COUNT(*) FROM notification WHERE member_id = ? AND broadcast_id = ? AND read_at IS NULL",
+                    viewer, id);
+            assertAll(() -> response.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT")),
+                    () -> assertThat(unread).isOne());
+        }
+
         @Test
         @DisplayName("should keep the saved title and use the current channel name for missing titles when a channel is renamed")
         void savedTitle() throws Exception {

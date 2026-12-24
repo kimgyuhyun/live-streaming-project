@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
@@ -21,9 +21,9 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-async function bell() {
+async function bell(client = new QueryClient()) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter><FollowButton channelId={7} channelName="하늘" /></MemoryRouter>
     </QueryClientProvider>,
   )
@@ -31,6 +31,25 @@ async function bell() {
 }
 
 describe('FollowButton', () => {
+  it('should keep the bell muted when a deferred status refetch started with cached notifications enabled resolves with the old value after disabling succeeds', async () => {
+    const client = new QueryClient()
+    const enabled = { following: true, notifying: true }
+    client.setQueryData(['follow', 7], enabled)
+    let finish!: (value: typeof enabled) => void
+    status.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const button = await bell(client)
+    expect(status).toHaveBeenCalledWith(7)
+    expect(client.isFetching()).toBe(1)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button)
+    await waitFor(() => expect(button.getAttribute('aria-pressed')).toBe('false'))
+    expect(disable).toHaveBeenCalledWith(7)
+    await act(async () => finish(enabled))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(client.getQueryData(['follow', 7])).toEqual({ following: true, notifying: false })
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('should toggle the pressed state icon and tooltip both ways when the member changes 방송 시작 알림', async () => {
     const button = await bell()
     const icon = button.querySelector('svg')?.innerHTML
