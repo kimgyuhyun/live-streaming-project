@@ -33,6 +33,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -204,7 +205,9 @@ class OperatorAccountIntegrationTest {
                 Callable<String> task = () -> {
                     start.await();
                     try {
-                        runInitializer(memberMapper, email, PASSWORD);
+                        // 계정 확인과 저장 사이가 운영만큼 벌어지게 운영 강도의 인코더를 쓴다
+                        new OperatorAccountInitializer(memberMapper, new BCryptPasswordEncoder(), email, PASSWORD)
+                                .run(new DefaultApplicationArguments());
                         return "OK";
                     } catch (RuntimeException e) {
                         return e.getClass().getSimpleName();

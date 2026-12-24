@@ -135,6 +135,9 @@ class MemberSignUpIntegrationTest {
         @Test
         @DisplayName("should create one member and reject the other with MEMBER_NICKNAME_DUPLICATED when two sign ups with same nickname arrive at once")
         void createsOneMemberForConcurrentSameNickname() throws Exception {
+            // 중복 확인과 저장 사이가 운영만큼 벌어지게 운영 강도의 인코더를 쓴다
+            MemberService service = new MemberService(
+                    memberMapper, new BCryptPasswordEncoder(), loginAttemptLimiter, sessionRepository);
             String nickname = "동시" + unique();
             CountDownLatch start = new CountDownLatch(1);
             ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -144,7 +147,7 @@ class MemberSignUpIntegrationTest {
                 Callable<String> task = () -> {
                     start.await();
                     try {
-                        memberService.signUp(new SignUpRequest(email, "abcd1234", nickname));
+                        service.signUp(new SignUpRequest(email, "abcd1234", nickname));
                         return "OK";
                     } catch (BusinessException e) {
                         return e.getCode().name();

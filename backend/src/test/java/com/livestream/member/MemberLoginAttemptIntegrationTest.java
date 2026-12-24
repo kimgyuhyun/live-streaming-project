@@ -119,7 +119,7 @@ class MemberLoginAttemptIntegrationTest {
         @Test
         @DisplayName("should compare password at most five times when 20 wrong-password logins for one email arrive at once")
         void comparesAtMostFiveTimesUnderConcurrency() throws Exception {
-            String email = signUp();
+            String email = "a" + unique() + "@example.com";
             String ip = newIp();
             AtomicInteger comparisons = new AtomicInteger();
             BCryptPasswordEncoder countingEncoder = new BCryptPasswordEncoder() {
@@ -130,6 +130,8 @@ class MemberLoginAttemptIntegrationTest {
                 }
             };
             MemberService service = new MemberService(memberMapper, countingEncoder, loginAttemptLimiter, sessionRepository);
+            // 비교에 드는 시간은 저장된 해시의 강도를 따른다. 운영만큼 오래 겹치게 운영 강도로 가입시킨다
+            service.signUp(new SignUpRequest(email, PASSWORD, "시도" + unique()));
             CountDownLatch start = new CountDownLatch(1);
             ExecutorService pool = Executors.newFixedThreadPool(20);
             List<Future<?>> results = new ArrayList<>();
