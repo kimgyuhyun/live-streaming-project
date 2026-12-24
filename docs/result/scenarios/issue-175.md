@@ -175,7 +175,9 @@
 
 ## 좁은 화면 확인
 
-화면의 실제 크기와 잘림은 jsdom에서 판단할 수 없다. 브라우저 폭 360px에서 로그인 후 일반·스튜디오 헤더의 종과 99+가 가려지지 않는지, 각각 열었을 때 같은 목록이 화면 안에 보이는지 확인한다. 첫 열기에서 읽음 처리되므로 헤더별로 읽지 않은 알림을 다시 준비한다. Green에서는 헤드리스 브라우저가 화면을 반환하지 않아 실제 폭은 미확인이다.
+Chrome에서 폭 360px인 프레임에 실제 일반·스튜디오 헤더와 스타일을 각각 렌더링했다. 로그인한 스트리머와 미읽음 100개, 같은 방송 한 건의 목록을 모의 응답으로 준비했다. 두 헤더의 열기 전후 화면을 캡처해 종과 99+가 보이고, 종을 누르면 같은 채널 이름·새 알림 표시·제목·시작 시각이 잘리지 않고 보이는 것을 확인했다.
+
+가로 좌표를 getBoundingClientRect로 측정했다. 일반 헤더의 종 버튼은 260~304px, 99+는 275.3~304px이고 스튜디오는 각각 248~292px, 263.3~292px이다. 두 알림함 모두 10~352px 안에 열렸다. 문서의 스크롤 폭은 360px, 알림 링크의 표시 폭과 스크롤 폭은 모두 324px이었다.
 
 ## 팔로워 1만 명 확인
 
@@ -232,3 +234,286 @@
 - `should deliver once per member when two workers compete and run again` — `backend/src/main/resources/db/migration/V31__create_notification.sql:10,19,21` 두 기본 키와 참조 외래 키.
 - `should roll back a failed broadcast and finish the other then deliver once to everyone when retrying` — `backend/src/main/java/com/livestream/notification/NotificationService.java:22` 생성 작업의 트랜잭션.
 - `should purge all 1001 expired deliveries and their notice only once when two purgers compete with 29 day data present` — `backend/src/main/java/com/livestream/notification/NotificationPurger.java:24` Redis 잠금 획득 검사.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-24). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+서버 테스트 메서드의 줄은 `backend/src/test/java/com/livestream/notification/NotificationIntegrationTest.java` 기준이다. 화면 종 테스트는 `frontend/src/components/NotificationBell.test.tsx`다. V7의 첫 조회에서 받은 전체 미읽음 방송 번호만 읽음 처리하는 규칙을 적용했다. 실시간 알림은 #176 범위다.
+
+### AC 1 — 채널 방송이 시작되면 알림을 켠 팔로워에게만 전달
+
+✅ 충족
+- 테스트 — `enabledOnly`, `late`, `optOut`, `demo`, `startBoundary`(190~242, 254~261).
+- 구현 — `NotificationMapper.xml:30~35`, `FollowMapper.xml:7~13,20~32`.
+- 근거 — 실제 수신자 집합이 켠 두 명과 일치한다. 시작과 동시에 켠 회원과 종료된 데모 방송을 포함하고 1초 늦은 활성화, 늦은 팔로우, 생성 전 취소·음소거를 제외한다.
+
+### AC 2 — 같은 채널이 재시작하면 앞 방송 종료 후 10분부터 전달
+
+✅ 충족
+- 테스트 — `unrelated`, `restartAfter599`, `restartAfter600`(244~251, 264~281).
+- 구현 — `NotificationMapper.xml:14~19`.
+- 근거 — 같은 채널의 앞 방송이 599초 전에 끝나면 빈 집합, 600초 전에 끝나면 해당 회원 한 명이다. 다른 채널의 1초 전 종료는 영향을 주지 않는다.
+
+### AC 3 — 두 작업이 경쟁하고 다시 돌아도 회원당 한 건
+
+✅ 충족
+- 테스트 — `race`, `constraints`(127~137, 284~309).
+- 구현 — `V31__create_notification.sql:10,19,21`, `NotificationScheduler.java:35~48`.
+- 근거 — 장벽으로 두 작업을 출발시키고 재실행한 뒤 방송 한 건과 회원 두 명의 중복 없는 수신을 확인한다. 직접 삽입 시 제약 이름도 확인한다. 세 제약을 모두 제거하면 방송 기록이 2건으로 늘었다.
+
+### AC 4 — 생성 실패 시 해당 방송만 되돌리고 10분 전까지 재시도
+
+✅ 충족
+- 테스트 — `retryAfter599`, `retryAfter600`, `retryFailed`, `independent`(312~378).
+- 구현 — `NotificationScheduler.java:27~49`, `NotificationService.java:22~26`, `NotificationMapper.xml:9~13`.
+- 근거 — Oracle CHECK로 한 방송의 알림 삽입을 막으면 그 방송 기록과 수신자는 0건, 다른 방송은 한 건이다. 다음 회차에는 두 회원에게 각각 전달된다. 599초는 생성하고 600초는 제외한다. 방송 시작 후 실패해도 채널 조회는 live이고 채팅 전송은 SENT다. 트랜잭션 제거 시 실패한 방송 기록 한 건이 남았다.
+
+### AC 5 — 알림함을 열면 최근 20개를 보고 더 불러오거나 채널로 이동
+
+✅ 충족
+- 테스트 — `savedTitle`, `fullPage`, `nextPage`, `minimum`, `zero`(384~397, 431~449, 506~512, 524~528), 종 테스트 54~64, 110~115행.
+- 구현 — `NotificationMapper.xml:23~27,45~60`, `NotificationService.java:28~46`, `NotificationBell.tsx:74~84,125~138`.
+- 근거 — 20개와 21개에서 더 보기 여부가 갈리고 다음 쪽에는 마지막 한 건만 있다. before 0은 거절하고 1은 허용한다. 현재 이름과 저장 제목·기본 제목, 시작 시각, 빈 안내를 확인한다. 종료 여부로 목록을 거르지 않고 링크는 채널 경로를 가리킨다.
+
+### AC 6 — 열 때 받은 전체 미읽음만 처리하고 닫을 때까지 구분
+
+✅ 충족
+- 테스트 — `persistent`, `snapshot`, `lateIds`, `repeatRead`, `large`, `minimum`, `invalidIds`(400~408, 452~496, 506~521), 종 테스트 66~93, 110~133, 161~172행.
+- 구현 — `NotificationMapper.xml:37~71`, `NotificationService.java:34~46,53~61`, `NotificationController.java:36~42`, `NotificationBell.tsx:50~56,80~96,128`.
+- 근거 — 첫 조회 한 문장에서 100개를 넘는 미읽음 번호까지 가져온다. 1,001개도 같은 시각으로 처리한다. 중복 요청은 시각을 보존하고 늦게 추가된 작은 번호와 큰 번호 모두 남는다. 화면에서 3개 강조와 재진입 시 해제, 21번째 강조, 남은 숫자 재조회, 빈 대상 생략을 확인했다.
+
+### AC 7 — 두 헤더의 숫자와 알림함, 좁은 화면과 비로그인
+
+⚠️ 부분 충족
+- 테스트 ✅ — 종 테스트 95~108, 174~182, 201~234행, `cap`, 두 `anonymous`(499~504, 531~538, 605~611). 99와 100, 두 헤더에서 열기, 탭 복귀와 비로그인 숨김, API 5개의 401을 확인했다.
+- 구현 — `Header.tsx:147`, `StudioHeader.tsx:46`, `NotificationBell.tsx:28~48,120~124`, `NotificationMapper.xml:63~66`.
+- 수동 확인 ⚠️ — `rg -n '360px|미확인|## AC 검증' docs/result/scenarios/issue-175.md`의 178행은 절차만 있고 결과는 “실제 폭은 미확인이다”였다. 실제 잘림 여부는 판정할 수 없다.
+
+### AC 8 — 채널 종 상태를 저장하고 재팔로우와 기존 회원은 켠 상태로 시작
+
+✅ 충족
+- 테스트 — `rejoin`, `repeat`, `absent`, `notFollowing`, `own`, `missing`(556~568, 587~602, 614~629), `NotificationMigrationTest.java:28~54`, `FollowButton.test.tsx:34~48`, `ChannelPage.test.tsx:470~478`.
+- 구현 — `FollowMapper.xml:7~28`, `FollowService.java:59~76`, `V31__create_notification.sql:1`, `FollowButton.tsx:25~50,77~88`.
+- 근거 — 버튼 양방향 전환과 아이콘·안내, 별도 GET으로 저장값, 재팔로우 기본값과 V30 기존 행의 활성화 시각을 확인한다. 두 설정 요청 모두 미팔로우 409 NOT_FOLLOWING, 본인 400, 미존재 404다. 켜기를 반복해 시각을 덮어쓰는 변이를 검출했다.
+
+### AC 9 — 회원별 알림과 설정을 분리하고 취소 후에도 기존 알림 보존
+
+✅ 충족
+- 테스트 — `isolation`, `retain`(411~428, 571~584), 종 테스트 184~197행.
+- 구현 — `NotificationController.java:26~42`, `NotificationMapper.xml:37~40,50,70`, `FollowMapper.xml:25~32`, `NotificationBell.tsx:13~14,42~46,80~81`.
+- 근거 — A가 공유 번호와 B 전용 번호를 함께 보내도 B의 두 건은 미읽음이고 설정도 유지된다. 끄기와 취소 후 A의 알림이 남고 계정 전환 뒤 늦은 응답은 무시한다. 읽음과 끄기에서 회원 조건을 각각 뺀 오류를 검출했다.
+
+### AC 10 — 목록과 설정 요청 실패 시 기존 상태와 재시도 안내 유지
+
+✅ 충족
+- 테스트 — 종 테스트 135~159행, `FollowButton.test.tsx:50~67`.
+- 구현 — `NotificationBell.tsx:74~100,133~138`, `FollowButton.tsx:43~50,81~92`.
+- 근거 — 첫 조회 실패 시 숫자·문구와 읽음 미호출, 재시도 성공을 확인한다. 더 보기 실패 후 기존 항목과 같은 커서를 유지한다. 설정 실패 시 기존 버튼 상태와 정확한 문구를 확인하고 409면 상태를 다시 읽는다.
+
+### AC 11 — 두 작업 중 한 대만 30일 지난 알림과 방송 기록 삭제
+
+✅ 충족
+- 테스트 — `compete`, `expiry`(635~683).
+- 구현 — `NotificationPurger.java:21~33`, `NotificationMapper.xml:74~84`.
+- 근거 — 1,001건은 두 묶음으로 지우고 29일 자료를 보존한다. 정확히 30일 된 1,000건은 지우고 1초 덜 지난 자료는 남는다. Redis 획득 검사를 제거하면 작업 진입 1회 단언에 실패한다.
+
+### 요약
+
+AC 11개 중 — ✅ 10 / ⚠️ 1 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [수동 확인] `Header·StudioHeader` — 360px 폭에서 각 헤더에 미읽음 100개를 따로 준비하고 종과 99+가 보이며 같은 목록이 화면 안에 열리는지 확인해 위 좁은 화면 확인 절에 결과를 남긴다.
+
+### 가짜 테스트 목록
+
+발견하지 못했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md`로 검증·기록 절차를 확인했다. 이슈 본문은 전달받은 11개 항목을 사용했다.
+2. `rg -n`으로 viewer·spec-fixed의 절과 test-scenarios의 ② 경계 규칙을 찾고 `git status -sb`, `Get-Date -Format yyyy-MM-dd`로 브랜치와 날짜를 확인했다.
+3. `Get-Content -Encoding UTF8`로 viewer 198~236행, spec-fixed 312~365행, .claude/harness.json을 차례로 읽고 `git diff --name-only main...HEAD`로 변경 파일을 확인했다.
+4. `rg -n`으로 문서 절과 테스트 메서드를 찾고 `Get-Content -Encoding UTF8`로 이 문서 144행 이후, NotificationIntegrationTest, NotificationMapper.xml, FollowMapper.xml, V31, NotificationService, NotificationPurger를 읽어 실패 예상 메서드를 정했다.
+5. `rg -n`으로 dev-setup과 TestcontainersConfiguration의 실행별 사용자 분리를 확인하고 `Get-ChildItem backend -Name`으로 복사 대상을 확인했다.
+6. `Copy-Item`으로 임시 복사 후 `gradlew.bat test --tests "NotificationIntegrationTest*" --console=plain`을 실행했다. 첫 실행은 `nginx.conf ... doesn't exist`로 중단됐다. `rg -n 'inputs|\.\./' backend/build.gradle.kts`로 57행의 필수 입력을 찾아 복사했다.
+7. 임시 복사에서 `Set-MutantLine`으로 지정 행만 바꾸고 위 Gradle 명령과 `Get-Content -Encoding UTF8`로 결과 XML을 확인했다. 각 회차 뒤 원본 main 소스를 다시 복사했다. 아래 7회는 각 38개 실행, 모두 종료 1이다.
+
+| 순서와 제거한 조건 | 실행 전 실패 예상 메서드 | 실제 실패 |
+| --- | --- | --- |
+| 1. V31 두 기본 키와 알림의 방송 기록 외래 키 | constraints, race | 301행 예외 없음, 292행 expected 1L but was 2L |
+| 2. 방송 기록 기본 키와 참조 외래 키 | constraints | 303행 예외 없음 |
+| 3. 알림 기본 키 | constraints | 301행 예외 없음 |
+| 4. 알림의 방송 기록 외래 키 | constraints | 307행 예외 없음 |
+| 5. 생성 트랜잭션, 삭제 잠금 검사, 미읽음 조건, 재활성화 시각 보존 | retryFailed, independent, compete, repeatRead, repeat | 352·368행 expected 0L but was 1L, 668행 TooManyActualInvocations, 484행 null 대신 시각, 592행 기존 시각 변경 |
+| 6. 읽음과 끄기의 회원 조건 | isolation, retain, enabledOnly | 426행 B 목록 비어 있음, 546행 true 대신 false, 202행 수신자 없음 |
+| 7. 읽음 대상 방송 번호 제한 | lateIds, snapshot, minimum | 473행 expected 2 but was 0, 457행 ID 목록 비어 있음. minimum은 대상 회원의 알림이 없어 통과 |
+
+8. `git diff --stat -- src` 출력 없음. 원본에서 `gradlew.bat test --tests "NotificationIntegrationTest*" --tests "NotificationMigrationTest*" --console=plain` 성공.
+9. 예상과 달랐던 7번 변이를 단독 재실행해 lateIds, snapshot만 다시 실패했다. 원본 diff 없음, 같은 Gradle 명령은 UP-TO-DATE였다. `npx.cmd vitest run NotificationBell.test.tsx Header.test.tsx FollowButton.test.tsx` 32개 통과.
+10. `Get-Content -Encoding UTF8`로 NotificationBell·FollowButton과 각 테스트, NotificationMigrationTest, NotificationScheduler, NotificationController를 읽었다. `rg -n`의 중괄호 경로가 PowerShell 파싱 오류라 두 헤더 경로를 각각 적어 재실행했다. 헤더 연결과 ChannelPage 테스트, follow 호출부, 좁은 화면 기록을 확인했다. notifications.ts, FollowService도 읽었다.
+11. `git diff --stat -- src` 출력 없음. 원본 Gradle 명령에 `--rerun-tasks`를 추가해 재실행했다. XML 기준 생성 14, 목록 14, 삭제 2, 설정 8, 이관 1 모두 통과했다. `npx.cmd vitest run ChannelPage.test.tsx` 47개 통과.
+12. `rg -n '360px|미확인|## AC 검증' docs/result/scenarios/issue-175.md`와 `git status -sb`로 최종 확인했다. 수동 결과 미기록, 기존 검증 절 없음, 소스 변경 없음.
+
+---
+
+## AC 검증 (재검증 2026-12-24)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-24). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 7 — 두 헤더의 숫자와 알림함, 좁은 화면과 비로그인
+
+✅ 충족
+
+- 테스트 ✅ — 첫 검증의 `NotificationBell.test.tsx:95~108,174~182,201~234`, `NotificationIntegrationTest.java:499~504,531~538,605~611` 결과를 유지한다. 99와 100의 표시, 탭 복귀, 비로그인 시 종 숨김과 API 5개의 401을 확인했다.
+- 구현 — `Header.tsx:147`, `StudioHeader.tsx:46`, `NotificationBell.tsx:28~48,120~134`, `NotificationMapper.xml:63~66`.
+- 수동 확인 ✅ — 첫 검증 때 없던 결과가 이 문서 178~180행에 추가됐다. `backend/build/measure175/mobile.tsx:5~12,19~32`는 로그인·미읽음 100건·목록 응답을 모의로 제공하고 실제 두 헤더와 스타일을 렌더링한다. `mobile/layout.png`의 각 360px 화면에서 두 종과 99+, 열었을 때 동일한 채널·새 알림·테스트 방송·시작 시각이 잘리지 않고 보인다.
+- 좌표 근거 — `mobile/check175.out`은 0바이트였다. `mobile/hits175.out:2~9`의 첫 배열에 두 화면의 측정값이 있다. 일반 헤더의 종과 숫자는 각각 260~304px, 275.3~304px이고 스튜디오는 248~292px, 263.3~292px이다. 두 목록 모두 10~352px이고 링크 표시 폭과 스크롤 폭은 324px로 같다. 두 번째 배열의 9점 검사에서 두 헤더 모두 버튼·숫자·링크는 true, SVG 단독은 false였다. SVG의 모든 점이 SVG 자체에 닿지는 않지만, 종 그림은 캡처에서 보이고 버튼의 모든 검사점은 버튼 안에 닿았다. 이 확인은 화면 배치에 한정한다.
+
+### 요약
+
+재검증 AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음. 첫 검증에서 제안한 360px 확인을 완료했다.
+
+### 가짜 테스트 목록
+
+발견하지 못했다.
+
+### 실행한 명령 목록
+
+1. `git status -sb`, `Get-Date -Format yyyy-MM-dd`, `rg -n '360px|## AC 검증' docs/result/scenarios/issue-175.md`, `Get-ChildItem backend/build/measure175 -Recurse -Include layout.png,check175.out,hits175.out,mobile.tsx`로 문서 변경과 증거 파일 크기를 확인했다.
+2. `view_image`로 layout.png의 네 화면을 확인했다. 종과 숫자, 알림 항목이 보였다.
+3. `Get-Content -Encoding UTF8`로 mobile.tsx와 hits175.out을 차례로 확인했다. 실제 헤더 사용, 모의 응답, 양쪽 좌표와 클릭 영역 검사 결과를 대조했다.
+4. `Get-Content -Encoding UTF8 backend/build/measure175/mobile/check175.out`은 출력이 없었다. `Get-ChildItem backend/build/measure175/mobile -Name`과 `git diff --stat -- backend/src frontend/src`로 파일 목록과 소스 변경 없음을 확인했다. 시나리오 181~185행에서 좁은 화면 절의 끝을 확인했다.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-24). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ broadcast_notice·notification·follow.notify_since와 방송 시작·미읽음·방송별 회원 색인 — backend/src/main/resources/db/migration/V31__create_notification.sql
+- ✅ V7의 지우기 잠금용 Redis 키 notification:purge:lock — backend/src/main/java/com/livestream/notification/NotificationPurger.java
+- ✅ GET /api/me/notifications, GET /api/me/notifications/unread, PUT /api/me/notifications/read — backend/src/main/java/com/livestream/notification/NotificationController.java
+- ✅ PUT·DELETE /api/channels/{channelId}/follow/notifications와 기존 팔로우 조회의 notifying — FollowController.java, FollowService.java, FollowMapper.java, FollowMapper.xml, FollowStatusResponse.java
+- ✅ NOT_FOLLOWING 409 — ErrorCode.java
+- ✅ 일반·스튜디오 헤더의 알림함 — Header.tsx, Header.module.css, StudioHeader.tsx
+- ✅ 채널 알림 상태·설정·아이콘 — FollowButton.tsx, ChannelPage.module.css, icons.tsx, api/follows.ts
+- ✅ 조회 대역의 메서드와 응답 변경, 기존 단언 유지 — backend/src/test/java/com/livestream/follow/FollowControllerTest.java
+- ✅ 승인된 버튼 이름 변경 2곳과 응답 준비 변경. 기존 표시·숨김 단언을 유지하고 팔로우 뒤 켜짐 확인을 추가 — frontend/src/pages/ChannelPage.test.tsx
+- ✅ 팔로우 응답에 notifying만 추가 — frontend/src/components/ChatPanel.test.tsx, frontend/src/components/DonateButton.test.tsx, frontend/src/pages/LivePlayer.test.tsx
+- ✅ 미읽음 번호 조회 대역만 추가 — frontend/src/components/Header.test.tsx
+- ✅ 승인된 첫 조회의 전체 미읽음 번호와 읽음 요청 변경 — docs/result/prd/viewer.md
+
+### 🔴 1 — 선별 뒤 10분이 지난 방송에도 알림이 생긴다
+- 위치: `backend/src/main/java/com/livestream/notification/NotificationScheduler.java:37-40`, `backend/src/main/resources/mapper/notification/NotificationMapper.xml:23-27`
+- 상황: 실패했던 방송이 시작 9분 59초에 후보로 뽑힌 뒤, 앞 방송 처리에 2초가 걸리면 시작 10분 1초에 이 방송의 알림도 저장한다.
+- 근거: 작업 시작 시각으로 후보 전체를 한 번만 걸러 낸다. 실제 생성 시 INSERT의 조건은 방송 번호뿐이라 V7의 재시도 기한을 넘겨도 기록과 알림이 모두 생긴다.
+- 제안 시나리오: - [ ] [경계] `run` — should skip an expired broadcast when a latch pauses the worker after candidate selection at nine minutes and fifty nine seconds until the database clock passes ten minutes
+
+### 🔴 2 — 소수 방송 번호로 다른 번호의 알림을 읽음 처리한다
+- 위치: `backend/src/main/java/com/livestream/notification/NotificationController.java:36-41`, `backend/src/main/resources/mapper/notification/NotificationMapper.xml:68-71`
+- 상황: 7번 알림을 읽지 않은 회원이 PUT /api/me/notifications/read에 `{"broadcastIds":[7.9]}`를 보내면 배열에 없는 7번의 read_at이 저장된다.
+- 근거: Jackson 2.21.7의 ACCEPT_FLOAT_AS_INT 기본값은 true이고 Long 변환에서 소수점을 버린다. 이 프로젝트에 해당 변환을 차단하는 설정이 검색되지 않았다. 검증은 변환된 7에 대해 양수인지만 확인한다. V7은 요청 배열에 들어 있는 방송 번호만 변경하도록 정했다.
+- 제안 시나리오: - [ ] [예외] `markRead` — should return INVALID_INPUT and leave broadcast seven unread when the request contains the fractional ID 7.9
+
+### 🔴 3 — 다른 탭이 먼저 읽으면 더 보기에서 새 알림 표시가 사라진다
+- 위치: `frontend/src/components/NotificationBell.tsx:80-92,128`, `backend/src/main/java/com/livestream/notification/NotificationService.java:61`
+- 상황: 두 탭이 모두 미읽음 21건을 조회한 뒤 A가 먼저 읽음 처리한다. B의 읽음 응답은 null이다. B에서 첫 20건은 새것으로 보이지만 더 보기를 누르면 21번째에는 표시가 없다.
+- 근거: 첫 조회로 받은 미읽음 번호 전체를 읽음 요청에만 쓰고 버린다. B는 응답으로 받은 null만 기억하므로 다음 묶음의 21번째에 저장된 A의 시각을 구분하지 못한다. B가 열었을 때의 미읽음 번호를 닫을 때까지 보존하면 구분할 수 있다.
+- 제안 시나리오: - [ ] [경계] `NotificationBell` — should highlight item twenty one on the next page when a deferred mark returns null after another tab marks all twenty one IDs from the first snapshot
+
+### 🔴 4 — 늦게 도착한 빈 목록이 탭 복귀 때 갱신한 숫자를 없앤다
+- 위치: `frontend/src/components/NotificationBell.tsx:28-31,38-40,80-89`
+- 상황: 알림함을 열어 미읽음이 없던 시점의 첫 응답이 대기하는 동안 다른 탭으로 갔다가 새 알림이 생긴 뒤 돌아온다. 복귀 조회에서 1이 보인 뒤 앞선 목록이 도착하면 0이 된다. 새 알림은 서버에 그대로 남아 있다.
+- 근거: 첫 응답이 오면 숫자 조회의 순번을 무조건 올리고 0으로 덮는다. 읽을 번호가 없으면 즉시 반환해 복귀 조회가 먼저 도착했든 아직 대기 중이든 그 결과를 잃는다.
+- 제안 시나리오: - [ ] [경계] `NotificationBell` — should keep the new unread badge when a deferred empty first page resolves after a tab return lookup reports one new ID
+
+### 🔴 5 — 설정 저장 전에 시작한 상태 조회가 성공한 변경을 화면에서 되돌린다
+- 위치: `frontend/src/pages/FollowButton.tsx:25-30,43-47,77-86`
+- 상황: 켜져 있던 채널에 다시 들어와 캐시가 보이고 이전 상태를 재조회 중이다. 알림 끄기가 성공한 뒤 앞선 조회의 notifying=true가 늦게 도착하면 서버에서는 꺼져 있지만 버튼은 다시 켜진 것으로 보인다. 다음 클릭도 끄기를 요청한다.
+- 근거: 기존 데이터가 있으면 재조회 중에도 종을 누를 수 있다. 저장 성공 시 setQueryData만 호출하므로 진행 중인 조회가 나중에 같은 키의 값을 덮는다. 사용 중인 Query 구현에서도 수동 갱신은 조회를 취소하지 않고, 조회 완료 시 setData를 호출한다.
+- 제안 시나리오: - [ ] [경계] `FollowButton` — should keep the bell muted when a deferred status refetch started with cached notifications enabled resolves with the old value after disabling succeeds
+
+### 요약
+
+🔴 5 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- SSE 연결과 실시간 안내는 #176에서 다룬다.
+- AC 충족과 1만 명 측정은 앞 단계의 검증 대상이다. 이번 리뷰는 정적 검토와 고정 버전 구현 확인으로 진행했고 테스트와 재현을 실행하지 않았다.
+- 비밀값·의존성 취약점·로그의 개인정보는 보안 점검 대상이다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 범위와 출력 형식 확인
+2. `Get-Content -Raw -Encoding UTF8 .claude/harness.json` — 운영·생성 파일 경로와 문서 설정 확인
+3. `rg -n '^## |^### .*V7' docs/result/prd/viewer.md` — V7 위치 확인
+4. `Get-Content -Encoding UTF8 docs/result/prd/viewer.md | Select-Object -Skip 197 -First 113` — 재시도·읽음·정리·표시 기준 확인
+5. `rg -n '^## |^### .*방송 시작 알림' docs/result/spec-fixed.md` — 사양 7절 확인
+6. `Get-Content -Encoding UTF8 docs/result/spec-fixed.md | Select-Object -Skip 331 -First 34` — 방송 알림 대상·보관·실패 기준 확인
+7. `git status --short --branch; Get-Date -Format yyyy-MM-dd; git diff main...HEAD --stat; git diff --name-status main...HEAD` — 검토 브랜치·날짜·변경 파일 및 기존 파일 구분 확인
+8. `rg -n '^## |^### ' docs/result/scenarios/issue-175.md` — 시그니처·위험·준비 코드 절 확인, 기존 코드 리뷰 없음
+9. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-175.md | Select-Object -Skip 9 -First 41` — 공개 API·함수·오류와 제외 범위 확인
+10. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-175.md | Select-Object -Skip 128 -First 15` — 승인된 버튼 이름 변경과 준비 코드 대조 대상 확인
+11. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-175.md | Select-Object -Skip 165 -First 32` — 경합·조회 순서 및 좁은 화면·색인 기록 확인
+12. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-175.md | Select-Object -Skip 224 -First 6` — Green의 6개 테스트 준비 변경 확인
+13. `rg -n '^## |^### ' docs/conventions.md` — 계층·장치 절 확인
+14. `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 79` — 트래픽 경로·패키지·마이그레이션·프론트 규칙 확인
+15. `rg -n '준비 코드만 고칠 때|^## ' C:\tdd-harness\skills\tdd-green\SKILL.md` — 준비 코드 판정 기준 위치 확인
+16. `Get-Content -Encoding UTF8 C:\tdd-harness\skills\tdd-green\SKILL.md | Select-Object -Skip 113 -First 15` — 단언·이름·입력 변경 제한 확인
+17. `git diff --diff-filter=M main...HEAD -- backend/src/test/java/com/livestream/follow/FollowControllerTest.java` — 응답 준비만 교체
+18. `git diff --diff-filter=M main...HEAD -- frontend/src/pages/ChannelPage.test.tsx` — 팔로우 대역과 승인된 버튼 이름 2곳 변경 확인
+19. `git diff --diff-filter=M main...HEAD -- frontend/src/components/ChatPanel.test.tsx` — 준비한 팔로우 상태만 확장
+20. `git diff --diff-filter=M main...HEAD -- frontend/src/components/DonateButton.test.tsx` — 준비한 팔로우 상태만 확장
+21. `git diff --diff-filter=M main...HEAD -- frontend/src/pages/LivePlayer.test.tsx` — 준비한 팔로우 상태만 확장
+22. `git diff --diff-filter=M main...HEAD -- frontend/src/components/Header.test.tsx` — 미읽음 대역 추가 확인
+23. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V31__create_notification.sql | ForEach-Object { $n++; "$n $_" }` — 기존 팔로우 채우기·PK·색인 확인
+24. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/notification/NotificationMapper.xml | ForEach-Object { $n++; "$n $_" }` — 방송 선별·같은 시점 조회·읽음·정리 SQL 확인
+25. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationService.java | ForEach-Object { $n++; "$n $_" }` — 방송별 트랜잭션·읽음 시각 및 분할 처리 확인
+26. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationScheduler.java | ForEach-Object { $n++; "$n $_" }` — 회차별 선별과 실패 격리 및 시간 제한 적용 위치 확인
+27. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationPurger.java | ForEach-Object { $n++; "$n $_" }` — 잠금 만료·삭제 단위·주기 확인
+28. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationMapper.java | ForEach-Object { $n++; "$n $_" }` — SQL 바인딩·타입 확인
+29. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationController.java | ForEach-Object { $n++; "$n $_" }` — 회원 식별·요청 유효성 확인
+30. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationItem.java | ForEach-Object { $n++; "$n $_" }` — 목록 항목 시각 타입 대조
+31. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/NotificationPage.java | ForEach-Object { $n++; "$n $_" }` — 첫 응답 배열 확인
+32. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/ReadResponse.java | ForEach-Object { $n++; "$n $_" }` — 읽음 응답 확인
+33. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/notification/UnreadResponse.java | ForEach-Object { $n++; "$n $_" }` — 숫자 조회 응답 확인
+34. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/follow/FollowService.java | ForEach-Object { $n++; "$n $_" }` — 설정 변경·자기 채널·팔로우 상태 검사 확인
+35. `$n = 0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/follow/FollowMapper.xml | ForEach-Object { $n++; "$n $_" }` — 켜기 반복과 동시 설정 SQL 확인
+36. `git diff --diff-filter=M main...HEAD -- backend/src/main/java/com/livestream/follow/FollowController.java` — 설정 API·상태 응답 확인
+37. `git diff --diff-filter=M main...HEAD -- backend/src/main/java/com/livestream/follow/FollowMapper.java` — SQL 인자 이름 대조
+38. `git diff --diff-filter=M main...HEAD -- backend/src/main/java/com/livestream/follow/FollowStatusResponse.java` — notifying 추가 확인
+39. `git diff --diff-filter=M main...HEAD -- backend/src/main/java/com/livestream/common/error/ErrorCode.java` — 409 코드 확인
+40. `$n = 0; Get-Content -Encoding UTF8 frontend/src/components/NotificationBell.tsx | ForEach-Object { $n++; "$n $_" }` — 숫자 조회 순서·열기/닫기·읽음·회원별 격리 확인
+41. `$n = 0; Get-Content -Encoding UTF8 frontend/src/pages/FollowButton.tsx | ForEach-Object { $n++; "$n $_" }` — 토글·실패·캐시 갱신 경로 확인
+42. `$n = 0; Get-Content -Encoding UTF8 frontend/src/api/notifications.ts | ForEach-Object { $n++; "$n $_" }` — 읽음 ID·경로·응답 타입 확인
+43. `git diff --diff-filter=M main...HEAD -- frontend/src/api/follows.ts` — 채널 설정 전송 방식 확인
+44. `git diff --diff-filter=M main...HEAD -- frontend/src/components/Header.tsx` — 일반 헤더 회원 분기 확인
+45. `git diff --diff-filter=M main...HEAD -- frontend/src/components/StudioHeader.tsx` — 스튜디오 헤더 회원 분기 확인
+46. `git diff --diff-filter=M main...HEAD -- frontend/src/components/Header.module.css` — 좁은 화면에서 헤더 폭과 검색 동작 변경 확인
+47. `$n = 0; Get-Content -Encoding UTF8 frontend/src/components/NotificationBell.module.css | ForEach-Object { $n++; "$n $_" }` — 뱃지·팝업 위치 및 스크롤 확인
+48. `git diff --diff-filter=M main...HEAD -- frontend/src/pages/ChannelPage.module.css` — 종 버튼 상태와 안내 문구 스타일 확인
+49. `git diff --diff-filter=M main...HEAD -- frontend/src/components/icons.tsx` — 음소거 아이콘 적용 확인
+50. `rg -n 'ACCEPT_FLOAT_AS_INT|accept-float-as-int|CoercionConfig|CoercionInputShape|ObjectMapper|Jackson2ObjectMapperBuilderCustomizer' backend/src/main` — Long 변환을 엄격하게 제한하는 별도 설정이 검색되지 않음
+51. `rg -n 'jackson-databind' backend/gradle.lockfile` — 잠금 파일에서 사용 Jackson 버전 확인
+52. `$jar = (Get-ChildItem "$HOME\.gradle\caches\modules-2\files-2.1\com.fasterxml.jackson.core\jackson-databind\2.21.7" -Recurse -Filter 'jackson-databind-2.21.7.jar' | Select-Object -First 1).FullName; & "$HOME\.jdks\liberica-21.0.7\bin\javap.exe" -classpath $jar -c -p com.fasterxml.jackson.databind.DeserializationFeature | Select-String 'String ACCEPT_FLOAT_AS_INT' -Context 0,4` — Jackson 2.21.7 소수→정수 기본 허용 여부 확인
+53. `$jar = (Get-ChildItem "$HOME\.gradle\caches\modules-2\files-2.1\com.fasterxml.jackson.core\jackson-databind\2.21.7" -Recurse -Filter 'jackson-databind-2.21.7.jar' | Select-Object -First 1).FullName; & "$HOME\.jdks\liberica-21.0.7\bin\javap.exe" -classpath $jar -c -p com.fasterxml.jackson.databind.deser.std.StdDeserializer | Select-String 'Long _parseLong\(' -Context 0,45` — 소수 노드에서 _checkFloatToIntCoercion 호출 확인
+54. `rg -n -i 'accept.float.as.int|float.*int|jackson[.:]|coercion' backend/src/main/resources backend/src/main/java/com/livestream/common` — 공통 설정·리소스에서 소수 거부 설정이 검색되지 않음
+55. `rg -n "new QueryClient\(|staleTime|refetchOnWindowFocus|FollowButton|\['follow', channelId\]" frontend/src -g '!*.test.*'` — 팔로우 조회 캐시 공유와 재조회 조건 확인
+56. `rg -n 'setData\(|manual|onFocus\(|shouldFetchOnWindowFocus|cancelRefetch|this.setData' frontend/node_modules/@tanstack/query-core/src/query.ts` — 사용 중인 Query의 포커스 재조회와 수동 캐시 갱신·응답 적용 경로 확인
+57. `rg -n "shouldFetchOnWindowFocus|function shouldFetchOn\(|value !== false|refetchOnWindowFocus" frontend/node_modules/@tanstack/query-core/src/queryObserver.ts` — 옵션 미지정 시 오래된 쿼리 재조회 조건 확인
+58. `rg -n 'markRead|NotificationBell|FollowButton|10 minutes|10분' docs/result/scenarios/issue-175.md -g '*.md' | Where-Object { $_ -match '^(5[1-9]|[6-9][0-9]|1[01][0-9]|12[01]):' }` — 검토 시나리오와 중복 여부 및 명시한 오류 경계 확인
+59. `$jar = (Get-ChildItem "$HOME\.gradle\caches\modules-2\files-2.1\com.fasterxml.jackson.core\jackson-databind\2.21.7" -Recurse -Filter 'jackson-databind-2.21.7.jar' | Select-Object -First 1).FullName; & "$HOME\.jdks\liberica-21.0.7\bin\javap.exe" -classpath $jar -c -p com.fasterxml.jackson.databind.deser.std.StdDeserializer | Select-String '119:.*getLongValue|119:.*getValueAsLong|117:.*getLongValue|117:.*getValueAsLong' -Context 1,2` — Long 변환 분기의 정수 추출 명령 확인
+60. `rg -n 'jackson-core:' backend/gradle.lockfile` — JSON 파서 버전 확인
+61. `$jar = (Get-ChildItem "$HOME\.gradle\caches\modules-2\files-2.1\com.fasterxml.jackson.core\jackson-core\2.21.7" -Recurse -Filter 'jackson-core-2.21.7.jar' | Select-Object -First 1).FullName; & "$HOME\.jdks\liberica-21.0.7\bin\javap.exe" -classpath $jar -c -p com.fasterxml.jackson.core.base.ParserBase | Select-String 'd2l|f2l' -Context 3,2` — d2l 절삭 명령 확인
