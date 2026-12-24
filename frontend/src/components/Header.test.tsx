@@ -7,6 +7,10 @@ import { fetchMe } from '../api/members.ts'
 import SearchPage from '../pages/SearchPage.tsx'
 import Header from './Header.tsx'
 
+vi.mock('../api/notifications.ts', () => ({
+  fetchUnreadNotifications: vi.fn(async () => ({ broadcastIds: [] })),
+}))
+
 vi.mock('../api/members.ts', () => ({
   fetchMe: vi.fn(async () => ({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER' })),
 }))

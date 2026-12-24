@@ -71,7 +71,7 @@ class FollowControllerTest {
         @Test
         @DisplayName("should return 200 with following true when the member follows the channel")
         void returnsStatus() throws Exception {
-            given(followService.isFollowing(MEMBER_ID, CHANNEL_ID)).willReturn(true);
+            given(followService.status(MEMBER_ID, CHANNEL_ID)).willReturn(new FollowStatusResponse(true, true));
 
             mockMvc.perform(get(PATH, CHANNEL_ID))
                     .andExpect(status().isOk())

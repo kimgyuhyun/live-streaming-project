@@ -112,7 +112,7 @@ describe('PlayerArea', () => {
 
 describe('ChatOpenButtons', () => {
   it('should open the donation popup from the donate button next to the video when the chat is collapsed', async () => {
-    vi.mocked(fetchFollowStatus).mockResolvedValue({ following: false })
+    vi.mocked(fetchFollowStatus).mockResolvedValue({ following: false, notifying: false })
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <MemoryRouter>
