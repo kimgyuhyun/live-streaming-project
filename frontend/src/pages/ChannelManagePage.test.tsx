@@ -74,7 +74,7 @@ beforeEach(() => {
   URL.createObjectURL = vi.fn(() => 'blob:cropped')
   URL.revokeObjectURL = vi.fn()
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
-  updateChannelMock.mockReset().mockResolvedValue({ ...CHANNEL, name: '새 이름' })
+  updateChannelMock.mockReset().mockImplementation(() => changedOnServer({ ...CHANNEL, name: '새 이름' }))
   updateLinksMock.mockReset().mockResolvedValue(CHANNEL)
 })
 
@@ -132,7 +132,7 @@ describe('ChannelManagePage', () => {
   it('should append the trimmed URL and render the saved response', async () => {
     fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, links: [FIRST_LINK] })
     const responseLink = 'https://www.instagram.com/a'
-    updateLinksMock.mockResolvedValue({ ...CHANNEL, links: [FIRST_LINK, responseLink] })
+    updateLinksMock.mockImplementation(() => changedOnServer({ ...CHANNEL, links: [FIRST_LINK, responseLink] }))
     renderPage()
 
     await addLink(`  ${SECOND_LINK}  `)
@@ -144,7 +144,7 @@ describe('ChannelManagePage', () => {
 
   it('should save only the remaining URL after removal', async () => {
     fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, links: [FIRST_LINK, SECOND_LINK] })
-    updateLinksMock.mockResolvedValue({ ...CHANNEL, links: [SECOND_LINK] })
+    updateLinksMock.mockImplementation(() => changedOnServer({ ...CHANNEL, links: [SECOND_LINK] }))
     renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: `${FIRST_LINK} 삭제` }))
@@ -169,7 +169,7 @@ describe('ChannelManagePage', () => {
     const four = [FIRST_LINK, SECOND_LINK, 'http://a.com', 'https://b.com']
     const fifth = 'https://c.com'
     fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, links: four })
-    updateLinksMock.mockResolvedValue({ ...CHANNEL, links: [...four, fifth] })
+    updateLinksMock.mockImplementation(() => changedOnServer({ ...CHANNEL, links: [...four, fifth] }))
     renderPage()
 
     const openEditor = await screen.findByRole<HTMLButtonElement>('button', { name: '링크 추가' })
@@ -206,7 +206,7 @@ describe('ChannelManagePage', () => {
   })
 
   it('should preserve unsaved profile fields and the save button state when adding a link', async () => {
-    updateLinksMock.mockResolvedValue({ ...CHANNEL, links: [FIRST_LINK] })
+    updateLinksMock.mockImplementation(() => changedOnServer({ ...CHANNEL, links: [FIRST_LINK] }))
     renderPage()
     const name = await screen.findByLabelText<HTMLInputElement>('채널 이름')
     const description = screen.getByLabelText<HTMLTextAreaElement>('채널 소개')
@@ -220,6 +220,80 @@ describe('ChannelManagePage', () => {
     expect([name.value, description.value, button('저장').disabled])
       .toEqual(['저장 전 이름', '저장 전 소개', saveWasDisabled])
     expect(updateChannelMock).not.toHaveBeenCalled()
+  })
+
+  // 화면을 떠났다가 돌아온다. 캐시는 그대로다
+  function renderLeavable(client = new QueryClient()) {
+    const screenOf = (page: ReactNode) => <QueryClientProvider client={client}>{page}</QueryClientProvider>
+    const { rerender } = render(screenOf(<ChannelManagePage />))
+    return { leave: () => rerender(screenOf(null)), comeBack: () => rerender(screenOf(<ChannelManagePage />)) }
+  }
+
+  it('should keep the saved name when only the description is saved after returning before the lookup finishes', async () => {
+    updateChannelMock.mockResolvedValue({ ...CHANNEL, name: '새 이름' })
+    const { leave, comeBack } = renderLeavable()
+    const name = await screen.findByLabelText('채널 이름')
+    fetchMyChannelMock.mockReturnValue(new Promise(() => {}))
+    fireEvent.change(name, { target: { value: '새 이름' } })
+    fireEvent.click(button('저장'))
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+
+    leave()
+    comeBack()
+    expect((await screen.findByLabelText<HTMLInputElement>('채널 이름')).value).toBe('새 이름')
+    fireEvent.change(screen.getByLabelText('채널 소개'), { target: { value: '새 소개' } })
+    fireEvent.click(button('저장'))
+
+    await waitFor(() => expect(updateChannelMock).toHaveBeenLastCalledWith(7, { name: '새 이름', description: '새 소개' }))
+  })
+
+  it('should show the saved name when the save response arrives after returning to the page', async () => {
+    const save = deferred<ChannelResponse>()
+    updateChannelMock.mockReturnValue(save.promise)
+    const { leave, comeBack } = renderLeavable()
+    fireEvent.change(await screen.findByLabelText('채널 이름'), { target: { value: '새 이름' } })
+    fireEvent.click(button('저장'))
+    await waitFor(() => expect(updateChannelMock).toHaveBeenCalled())
+
+    leave()
+    comeBack()
+    const name = await screen.findByLabelText<HTMLInputElement>('채널 이름')
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, name: '새 이름' })
+    await act(async () => save.resolve({ ...CHANNEL, name: '새 이름' }))
+
+    await waitFor(() => expect(name.value).toBe('새 이름'))
+  })
+
+  it('should read my channel again when a link is saved while a lookup is held open', async () => {
+    const client = new QueryClient()
+    renderLeavable(client)
+    const name = await screen.findByLabelText<HTMLInputElement>('채널 이름')
+    fetchMyChannelMock.mockReturnValueOnce(new Promise(() => {}))
+    void client.refetchQueries({ queryKey: ['myChannel'] })
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+    updateLinksMock.mockImplementation(() => changedOnServer({ ...CHANNEL, name: '새 이름', links: [FIRST_LINK] }))
+
+    await addLink(FIRST_LINK)
+
+    await waitFor(() => expect(name.value).toBe('새 이름'))
+    expect(savedLinks().getByText(FIRST_LINK)).not.toBeNull()
+  })
+
+  it('should keep the unsaved name when the lookup after an image save fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderLeavable(client)
+    const box = await imageBox()
+    const name = screen.getByLabelText<HTMLInputElement>('채널 이름')
+    fireEvent.change(name, { target: { value: '바꾸는 중' } })
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    uploadMock.mockResolvedValue(withImages('new'))
+    fetchMyChannelMock.mockRejectedValue(new ApiError(500, { message: '조회 실패' }))
+
+    press(box, '저장')
+    await waitFor(() => expect(client.getQueryState(['myChannel'])?.status).toBe('error'))
+
+    expect((await screen.findByLabelText<HTMLInputElement>('채널 이름')).value).toBe('바꾸는 중')
   })
 })
 
