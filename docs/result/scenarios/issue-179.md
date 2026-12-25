@@ -292,3 +292,260 @@ PR 본문으로 옮긴다. 위 임시 스택에서 api 이미지만 바꿔 같�
 | 세션 3개 | 20~34ms (14회차) | 28~36ms (9회차) |
 
 고치기 전은 앱이 뜨고 몇 분 뒤에, 고친 뒤는 뜬 지 몇 초 뒤에 쟀다. 369ms와 1,201ms는 앱 기동의 영향으로 보이지만 몇 번째 회차인지는 확인하지 않았다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+경로 약칭: 백엔드 구현은 `backend/src/main/java/com/livestream/broadcast/`, 백엔드 테스트는 `backend/src/test/java/com/livestream/broadcast/`, 화면은 `frontend/src/pages/` 아래다.
+
+### AC 1 — Given 같은 `v`의 세션 2개와 다른 `v`의 세션 1개, When 집계 후 종료, Then `viewers` 2, `plays` 3, 두 키 삭제
+
+✅ 충족
+- 테스트: `should save two viewers and three plays and delete both keys …` (ViewerCountIntegrationTest.java:1158)
+- 구현: `ViewerSnapshot.addWatchNumbers()`(ViewerSnapshot.java:202), `readViewerTotals()`(:189), `BroadcastService.end()`(BroadcastService.java:164, 삭제 :175)
+- 근거: 실제 Redis와 Oracle에서 종료 전 키 2개, 종료 뒤 0개와 저장된 2·3을 단언한다
+
+### AC 2 — Given 같은 세션들, When 여러 회차를 서버 2대가 번갈아, Then 한 회차와 같다
+
+✅ 충족
+- 테스트: `should save the same viewers and plays as a single round when two servers alternate …` (ViewerCountIntegrationTest.java:1171)
+- 구현: 번호를 그대로 `PFADD` (ViewerSnapshot.java:202)
+- 근거: `ViewerCounter`·`ViewerSnapshot`을 따로 만든 두 벌이 4회차를 번갈아 맡고, 한 회차만 돈 방송과 똑같이 2·3을 단언한다
+- 변이: 서버(인스턴스)마다 다른 값을 브라우저 번호에 붙이면 이 테스트만 실패했다. 회차마다 다른 값을 재생 번호에 붙이면 이 테스트와 AC 4 테스트가 실패했다. 둘 다 예상과 같다
+
+### AC 3 — Given 번호가 없거나 모양이 다르거나 0바이트인 세션, When 집계, Then 번호에서 빠지고 동시 시청자 수는 그대로
+
+✅ 충족
+- 테스트: `should count sessions without valid numbers …` (ViewerCountIntegrationTest.java:1238), `should add numbers from a session with one byte …` (ViewerCounterTest.java:261), `WatchNumbersTest.java:19,27,37`의 세 개
+- 구현: 바이트 조건(ViewerCounter.java:102), `WatchNumbers.from()`(WatchNumbers.java)
+- 근거: AC의 네 세션과 정상 세션 하나로 동시 시청자 5, `viewers`·`plays` 1을 단언한다. 경계는 0/1바이트, `v`와 `p` 각각 21·22·23자다. 중복, 다른 글자, 줄바꿈도 본다
+
+### AC 4 — Given 같은 IP에서 번호 있는 7개와 없는 3개, When 여러 회차, Then `viewers` 5
+
+✅ 충족
+- 테스트: `should save five viewers when seven numbered and three unnumbered …` (ViewerCountIntegrationTest.java:1190), `should add the same five sessions in session id order …` (ViewerCounterTest.java:272)
+- 구현: 거른 뒤 세션 id 순으로 자른다 (ViewerCounter.java:99-117)
+- 근거: 번호 없는 세션의 id를 앞에 두고 회차마다 목록 순서를 바꾼다. 먼저 자르거나 순서를 고정하지 않으면 5가 나오지 않는다
+- `뺀 경계:` 5개와 6개. 같은 `maxSessionsPerIp`를 쓰고 7개에서 정확히 앞 5개가 뽑히는 것을 단언하므로 한도가 4나 6인 구현은 이미 실패한다. 이유가 성립한다
+
+### AC 5 — Given 번호 넣기 실패, When 집계, Then 새 값으로 공개되고 다음 회차에 세진다
+
+✅ 충족
+- 테스트: `should publish the new concurrent count when adding numbers fails …` (ViewerCountIntegrationTest.java:1257)
+- 구현: 판 공개 뒤 호출(ViewerCounter.java:81), `DataAccessException` 처리(:89-95)
+- 근거: 실패한 회차에 API의 동시 시청자 3과 번호 키 없음을, 다음 회차 뒤 2·3 저장을 단언한다
+
+### AC 6 — Given 평균 0.4명인 1시간 방송, When 종료, Then `watch_seconds` 1440, 분석 24분
+
+✅ 충족 (예시값)
+- 테스트: `should save 1440 watch seconds and show 24 minutes …` (StudioLiveAnalyticsControllerTest.java:372)
+- 구현: `endLive`의 `watch_seconds`(BroadcastMapper.xml:22), `StudioLiveAnalyticsService.watchSeconds()`
+- 근거: 합 2, 회차 5, 저장된 평균 0으로 실제 Oracle에서 끝내 1440을, 분석 API의 방송 항목과 합계에서 1440초(24분)를 단언한다
+
+### AC 7 — Given 번호 넣기가 끝까지 실패한 방송과 아무도 보지 않은 방송, When 종료, Then `null`과 0
+
+✅ 충족
+- 테스트: `should save null viewers and plays …` (ViewerCountIntegrationTest.java:1276), `should save zero viewers and zero plays …` (:1226)
+- 구현: `counted` 유무로 가른다 (ViewerSnapshot.java:189-197, 217)
+- 근거: 앞은 최대 동시 시청자 3과 `null`·`null`, 뒤는 0·0·0을 단언한다
+
+### AC 8 — 종료 때 읽기 실패면 진행 중으로 남고 대조가 끝낸다 / 삭제만 실패하면 값과 함께 끝나고 채팅도 닫힌다
+
+✅ 충족
+- 테스트: `should keep the broadcast live when reading the counts fails …` (BroadcastIntegrationTest.java:352), `should save the counts and close the chat when deleting the number keys fails` (:373)
+- 구현: `BroadcastService.end()`(BroadcastService.java:164-180), `deleteWatchNumbers()`(:184-193)
+- 근거: 읽기 실패 뒤 진행 중 방송 1건을, `reconcile()` 뒤 종료 시각과 2·3을 단언한다. 삭제 실패에서는 2·3 저장과 `chat:live` 키 없음을 단언한다. 1분 주기는 기존 `BroadcastReconciler`가 같은 메서드를 부른다(BroadcastReconciler.java:30)
+- 변이: 읽기 예외를 삼켜 `null`로 끝내면 첫째 테스트가, 삭제 예외를 다시 던지면 둘째 테스트가 실패했다. 38개 중 이 2개만 실패해 예상과 같다
+
+### AC 9 — 방송별 지속 시간·지속률·참여 비율, 합계, 10초 방송
+
+✅ 충족
+- 테스트: `should return average watch time retention and chat percentage …` (StudioLiveAnalyticsControllerTest.java:392), `should return 7 plays 5 viewers 66.7 …` (:407), `should return a three-second average and 33.3 …` (:420)
+- 구현: `StudioLiveAnalyticsService.liveAnalytics()` (자르기 StudioLiveAnalyticsService.java:62,69, 비율 :114)
+- 근거: AC의 입력과 기대값이 상수로 그대로 있다. 자르는 쪽(10000초, 참여자 3)과 자르지 않는 쪽(50.0, 25.0)이 모두 있다
+
+### AC 10 — 진행 중 방송은 다섯 값이 `null`, 화면 "-"
+
+✅ 충족
+- 테스트: `should return null for the five values of an ongoing broadcast …` (StudioLiveAnalyticsControllerTest.java:486), `should show plays viewers and average watch time in the row …` (StudioLiveAnalyticsPage.test.tsx:250)
+- 구현: `ended == null` 처리 (StudioLiveAnalyticsService.java:52-55), `formatMetric` (StudioLiveAnalyticsPage.tsx:72,73,77)
+- 근거: DB에 값이 있어도 진행 중이면 `null`인 것을 본다. 표에 칸이 있는 세 값은 "-"다. 지속률과 참여 비율은 방송별 칸이 없다(PRD V9 "새 칸과 열은 만들지 않는다")
+
+### AC 11 — 숫자 칸, 표, CSV
+
+✅ 충족
+- 테스트: `should show 7 plays 5 viewers …` (StudioLiveAnalyticsPage.test.tsx:238), `should show plays viewers and average watch time …` (:250), `should add plays viewers average watch time …` (:268)
+- 구현: StudioLiveAnalyticsPage.tsx:23-33,72-77, liveAnalyticsCsv.ts:24-28
+- 근거: "7회", "5명"과 "방송별 합계", "66.7%", "6명 (40%)"를 단언한다. 표 첫 방송은 6·4·00:30:00, 예전 방송은 모두 "-"다. CSV는 줄 전체를 비교해 첫 방송 끝이 `6,4,00:30:00,50,25`, 예전 방송 끝이 빈칸 다섯 개다
+
+### AC 12 — `v` 유지, `p`는 새로고침과 채널 이동 때만 변경, 다시 조회해도 새로 열지 않음, `localStorage` 없이 재생
+
+✅ 충족
+- 테스트: LivePlayer.test.tsx:108(22자), :118(새로고침), :129(채널 이동과 복귀), :141(일시정지·재생·다시 그리기), :155(`localStorage` 막힘), ChannelPage.test.tsx:186(5초 조회)
+- 구현: `HlsPlayer`의 `[src]` effect 안에서만 `watchUrl` 호출 (LivePlayer.tsx:61,90), `watchUrl.ts`
+- 근거: 11초 동안 3회 이상 조회해도 `loadSource`는 1회다. 방송하기 화면은 같은 `HlsPlayer`에 문자열이 고정된 `hlsUrl(id)`를 넘기고(StudioBroadcastPage.tsx:73), 5초 조회 뒤에도 주소가 같은 것을 기존 테스트가 본다. 그 테스트는 `HlsPlayer`를 목으로 바꾸므로(StudioBroadcastPage.test.tsx:42) 실제 부품의 동작은 LivePlayer 테스트가 맡는다
+
+### AC 13 — 전체 스택의 기록에 번호가 없고 영상이 재생된다
+
+✅ 충족 (증거별 판정)
+- 테스트(nginx 접속 기록) ✅: `should log the path without the query …` (NginxHlsAccessLogTest.java:80). 저장소의 `nginx.conf`를 실제 nginx에 올려 번호가 기록에 없고 MediaMTX에는 전달되는 것을 단언한다. 구현은 `infra/nginx/nginx.conf:234`
+- 테스트(앱 로그) ✅: `should leave no viewer number in the log …` (ViewerCountIntegrationTest.java:1292). 성공한 회차와 예외 메시지에 번호가 섞인 실패 회차를 모두 본다
+- 수동 확인(전체 스택의 세 기록과 재생) ✅: `## 수동 확인` 절에 절차와 결과가 있다. nginx 5,646줄, api-1 79줄, api-2 50줄, MediaMTX 33줄에서 0건이고 두 브라우저의 재생 시각이 계속 늘었다. 기록으로 판정했고 화면은 직접 열지 않았다
+- nginx 오류 기록에는 실패한 요청의 주소가 남을 수 있다. AC는 접속 기록을 말하고 PRD V9가 오류 기록은 그대로 두기로 정했으므로 갭이 아니다
+
+### 요약
+
+AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
+
+### 추가 시나리오 제안
+
+없음
+
+### 가짜 테스트 목록
+
+가짜 테스트 없음. 판정을 바꾸지 않는 약한 단언만 적는다.
+
+- (선택) ViewerCountIntegrationTest.java:1257,1276 — `addWatchNumbers` 메서드 전체가 실패하게 바꿔, Redis 명령 자체의 실패가 `DataAccessException`으로 바뀌는 것은 보지 않는다. 조이려면 번호 키를 다른 자료형으로 미리 만들어 `PFADD`가 실제로 실패하게 한다
+
+### 실행한 명령
+
+변이는 모두 되돌렸고 `git status --short`와 `git diff --stat`이 빈 것을 확인했다.
+
+1. `git status --short`, `git diff main...HEAD`(파일별), `cat docs/result/scenarios/issue-179.md` → 시작할 때 변경 없음, 구현·테스트 본문과 대조표 확인
+2. `grep`·`sed`로 test-scenarios SKILL.md 6절, viewer.md V9, nginx.conf, ViewerCounter.java, StudioBroadcastPage.tsx와 그 테스트 → 경계 기준, 결정, 구현 경로 확인
+3. `docker ps` → 실행 중인 컨테이너 확인(읽기만)
+4. 변이 묶음 1(AC 2 하나, AC 8 둘) 뒤 `./gradlew test --tests BroadcastIntegrationTest` → 38개 중 2개 실패(예상한 AC 8 테스트 둘)
+5. 같은 변이로 `./gradlew test --tests ViewerCountIntegrationTest` → 50개 중 1개 실패(예상한 AC 2 테스트)
+6. `git checkout`으로 되돌린 뒤 변이 묶음 2(AC 2, 재생 번호) `ViewerCountIntegrationTest` → 50개 중 2개 실패(예상한 AC 2, AC 4 테스트)
+7. `git checkout`으로 되돌림, `git status --short`, `git diff --stat` → 변경 없음
+8. `./gradlew test --tests`를 클래스마다 한 번씩 → 모두 통과: ViewerCountIntegrationTest 50, BroadcastIntegrationTest 38, ViewerCounterTest 22, WatchNumbersTest 3, BroadcastServiceTest 29, StudioLiveAnalyticsControllerTest 32, NginxHlsAccessLogTest 1
+9. `npx vitest run`을 파일마다 한 번씩 → 모두 통과: LivePlayer 15, ChannelPage 55(이름이 겹치는 파일 하나 포함), StudioLiveAnalyticsPage 30
+10. `grep -n`으로 테스트 이름과 구현 줄 번호 → 위 근거의 줄 번호
+11. `docker logs live-streaming-nginx-1 | grep -c "hls.*?v="` → 0건. 이 스택이 이번 변경으로 빌드됐는지 확인하지 않아 근거로 쓰지 않았다
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ `broadcast`에 `viewers`·`plays`·`watch_seconds` 열(셋 다 NULL 허용, main의 마지막이 V33) — `backend/src/main/resources/db/migration/V34__add_broadcast_watch_metrics.sql`
+- ✅ Redis `broadcast:viewers:{방송ID}`·`broadcast:plays:{방송ID}`(만료 24시간), `broadcast:stats:{방송ID}`의 `counted` — `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java`
+- ✅ `GET /api/studio/analytics/live` 방송 항목에 다섯 값, 합계에 네 값 — `backend/src/main/java/com/livestream/broadcast/LiveAnalyticsBroadcast.java`, `LiveAnalyticsResponse.java`
+- ✅ 시청 주소에 `v`·`p` — `frontend/src/pages/watchUrl.ts`(승인된 새 파일), `frontend/src/pages/LivePlayer.tsx`
+- ✅ 승인된 새 파일 — `backend/src/main/java/com/livestream/broadcast/WatchNumbers.java`
+- ✅ 수정한 기존 파일(백엔드) — `ViewerCounter.java`, `ViewerSnapshot.java`, `MediaMtxClient.java`, `BroadcastService.java`, `BroadcastMapper.java`, `BroadcastMapper.xml`, `StudioLiveAnalyticsService.java`, `LiveAnalyticsBroadcast.java`, `LiveAnalyticsResponse.java`
+- ✅ 수정한 기존 파일(프론트·nginx) — `LivePlayer.tsx`, `StudioLiveAnalyticsPage.tsx`, `liveAnalyticsCsv.ts`, `api/liveAnalytics.ts`, `infra/nginx/nginx.conf`
+- ✅ 승인된 기대값 변경(빈칸 0 → "-", CSV 14열, "시청자수방송별 합계") — `frontend/src/pages/StudioLiveAnalyticsPage.test.tsx`
+- ✅ 승인된 기대값 변경(`loadSource` 주소 앞부분과 `v`·`p` 22자) — `frontend/src/pages/ChannelPage.test.tsx`
+- ✅ 승인된 기대값 변경(`loadSource`·`video.src` 주소 세 곳) — `frontend/src/pages/LivePlayer.test.tsx`
+- ✅ 준비 코드만(`sqlSession` 필드와 `clearCache()`는 이번에 더한 테스트에서만 쓴다. 지우거나 바꾼 기존 줄 0개) — `backend/src/test/java/com/livestream/broadcast/StudioLiveAnalyticsControllerTest.java`
+- ✅ 준비 코드만(`HlsSession`에 `""`. 기존 단언의 수는 그대로) — `backend/src/test/java/com/livestream/broadcast/ViewerCounterTest.java`
+- ✅ 레코드에 늘어난 값만(`query` 자리에 `""`. 나머지 비교 값은 그대로) — `backend/src/test/java/com/livestream/broadcast/MediaMtxClientTest.java`
+- ✅ 준비 코드만(`SessionFixture`·`HlsSession`에 `query`) — `backend/src/test/java/com/livestream/broadcast/ViewerCountIntegrationTest.java`
+- ✅ 레코드에 늘어난 값만(`EndMetrics`·`ViewerTotals`에 `null`, 가짜 객체를 필드로 옮김) — `backend/src/test/java/com/livestream/broadcast/BroadcastServiceTest.java`
+- ✅ 레코드에 늘어난 값만(`EndMetrics`·`ViewerTotals`에 `null`) — `BroadcastSearchIntegrationTest.java`, `ThumbnailLifecycleTest.java`, `ThumbnailRoundTest.java`
+- ✅ 준비 코드만(정리할 Redis 키 두 개) — `backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java`
+
+목록에 있으나 바뀌지 않음:
+
+- 없음
+
+멈춤 조건: 집계 회차, Redis 키, nginx 설정을 바꾸지만 모두 이슈의 `## 건드리는 것`과 PRD viewer V9에 있다. 잠금, Lua 스크립트, nginx 캐시는 바뀌지 않았다.
+
+### ⚪ 1 — 같은 IP에서 6명 이상이 차례로 들어오면 `viewers`가 5를 넘는다. PRD V9의 설명과 다르다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/ViewerCounter.java:102-117`
+- 상황: 같은 IP에서 5명이 보는 중에 여섯 번째가 들어왔고, 그 세션 id가 앞의 다섯 중 하나보다 앞선다 → 다음 회차에 여섯 번째가 뽑혀 `viewers`가 6이 된다. 세션 id의 순서가 무작위라면 10명이 회차마다 한 명씩 들어올 때 평균 약 8명으로 남는다(n번째가 앞쪽 다섯에 들 확률 5/n의 합. 계산만 했고 실행하지 않았다)
+- 등급 이유: 코드는 PRD V9가 정한 "세션 id 순으로 5개"를 그대로 따른다. 실제 인원보다 많이 세지도 않는다. 어긋난 것은 같은 절의 "5명까지만 세고, 앞사람이 나가야 다음 사람이 세진다"는 문장이다. 한 회차에 5개까지라는 뜻으로 PRD 문장을 고치면 된다. AC 4는 7명이 처음부터 함께 있는 경우라 이 차이를 보지 않는다
+
+### ⚪ 2 — `addWatchNumbers`의 닫는 중괄호 들여쓰기가 어긋났다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/ViewerSnapshot.java:221`. 메서드를 닫는 `}`가 8칸이다. 4칸이어야 한다. 동작에는 영향이 없다
+
+### ⚪ 3 — `EndMetrics`가 평균과 함께 합·회차 수도 넘긴다
+
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastMapper.java:16`, `BroadcastService.java:168`
+- PRD V9는 "평균 대신 합과 회차 수를 넘기고"라고 적었다. 코드는 셋을 모두 넘기고 `average_viewers`는 자바에서 반올림한 값으로 저장한다. 승인된 시그니처가 이 모양이고 세 값이 같은 읽기에서 나와 서로 어긋나지 않는다
+
+### ⚪ 4 — 브라우저 번호가 없는 상태에서 탭 두 개가 같은 순간에 처음 열리면 한 브라우저가 2명이 될 수 있다
+
+- 위치: `frontend/src/pages/watchUrl.ts:13-16`. 두 탭이 모두 `getItem`에서 `null`을 읽으면 각자 번호를 만들고 나중에 쓴 것만 저장된다
+- 등급 이유: 읽기와 쓰기가 한 함수 안에서 이어서 돌아 두 탭이 실제로 끼어드는지 확인하지 못했다. 생기더라도 그 브라우저의 첫 방문 한 번뿐이고, 다음부터는 저장된 번호를 쓴다
+
+### 요약
+
+🔴 0 / 🟡 0 / ⚪ 4 · 범위 ❌ 0
+
+위험 표에서 `시나리오`·`이미 막힘`으로 처리한 다섯 개는 코드에서 막혀 있다.
+
+| 위험 | 막는 코드 |
+| --- | --- |
+| 늦은 종료가 지워진 키를 0으로 읽어 덮어쓴다 | `BroadcastMapper.xml`의 `ended_at IS NULL`. 키 삭제는 UPDATE가 1행일 때만 부른다(`BroadcastService.java:172-175`) |
+| 이상한 `query`가 로그나 Redis에 들어간다 | `WatchNumbers.from`이 22자 허용 글자만 통과시킨다. 실패 로그는 예외 클래스 이름만 적는다 |
+| 번호 넣기가 동시 시청자 수를 멈춘다 | 판을 공개한 뒤에 부르고 `DataAccessException`을 잡는다. 묶음 요청의 예외(`RedisPipelineException`)도 여기에 든다. Redis 명령은 2초에서 끊긴다(`application.yml`) |
+| 종료와 겹친 집계가 키를 다시 만든다 | 넣는 묶음마다 만료 24시간을 다시 건다 |
+| 시간대 차이로 시청 시간이 틀어진다 | `CAST(SYSTIMESTAMP AS TIMESTAMP) - started_at`. `started_at`의 기본값도 같은 `SYSTIMESTAMP`다(`V5`) |
+
+### 판단하지 않은 것
+
+- AC 충족 여부 — `## AC 검증` 절의 몫이다
+- 번호를 바꿔 가며 부풀리기, 접속 기록의 개인정보, nginx 오류 기록에 남는 주소 — 앞의 둘은 보안 점검의 몫이고, 셋 다 PRD V9가 받아들인 한계나 배포 때 할 일로 적었다
+- 시청자가 많을 때의 집계 시간과 `perf/viewer-mediamtx.mjs`의 `query` — 이슈가 만들지 않기로 했다(#42 배포 후)
+- 시청자가 많은 방송에서 어림 오차 때문에 재생수가 시청자수보다 조금 작게 나오는 것 — PRD V9와 확정 사양 4절이 1% 안팎의 오차를 받아들였다
+- `## 집계 시간`의 369ms·1,201ms — 원인을 코드로 가릴 수 없다. 번호 넣기는 판을 공개한 뒤라 동시 시청자 수에는 영향이 없다
+- 새로 더한 테스트의 품질 — 운영 코드가 아니다
+
+### 실행한 명령 목록
+
+1. `git status --short`, `git diff main...HEAD --stat`, `git diff --name-status main...HEAD` → 범위 확인. 32개 파일, 새 파일 6개
+2. `git diff main...HEAD -- backend/src/main infra perf`, `git diff main...HEAD -- frontend/src ':!*.test.*'` → 운영 코드 변경 전체
+3. `git diff --diff-filter=M main...HEAD -- backend/src/test`(`-U0`로 지운 줄만 한 번 더)와 프론트 `*.test.*` → 기존 테스트에서 바뀐 줄이 승인 목록 안에 있다
+4. `cat`·`sed`로 `ViewerCounter`·`ViewerSnapshot`·`BroadcastService`·`MediaMtxClient`·`StudioLiveAnalyticsService`·`ThumbnailFiles.end`, `LivePlayer.tsx`·`ChannelPage.tsx`·`StudioBroadcastPage.tsx`, `nginx.conf`·`mediamtx.yml`·`perf/viewer-mediamtx.mjs` → 실패 처리, 종료 순서, 플레이어가 다시 열리는 조건
+5. `sed`로 이 문서, PRD viewer V1·V9, 확정 사양 4절, conventions → 기준 확인
+6. `git ls-tree -r main --name-only backend/src/main/resources/db/migration` → main의 마지막은 V33
+7. `grep`으로 `HlsPlayer`·`hlsUrl` 사용처 → 채널 페이지와 방송하기 화면 두 곳뿐이다
+8. `grep`으로 `/hls`·`access_log`·`8888` → `/hls/`를 기록하는 nginx 설정은 한 곳이다
+9. `grep -rnE 'maxmemory' compose*.yml infra` → 0건. 메모리가 차서 번호 키만 지워지는 설정은 없다
+10. `grep`으로 `application.yml`의 Redis 설정 → 연결 1초, 명령 2초
+11. `javap`으로 `RedisPipelineException`의 상위 클래스 → `DataAccessException` 아래에 있다
+12. `grep -rniE 'started_at|ended_at' backend/src/main/resources/db/migration` → `started_at`은 `TIMESTAMP DEFAULT SYSTIMESTAMP`
+13. `git diff --check main...HEAD` → 출력 없음
+
+테스트는 돌리지 않았다.
+
+---
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
+
+---
+
+## 보안 점검
+
+2026-12-26. `security-scope`: 스캔 대상(로그 — `BroadcastService.java`·`ViewerCounter.java`, 설정 — `nginx.conf`).
+
+🔴 0 / 🟡 0 / ⚪ 4
+
+| 점검 | 결과 |
+| --- | --- |
+| 타입 | 백엔드 `compileJava compileTestJava`, 프론트 `tsc -b` 오류 0 |
+| 의존성 | `npm audit` 0건, Trivy 0건(예외 대장의 기존 항목은 재검토일 2027-03-10 전이다). 이 브랜치는 의존성을 바꾸지 않았다 |
+| 비밀값 | 코드에 박힌 값과 알려진 접두사 0건. 커밋된 `.env` 없음. 클라이언트 노출 접두사를 쓰는 변경 없음 |
+| 입력 검증 | 시청자가 넣은 `query`는 `WatchNumbers.from`이 22자 허용 글자만 통과시킨다. Redis 키에는 방송 ID만 들어가고 SQL은 모두 바인딩이다 |
+| 권한 | 새 경로 없음. 분석 조회는 지금처럼 로그인한 회원의 채널만 읽는다 |
+
+- ⚪ 1 — 새 경고 로그 두 줄(번호 집계 실패, 번호 삭제 실패)은 방송 ID와 예외 클래스 이름만 남긴다. 번호, 주소, 예외 메시지는 남지 않는다. 세션 목록 조회 실패 로그도 클래스 이름만 남긴다
+- ⚪ 2 — nginx 오류 기록에는 실패한 `/hls/` 요청의 주소(번호 포함)가 남을 수 있다. PRD V9가 그대로 두기로 정했다
+- ⚪ 3 — 시청자가 번호를 바꿔 가며 시청자수·재생수를 부풀릴 수 있다. 채널 주인만 보는 값이고 순위·정산에 쓰지 않아 PRD V9가 막지 않기로 정했다. 같은 IP의 세션은 회차마다 5개까지만 센다
+- ⚪ 4 — `perf/`의 `console.log`는 측정 도구의 출력이고 이 이슈가 바꾸지 않았다
+
+백엔드 1,576개, 프론트 722개 통과(실패·건너뜀 0). 린트 오류 0(경고 2건은 이 이슈가 바꾸지 않은 `MyPointsPage.tsx`), 측정 검사 위반 0.
+
+전체 검증: {verify} 통과, 코드 지문 5b850e8f79fa0bac63a4f79c6187c6670ca08071
