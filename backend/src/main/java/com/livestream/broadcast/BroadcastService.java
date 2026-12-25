@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -171,10 +172,23 @@ public class BroadcastService {
         if (!ended) {
             return;
         }
+        deleteWatchNumbers(broadcastId);
         if (chatParticipants == null) {
             closeChatIfOffline(channelId);
         } else {
             closeChat(channelId, Long.toString(broadcastId));
+        }
+    }
+
+    // 값은 이미 broadcast에 남았다. 지우지 못한 키는 24시간 만료가 지우므로 채팅 닫기를 이어서 한다
+    private void deleteWatchNumbers(long broadcastId) {
+        if (viewerSnapshot == null) {
+            return;
+        }
+        try {
+            viewerSnapshot.deleteWatchNumbers(broadcastId);
+        } catch (DataAccessException e) {
+            log.warn("시청자 번호 삭제 실패 broadcastId={} cause={}", broadcastId, e.getClass().getSimpleName());
         }
     }
 

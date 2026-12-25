@@ -19,16 +19,18 @@ const COLUMNS = [
 ]
 
 function stats(data: LiveAnalyticsResponse | undefined): Stat[] {
+  // 응답이 오기 전에는 0이다. 온 뒤에는 0(세었더니 없음)과 '-'(값이 없음)를 구분한다
+  const chatPercent = data ? formatMetric(data.chatPercent, formatPercent) : '0%'
   return [
     { label: '진행한 라이브', value: formatNumber(data?.broadcastCount ?? 0), unit: '개' },
     { label: '라이브 시간', value: formatDuration(data?.totalSeconds ?? 0) },
-    { label: '재생수', value: '0', unit: '회' },
-    { label: '시청자수', value: '0', unit: '명' },
+    countStat('재생수', data ? data.plays : 0, '회'),
+    { ...countStat('시청자수', data ? data.viewers : 0), sub: '방송별 합계' },
     { label: '시청 시간', value: formatMetric(data ? data.watchSeconds : 0, formatDuration) },
     countStat('최대 동시 시청자', data ? data.peakViewers : 0),
     countStat('평균 동시 시청자', data ? data.averageViewers : 0),
-    { label: '평균 시청 지속률', value: '0', unit: '%' },
-    countStat('채팅 참여자', data ? data.chatParticipants : 0, data ? '명 (-)' : '명 (0%)'),
+    countStat('평균 시청 지속률', data ? data.retentionPercent : 0, '%'),
+    countStat('채팅 참여자', data ? data.chatParticipants : 0, `명 (${chatPercent})`),
     {
       label: '후원',
       sub: `총 ${formatNumber(data?.donationCount ?? 0)}건`,
@@ -44,6 +46,10 @@ function formatNumber(value: number): string {
 
 function formatMetric(value: number | null, format = formatNumber): string {
   return value === null ? '-' : format(value)
+}
+
+function formatPercent(value: number): string {
+  return `${formatNumber(value)}%`
 }
 
 function countStat(label: string, value: number | null, unit = '명'): Stat {
@@ -63,12 +69,12 @@ function broadcastRow(row: LiveAnalyticsBroadcast): AnalyticsTableRow {
         <br />
         {formatDuration(row.durationSeconds)}
       </>,
-      '-',
-      '-',
+      formatMetric(row.plays),
+      formatMetric(row.viewers),
       formatMetric(row.peakViewers),
       formatMetric(row.averageViewers),
       formatMetric(row.watchSeconds, formatDuration),
-      '-',
+      formatMetric(row.averageWatchSeconds, formatDuration),
       formatMetric(row.chatParticipants),
       `${formatNumber(row.donationCount)}건 · ${formatNumber(row.donationPoints)}포인트`,
     ],

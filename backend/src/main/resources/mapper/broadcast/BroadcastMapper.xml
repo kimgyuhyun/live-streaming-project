@@ -7,12 +7,24 @@
         INSERT INTO broadcast (channel_id) VALUES (#{channelId})
     </insert>
 
+    <!-- 시청 시간(초)은 반올림하지 않은 평균 동시 시청자 × 방송 길이다(PRD viewer V9). 회차가 없으면 NULL이다.
+         started_at에 시간대가 없어서 SYSTIMESTAMP도 시간대를 떼고 뺀다. 그대로 빼면 시차만큼 틀어진다 -->
+    <sql id="elapsedSinceStart">(CAST(SYSTIMESTAMP AS TIMESTAMP) - started_at)</sql>
+
     <update id="endLive">
         UPDATE broadcast
         SET ended_at = SYSTIMESTAMP,
             peak_viewers = #{metrics.peakViewers,jdbcType=NUMERIC},
             average_viewers = #{metrics.averageViewers,jdbcType=NUMERIC},
-            chat_participants = #{metrics.chatParticipants,jdbcType=NUMERIC}
+            chat_participants = #{metrics.chatParticipants,jdbcType=NUMERIC},
+            viewers = #{metrics.viewers,jdbcType=NUMERIC},
+            plays = #{metrics.plays,jdbcType=NUMERIC},
+            watch_seconds = ROUND(
+                #{metrics.viewerSum,jdbcType=NUMERIC} / #{metrics.viewerSamples,jdbcType=NUMERIC}
+                * (EXTRACT(DAY FROM <include refid="elapsedSinceStart"/>) * 86400
+                   + EXTRACT(HOUR FROM <include refid="elapsedSinceStart"/>) * 3600
+                   + EXTRACT(MINUTE FROM <include refid="elapsedSinceStart"/>) * 60
+                   + EXTRACT(SECOND FROM <include refid="elapsedSinceStart"/>)))
         WHERE id = #{broadcastId} AND ended_at IS NULL
     </update>
 
@@ -121,13 +133,15 @@
     <select id="findLiveAnalytics" resultType="com.livestream.broadcast.BroadcastMapper$LiveAnalyticsRow">
         SELECT b.id AS broadcast_id, b.started_at, b.ended_at,
                COUNT(d.id) AS donation_count, NVL(SUM(d.amount), 0) AS donation_points,
-               b.peak_viewers, b.average_viewers, b.chat_participants
+               b.peak_viewers, b.average_viewers, b.chat_participants,
+               b.viewers, b.plays, b.watch_seconds
         FROM broadcast b
         LEFT JOIN donation d ON d.broadcast_id = b.id
         WHERE b.channel_id = (SELECT c.id FROM channel c WHERE c.member_id = #{memberId})
           AND b.started_at >= #{startAt}
           AND b.started_at &lt; #{endAt}
-        GROUP BY b.id, b.started_at, b.ended_at, b.peak_viewers, b.average_viewers, b.chat_participants
+        GROUP BY b.id, b.started_at, b.ended_at, b.peak_viewers, b.average_viewers, b.chat_participants,
+                 b.viewers, b.plays, b.watch_seconds
         ORDER BY b.started_at DESC, b.id DESC
     </select>
 </mapper>

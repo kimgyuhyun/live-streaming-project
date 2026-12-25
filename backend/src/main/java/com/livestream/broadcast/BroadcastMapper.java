@@ -44,7 +44,7 @@ public interface BroadcastMapper {
 
     record LiveAnalyticsRow(long broadcastId, LocalDateTime startedAt, LocalDateTime endedAt,
                             long donationCount, long donationPoints, Long peakViewers, Long averageViewers,
-                            Long chatParticipants) {
+                            Long chatParticipants, Long viewers, Long plays, Long watchSeconds) {
     }
 
     List<LiveAnalyticsRow> findLiveAnalytics(@Param("memberId") long memberId, @Param("startAt") LocalDateTime startAt,

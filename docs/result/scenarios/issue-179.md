@@ -111,53 +111,53 @@ watchUrl(src: string): string   // `${src}?v={브라우저 번호}&p={새 재생
 
 ### 정상
 
-- [ ] [정상] `WatchNumbers.from` — should return both numbers when v and p each appear once in any order among other parameters
-- [ ] [정상] `MediaMtxClient.findHlsSessions` — should return the query of each session when MediaMTX lists it
-- [ ] [정상] `ViewerCounter.aggregate` — should save two viewers and three plays and delete both keys when one viewer has two plays and another has one
-- [ ] [정상] `ViewerCounter.aggregate` — should save the same viewers and plays as a single round when two servers alternate over several rounds
-- [ ] [정상] `BroadcastMapper.endLive` — should save 1440 watch seconds and show 24 minutes in the analytics when a one-hour broadcast averaged 0.4 viewers
-- [ ] [정상] `StudioLiveAnalyticsService.liveAnalytics` — should return average watch time retention and chat percentage for each counted broadcast and nulls for one that ended before counting
-- [ ] [정상] `StudioLiveAnalyticsService.liveAnalytics` — should return 7 plays 5 viewers 66.7 retention and 40.0 chat percentage without capping the shown watch time and participants when the three broadcasts are totalled
-- [ ] [정상] `nginx /hls/` — should log the path without the query and still pass the query to MediaMTX when a playlist is requested with v and p
-- [ ] [정상] `HlsPlayer` — should add one 22-character v and one 22-character p to the address when the video opens
-- [ ] [정상] `HlsPlayer` — should keep v and change p when the page is opened again
-- [ ] [정상] `HlsPlayer` — should keep v and use a new p for each visit when moving to another channel and back
-- [ ] [정상] `HlsPlayer` — should keep the opened address when the video is paused and resumed and the page renders again
-- [ ] [정상] `ChannelPage` — should open the numbered address only once when the channel is polled every five seconds
-- [ ] [정상] `StudioLiveAnalyticsPage` — should show 7 plays 5 viewers with a per-broadcast label 66.7% retention and 6 participants with 40% when the totals have values
-- [ ] [정상] `StudioLiveAnalyticsPage` — should show plays viewers and average watch time in the row of a counted broadcast and dashes in the legacy and ongoing rows
-- [ ] [정상] `StudioLiveAnalyticsPage` — should add plays viewers average watch time retention and chat percentage to the CSV and leave them empty for a legacy broadcast
+- [x] [정상] `WatchNumbers.from` — should return both numbers when v and p each appear once in any order among other parameters
+- [x] [정상] `MediaMtxClient.findHlsSessions` — should return the query of each session when MediaMTX lists it
+- [x] [정상] `ViewerCounter.aggregate` — should save two viewers and three plays and delete both keys when one viewer has two plays and another has one
+- [x] [정상] `ViewerCounter.aggregate` — should save the same viewers and plays as a single round when two servers alternate over several rounds
+- [x] [정상] `BroadcastMapper.endLive` — should save 1440 watch seconds and show 24 minutes in the analytics when a one-hour broadcast averaged 0.4 viewers
+- [x] [정상] `StudioLiveAnalyticsService.liveAnalytics` — should return average watch time retention and chat percentage for each counted broadcast and nulls for one that ended before counting
+- [x] [정상] `StudioLiveAnalyticsService.liveAnalytics` — should return 7 plays 5 viewers 66.7 retention and 40.0 chat percentage without capping the shown watch time and participants when the three broadcasts are totalled
+- [x] [정상] `nginx /hls/` — should log the path without the query and still pass the query to MediaMTX when a playlist is requested with v and p
+- [x] [정상] `HlsPlayer` — should add one 22-character v and one 22-character p to the address when the video opens
+- [x] [정상] `HlsPlayer` — should keep v and change p when the page is opened again
+- [x] [정상] `HlsPlayer` — should keep v and use a new p for each visit when moving to another channel and back
+- [x] [정상] `HlsPlayer` — should keep the opened address when the video is paused and resumed and the page renders again
+- [x] [정상] `ChannelPage` — should open the numbered address only once when the channel is polled every five seconds
+- [x] [정상] `StudioLiveAnalyticsPage` — should show 7 plays 5 viewers with a per-broadcast label 66.7% retention and 6 participants with 40% when the totals have values
+- [x] [정상] `StudioLiveAnalyticsPage` — should show plays viewers and average watch time in the row of a counted broadcast and dashes in the legacy and ongoing rows
+- [x] [정상] `StudioLiveAnalyticsPage` — should add plays viewers average watch time retention and chat percentage to the CSV and leave them empty for a legacy broadcast
 
 ### 경계
 
-- [ ] [경계] `WatchNumbers.from` — should return numbers only at 22 characters when v or p has 21 22 or 23
-- [ ] [경계] `ViewerCounter.aggregate` — should add numbers from a session with one byte and not from one with zero bytes when both are seen for the first time
-- [ ] [경계] `ViewerCounter.aggregate` — should add the same five sessions in session id order when seven numbered sessions share one IP and the list order changes
-- [ ] [경계] `ViewerCounter.aggregate` — should save five viewers when seven numbered and three unnumbered sessions from one IP watch for several rounds
-- [ ] [경계] `ViewerCounter.aggregate` — should set both number keys to expire in 24 hours again when the next round adds numbers
-- [ ] [경계] `ViewerCounter.aggregate` — should save zero viewers and zero plays when every round succeeded and nobody watched
-- [ ] [경계] `BroadcastService.end` — should delete the number keys only from the call that ended the broadcast when two calls end it
-- [ ] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return a three-second average and 33.3 retention when three viewers watched ten seconds of a ten-second broadcast
-- [ ] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return zero viewers and plays with null ratios when nobody watched a counted broadcast
-- [ ] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return null retention when the broadcast lasted zero seconds
-- [ ] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should turn the plays and viewers totals from null to zero when a broadcast counted with no viewers joins one without counts
-- [ ] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should leave a broadcast out of the total ratio when its watch time or chat participants are missing
-- [ ] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return null for the five values of an ongoing broadcast and total only the ended one when both have saved counts
-- [ ] [경계] `StudioLiveAnalyticsPage` — should show 0 plays and 0 viewers with a dash for the ratios when nobody watched
+- [x] [경계] `WatchNumbers.from` — should return numbers only at 22 characters when v or p has 21 22 or 23
+- [x] [경계] `ViewerCounter.aggregate` — should add numbers from a session with one byte and not from one with zero bytes when both are seen for the first time
+- [x] [경계] `ViewerCounter.aggregate` — should add the same five sessions in session id order when seven numbered sessions share one IP and the list order changes
+- [x] [경계] `ViewerCounter.aggregate` — should save five viewers when seven numbered and three unnumbered sessions from one IP watch for several rounds
+- [x] [경계] `ViewerCounter.aggregate` — should set both number keys to expire in 24 hours again when the next round adds numbers
+- [x] [경계] `ViewerCounter.aggregate` — should save zero viewers and zero plays when every round succeeded and nobody watched
+- [x] [경계] `BroadcastService.end` — should delete the number keys only from the call that ended the broadcast when two calls end it
+- [x] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return a three-second average and 33.3 retention when three viewers watched ten seconds of a ten-second broadcast
+- [x] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return zero viewers and plays with null ratios when nobody watched a counted broadcast
+- [x] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return null retention when the broadcast lasted zero seconds
+- [x] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should turn the plays and viewers totals from null to zero when a broadcast counted with no viewers joins one without counts
+- [x] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should leave a broadcast out of the total ratio when its watch time or chat participants are missing
+- [x] [경계] `StudioLiveAnalyticsService.liveAnalytics` — should return null for the five values of an ongoing broadcast and total only the ended one when both have saved counts
+- [x] [경계] `StudioLiveAnalyticsPage` — should show 0 plays and 0 viewers with a dash for the ratios when nobody watched
 
 ### 예외
 
-- [ ] [예외] `WatchNumbers.from` — should return empty when the query is missing or v or p is absent repeated or has a character outside the URL-safe set
-- [ ] [예외] `ViewerCounter.aggregate` — should count sessions without valid numbers as concurrent viewers but leave them out of viewers and plays
-- [ ] [예외] `ViewerCounter.aggregate` — should add numbers only in the published round when an earlier round lost its lock
-- [ ] [예외] `ViewerCounter.aggregate` — should publish the new concurrent count when adding numbers fails and count that viewer in the next successful round
-- [ ] [예외] `ViewerCounter.aggregate` — should save null viewers and plays when counts were published but adding numbers failed in every round
-- [ ] [예외] `ViewerCounter.aggregate` — should leave no viewer number in the log when adding numbers succeeds and when it fails
-- [ ] [예외] `BroadcastService.end` — should keep the broadcast live when reading the counts fails and end it with the counts at the next reconcile
-- [ ] [예외] `BroadcastService.end` — should save the counts and close the chat when deleting the number keys fails
-- [ ] [예외] `HlsPlayer` — should still open the video with valid numbers when localStorage cannot be used
-- [ ] [예외] `HlsPlayer` — should replace the stored viewer number when its shape is wrong
-- [ ] [예외] `StudioLiveAnalyticsPage` — should show dashes for plays viewers and retention when the live analytics response has no values
+- [x] [예외] `WatchNumbers.from` — should return empty when the query is missing or v or p is absent repeated or has a character outside the URL-safe set
+- [x] [예외] `ViewerCounter.aggregate` — should count sessions without valid numbers as concurrent viewers but leave them out of viewers and plays
+- [x] [예외] `ViewerCounter.aggregate` — should add numbers only in the published round when an earlier round lost its lock
+- [x] [예외] `ViewerCounter.aggregate` — should publish the new concurrent count when adding numbers fails and count that viewer in the next successful round
+- [x] [예외] `ViewerCounter.aggregate` — should save null viewers and plays when counts were published but adding numbers failed in every round
+- [x] [예외] `ViewerCounter.aggregate` — should leave no viewer number in the log when adding numbers succeeds and when it fails
+- [x] [예외] `BroadcastService.end` — should keep the broadcast live when reading the counts fails and end it with the counts at the next reconcile
+- [x] [예외] `BroadcastService.end` — should save the counts and close the chat when deleting the number keys fails
+- [x] [예외] `HlsPlayer` — should still open the video with valid numbers when localStorage cannot be used
+- [x] [예외] `HlsPlayer` — should replace the stored viewer number when its shape is wrong
+- [x] [예외] `StudioLiveAnalyticsPage` — should show dashes for plays viewers and retention when the live analytics response has no values
 
 ---
 
@@ -252,3 +252,43 @@ V9가 PR에 적으라고 한 집계 시간(고치기 전후)은 임시 스택에
 
 - `HlsSession.query`는 필드를 더하는 것만으로 Jackson이 값을 채운다. Red에서는 `@JsonIgnore`로 받지 않게 두었고 Green에서 뺀다
 - 레코드에 늘어난 값은 `null`로 채웠다. `V34` 마이그레이션은 테스트 준비 SQL이 새 열을 쓰므로 Red에 넣었다
+
+---
+
+## Green 기록
+
+- 백엔드 `com.livestream.broadcast` 패키지 438개, 프론트 `src/pages`·`src/api` 498개 통과. 이번 이슈의 테스트 41개를 포함한다
+- 커버리지: 설정에 명령이 없어 재지 않았다
+- 1회차에서 한 개가 실패했다(`should turn the plays and viewers totals from null to zero …`). 테스트를 감싸는 트랜잭션 안에서 같은 조회를 두 번 해 MyBatis 세션 캐시가 앞의 결과를 돌려줬다. 운영의 분석 조회에는 트랜잭션이 없어 해당하지 않는다. 아래처럼 준비 코드만 고쳤다
+
+### 준비 코드 수정
+
+- `backend/src/test/java/com/livestream/broadcast/StudioLiveAnalyticsControllerTest.java:56,467`(필드와 호출) — 두 번째 조회 전에 `sqlSession.clearCache()`. 이유는 위와 같다. 같은 방식이 `ChannelSearchControllerTest.java:96`에 있다. 단언은 그대로다
+
+---
+
+## 수동 확인
+
+2026-12-26, AC 13. 사용자의 스택과 프로젝트 이름(`harness-check`)·포트(18000)·대역(10.179.0.0/24)·볼륨을 나눈 임시 스택에서 확인하고 내렸다. 데모 영상을 송출하고, 창 없는 Chrome 159에서 저장소가 분리된 브라우저 두 개로 약 70초 보면서 하나를 한 번 새로고침했다.
+
+| 확인한 것 | 결과 |
+| --- | --- |
+| 재생 | 두 브라우저 모두 재생 시각이 계속 늘었다(22.7 → 52.7 → 82.7초, 새로고침한 쪽 43.1 → 73.1초). 영상 1280px |
+| 번호 | 새로고침한 브라우저는 `v`가 같고 `p`만 바뀌었다. 다른 브라우저의 `v`는 다르다 |
+| 기록에 번호가 있는가 | 화면이 쓴 번호를 모두 찾았다. nginx 5,646줄, api-1 79줄, api-2 50줄, MediaMTX 33줄에서 0건 |
+| nginx 기록 모양 | `"GET /hls/live/2/index.m3u8 HTTP/1.1" 200` |
+| 방송 종료 뒤 | `viewers` 2, `plays` 3, `watch_seconds` 311. Redis의 두 번호 키가 없다 |
+| 라이브 분석 화면(1280px, 360px) | 재생수 3회, 시청자수 2명, 지속률 57%, 채팅 참여자 0명 (0%). 넘치거나 잘린 칸은 없다. 360px에서는 "시청자수"와 "방송별 합계"가 두 줄로 접힌다 |
+
+---
+
+## 집계 시간
+
+PR 본문으로 옮긴다. 위 임시 스택에서 api 이미지만 바꿔 같은 화면으로 쟀다. 집계 로그의 `elapsedMs`이고, 고친 뒤 값에는 번호 넣기가 들어 있다. 부하 측정이 아니라 세션 2~3개의 참고값이다.
+
+| 진행 중 방송 1개 | 고치기 전 | 고친 뒤 |
+| --- | --- | --- |
+| 세션 2개 | 22~32ms (10회차) | 25~62ms (14회차). 앱을 새로 띄운 직후 두 회차는 369ms, 1,201ms |
+| 세션 3개 | 20~34ms (14회차) | 28~36ms (9회차) |
+
+고치기 전은 앱이 뜨고 몇 분 뒤에, 고친 뒤는 뜬 직후에 쟀다. 앞쪽 회차의 큰 값에는 앱 기동의 영향이 섞여 있다.
