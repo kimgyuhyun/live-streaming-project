@@ -453,7 +453,7 @@ class SocialLoginIntegrationTest {
             // 가짜 서버의 서명 키를 앱이 먼저 읽어 두어도 모르는 키 번호가 오면 다시 묻는다. 다른 테스트와 겹치지 않게 NAVER로 본다
             SocialLoginBrowser browser = newBrowser();
             browser.start(NAVER);
-            String code = COMPANY.approveWithUncachedKey(NAVER, newSubject(), browser.nonce());
+            String code = COMPANY.approveWithUnknownKey(NAVER, newSubject(), browser.nonce());
             COMPANY.silenceKeys(true);
             try {
                 Instant startedAt = Instant.now();

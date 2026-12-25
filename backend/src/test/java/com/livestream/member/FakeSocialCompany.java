@@ -40,7 +40,7 @@ final class FakeSocialCompany {
     private static final long SILENCE_MILLIS = 6_000;
     private static final RSAKey KEY = newKey("known");
     private static final RSAKey UNLISTED_KEY = newKey("known");
-    private static final RSAKey UNCACHED_KEY = newKey("uncached");
+    private static final RSAKey UNKNOWN_KEY = newKey("unknown");
 
     static final FakeSocialCompany INSTANCE = new FakeSocialCompany();
 
@@ -125,9 +125,9 @@ final class FakeSocialCompany {
         return replyWithToken(sign(claims(provider, subject, nonce).build(), KEY, JWSAlgorithm.RS512));
     }
 
-    // 앱이 아직 모르는 서명 키로 서명해 서명 키를 다시 묻게 한다
-    String approveWithUncachedKey(SocialProvider provider, String subject, String nonce) {
-        return replyWithToken(sign(claims(provider, subject, nonce).build(), UNCACHED_KEY, JWSAlgorithm.RS256));
+    // 목록에 없는 키 번호로 서명해, 앱이 서명 키를 이미 읽어 두었어도 다시 묻게 한다
+    String approveWithUnknownKey(SocialProvider provider, String subject, String nonce) {
+        return replyWithToken(sign(claims(provider, subject, nonce).build(), UNKNOWN_KEY, JWSAlgorithm.RS256));
     }
 
     String approveButNeverAnswer() {
@@ -180,7 +180,7 @@ final class FakeSocialCompany {
         if (keysSilent) {
             staySilent();
         }
-        send(exchange, 200, new JWKSet(List.of(KEY, UNCACHED_KEY)).toString());
+        send(exchange, 200, new JWKSet(KEY).toString());
     }
 
     private static void staySilent() {
