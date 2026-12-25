@@ -35,14 +35,9 @@
   object-fit: cover;
 }
 
-/* ChannelBanner와 같은 모양 */
+/* 저장 전 모습과 저장한 뒤 모습이 달라지지 않게 같은 스타일을 쓴다 */
 .bannerPreview {
-  display: block;
-  width: 100%;
-  max-width: 75rem;
-  aspect-ratio: 4 / 1;
-  border-radius: var(--radius-md);
-  object-fit: cover;
+  composes: banner from './ChannelBanner.module.css';
 }
 
 .actions {
