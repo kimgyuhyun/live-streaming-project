@@ -390,3 +390,147 @@ Docker로 띄운 `:8000`을 창 없는 Chrome으로 봤다. 좁은 폭은 개발
 ### 확인 안 함
 - 방송 카드, 사이드바, 팔로잉 화면의 프로필 이미지 모양(테스트로만 확인)
 - 배너를 읽지 못했을 때 빈자리가 없는지(브라우저에서는 보지 않았다)
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-25). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+줄 번호의 `Integration`은 `backend/src/test/java/com/livestream/channel/ChannelImageIntegrationTest.java`, `Manage`는 `frontend/src/pages/ChannelManagePage.test.tsx`다. 구현의 `channel/`은 `backend/src/main/java/com/livestream/channel/`이다.
+
+### AC 1 — 프로필을 고르면 잘린 모습이 먼저 보이고, 저장·취소가 된다
+
+✅ 충족 (테스트 + 수동 확인)
+- 테스트: `should draw the center of a 1600x900 file on white at 320x320 with quality 0.9`(`prepareChannelImage.test.ts:75`), `should show the cropped image without uploading …`(Manage:260), `should show the new image with 삭제 …`(Manage:275), `should return to the previous image …`(Manage:289), `should update both cached copies of my channel and read my info again …`(Manage:331), `Header.test.tsx:28`, `StudioHeader.test.tsx:28`, `MyChannelPage.test.tsx:65`, `ChannelImageJpegTest.java:51`(크기를 바꾸지 않고 저장)
+- 구현: `frontend/src/components/prepareChannelImage.ts:28·66`, `ChannelImagePicker.tsx:42-60`, `channel/ChannelImageService.java:30`
+- 근거: 자른 영역 (350, 0, 900, 900)을 320×320에 그리는 것과 저장 전 올리기 호출 0회를 단언한다. 두 헤더와 내 채널은 `['me']`를 읽고, 저장이 그 값을 다시 읽게 한다
+- 수동 확인: 「화면 확인」에 세로 사진·투명 PNG·WebP의 절차와 결과가 있다(저장한 파일 320×320)
+
+### AC 2 — 다른 사람 화면의 프로필 이미지
+
+✅ 충족
+- 서버 테스트: `BroadcastSearchIntegrationTest.java:91`(메인·폴백·전체 방송·검색 조회)와 `:108`, Integration:481(팔로잉)·493(채널 검색), `ChannelServiceTest`의 `should include the image names or null …`
+- 화면 테스트: `ChannelPage.test.tsx:81`, `LiveCard.test.tsx:8`, `HomePage.test.tsx:97`, `LivesPage.test.tsx:34`, `SearchPage.test.tsx:92`, `FollowingPage.test.tsx:54`, `Sidebar.test.tsx:98`, 기본 그림 `ProfileImage.test.tsx:19·27`
+- 구현: `BroadcastMapper.xml`·`FollowMapper.xml`·`ChannelMapper.xml`의 `c.profile_image`, `ProfileImage.tsx:16`
+- 근거: 자리마다 `/images/{이름}.jpg`를 단언하고, 모든 자리가 `ProfileImage` 하나를 써서 없음·실패가 기본 그림이 된다
+
+### AC 3 — 배너와 "배너 설정하기"
+
+✅ 충족 (테스트 + 수동 확인)
+- 테스트: `ChannelPage.test.tsx:81`, `ChannelBanner.test.tsx:8·16`, `MyChannelPage.test.tsx:65`(홈 탭에만)·`79`(스트리머·운영자, 채널 관리로 이동)·`101`(약관 전)·`112`(일반 회원)·`120`(읽는 중·읽지 못함)·`136`(배너를 불러오지 못함)
+- 구현: `MyChannelPage.tsx:40`, `ChannelBanner.tsx:9`, `ChannelPage.module.css:181`과 `MyChannelPage.module.css:173`의 `:empty`
+- 근거: 불러오지 못하면 배너가 아무것도 그리지 않고, 빈 바깥 칸은 `:empty { display: none }`이라 여백도 없다. 이 여백은 CSS를 읽어 판단했고 브라우저에서는 확인 안 함
+- 수동 확인: 「화면 확인」의 좌표가 모두 4:1이다(961×240.3, 609×152.3, 328×82, 313×78.3)
+
+### AC 4 — 바꾸기와 지우기
+
+⚠️ 부분 충족 — **배너를 지우는 동작을 확인하는 테스트도 수동 확인 기록도 없다**
+- 충족한 조건
+  - 주소가 바뀌고 배너·이름·소개는 그대로: Integration:180
+  - 프로필 삭제, 없는 것 삭제, 다른 종류 유지: Integration:243
+  - 확인 창 없이 기본 그림: Manage:303. 지우지 못하면 그대로 + 이유: `should keep the image and show the reason when deleting fails`. 고른 파일이 있으면 "삭제" 없음: Manage:260
+- 빠진 조건: "배너 자리가 없어진다". 배너가 있는 상태에서 지우는 경우가 서버와 화면 어느 쪽에도 없다
+  - 명령: `grep -rnE "service\.delete\(|…" ChannelImage*.java` → 3건. 248·249는 `PROFILE`이고, 220은 `BANNER`지만 올린 배너가 없는 채널에서 응답의 `id`만 본다
+  - 명령: `grep -rnE "deleteMock|deleteChannelImage" frontend/src --include=*.test.ts*` → 지우는 테스트는 303·452행 부근 둘뿐이고 둘 다 프로필이다(`toEqual([['profile']])`)
+  - 「화면 확인」에 삭제 기록이 없다
+- 구현을 읽은 결과: `channel/ChannelImageService.java:42·53`과 `ChannelImagePicker.tsx:43·50`이 종류를 그대로 넘겨 배너도 지워질 코드다. 결함을 찾은 것이 아니라 증거가 빠진 것이다. `delete`가 종류를 무시하고 프로필만 비우게 바뀌어도 지금 테스트는 통과한다(코드로 판단, 실행은 확인 안 함)
+
+### AC 5 — 화면이 거르는 파일
+
+✅ 충족
+- 테스트: `prepareChannelImage.test.ts:153`(GIF), `:120`(5,242,880/5,242,881바이트), `:129`(2,500만 화소 양쪽), `:100`(80×80/79×79, 300×75/299×75), `:160`(글자 파일), 보내지 않고 앞의 이미지 유지 Manage:406
+- 구현: `prepareChannelImage.ts:37-77`, `ChannelImagePicker.tsx:75-82`
+- 근거: 다섯 이유의 문구를 각각 전체 일치로 단언한다. 거르면 예외로 끝나 올릴 이미지가 생기지 않는다
+
+### AC 6 — API를 직접 부를 때
+
+✅ 충족
+- 테스트: Integration:196(321×321·320×200·79×79·글자, DB와 폴더 그대로), `ChannelImageKindTest.java:43·52·64`(크기와 비율 1·2픽셀), `ChannelImageJpegTest.java:65·82`, `ChannelImageServiceTest.java:65`(1,048,576/1,048,577바이트), `NginxChannelImageTest.java:120`(nginx의 같은 경계), 80×80 저장 Integration:185
+- 구현: `channel/ChannelImageJpeg.java:36`(적힌 크기를 `reader.read`보다 먼저 본다), `ChannelImageKind.java:32`, `ChannelImageService.java:67-71`
+- 근거: 20000×20000으로 적은 파일이 메모리 부족이 아니라 `IMAGE_INVALID`로 끝난다. 1픽셀 어긋난 320×319는 `ChannelImageJpegTest.java:52`에서 새 JPEG까지 만들어진다
+
+### AC 7 — 촬영 위치와 덧붙은 데이터
+
+✅ 충족
+- 테스트: `ChannelImageJpegTest.java:51`
+- 구현: `channel/ChannelImageJpeg.java`의 `write`(새 RGB 그림에 옮겨 그리고 메타데이터 없이 쓴다)
+- 근거: 받은 바이트에 위치 글자와 덧붙은 글자가 있음을 먼저 확인하고, 결과에 `Exif`·위치·덧붙은 글자가 없음을 단언한다. 「화면 확인」의 실제 저장 파일도 같다
+
+### AC 8 — 권한과 종류
+
+✅ 충족
+- 테스트: Integration:439(401)·447(403 `FORBIDDEN`)·456(403 `STUDIO_TERMS_NOT_AGREED`)·465(400 `INVALID_INPUT`). 모두 PUT과 DELETE를 함께 본다. 자기 채널만 바뀜 Integration:165
+- 구현: `SecurityConfig.java:69`, `StudioTermsInterceptor`, `ChannelImageKind.of`, `ChannelImageService.channelIdOf`
+- 근거: 실제 보안 필터를 지나고 상태와 code를 함께 단언한다. 요청에 채널 번호가 없어 로그인한 회원의 채널만 고른다
+
+### AC 9 — 횟수 제한
+
+✅ 충족
+- 테스트: Integration:286(5번째/6번째, 두 서버)·298(55초/65초)·310(20/21번째, 24시간 앞뒤 5초)·324(동시 10개)·343(다른 채널)·211(400도 센다, 지우기는 된다), `ChannelImageServiceTest.java:91`(429면 본문을 읽지 않고 파일도 없다)
+- 구현: `channel/ChannelImageRateLimiter.java:23`, `ChannelImageService.java:32`
+- 근거: 429는 파일 저장과 UPDATE보다 앞에서 나가 앞의 이미지가 남는다. 뺀 경계(정확히 60초·24시간)의 이유는 성립한다. 시계가 최대 1.5초 뒤로 가면 정확한 순간은 결과가 갈리고, 5초 앞뒤가 창의 길이를 양쪽에서 잡는다
+- 변이 검사: 판정과 기록을 두 번의 호출로 나누자 `should allow exactly five when ten uploads arrive at the same time`이 실패했다(Integration:338)
+
+### AC 10 — 폴더에 쓸 수 없음
+
+✅ 충족
+- 테스트: Integration:225, `should show the reason and keep the picked file for another try when saving fails`(Manage:420)
+- 구현: `channel/ChannelImageFiles.java:42`, `ChannelImagePicker.tsx`(실패하면 `picked`를 비우지 않는다)
+- 근거: 503 코드와 DB의 이미지가 그대로인 것, 다시 눌러 저장되는 것을 단언한다
+
+### AC 11 — 정리 작업
+
+✅ 충족
+- 테스트: Integration:372(쓰는 파일·61분·59분)·391(두 서버 동시)·404(DB를 읽지 못함)
+- 구현: `channel/ChannelImagePurger.java:35-39`
+- 근거: 남은 파일 이름을 정확히 단언한다. 뺀 경계(정확히 1시간) 대신 59분·61분을 둔 이유는 성립한다
+- 변이 검사: `setIfAbsent`를 무조건 진행으로 바꾸자 `should run on only one server when two servers start at the same time`이 실패했다(Integration:398)
+
+### AC 12 — nginx 주소와 왕복 수
+
+✅ 충족 (테스트 + 수동 확인)
+- 테스트: `NginxChannelImageTest.java:87`(200, `image/jpeg`, 1년 캐시, `nosniff`)·`101`(임시 파일·폴더·그 밖의 이름 9개가 404), `ChannelServiceTest.java:75`, `BroadcastListServiceTest.java:218`, 캐시는 기존 `NginxChannelCacheTest`·`NginxBroadcastListCacheTest`
+- 구현: `infra/nginx/nginx.conf:89-101`, `compose.yml`의 `channel-images:/channel-images:ro`
+- 근거: `git diff main -- infra`에 `proxy_cache_key`·`proxy_cache_valid` 변경이 없다. 조회는 이미 읽던 `channel` 행에 열만 더했고 Redis를 읽는 코드는 바뀌지 않았다
+- 수동 확인: 「화면 확인」에 실제 볼륨의 응답 헤더와 404 결과가 있다
+
+### 요약
+
+AC 12개 중 — ✅ 11 / ⚠️ 1 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+AC 4
+
+- [ ] [정상] `ChannelImageService.delete` — should clear only the banner and keep the profile when the banner is deleted
+- [ ] [정상] `ChannelManagePage` — should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner
+
+### 변이 검사
+
+| AC | 변이 | 실패를 예상한 테스트 | 결과 |
+| --- | --- | --- | --- |
+| 9 | `ACQUIRE`에서 기록을 빼고 Java에서 따로 `ZADD` | `should allow exactly five when ten uploads arrive at the same time` | 실패(잡음) |
+| 11 | `setIfAbsent` 대신 `set` 뒤 무조건 진행 | `should run on only one server when two servers start at the same time` | 실패(잡음) |
+
+두 변이를 한 번에 넣어 21개 중 예상한 2개만 실패했다. 되돌린 뒤 `git status`가 깨끗했고 같은 테스트가 통과했다.
+
+### 가짜 테스트 목록
+
+없음.
+
+- (선택) `ChannelImageIntegrationTest.java:220` — 지운 결과를 `id`로만 본다. 막히지 않는 것을 보는 목적에는 충분하다
+- (선택) `deleteChannelImage`의 주소와 메서드를 보는 테스트가 없다. `api/channels.test.ts`는 올리기만 본다
+
+### 실행한 명령
+
+1. 이슈 본문 파일, 시나리오 문서, `spec-fixed.md`·PRD C6·C7 읽기 → AC 12개와 기준 확인
+2. `git diff main`(백엔드·화면·nginx·compose), 새 테스트와 구현 파일 읽기 → 단언과 구현 대조
+3. 변이 2개를 넣고 `./gradlew test --tests "ChannelImageIntegrationTest"` → 21개 중 2개 실패(예상한 것만)
+4. `git checkout -- ChannelImageRateLimiter.java ChannelImagePurger.java`, `git status --short` → 변경 없음
+5. `./gradlew test`(`ChannelImage*`, `NginxChannel*`, `NginxBroadcastListCacheTest`, `ChannelServiceTest`, `BroadcastListServiceTest`, `BroadcastSearchIntegrationTest`, `FollowServiceTest`, `FollowControllerTest`, `MemberServiceTest`) → 188개 통과
+6. `npx vitest run` → 파일 62개, 테스트 681개 통과
+7. `node C:/tdd-harness/scripts/check-scenarios.mjs 177` → 시나리오 85, 테스트 85, 불일치 0
+8. `grep -rnE "deleteMock|deleteChannelImage" frontend/src --include=*.test.ts*`, `grep -rnE "service\.delete\(|updateBannerImage|/api/studio/images/banner|DELETE"`(채널 이미지 테스트) → 있는 배너를 지우는 테스트 0건
+
+확인 안 함: 백엔드 전체 테스트, 브라우저 화면(기록으로만 판정했다)
