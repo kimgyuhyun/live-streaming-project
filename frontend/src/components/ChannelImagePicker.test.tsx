@@ -197,4 +197,98 @@ describe('ChannelImagePicker', () => {
     await waitFor(() => expect(container.querySelector('img[src="/images/new-preview.jpg"]')).not.toBeNull())
     expect(container.querySelector('img[src="/images/old-preview.jpg"]')).toBeNull()
   })
+
+  it('should show the new profile when the channel search results are reopened after a profile is saved', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:cropped')
+    URL.revokeObjectURL = vi.fn()
+    let profileImage = 'old-profile'
+    const searches: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!url.startsWith('/api/search/channels?')) {
+        return Response.json({ snapshot: null, items: [], hasMore: false, nextCursor: null })
+      }
+      searches.push(url)
+      return Response.json({
+        items: [{ channelId: 7, name: '하늘', followerCount: 1234, live: false, profileImage }],
+        hasMore: false,
+      })
+    }))
+    vi.mocked(uploadChannelImage).mockReset().mockImplementation(async () => {
+      profileImage = 'new-profile'
+      return { ...CHANNEL, images: { profile: 'new-profile', preview: null, banner: null } }
+    })
+    const client = new QueryClient()
+    const screenOf = (page: ReactNode) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/search?q=sky']}>{page}</MemoryRouter>
+      </QueryClientProvider>
+    )
+    const { container, rerender } = render(screenOf(<SearchPage />))
+    await waitFor(() => expect(container.querySelector('img[src="/images/old-profile.jpg"]')).not.toBeNull())
+    rerender(screenOf(<ChannelImagePicker kind="profile" channel={CHANNEL} notes={[]} />))
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: '저장' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '저장' })).toBeNull())
+    expect(searches).toHaveLength(1)
+
+    rerender(screenOf(<SearchPage />))
+
+    await waitFor(() => expect(container.querySelector('img[src="/images/new-profile.jpg"]')).not.toBeNull())
+    expect(searches).toHaveLength(2)
+  })
+
+  it('should show the new profile in the channel search results when a search held open before saving answers with the old profile after the save response', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:cropped')
+    URL.revokeObjectURL = vi.fn()
+    const order: string[] = []
+    const found = (profileImage: string) => Response.json({
+      items: [{ channelId: 7, name: '하늘', followerCount: 1234, live: false, profileImage }],
+      hasMore: false,
+    })
+    let answerOldSearch!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!url.startsWith('/api/search/channels?')) {
+        return Response.json({ snapshot: null, items: [], hasMore: false, nextCursor: null })
+      }
+      order.push('search sent')
+      // 첫 검색은 저장 전 값을 읽고 답이 늦는다. 그다음부터는 저장한 값을 준다
+      if (order.length === 1) return new Promise<Response>((resolve) => { answerOldSearch = resolve })
+      return found('new-profile')
+    }))
+    let finishUpload!: (channel: ChannelResponse) => void
+    vi.mocked(uploadChannelImage).mockReset().mockReturnValue(new Promise((resolve) => { finishUpload = resolve }))
+    const client = new QueryClient()
+    const screenOf = (page: ReactNode) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/search?q=sky']}>{page}</MemoryRouter>
+      </QueryClientProvider>
+    )
+    const { container, rerender } = render(
+      screenOf(<ChannelImagePicker kind="profile" channel={CHANNEL} notes={[]} />),
+    )
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: '저장' }))
+    await waitFor(() => expect(uploadChannelImage).toHaveBeenCalledTimes(1))
+    rerender(screenOf(<SearchPage />))
+    await waitFor(() => expect(order).toEqual(['search sent']))
+
+    await act(async () => {
+      order.push('saved')
+      finishUpload({ ...CHANNEL, images: { profile: 'new-profile', preview: null, banner: null } })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    await act(async () => {
+      order.push('old answer')
+      answerOldSearch(found('old-profile'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+
+    expect(order.filter((step) => step !== 'search sent')).toEqual(['saved', 'old answer'])
+    await waitFor(() => expect(container.querySelector('img[src="/images/new-profile.jpg"]')).not.toBeNull())
+    expect(container.querySelector('img[src="/images/old-profile.jpg"]')).toBeNull()
+  })
 })

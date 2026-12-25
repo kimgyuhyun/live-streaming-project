@@ -36,8 +36,8 @@ function reasonOf(error: unknown): string {
 
 // 받아 둔 검색 결과는 다음에 열 때 다시 읽게 표시만 한다.
 // 아직 답이 없는 검색은 저장 전 값으로 끝나며 그 표시를 지울 수 있어, 끊고 다시 보낸다
-async function searchBroadcastsAgain(queryClient: QueryClient) {
-  const queryKey = ['broadcast-search']
+async function searchAgain(queryClient: QueryClient, search: 'broadcast-search' | 'channel-search') {
+  const queryKey = [search]
   const waiting = queryClient
     .getQueryCache()
     .findAll({ queryKey, predicate: (query) => query.state.fetchStatus !== 'idle' })
@@ -82,7 +82,7 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
       // 지금 다시 읽으면 nginx의 1초 캐시가 옛 값을 준다. 그 화면에 갈 때 읽게 표시만 한다
       void queryClient.invalidateQueries({ queryKey: ['channel', updated.id], refetchType: 'none' })
       void queryClient.invalidateQueries({ queryKey: ['following'], refetchType: 'none' })
-      await searchBroadcastsAgain(queryClient)
+      await Promise.all([searchAgain(queryClient, 'broadcast-search'), searchAgain(queryClient, 'channel-search')])
     },
   })
 
