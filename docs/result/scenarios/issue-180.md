@@ -332,11 +332,11 @@ SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_E
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should keep the browser able to log in when the same state returns with a new code while the first return is held at the company token endpoint and the first one finishes first
-- [ ] [예외] `SignUpPage` — should keep the typed values when the lookup failed and the window becomes visible again while the next lookup is still waiting
-- [ ] [예외] `SocialLoginButtons` — should not start again when a button is clicked after the start answered and the browser is still moving to the company page
-- [ ] [예외] `session` — should treat the session as absent and let the member log in when its creation time is missing in redis
-- [ ] [경계] `SocialLoginButtons` — should unblock the buttons when the browser restores the page after going back
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should keep the browser able to log in when the same state returns with a new code while the first return is held at the company token endpoint and the first one finishes first
+- [x] [예외] `SignUpPage` — should keep the typed values when the lookup failed and the window becomes visible again while the next lookup is still waiting
+- [x] [예외] `SocialLoginButtons` — should not start again when a button is clicked after the start answered and the browser is still moving to the company page
+- [x] [예외] `session` — should treat the session as absent and let the member log in when its creation time is missing in redis
+- [x] [경계] `SocialLoginButtons` — should unblock the buttons when the browser restores the page after going back
 
 ---
 
@@ -732,3 +732,9 @@ AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
 ### 범위 판단
 
 - `frontend/src/components/SocialLoginButtons.module.css` — 인정(2026-12-26 사용자). 안내 문구를 빼며 쓰이지 않게 된 `.notice`만 지웠고 화면은 달라지지 않는다
+
+### 결함 처리
+
+- 🔴 1 — 고침: 테스트 실패 확인 후 수정. 고치기 전에는 두 번째로 돌아온 브라우저의 다음 요청이 `IllegalStateException: creationTime key must not be null`로 끝났다(테스트 2개). 회사를 부르기 전에 Redis에서 state를 한 번만 차지하게 했고(`SocialReturnClaim`), 필수 값이 빠진 세션은 없는 세션으로 읽는다(`SessionConfig`). 두 번 돌아온 사용자는 `/login?social=expired`를 보고 다시 로그인한다. PRD M5에 한 줄 더했다(2026-12-26 사용자 승인)
+- 🔴 2 — 고침: 테스트 실패 확인 후 수정. 고치기 전에는 입력 칸 셋이 모두 사라졌다. 한 번이라도 조회가 끝났으면 다시 조회하는 동안에도 양식을 둔다
+- 🔴 3 — 고침: 테스트 실패 확인 후 수정. 고치기 전에는 시작을 3번 불렀다. 답을 받은 뒤에도 버튼을 막고, 뒤로 가기로 되살아난 화면(`pageshow`의 `persisted`)에서는 다시 연다
