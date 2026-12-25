@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   deleteChannelImage,
@@ -416,6 +417,35 @@ describe('ChannelManagePage images', () => {
     })
 
     expect(shownImage(box)).toBe('/images/new.jpg')
+  })
+
+  it('should show the new channel name on returning to the page when the image response arrives while the lookup after the name save is held open', async () => {
+    const client = new QueryClient()
+    const upload = deferred<ChannelResponse>()
+    uploadMock.mockReturnValue(upload.promise)
+    updateChannelMock.mockResolvedValue({ ...CHANNEL, name: '새 이름' })
+    const screenOf = (page: ReactNode) => <QueryClientProvider client={client}>{page}</QueryClientProvider>
+    const { rerender } = render(screenOf(<ChannelManagePage />))
+    const box = await imageBox()
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    press(box, '저장')
+    // 이름을 저장한 뒤의 첫 조회는 끝나지 않는다. 그다음부터는 저장한 값을 준다
+    fetchMyChannelMock
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue({ ...withImages('new'), name: '새 이름' })
+    fireEvent.change(screen.getByLabelText('채널 이름'), { target: { value: '새 이름' } })
+    fireEvent.click(button('저장'))
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+
+    // 이미지 응답은 다른 화면에 있을 때 온다
+    rerender(screenOf(null))
+    await act(async () => upload.resolve(withImages('new')))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    rerender(screenOf(<ChannelManagePage />))
+
+    expect((await screen.findByLabelText<HTMLInputElement>('채널 이름')).value).toBe('새 이름')
+    expect(shownImage(await imageBox())).toBe('/images/new.jpg')
   })
 
   it('should show the reason and keep the previous image without uploading when the picked file is rejected', async () => {
