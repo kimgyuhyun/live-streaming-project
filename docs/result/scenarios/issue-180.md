@@ -1,0 +1,395 @@
+# 이슈 #180 — Google·Kakao·Naver 계정으로 가입하고 로그인한다
+
+> GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/180
+> PRD: `docs/result/prd/member.md`
+> 담당: 미지정
+> 상태: 시나리오 승인
+> 승인 범위: PR 생성까지
+
+---
+
+## 시그니처
+
+### 관련 ADR
+
+- M5(소셜 로그인은 컨트롤러가 받고, 확인은 Spring Security 부품에 맡긴다): 흐름, 확인, 세션에 두는 것, 저장, 가입 막기, 설정, 접속 기록
+- M1(로그인은 컨트롤러에서 한다): 세션 ID 교체와 `SecurityContextRepository` 저장. 이메일 로그인과 소셜 로그인이 같은 코드를 쓴다
+- M2(회원별 세션 색인): 세션에는 이메일 로그인과 같은 `LoginMember`가 들어간다
+- 확정 사양 2절 "소셜 로그인 (#182)"이 화면 동작의 기준이다
+
+### 의존성
+
+- `org.springframework.security:spring-security-oauth2-client`(PRD M5)
+- `org.springframework.security:spring-security-oauth2-jose`: PRD M5가 쓰라고 한 `JwtDecoderFactory`의 해석기(`NimbusJwtDecoder`)와 `JwtTimestampValidator`가 여기에 있다. 6.5.11의 `spring-security-oauth2-client` pom은 이것을 끌고 오지 않는다(확인함)
+- 둘 다 Spring Boot 3.5.16이 정한 6.5.11이다. `gradle.lockfile`을 함께 바꾼다
+
+### 저장 구조
+
+`V35__create_social_account.sql`
+
+```sql
+ALTER TABLE member MODIFY (email NULL, password_hash NULL);
+-- 이메일이 없으면 비밀번호도 없다
+ALTER TABLE member ADD CONSTRAINT ck_member_credentials CHECK (
+    (email IS NULL AND password_hash IS NULL) OR (email IS NOT NULL AND password_hash IS NOT NULL));
+
+CREATE TABLE social_account (
+    provider   VARCHAR2(20)  NOT NULL,
+    subject    VARCHAR2(255) NOT NULL,
+    member_id  NUMBER        NOT NULL,
+    created_at TIMESTAMP DEFAULT SYSTIMESTAMP NOT NULL,
+    CONSTRAINT uk_social_account_subject UNIQUE (provider, subject),
+    CONSTRAINT uk_social_account_member UNIQUE (member_id, provider),
+    CONSTRAINT fk_social_account_member FOREIGN KEY (member_id) REFERENCES member (id),
+    CONSTRAINT ck_social_account_provider CHECK (provider IN ('GOOGLE', 'KAKAO', 'NAVER'))
+);
+```
+
+기존 행은 이메일과 비밀번호 해시가 모두 있어 CHECK를 통과한다. 외래 키 색인은 `uk_social_account_member`의 앞 열이 맡는다.
+
+세션 속성(Redis)
+
+| 이름 | 값 | 지우는 때 |
+| --- | --- | --- |
+| `pendingSocialLogin` | `PendingSocialLogin` | 회사와 state가 맞는 요청이 돌아왔을 때, 로그인할 때 |
+| `pendingSocialSignUp` | `PendingSocialSignUp` | 로그인할 때 |
+| `loggedInAt` | `Instant`. 이메일 로그인도 남긴다. 읽는 곳은 #181이다 | 다시 로그인하면 덮는다 |
+
+### 타입 — 백엔드 (`com.livestream.member`)
+
+```java
+enum SocialProvider { GOOGLE, KAKAO, NAVER;
+    static SocialProvider fromPath(String path);   // "google"·"kakao"·"naver"만. 그 밖은 SOCIAL_PROVIDER_NOT_FOUND
+    String path();
+}
+
+// 가입을 받는지. 값이 true일 때만 연다. 없음·빈 값·다른 글자는 막는다
+@Component class SignUpPolicy {
+    SignUpPolicy(@Value("${app.signup.enabled:}") String enabled);
+    boolean isOpen();
+    void requireOpen();                            // 막았으면 SIGNUP_CLOSED
+}
+
+// 켜진 회사의 목록. 회사 주소와 발급자(PRD M5의 표)를 이 클래스에만 적는다. 자동 테스트는 이 빈을 바꾼다
+// 켜진 회사가 있는데 돌아오는 주소가 비었으면 생성자가 IllegalStateException을 던져 서버가 뜨지 않는다
+@Component class SocialClients {
+    List<SocialProvider> enabledProviders();
+    ClientRegistration get(SocialProvider provider);   // 켜지 않았으면 SOCIAL_PROVIDER_NOT_FOUND
+}
+
+// 회사와 통신한다. OidcAuthorizationCodeAuthenticationProvider를 부르고 연결 2초·응답 3초를 건다. 다시 시도하지 않는다
+@Component class SocialIdentityVerifier {
+    String verify(ClientRegistration client, OAuth2AuthorizationRequest request, String code, String state);
+        // ID 토큰의 sub. 어떤 실패든 SocialLoginFailedException(회사, 원인 종류만 담는다)
+}
+
+record PendingSocialLogin(SocialProvider provider, OAuth2AuthorizationRequest request, Instant startedAt) implements Serializable {}
+record PendingSocialSignUp(SocialProvider provider, String subject, Instant startedAt) implements Serializable {}
+
+// 돌아온 요청의 판정. 컨트롤러가 세션과 이동할 주소로 옮긴다
+sealed interface SocialCallbackResult {
+    record LoggedIn(MemberResponse member) implements SocialCallbackResult {}
+    record NeedsNickname(PendingSocialSignUp pending) implements SocialCallbackResult {}
+    record Failed(SocialLoginFailure reason) implements SocialCallbackResult {}
+}
+enum SocialLoginFailure { CANCELLED, EXPIRED, SIGNUP_CLOSED, FAILED }   // 화면에는 소문자로 나간다
+
+@Service class SocialLoginService {
+    SocialLoginOptions options();
+    PendingSocialLogin begin(SocialProvider provider, OAuth2AuthorizationRequest request);
+    SocialCallbackResult complete(PendingSocialLogin pending, String code, String state, String error);
+        // 회사와 state가 맞는 요청만 받는다. 10분 → 회사가 준 오류 → 확인 → 연결된 회원 → 가입을 막았는지 순서로 본다
+    MemberResponse signUp(PendingSocialSignUp pending, Long loggedInMemberId, String nickname);
+        // pending이 null이고 이미 로그인했으면 지금 회원. null이거나 10분이 지났으면 SOCIAL_SIGNUP_EXPIRED
+}
+
+@Mapper interface SocialAccountMapper {
+    void insert(long memberId, SocialProvider provider, String subject);
+    Optional<Member> findMember(SocialProvider provider, String subject);
+}
+
+// AuthController에서 뺀 코드. 세션 ID 교체 → LoginMember 저장 → 유휴 만료 7일(spring.session.timeout) → loggedInAt → 진행 중인 요청과 기다리는 가입 지우기
+@Component class MemberSession {
+    void login(MemberResponse member, HttpServletRequest request, HttpServletResponse response);
+}
+```
+
+바뀌는 기존 코드
+
+- `MemberService`: `@Autowired` 생성자에 `SignUpPolicy`를 더한다. 인자 4개짜리 테스트용 생성자는 모양을 그대로 두고 가입을 연다. `signUp`은 맨 먼저 `requireOpen()`, `changePassword`는 시도 제한보다 먼저 `MEMBER_PASSWORD_NOT_SET`을 본다
+- `AuthController`: `SecurityContextRepository` 대신 `MemberSession`을 받는다
+- `MemberMapper.xml`의 `insert`: `email`과 `password_hash`에 `jdbcType=VARCHAR`를 적는다. 없으면 Oracle이 `null`을 거절한다
+- `MemberResponse`·`MyInfoResponse`·`PendingApplicationResponse`는 모양이 그대로이고 `email`이 `null`일 수 있다
+
+### API
+
+| API | 비로그인 | 요청 | 응답 |
+| --- | --- | --- | --- |
+| `GET /api/auth/social` | 됨 | 없음 | 200 `{"providers":["GOOGLE"],"signupEnabled":true}` |
+| `POST /api/auth/social/{provider}/start` | 됨 | 없음 | 200 `{"url":"…"}` |
+| `GET /api/auth/social/{provider}/callback` | 됨 | `code`·`state`·`error` 모두 선택 | 302. `Location`은 아래 표의 상대 주소다 |
+| `POST /api/auth/social/signup` | 됨 | `{"nickname":"…"}`(규칙은 가입과 같다) | 200 `MemberResponse` |
+
+| 돌아온 요청 | `Location` | 진행 중인 요청 |
+| --- | --- | --- |
+| 진행 중인 요청이 없음, 비로그인 | `/login?social=expired` | - |
+| 진행 중인 요청이 없음, 로그인함 | `/me/profile?social=expired` | - |
+| 회사나 state가 다름(state가 없는 것 포함) | `/login?social=expired` | 남긴다 |
+| 시작한 지 10분이 지남 | `/login?social=expired` | 지운다 |
+| `error=access_denied` | `/login?social=cancelled` | 지운다 |
+| 그 밖의 `error`, `code` 없음, 확인 실패, 회사 응답 없음 | `/login?social=failed` | 지운다 |
+| 확인 성공, 연결된 회원 | `/` | 지운다 |
+| 확인 성공, 처음 보는 계정, 가입을 막음 | `/login?social=signup_closed` | 지운다 |
+| 확인 성공, 처음 보는 계정 | `/signup/social`. 세션 ID를 바꾼다 | 지운다 |
+
+`start`는 로그인하지 않은 세션의 유휴 만료를 10분으로 둔다. 로그인한 회원의 세션은 건드리지 않는다.
+
+### 에러 케이스
+
+| 상황 | 에러 코드 | HTTP |
+| --- | --- | --- |
+| 가입을 막은 설정에서 이메일 가입이나 소셜 첫 가입 | `SIGNUP_CLOSED` "지금은 회원가입을 받지 않습니다" | 403 |
+| 기다리는 가입이 없거나 10분이 지남 | `SOCIAL_SIGNUP_EXPIRED` "이미 끝났거나 시간이 지난 요청입니다" | 409 |
+| 비밀번호가 없는 회원의 비밀번호 변경 | `MEMBER_PASSWORD_NOT_SET` "비밀번호가 없는 계정입니다" | 409 |
+| 모르는 회사, 켜지 않은 회사의 시작과 돌아오기 | `SOCIAL_PROVIDER_NOT_FOUND` "지원하지 않는 소셜 로그인입니다" | 404 |
+| 닉네임이 겹침(기다리는 가입은 남는다) | `MEMBER_NICKNAME_DUPLICATED`(기존) | 409 |
+| 닉네임 형식이 틀림 | `INVALID_INPUT`(기존) | 400 |
+
+### 설정
+
+| 키 | 환경변수 | 없거나 비었을 때 |
+| --- | --- | --- |
+| `app.signup.enabled` | `APP_SIGNUP_ENABLED` | 가입을 막는다. 서버는 뜬다 |
+| `app.social.redirect-base-url` | `SOCIAL_REDIRECT_BASE_URL` | 켜진 회사가 있으면 서버가 뜨지 않는다 |
+| `app.social.{google·kakao·naver}.client-id`·`client-secret` | `{회사}_CLIENT_ID`·`{회사}_CLIENT_SECRET` | 둘 중 하나라도 없으면 그 회사를 끈다 |
+
+`.env.example`에는 `APP_SIGNUP_ENABLED=true`, `SOCIAL_REDIRECT_BASE_URL=http://localhost:8000`과 나머지 키만 적는다. `compose.yml`은 값을 넘기기만 하고 기본값을 두지 않는다. 테스트용 `config/application.yml`은 가입을 연다.
+
+### nginx
+
+- `location ~ ^/api/auth/social/[^/]+/callback$`: `/api/`와 같은 한도와 헤더, 접속 기록은 #179의 `upstream_path_only`
+- `location @rate_limited`의 접속 기록도 `upstream_path_only`로 바꾼다. 한도에 걸린 요청은 이 location의 형식으로 적혀, 바꾸지 않으면 429가 된 돌아오기의 인가 코드가 남는다. 다른 API의 429 기록에서도 `?` 뒤가 빠진다
+- 돌아오는 주소의 오류 기록은 `crit`부터 남긴다. `error` 단계는 한도 초과와 앱 연결 실패를 적을 때 요청 주소를 통째로 적는다. 실패 사실은 접속 기록의 상태 코드로 본다
+
+### 타입 — 프론트
+
+```ts
+// api/auth.ts
+type SocialProvider = 'GOOGLE' | 'KAKAO' | 'NAVER'
+interface SocialLoginOptions { providers: SocialProvider[]; signupEnabled: boolean }
+fetchSocialLoginOptions(): Promise<SocialLoginOptions>
+startSocialLogin(provider: SocialProvider): Promise<{ url: string }>
+signUpWithSocial(nickname: string): Promise<MemberResponse>
+
+// api/members.ts
+MemberResponse.email: string | null
+
+// components/useSocialLoginOptions.ts — 로그인·가입 화면과 버튼이 함께 쓰는 조회. 다시 시도하지 않는다
+useSocialLoginOptions(): UseQueryResult<SocialLoginOptions>
+
+// api/enterAsMember.ts — LoginPage에서 뺀 캐시 비우기. 소셜 가입도 쓴다
+enterAsMember(queryClient: QueryClient): Promise<void>
+```
+
+### 컴포넌트 Props
+
+```ts
+SocialLoginButtons()    // 켜진 회사의 버튼만. 하나도 없거나 조회가 실패하면 구역 전체를 그리지 않는다
+SocialLoginNotice()     // 주소의 ?social= 이유를 문구로 보인다. 모르는 값이면 아무것도 그리지 않는다. 로그인 화면과 내 정보가 쓴다
+SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_EXPIRED면 /login?social=expired로 옮긴다
+```
+
+| 이유 | 문구 |
+| --- | --- |
+| `cancelled` | 소셜 로그인을 취소했습니다 |
+| `expired` | 이미 끝났거나 시간이 지난 요청입니다 |
+| `signup_closed` | 지금은 회원가입을 받지 않습니다 |
+| `failed` | 소셜 로그인에 실패했습니다. 다시 시도해 주세요 |
+
+- 가입을 막았으면 로그인 화면의 회원가입 링크를 숨기고, 가입 화면은 양식 대신 "지금은 회원가입을 받지 않습니다"를 보인다. 조회가 끝나기 전에는 링크와 양식을 그리지 않는다. 조회가 실패하면 둘 다 보인다
+
+### 이 이슈에서 만들지 않는 것
+
+- 연결 목적의 시작과 돌아오기, `already_linked`, 해제, `loggedInAt`을 읽는 본인 확인(#181)
+- 실제 회사와의 로그인 확인. 앱을 등록한 뒤 손으로 한다
+- 앞단 edge-caddy의 접속 기록(배포 때)
+
+---
+
+## 범위 확인
+
+| 이슈의 "건드리는 것" | 시그니처 | 판정 |
+| --- | --- | --- |
+| `social_account`, `member` 두 열의 `null` 허용과 CHECK, 세션의 세 값 | 그대로 | 안 |
+| API 4개, 오류 코드 4개 | 그대로 | 안 |
+| `build.gradle.kts`의 `spring-security-oauth2-client` | `spring-security-oauth2-jose`가 더 필요하다 | 밖 — 시그니처 게이트에서 승인받음 |
+| 고칠 기존 파일 목록 | 같은 파일 | 안 |
+| `infra/nginx/nginx.conf`의 돌아오는 주소 접속 기록 | 429 응답의 접속 기록 형식, 돌아오는 주소의 오류 기록 단계도 바꾼다 | 같은 파일. 다른 API의 429 기록이 달라지는 것까지 시그니처 게이트에서 승인받음 |
+| `CLAUDE.md`의 개인정보 항목 | 저장 항목에 "소셜 계정의 회원 번호"를 더한다 | 안 — e5d5a67에서 고쳤다 |
+| 목록에 없음 | `docs/design.md` 공통 부품 표의 소셜 로그인 버튼 줄(쓰는 곳에 회원가입) | 밖 — 시그니처 게이트에서 승인받음 |
+
+---
+
+## 테스트 시나리오
+
+회사와 주고받는 시나리오는 가짜 회사 서버(토큰 주소와 서명 키 주소를 여는 테스트용 HTTP 서버)로 확인한다.
+
+### 정상
+
+- [ ] [정상] `enabledProviders` — should list only GOOGLE when only the Google client id and secret are set
+- [ ] [정상] `get` — should use the issuer and addresses fixed in the PRD when each provider is enabled
+- [ ] [정상] `isOpen` — should be true when the setting is true
+- [ ] [정상] `verify` — should send the client secret and the code verifier in one token request body when a code is exchanged
+- [ ] [정상] `GET /api/auth/social` — should return the enabled providers and signupEnabled true when requested without login
+- [ ] [정상] `POST /api/auth/social/{provider}/start` — should return a url with scope openid, state, nonce, S256 challenge and the configured redirect uri when each of the three providers starts
+- [ ] [정상] `GET /api/auth/social/{provider}/callback` — should redirect to /signup/social and stay logged out when an unknown social account returns
+- [ ] [정상] `GET /api/auth/social/{provider}/callback` — should redirect to / and log in as the linked member when a linked social account returns
+- [ ] [정상] `POST /api/auth/social/signup` — should create a member with null email and log in when a waiting visitor sets a nickname
+- [ ] [정상] `POST /api/auth/social/signup` — should log in as the existing member and keep the new nickname unused when the same social account signed up elsewhere meanwhile
+- [ ] [정상] `POST /api/auth/login` — should record the login time and drop the pending social login and sign up when a member logs in by email
+- [ ] [정상] `GET /api/operator/streamer-applications` — should return null email when a member who signed up with a social account applies
+- [ ] [정상] `GET /api/auth/social/{provider}/callback` — should log in the linked member when sign up is closed
+- [ ] [정상] `SocialLoginButtons` — should show only the Google button when only Google is enabled
+- [ ] [정상] `SocialLoginButtons` — should move to the returned url when a button is clicked
+- [ ] [정상] `SignUpPage` — should show the enabled social login buttons when sign up is open
+- [ ] [정상] `LoginPage` — should show the enabled social login buttons when the page opens
+- [ ] [정상] `SocialSignUpPage` — should open the main page when the nickname is accepted
+- [ ] [정상] `MyPage` — should show 없음 for email and hide the password form when the member has no email
+- [ ] [정상] `MyPage` — should show the email and the password form when the member has an email
+
+### 경계
+
+- [ ] [경계] `enabledProviders` — should be empty and start without a redirect base url when no provider is configured
+- [ ] [경계] `enabledProviders` — should leave a provider out when only its client id is set
+- [ ] [경계] `isOpen` — should be false when the setting is missing, blank or any other text
+- [ ] [경계] `complete` — should accept the return when 9 minutes 59 seconds have passed since the start
+- [ ] [경계] `complete` — should fail with EXPIRED when exactly 10 minutes have passed since the start
+- [ ] [경계] `signUp` — should accept the nickname when 9 minutes 59 seconds have passed since the return
+- [ ] [경계] `signUp` — should throw SOCIAL_SIGNUP_EXPIRED when exactly 10 minutes have passed since the return
+- [ ] [경계] `signUp` — should return the current member when nothing is waiting and the visitor is already logged in
+- [ ] [경계] `POST /api/auth/social/{provider}/start` — should return the same redirect uri when the request host is changed
+- [ ] [경계] `POST /api/auth/social/{provider}/start` — should issue a different state, nonce and challenge when started twice
+- [ ] [경계] `POST /api/auth/social/{provider}/start` — should limit the session to 10 minutes idle and its redis key to 15 minutes when a visitor starts without login
+- [ ] [경계] `POST /api/auth/social/{provider}/start` — should keep the 7 day idle timeout when a logged in member starts
+- [ ] [경계] `GET /api/auth/social/{provider}/callback` — should change the session id and set the idle timeout to 7 days when a linked social account logs in
+- [ ] [경계] `GET /api/auth/social/{provider}/callback` — should change the session id when an unknown social account returns
+- [ ] [경계] `POST /api/auth/social/signup` — should set the idle timeout to 7 days when a waiting visitor signs up
+- [ ] [경계] `POST /api/auth/social/signup` — should create one member and log both in as it when two browsers sign up the same social account at once
+- [ ] [경계] `SocialLoginButtons` — should render nothing when no provider is enabled
+- [ ] [경계] `member` — should reject a row when only one of email and password hash is present
+- [ ] [경계] `social_account` — should reject a second account of the same provider when the member already has one
+
+### 예외
+
+- [ ] [예외] `SocialClients` — should refuse to start when a provider is enabled and the redirect base url is blank
+- [ ] [예외] `complete` — should fail with FAILED without asking the provider when the return has no code
+- [ ] [예외] `changePassword` — should throw MEMBER_PASSWORD_NOT_SET without counting an attempt when the member has no password
+- [ ] [예외] `POST /api/auth/social/{provider}/start` — should return 404 SOCIAL_PROVIDER_NOT_FOUND when the provider is unknown
+- [ ] [예외] `POST /api/auth/social/{provider}/start` — should return 404 SOCIAL_PROVIDER_NOT_FOUND when the provider is not enabled
+- [ ] [예외] `POST /api/auth/social/{provider}/start` — should return 403 FORBIDDEN_ORIGIN when the request comes from another origin
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should return 404 SOCIAL_PROVIDER_NOT_FOUND when the provider is not enabled
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=expired and let the pending login finish when the state differs
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=expired and let the pending login finish when the state is missing
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=expired and let the pending login finish when another provider returns
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=expired when a finished return is opened again after login
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=expired when a visitor returns without a pending login
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed and stay logged out when the ID token signature is wrong
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed and stay logged out when the ID token issuer is wrong
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed and stay logged out when the ID token audience is wrong
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed and stay logged out when the ID token is expired
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed and stay logged out when the ID token nonce is wrong
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed and stay logged out when the ID token is signed with RS512
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=cancelled when the visitor cancels at the provider
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed when the provider returns another error
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed when the token endpoint does not answer in 3 seconds
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=failed when the signing key endpoint does not answer in 3 seconds
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=signup_closed and create no member when sign up is closed and the account is unknown
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should leave no code, state, secret, token or subject in the application log when a login succeeds and another fails
+- [ ] [예외] `POST /api/auth/social/signup` — should return 409 MEMBER_NICKNAME_DUPLICATED and accept another nickname when the nickname is taken
+- [ ] [예외] `POST /api/auth/social/signup` — should return 409 SOCIAL_SIGNUP_EXPIRED when nothing is waiting
+- [ ] [예외] `POST /api/auth/social/signup` — should return 400 when the nickname breaks the sign up rule
+- [ ] [예외] `POST /api/auth/social/signup` — should return 403 SIGNUP_CLOSED and create no member when sign up closes while a visitor is waiting
+- [ ] [예외] `POST /api/members` — should return 403 SIGNUP_CLOSED and create no member when the sign up setting is empty
+- [ ] [예외] `nginx social callback` — should log the path without the query and still pass the query to the app when a provider returns
+- [ ] [예외] `nginx social callback` — should leave no query in the access and error logs when the return is rate limited
+- [ ] [예외] `nginx social callback` — should leave no query in the access and error logs when the app does not answer
+- [ ] [예외] `SocialLoginButtons` — should render nothing when the lookup fails
+- [ ] [예외] `SocialLoginButtons` — should show the error and stay clickable when the start fails
+- [ ] [예외] `SocialLoginNotice` — should show the reason when the address has cancelled, expired, signup_closed or failed
+- [ ] [예외] `LoginPage` — should show the reason and the social login buttons when a social login failed
+- [ ] [예외] `LoginPage` — should hide the sign up link when sign up is closed
+- [ ] [예외] `LoginPage` — should show the sign up link when the lookup fails
+- [ ] [예외] `SignUpPage` — should show 지금은 회원가입을 받지 않습니다 instead of the form when sign up is closed
+- [ ] [예외] `SignUpPage` — should show the form when the lookup fails
+- [ ] [예외] `SocialSignUpPage` — should show the duplicate message and accept another nickname when the nickname is taken
+- [ ] [예외] `SocialSignUpPage` — should move to /login?social=expired when the waiting sign up has expired
+- [ ] [예외] `MyPage` — should show 이미 끝났거나 시간이 지난 요청입니다 when the address has expired
+
+---
+
+## 기존 구현으로 이미 동작하는 시나리오
+
+| 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
+| --- | --- | --- |
+| [예외] `POST /api/auth/social/{provider}/start` — should return 403 FORBIDDEN_ORIGIN when the request comes from another origin | `backend/src/main/java/com/livestream/common/security/OriginValidationFilter.java:48` | #1 |
+| [정상] `MyPage` — should show the email and the password form when the member has an email | `frontend/src/pages/MyPage.tsx:48,63` | #4 |
+| [예외] `LoginPage` — should show the sign up link when the lookup fails | `frontend/src/pages/LoginPage.tsx:34` | 커밋 013f72d |
+| [예외] `SignUpPage` — should show the form when the lookup fails | `frontend/src/pages/SignUpPage.tsx:30` | #1 |
+
+---
+
+## 기대값이 바뀌는 기존 테스트
+
+없음. 테스트 설정이 가입을 열어 가입 API를 쓰는 기존 테스트의 기대값은 그대로다.
+
+---
+
+## 준비 코드만 바뀌는 기존 테스트
+
+| 테스트 | 바꿀 것 |
+| --- | --- |
+| `backend/src/test/java/com/livestream/member/AuthControllerTest.java:30` | `@WebMvcTest`가 `MemberSession`을 읽지 않으므로 `@Import(MemberSession.class)`를 더한다. `SecurityContextRepository` 가짜 빈은 그대로 쓴다 |
+| `frontend/src/pages/LoginPage.test.tsx:7` | `../api/auth.ts` 가짜에 `fetchSocialLoginOptions`를 더한다 |
+| `backend/src/test/resources/config/application.yml` | `APP_SIGNUP_ENABLED: true`를 더해 가입을 연다(이슈가 정함) |
+
+---
+
+## AC 대조
+
+| AC | 확인 방법 | 커버하는 시나리오 · 근거 |
+| --- | --- | --- |
+| 1. Google만 등록 → 두 화면 모두 Google 버튼만, 등록이 없으면 구역이 없음 | 테스트 | 서버: `enabledProviders` 셋, `GET /api/auth/social`<br>화면: `SocialLoginButtons` only Google·nothing when no provider, `LoginPage`·`SignUpPage` show the enabled social login buttons |
+| 2. 처음 보는 계정 → 닉네임 화면, 아직 비로그인, 정하면 가입과 로그인, `email`은 `null` | 테스트 | 콜백 redirect to /signup/social and stay logged out, 가입 create a member with null email and log in, `SocialSignUpPage` open the main page |
+| 3. 연결된 계정 → 로그인, 메인, 세션 ID가 다름, 유휴 7일 | 테스트 | 콜백 redirect to / and log in as the linked member, change the session id and set the idle timeout to 7 days |
+| 4. 시작 주소의 값들, Host를 바꿔도 같음 | 테스트 | 시작 return a url with scope…(세 회사), same redirect uri when the request host is changed, different state, nonce and challenge |
+| 5. state나 회사가 다르면 expired이고 남아 있음. 끝낸 요청은 내 정보로 | 테스트 | 콜백 state differs·state is missing·another provider(셋 다 이어서 로그인을 끝낸다), finished return is opened again, `MyPage` 문구 |
+| 6. ID 토큰 다섯 경우 거절 | 테스트 | 콜백 signature·issuer·audience·expired·nonce. 뺀 경계: 만료 시각 전후 1초 — 라이브러리가 시계 차이 60초를 봐주고, 그 값은 이 이슈가 정하지 않는다 |
+| 7. 취소·3초·10분 → 이유가 보이고 다시 누를 수 있음 | 테스트 | 콜백 cancelled, token endpoint·signing key endpoint 3초, `complete` 9분 59초와 정확히 10분, `SocialLoginNotice`, `LoginPage` show the reason and the social login buttons. 뺀 경계: 3초 전후 — 실제 시간으로 재면 흔들린다. 6초를 멈추는 가짜 서버에 5초 안에 답하는지로 상한이 걸렸는지를 본다 |
+| 8. 닉네임 중복이면 알리고 다시 가입, 10분이면 로그인 화면으로 | 테스트 | 가입 409 and accept another nickname, `signUp` 9분 59초와 정확히 10분, `SocialSignUpPage` duplicate message·move to /login?social=expired |
+| 9. 같은 계정 동시 2번 → 회원 하나, 둘 다 로그인 | 테스트 | 가입 two browsers at once(실제 Oracle·Redis, 스레드 둘), signed up elsewhere meanwhile |
+| 10. 가입을 막음 → 403, signup_closed, 회원 없음, 연결된 회원은 로그인, 링크와 양식 없음, 없음·빈 값도 막음 | 테스트 | `POST /api/members` when the sign up setting is empty, 콜백 signup_closed·log in the linked member when sign up is closed, `isOpen` 셋, `LoginPage`·`SignUpPage` closed |
+| 11. 소셜 회원의 내 정보와 비밀번호 변경 API | 테스트 | `MyPage` 없음, `changePassword` MEMBER_PASSWORD_NOT_SET. 409는 `ErrorCode`가 정한다 |
+| 12. 비로그인 세션 10분, Redis 키 15분, 로그인한 세션은 7일 그대로 | 테스트 | 시작 limit the session to 10 minutes…·keep the 7 day idle timeout |
+| 13. nginx 접속 기록과 앱 로그에 비밀값이 없음 | 테스트 | nginx social callback 셋(실제 `nginx.conf`와 nginx 이미지), 콜백 leave no code… in the application log. 전체 스택을 이어서 보지는 않는다 — 회사 주소를 설정으로 바꿀 수 없어(PRD M5) 전체 스택에는 가짜 회사를 붙일 수 없고, 실제 회사는 앱 등록 뒤에만 된다. nginx 쪽과 앱 쪽을 나눠 확인한다 |
+
+**커버리지:** AC 13개 / 시나리오 82개 / 미커버 0개 / 테스트 아닌 확인 0개
+
+**AC에 없는데 더한 시나리오** (모두 PRD M5나 시그니처 게이트에서 승인받은 것이다)
+
+- `get`의 회사 주소, `verify`의 토큰 요청, RS512 거절, 회사의 다른 오류, 돌아온 주소에 `code` 없음
+- `SocialClients`가 돌아오는 주소 없이 뜨지 않는 것, 켜지 않은 회사와 모르는 회사의 404
+- 이메일 로그인이 로그인 시각을 남기고 기다리던 소셜 요청을 지우는 것, 늦게 온 가입 요청에 지금 회원을 답하는 것
+- 기다리는 사이 가입이 막힌 경우, 스트리머 신청 목록의 `null` 이메일, DB 제약 둘
+- nginx의 429와 앱 연결 실패 기록, 조회가 실패했을 때의 화면
+
+---
+
+## 놓치기 쉬운 위험
+
+| 위험 (위험한 것부터) | 처리 | 근거 |
+| --- | --- | --- |
+| 남이 미리 심어 둔 세션으로 닉네임을 기다리는 가입을 가로챈다 | 시나리오 | [경계] `GET /api/auth/social/{provider}/callback` — should change the session id when an unknown social account returns |
+| 가입 도중 겹쳐 회원만 생기고 소셜 계정은 연결되지 않는다 | 시나리오 | [정상] `POST /api/auth/social/signup` — should log in as the existing member and keep the new nickname unused when the same social account signed up elsewhere meanwhile |
+| 이메일이 `null`인 회원이 이메일을 쓰는 기존 기능에서 오류를 낸다 | 시나리오 | 비밀번호 변경과 스트리머 신청 목록. 그 밖에 이메일을 읽는 곳은 이메일로 찾는 조회뿐이다 |
+| 회사가 멈추면 요청 스레드가 오래 묶인다 | 시나리오 | 토큰 주소와 서명 키 주소의 3초 시나리오. 최악은 (연결 2초 + 응답 3초) × 2 = 10초다 |
+| 비로그인으로 시작을 반복해 Redis에 세션을 쌓는다 | 이미 막힘 | `infra/nginx/nginx.conf`의 `/api/` 한도(IP당 초당 10건)와 세션 키 15분 |
