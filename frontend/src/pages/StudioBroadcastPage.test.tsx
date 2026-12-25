@@ -542,6 +542,27 @@ describe('StudioBroadcastPage', () => {
     expect(uploadChannelImage).not.toHaveBeenCalled()
   })
 
+  it('should keep the picked preview with 저장 and 취소 when the 5-second channel lookup and its three retries all fail after the file is picked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMyChannelMock.mockResolvedValue(withPreview('old'))
+    const client = new QueryClient()
+    renderPage(false, client)
+    const box = await previewBox()
+    pickFile(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    fetchMyChannelMock.mockReset().mockRejectedValue(new Error('server down'))
+
+    // 5초 뒤의 재조회와 1·2·4초 간격의 재시도 세 번
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_500) })
+
+    expect(fetchMyChannelMock).toHaveBeenCalledTimes(4)
+    expect(client.getQueryState(['myChannel', STREAMER.id])?.status).toBe('error')
+    // 화면이 새로 만들어졌으면 앞에서 찾은 칸은 문서에 없다
+    expect(document.body.contains(box)).toBe(true)
+    expect(shownImage(box)).toBe('blob:cropped')
+    expect(buttonsIn(box)).toEqual(['저장', '취소'])
+  })
+
   it('should show saved tag chips in registration order when the studio opens', async () => {
     openWithTags(['롤', '랭크'])
 

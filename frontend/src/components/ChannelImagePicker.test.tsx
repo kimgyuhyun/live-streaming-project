@@ -139,4 +139,62 @@ describe('ChannelImagePicker', () => {
     await waitFor(() => expect(container.querySelector('img[src="/images/new-preview.jpg"]')).not.toBeNull())
     expect(searches).toHaveLength(2)
   })
+
+  it('should show the new preview in the reopened search results when a search held open before saving answers with the old preview after the save response', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:cropped')
+    URL.revokeObjectURL = vi.fn()
+    const order: string[] = []
+    const found = (previewImage: string) => Response.json({
+      snapshot: 1,
+      items: [{
+        broadcastId: 1, channelId: 7, channelName: '하늘', title: '하늘의 방송', viewerCount: 1,
+        startedAt: '2026-12-25T00:00:00', category: null, tags: [], profileImage: null, previewImage,
+      }],
+      hasMore: false,
+      nextCursor: null,
+    })
+    let answerOldSearch!: (response: Response) => void
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!url.startsWith('/api/search/broadcasts?')) return Response.json({ items: [], hasMore: false })
+      order.push('search sent')
+      // 첫 검색은 저장 전 값을 읽고 답이 늦는다. 그다음부터는 저장한 값을 준다
+      if (order.length === 1) return new Promise<Response>((resolve) => { answerOldSearch = resolve })
+      return found('new-preview')
+    }))
+    let finishUpload!: (channel: ChannelResponse) => void
+    vi.mocked(uploadChannelImage).mockReset().mockReturnValue(new Promise((resolve) => { finishUpload = resolve }))
+    const client = new QueryClient()
+    const screenOf = (page: ReactNode) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/search?q=sky']}>{page}</MemoryRouter>
+      </QueryClientProvider>
+    )
+    const { container, rerender } = render(
+      screenOf(<ChannelImagePicker kind="preview" channel={CHANNEL} notes={[]} />),
+    )
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: '저장' }))
+    await waitFor(() => expect(uploadChannelImage).toHaveBeenCalledTimes(1))
+    rerender(screenOf(<SearchPage />))
+    await waitFor(() => expect(order).toEqual(['search sent']))
+
+    await act(async () => {
+      order.push('saved')
+      finishUpload({ ...CHANNEL, images: { profile: null, preview: 'new-preview', banner: null } })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    await act(async () => {
+      order.push('old answer')
+      answerOldSearch(found('old-preview'))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(order.filter((step) => step !== 'search sent')).toEqual(['saved', 'old answer'])
+    rerender(screenOf(<p>다른 화면</p>))
+    rerender(screenOf(<SearchPage />))
+
+    await waitFor(() => expect(container.querySelector('img[src="/images/new-preview.jpg"]')).not.toBeNull())
+    expect(container.querySelector('img[src="/images/old-preview.jpg"]')).toBeNull()
+  })
 })
