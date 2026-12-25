@@ -17,6 +17,7 @@ import tip from '../styles/tooltip.module.css'
 import { hlsUrl, type BroadcastView } from './broadcastView.ts'
 import styles from './LivePlayer.module.css'
 import { PlayerSettings } from './PlayerSettings.tsx'
+import { watchUrl } from './watchUrl.ts'
 
 // 글자를 넣는 칸. 여기서 누른 단축키(t·f)는 글자 입력이다
 function isTextField(target: EventTarget | null): boolean {
@@ -57,12 +58,13 @@ export function HlsPlayer({ src, theater = false, onToggleTheater, onPlaybackCha
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
+    const address = watchUrl(src)
     if (!Hls.isSupported()) {
-      video.src = src
+      video.src = address
       return
     }
     const hls = new Hls({ lowLatencyMode: true })
-    hls.loadSource(src)
+    hls.loadSource(address)
     hls.attachMedia(video)
     hlsRef.current = hls
 

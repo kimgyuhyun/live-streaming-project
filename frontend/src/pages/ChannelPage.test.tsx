@@ -8,6 +8,9 @@ import { fetchFollowStatus, follow, unfollow } from '../api/follows.ts'
 import { LIVE_POLL_INTERVAL_MS } from './broadcastView.ts'
 import ChannelPage from './ChannelPage.tsx'
 
+// 시청 주소 뒤에 브라우저 번호와 재생 번호가 붙는다(#179)
+const NUMBERED_SRC = /^\/hls\/live\/7\/index\.m3u8\?v=[A-Za-z0-9_-]{22}&p=[A-Za-z0-9_-]{22}$/
+
 vi.mock('../api/channels.ts', () => ({ fetchChannel: vi.fn() }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: vi.fn(), follow: vi.fn(), unfollow: vi.fn() }))
 
@@ -177,7 +180,19 @@ describe('ChannelPage', () => {
 
     renderPage()
 
-    await waitFor(() => expect(hls.instances[0]?.loadSource).toHaveBeenCalledWith('/hls/live/7/index.m3u8'))
+    await waitFor(() => expect(hls.instances[0]?.loadSource).toHaveBeenCalledWith(expect.stringMatching(NUMBERED_SRC)))
+  })
+
+  it('should open the numbered address only once when the channel is polled every five seconds', async () => {
+    fetchChannelMock.mockResolvedValue(channel(true))
+    renderPage()
+    await waitFor(() => expect(hls.instances[0]?.loadSource).toHaveBeenCalledWith(expect.stringMatching(NUMBERED_SRC)))
+
+    await vi.advanceTimersByTimeAsync(11_000)
+
+    expect(fetchChannelMock.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(hls.instances).toHaveLength(1)
+    expect(hls.instances[0].loadSource).toHaveBeenCalledOnce()
   })
 
   it('should not ask for the channel again before 5 seconds pass while the channel is live', async () => {

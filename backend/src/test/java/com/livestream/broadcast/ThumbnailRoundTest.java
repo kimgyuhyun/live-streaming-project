@@ -146,7 +146,7 @@ class ThumbnailRoundTest {
             when(mapper.findLiveBroadcasts()).thenReturn(List.of(first));
             when(mapper.findLiveIdByChannelId(channelId)).thenAnswer(invocation -> Optional.of(liveId.get()));
             doAnswer(invocation -> { liveId.set(0); return 1; }).when(mapper)
-                    .endLive(first.id(), new BroadcastMapper.EndMetrics(null, null, null));
+                    .endLive(first.id(), new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null));
             doAnswer(invocation -> { liveId.set(1022L); return null; }).when(mapper).insertLive(channelId);
             BroadcastService hook = new BroadcastService(mapper, mock(MediaMtxClient.class), null,
                     new ThumbnailFiles(directory, lockDirectory.resolve(".thumbnail.lock")));

@@ -1,5 +1,6 @@
 package com.livestream.broadcast;
 
+import static org.mockito.Mockito.times;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -93,7 +94,7 @@ class BroadcastServiceTest {
             given(broadcastMapper.findLiveIdByChannelId(7L)).willReturn(Optional.of(71L));
             service.onUnavailable("live/7");
 
-            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));
+            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null));
         }
 
         // 재연결한 뒤 이전 연결의 종료 알림이 늦게 온 경우다. 알림은 끝났다고 하지만 MediaMTX는 새 송출을 받고 있다
@@ -122,7 +123,7 @@ class BroadcastServiceTest {
             service.onUnavailable("live/7");
 
             verify(mediaMtxClient).isAvailable("live/7");
-            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));
+            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null));
             verify(broadcastMapper, never()).endLive(eq(72L), any());
         }
 
@@ -135,7 +136,7 @@ class BroadcastServiceTest {
 
             service.onUnavailable("live/7");
 
-            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null));
+            verify(broadcastMapper).endLive(71L, new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null));
         }
 
         @ParameterizedTest
@@ -155,13 +156,14 @@ class BroadcastServiceTest {
     class EndFollowUp {
 
         private StringRedisTemplate redis;
+        private ViewerSnapshot viewerSnapshot;
         private final List<String> scripts = new ArrayList<>();
 
         @BeforeEach
         void setUpRedis() {
             redis = mock(StringRedisTemplate.class);
-            ViewerSnapshot viewerSnapshot = mock(ViewerSnapshot.class);
-            given(viewerSnapshot.readViewerTotals(71L)).willReturn(new ViewerSnapshot.ViewerTotals(null, null));
+            viewerSnapshot = mock(ViewerSnapshot.class);
+            given(viewerSnapshot.readViewerTotals(71L)).willReturn(new ViewerSnapshot.ViewerTotals(null, null, null, null, null, null));
             given(redis.execute(any(RedisScript.class), anyList(), any())).willAnswer(invocation -> {
                 scripts.add(invocation.<RedisScript<?>>getArgument(0).getScriptAsString());
                 return 3L;
@@ -178,6 +180,19 @@ class BroadcastServiceTest {
             service.onUnavailable("live/7");
 
             assertThat(scripts).filteredOn(script -> script.contains("'DEL'")).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("should delete the number keys only from the call that ended the broadcast when two calls end it")
+        void deletesNumbersOnce() {
+            given(broadcastMapper.endLive(eq(71L), any())).willReturn(0, 1);
+
+            service.onUnavailable("live/7");
+            verify(viewerSnapshot, never()).deleteWatchNumbers(anyLong());
+            service.onUnavailable("live/7");
+
+            verify(broadcastMapper, times(2)).endLive(eq(71L), any());
+            verify(viewerSnapshot, times(1)).deleteWatchNumbers(71L);
         }
 
         @Test
@@ -215,7 +230,7 @@ class BroadcastServiceTest {
 
             service.reconcile();
 
-            verify(broadcastMapper).endLive(81L, new BroadcastMapper.EndMetrics(null, null, null));
+            verify(broadcastMapper).endLive(81L, new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null));
         }
 
         @Test

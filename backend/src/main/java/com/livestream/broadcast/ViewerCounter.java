@@ -2,13 +2,16 @@ package com.livestream.broadcast;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientException;
 
@@ -75,9 +78,45 @@ class ViewerCounter {
                 ? viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes)
                 : viewerSnapshot.write(ownerToken, live, countsByBroadcast, sessionBytes, pathSamples);
         if (published) {
+            addWatchNumbers(live, activeSessions);
             log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
                     elapsedMs(startedAt));
         }
+    }
+
+    // 동시 시청자 수는 이미 공개했다. 통계가 실패해도 다음 회차가 같은 번호를 다시 넣으므로 로그만 남긴다.
+    // 예외 메시지는 남기지 않는다(번호가 섞일 수 있다)
+    private void addWatchNumbers(List<LiveBroadcast> live, List<MediaMtxClient.HlsSession> activeSessions) {
+        try {
+            viewerSnapshot.addWatchNumbers(live, watchNumbersByBroadcast(live, activeSessions));
+        } catch (DataAccessException e) {
+            log.warn("시청자 번호 집계 실패 cause={}", e.getClass().getSimpleName());
+        }
+    }
+
+    // 방송ID → 셀 번호(PRD viewer V9). 영상을 받았고 번호가 맞는 세션만 남긴 다음 같은 채널·같은 IP에서 maxSessionsPerIp개까지 고른다.
+    // 세션 id 순으로 골라 회차마다 다른 세션이 뽑히지 않게 한다
+    private Map<Long, List<WatchNumbers>> watchNumbersByBroadcast(List<LiveBroadcast> live,
+                                                                  List<MediaMtxClient.HlsSession> activeSessions) {
+        Map<Long, Map<String, List<WatchNumbers>>> numbersByChannelAndIp = new HashMap<>();
+        activeSessions.stream().filter(session -> session.outboundBytes() > 0)
+                .sorted(Comparator.comparing(MediaMtxClient.HlsSession::id))
+                .forEach(session -> {
+                    Optional<WatchNumbers> numbers = WatchNumbers.from(session.query());
+                    if (numbers.isPresent()) {
+                        LivePath.channelIdOf(session.path()).ifPresent(channelId -> numbersByChannelAndIp
+                                .computeIfAbsent(channelId, id -> new HashMap<>())
+                                .computeIfAbsent(ipOf(session.remoteAddr()), ip -> new ArrayList<>())
+                                .add(numbers.get()));
+                    }
+                });
+        Map<Long, List<WatchNumbers>> numbersByBroadcast = new HashMap<>();
+        for (LiveBroadcast broadcast : live) {
+            numbersByBroadcast.put(broadcast.id(),
+                    numbersByChannelAndIp.getOrDefault(broadcast.channelId(), Map.of()).values().stream()
+                            .flatMap(numbers -> numbers.stream().limit(maxSessionsPerIp)).toList());
+        }
+        return numbersByBroadcast;
     }
 
     private Map<Long, ViewerSnapshot.PathSample> readPathSamples() {

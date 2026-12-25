@@ -1,5 +1,10 @@
 package com.livestream.broadcast;
 
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -30,6 +35,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,6 +59,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.connection.DataType;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -131,7 +138,10 @@ class ViewerCountIntegrationTest {
     private volatile Integer failingPage;
     private final AtomicInteger listRequests = new AtomicInteger();
 
-    private record SessionFixture(String id, String path, String remoteAddr, long outboundBytes) {
+    private record SessionFixture(String id, String path, String remoteAddr, long outboundBytes, String query) {
+        SessionFixture(String id, String path, String remoteAddr, long outboundBytes) {
+            this(id, path, remoteAddr, outboundBytes, "");
+        }
     }
 
     private static String unique() {
@@ -158,7 +168,7 @@ class ViewerCountIntegrationTest {
             List<String> json = new ArrayList<>();
             for (SessionFixture item : items) {
                 json.add("{\"id\":\"" + item.id() + "\",\"created\":\"2026-11-27T22:05:39Z\","
-                        + "\"remoteAddr\":\"" + item.remoteAddr() + "\",\"path\":\"" + item.path() + "\",\"query\":\"\","
+                        + "\"remoteAddr\":\"" + item.remoteAddr() + "\",\"path\":\"" + item.path() + "\",\"query\":\"" + item.query() + "\","
                         + "\"user\":\"\",\"expiresAt\":null,\"userAgent\":\"test\",\"isCDN\":false,\"outboundBytes\":"
                         + item.outboundBytes() + "}");
             }
@@ -997,7 +1007,7 @@ class ViewerCountIntegrationTest {
                 oldReadEntered.countDown();
                 assertThat(allowOldReadToReturn.await(10, TimeUnit.SECONDS)).isTrue();
                 oldReadReturnedAt.set(System.nanoTime());
-                return List.of(new MediaMtxClient.HlsSession("stale", "live/" + channelId, "203.0.113.7:41000", 1L));
+                return List.of(new MediaMtxClient.HlsSession("stale", "live/" + channelId, "203.0.113.7:41000", 1L, ""));
             });
             ViewerCounter older = new ViewerCounter(slowMediaMtx, broadcastMapper, new ViewerSnapshot(redis), 5);
             ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -1094,6 +1104,209 @@ class ViewerCountIntegrationTest {
             // 집계 로그가 잡혔는지 먼저 본다 — 아무것도 안 잡혔으면 "IP가 없다"는 아무 뜻이 없다
             assertThat(output.getAll()).contains("시청자 수 집계 sessions=8")
                     .doesNotContain("203.0.113.7", "198.51.100.4");
+        }
+    }
+
+    // 시청자수·재생수(#179). 방송을 끝내 broadcast에 남은 값으로 본다
+    @Nested
+    @DisplayName("watch numbers")
+    class WatchNumbersAcrossRounds {
+
+        private static SessionFixture watching(String id, long channelId, String ip, long bytes, String viewer,
+                                               String play) {
+            return new SessionFixture(id, "live/" + channelId, ip + ":41000", bytes,
+                    "p=" + number(play) + "&v=" + number(viewer));
+        }
+
+        private static String number(String name) {
+            return (name + "_".repeat(22)).substring(0, 22);
+        }
+
+        // 한 사람이 새로고침해 재생 번호만 다른 세션 2개와 다른 사람의 세션 1개
+        private static List<SessionFixture> refreshedViewerAndAnother(long channelId, long bytes) {
+            return List.of(watching("s1", channelId, "203.0.113.7", bytes, "viewerA", "play1"),
+                    watching("s2", channelId, "203.0.113.7", bytes, "viewerA", "play2"),
+                    watching("s3", channelId, "203.0.113.8", bytes, "viewerB", "play3"));
+        }
+
+        private void round(ViewerCounter counter, List<SessionFixture> sessions) {
+            nextRound();
+            sessionPages = List.of(sessions);
+            counter.aggregate();
+        }
+
+        private record Saved(Long peak, Long viewers, Long plays) {
+        }
+
+        private Saved endAndRead(long channelId, long broadcastId) {
+            broadcastService.onUnavailable("live/" + channelId);
+            return jdbcTemplate.queryForObject(
+                    "SELECT peak_viewers, viewers, plays FROM broadcast WHERE id = ? AND ended_at IS NOT NULL",
+                    (rs, rowNum) -> new Saved(rs.getObject("peak_viewers", Long.class),
+                            rs.getObject("viewers", Long.class), rs.getObject("plays", Long.class)), broadcastId);
+        }
+
+        private static List<String> numberKeys(long broadcastId) {
+            return List.of("broadcast:viewers:" + broadcastId, "broadcast:plays:" + broadcastId);
+        }
+
+        private ViewerCounter counterWith(ViewerSnapshot snapshot) {
+            return new ViewerCounter(mediaMtxClient, broadcastMapper, snapshot, 5);
+        }
+
+        @Test
+        @DisplayName("should save two viewers and three plays and delete both keys when one viewer has two plays and another has one")
+        void savesViewersAndPlays() {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+
+            round(viewerCounter, refreshedViewerAndAnother(channelId, 100L));
+            assertThat(redis.countExistingKeys(numberKeys(broadcastId))).isEqualTo(2L);
+
+            assertThat(endAndRead(channelId, broadcastId)).isEqualTo(new Saved(3L, 2L, 3L));
+            assertThat(redis.countExistingKeys(numberKeys(broadcastId))).isZero();
+        }
+
+        @Test
+        @DisplayName("should save the same viewers and plays as a single round when two servers alternate over several rounds")
+        void countsOnceAcrossRoundsAndServers() {
+            long single = newChannel();
+            long singleBroadcast = goLive(single);
+            round(viewerCounter, refreshedViewerAndAnother(single, 100L));
+            long repeated = newChannel();
+            long repeatedBroadcast = goLive(repeated);
+            ViewerCounter otherServer = counterWith(new ViewerSnapshot(redis));
+
+            round(viewerCounter, refreshedViewerAndAnother(repeated, 100L));
+            round(otherServer, refreshedViewerAndAnother(repeated, 200L));
+            round(viewerCounter, refreshedViewerAndAnother(repeated, 300L));
+            round(otherServer, refreshedViewerAndAnother(repeated, 400L));
+
+            assertThat(endAndRead(single, singleBroadcast)).isEqualTo(new Saved(3L, 2L, 3L));
+            assertThat(endAndRead(repeated, repeatedBroadcast)).isEqualTo(new Saved(3L, 2L, 3L));
+        }
+
+        @Test
+        @DisplayName("should save five viewers when seven numbered and three unnumbered sessions from one IP watch for several rounds")
+        void limitsNumberedSessionsPerIp() {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+
+            for (long bytes : List.of(100L, 200L, 300L)) {
+                List<SessionFixture> sessions = new ArrayList<>();
+                // 번호 없는 세션의 id가 앞선다. 먼저 5개를 자르면 번호 있는 세션이 2개만 남는다
+                for (int i = 1; i <= 3; i++) {
+                    sessions.add(new SessionFixture("a" + i, "live/" + channelId, "203.0.113.7:4100" + i, bytes));
+                }
+                for (int i = 1; i <= 7; i++) {
+                    sessions.add(watching("b" + i, channelId, "203.0.113.7", bytes, "viewer" + i, "play" + i));
+                }
+                Collections.rotate(sessions, (int) (bytes / 100));
+                round(viewerCounter, sessions);
+            }
+
+            assertThat(endAndRead(channelId, broadcastId)).isEqualTo(new Saved(5L, 5L, 5L));
+        }
+
+        @Test
+        @DisplayName("should set both number keys to expire in 24 hours again when the next round adds numbers")
+        void renewsExpiry() {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            round(viewerCounter, refreshedViewerAndAnother(channelId, 100L));
+            numberKeys(broadcastId).forEach(key -> redis.expire(key, Duration.ofSeconds(60)));
+
+            round(viewerCounter, refreshedViewerAndAnother(channelId, 200L));
+
+            assertThat(numberKeys(broadcastId)).allSatisfy(
+                    key -> assertThat(redis.getExpire(key)).isBetween(86_390L, 86_400L));
+        }
+
+        @Test
+        @DisplayName("should save zero viewers and zero plays when every round succeeded and nobody watched")
+        void savesZeroWhenNobodyWatched() {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+
+            round(viewerCounter, List.of());
+            round(viewerCounter, List.of());
+
+            assertThat(endAndRead(channelId, broadcastId)).isEqualTo(new Saved(0L, 0L, 0L));
+        }
+
+        @Test
+        @DisplayName("should count sessions without valid numbers as concurrent viewers but leave them out of viewers and plays")
+        void leavesOutInvalidNumbers() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            String path = "live/" + channelId;
+
+            round(viewerCounter, List.of(
+                    watching("s1", channelId, "203.0.113.1", 100L, "viewerA", "play1"),
+                    new SessionFixture("s2", path, "203.0.113.2:41000", 100L),
+                    new SessionFixture("s3", path, "203.0.113.3:41000", 100L, "v=" + number("viewerC")),
+                    new SessionFixture("s4", path, "203.0.113.4:41000", 100L,
+                            "p=" + number("play4") + "&v=" + number("viewerD").substring(1)),
+                    watching("s5", channelId, "203.0.113.5", 0L, "viewerE", "play5")));
+
+            assertThat(viewerCountOf(channelId)).isEqualTo(5L);
+            assertThat(endAndRead(channelId, broadcastId)).isEqualTo(new Saved(5L, 1L, 1L));
+        }
+
+        @Test
+        @DisplayName("should publish the new concurrent count when adding numbers fails and count that viewer in the next successful round")
+        void recoversAfterFailedAdd() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            ViewerSnapshot failsOnce = spy(viewerSnapshot);
+            doThrow(new RedisSystemException("fixture", null)).doCallRealMethod()
+                    .when(failsOnce).addWatchNumbers(any(), any());
+            ViewerCounter counter = counterWith(failsOnce);
+
+            round(counter, refreshedViewerAndAnother(channelId, 100L));
+            assertThat(viewerCountOf(channelId)).isEqualTo(3L);
+            verify(failsOnce, times(1)).addWatchNumbers(any(), any());
+            assertThat(redis.countExistingKeys(numberKeys(broadcastId))).isZero();
+            round(counter, refreshedViewerAndAnother(channelId, 200L));
+
+            assertThat(endAndRead(channelId, broadcastId)).isEqualTo(new Saved(3L, 2L, 3L));
+        }
+
+        @Test
+        @DisplayName("should save null viewers and plays when counts were published but adding numbers failed in every round")
+        void savesNullWhenNeverCounted() {
+            long channelId = newChannel();
+            long broadcastId = goLive(channelId);
+            ViewerSnapshot alwaysFails = spy(viewerSnapshot);
+            doThrow(new RedisSystemException("fixture", null)).when(alwaysFails).addWatchNumbers(any(), any());
+            ViewerCounter counter = counterWith(alwaysFails);
+
+            round(counter, refreshedViewerAndAnother(channelId, 100L));
+            round(counter, refreshedViewerAndAnother(channelId, 200L));
+
+            verify(alwaysFails, times(2)).addWatchNumbers(any(), any());
+            assertThat(endAndRead(channelId, broadcastId)).isEqualTo(new Saved(3L, null, null));
+        }
+
+        @Test
+        @DisplayName("should leave no viewer number in the log when adding numbers succeeds and when it fails")
+        @ExtendWith(OutputCaptureExtension.class)
+        void leavesNoNumberInLog(CapturedOutput output) {
+            long channelId = newChannel();
+            goLive(channelId);
+            ViewerSnapshot failsLater = spy(viewerSnapshot);
+            // 예외 메시지에 번호가 섞여 와도 적지 않는다
+            ViewerCounter counter = counterWith(failsLater);
+
+            round(counter, refreshedViewerAndAnother(channelId, 100L));
+            doThrow(new RedisSystemException("PFADD " + number("viewerA") + " " + number("play1"), null))
+                    .when(failsLater).addWatchNumbers(any(), any());
+            round(counter, refreshedViewerAndAnother(channelId, 200L));
+
+            // 두 회차의 로그가 잡혔는지 먼저 본다
+            assertThat(output.getAll()).contains("시청자 수 집계 sessions=3")
+                    .contains("시청자 번호 집계 실패 cause=RedisSystemException")
+                    .doesNotContain("viewerA", "viewerB", "play1", "play2", "play3");
         }
     }
 

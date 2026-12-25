@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.springframework.data.redis.connection.StringRedisConnection;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations.TypedTuple;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -27,6 +29,9 @@ import org.springframework.web.server.ResponseStatusException;
 //   viewers:bytes        직전 성공 회차의 세션ID → 누적 전송 바이트. 2분 뒤 만료
 //   viewers:bytes:{판}   새로 모은 바이트를 RENAME하기 위한 임시 해시. 2분 뒤 만료
 //   broadcast:stats:{방송ID}   마지막으로 공개된 방송 지표. 회차마다 24시간 만료를 다시 건다
+//                        counted 필드가 있으면 시청자수·재생수를 세는 데 한 번 이상 성공했다
+//   broadcast:viewers:{방송ID}·broadcast:plays:{방송ID}   브라우저 번호·재생 번호의 HyperLogLog(PRD viewer V9).
+//                        회차마다 24시간 만료를 다시 걸고, 방송을 끝낸 서버가 지운다
 //   viewers:current      지금 판 번호. 만료를 걸지 않는다 — 판이 만료되면 가리키는 판이 없어 0이 된다
 @Component
 class ViewerSnapshot implements ViewerCountReader {
@@ -36,6 +41,8 @@ class ViewerSnapshot implements ViewerCountReader {
     static final Duration LOCK_TTL = Duration.ofSeconds(2);
     static final Duration SNAPSHOT_TTL = Duration.ofMinutes(2);
 
+    private static final Duration NUMBERS_TTL = Duration.ofHours(24);
+    private static final String COUNTED_FIELD = "counted";
     private static final String SEQ_KEY = "viewers:seq";
     private static final String SESSION_BYTES_KEY = "viewers:bytes";
 
@@ -175,13 +182,46 @@ class ViewerSnapshot implements ViewerCountReader {
     record Stats(Integer width, Integer height, Long bitrateKbps, Long viewers, Long peakViewers, Long averageViewers) {
     }
 
-    record ViewerTotals(Long peakViewers, Long averageViewers) {
+    record ViewerTotals(Long peakViewers, Long averageViewers, Long viewerSum, Long viewerSamples,
+                        Long viewers, Long plays) {
     }
 
     ViewerTotals readViewerTotals(long broadcastId) {
         List<String> values = redis.<String, String>opsForHash().multiGet(
-                statsKey(broadcastId), List.of("peak", "sum", "samples"));
-        return new ViewerTotals(longValue(values.get(0)), average(values.get(1), values.get(2)));
+                statsKey(broadcastId), List.of("peak", "sum", "samples", COUNTED_FIELD));
+        // 세는 데 성공한 적이 없으면 0명이 아니라 모르는 것이다
+        boolean counted = values.get(3) != null;
+        return new ViewerTotals(longValue(values.get(0)), average(values.get(1), values.get(2)),
+                longValue(values.get(1)), longValue(values.get(2)),
+                counted ? redis.opsForHyperLogLog().size(viewersKey(broadcastId)) : null,
+                counted ? redis.opsForHyperLogLog().size(playsKey(broadcastId)) : null);
+    }
+
+    // 판을 공개한 뒤에 부른다. 같은 번호를 다시 넣어도 개수는 같아서, 실패한 회차의 시청자는 다음 회차에서 잡힌다.
+    // counted는 마지막에 남긴다. 번호가 하나도 없는 방송은 HyperLogLog 키가 생기지 않는다
+    void addWatchNumbers(List<LiveBroadcast> live, Map<Long, List<WatchNumbers>> numbersByBroadcastId) {
+        redis.executePipelined((RedisCallback<Object>) connection -> {
+            StringRedisConnection commands = (StringRedisConnection) connection;
+            for (LiveBroadcast broadcast : live) {
+                String viewersKey = viewersKey(broadcast.id());
+                String playsKey = playsKey(broadcast.id());
+                List<WatchNumbers> numbers = numbersByBroadcastId.getOrDefault(broadcast.id(), List.of());
+                if (!numbers.isEmpty()) {
+                    commands.pfAdd(viewersKey, numbers.stream().map(WatchNumbers::viewer).toArray(String[]::new));
+                    commands.pfAdd(playsKey, numbers.stream().map(WatchNumbers::play).toArray(String[]::new));
+                }
+                commands.expire(viewersKey, NUMBERS_TTL.toSeconds());
+                commands.expire(playsKey, NUMBERS_TTL.toSeconds());
+            }
+            for (LiveBroadcast broadcast : live) {
+                commands.hSet(statsKey(broadcast.id()), COUNTED_FIELD, "1");
+            }
+            return null;
+        });
+        }
+
+    void deleteWatchNumbers(long broadcastId) {
+        redis.delete(List.of(viewersKey(broadcastId), playsKey(broadcastId)));
     }
 
     Stats readStats(LiveBroadcast broadcast) {
@@ -208,6 +248,14 @@ class ViewerSnapshot implements ViewerCountReader {
 
     private static String statsKey(long broadcastId) {
         return "broadcast:stats:" + broadcastId;
+    }
+
+    private static String viewersKey(long broadcastId) {
+        return "broadcast:viewers:" + broadcastId;
+    }
+
+    private static String playsKey(long broadcastId) {
+        return "broadcast:plays:" + broadcastId;
     }
 
     // viewers:current 값. 가리키는 판이 만료됐어도 번호는 돌려준다(살아 있는지는 isAlive)

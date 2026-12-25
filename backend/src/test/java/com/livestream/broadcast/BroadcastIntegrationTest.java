@@ -1,5 +1,6 @@
 package com.livestream.broadcast;
 
+import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,6 +48,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -184,7 +186,8 @@ class BroadcastIntegrationTest {
     void removeMetricsFixtures() {
         for (long broadcastId : metricsBroadcasts) {
             jdbcTemplate.update("DELETE FROM broadcast WHERE id = ?", broadcastId);
-            redis.delete("broadcast:stats:" + broadcastId);
+            redis.delete(List.of("broadcast:stats:" + broadcastId, "broadcast:viewers:" + broadcastId,
+                    "broadcast:plays:" + broadcastId));
         }
         for (long channelId : metricsChannels) {
             redis.delete("chat:live:" + channelId);
@@ -322,6 +325,66 @@ class BroadcastIntegrationTest {
             reconcileWith(availablePath("720/" + channelId));
 
             assertSavedMetrics(endedBroadcast(broadcastId), 12L, 8L, 3L);
+        }
+    }
+
+    @Nested
+    @DisplayName("BroadcastService.end with watch numbers")
+    class EndWithWatchNumbers {
+
+        // 시청자 2명, 재생 3번을 센 방송
+        private void seedNumbers(long broadcastId) {
+            seedStats(broadcastId, 3, 6, 2);
+            redis.opsForHash().put("broadcast:stats:" + broadcastId, "counted", "1");
+            redis.opsForHyperLogLog().add("broadcast:viewers:" + broadcastId, "a", "b");
+            redis.opsForHyperLogLog().add("broadcast:plays:" + broadcastId, "1", "2", "3");
+        }
+
+        private void assertSavedCounts(long broadcastId, long viewers, long plays) {
+            Map<String, Object> row = jdbcTemplate.queryForMap(
+                    "SELECT ended_at, viewers, plays FROM broadcast WHERE id = ?", broadcastId);
+            assertThat(row.get("ended_at")).isNotNull();
+            assertThat(row.get("viewers")).hasToString(Long.toString(viewers));
+            assertThat(row.get("plays")).hasToString(Long.toString(plays));
+        }
+
+        @Test
+        @DisplayName("should keep the broadcast live when reading the counts fails and end it with the counts at the next reconcile")
+        void retriesAfterFailedRead() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            seedNumbers(broadcastId);
+            ViewerSnapshot failsOnce = spy(viewerSnapshot);
+            doThrow(new RedisSystemException("fixture", null)).doCallRealMethod()
+                    .when(failsOnce).readViewerTotals(broadcastId);
+            // 송출이 하나도 없는 MediaMTX
+            BroadcastService server = new BroadcastService(broadcastMapper, mock(MediaMtxClient.class), redis, null,
+                    failsOnce);
+
+            assertThatThrownBy(() -> server.onUnavailable("live/" + channelId))
+                    .isInstanceOf(RedisSystemException.class).hasMessageContaining("fixture");
+            assertThat(liveCount(channelId)).isEqualTo(1);
+            server.reconcile();
+
+            assertSavedCounts(broadcastId, 2, 3);
+        }
+
+        @Test
+        @DisplayName("should save the counts and close the chat when deleting the number keys fails")
+        void closesChatAfterFailedDelete() throws Exception {
+            long channelId = newChannel();
+            long broadcastId = startBroadcast(channelId);
+            seedNumbers(broadcastId);
+            assertThat(redis.hasKey("chat:live:" + channelId)).isTrue();
+            ViewerSnapshot failsToDelete = spy(viewerSnapshot);
+            doThrow(new RedisSystemException("fixture", null)).when(failsToDelete).deleteWatchNumbers(broadcastId);
+            BroadcastService server = new BroadcastService(broadcastMapper, mock(MediaMtxClient.class), redis, null,
+                    failsToDelete);
+
+            server.onUnavailable("live/" + channelId);
+
+            assertSavedCounts(broadcastId, 2, 3);
+            assertThat(redis.hasKey("chat:live:" + channelId)).isFalse();
         }
     }
 

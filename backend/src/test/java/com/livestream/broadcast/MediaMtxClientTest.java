@@ -108,8 +108,18 @@ class MediaMtxClientTest {
                             session("live/8", "172.18.0.9:41002")), MediaType.APPLICATION_JSON));
 
             assertThat(client.findHlsSessions()).containsExactly(
-                    new HlsSession("s", "live/7", "172.18.0.9:41000", 413L),
-                    new HlsSession("s", "live/8", "172.18.0.9:41002", 413L));
+                    new HlsSession("s", "live/7", "172.18.0.9:41000", 413L, ""),
+                    new HlsSession("s", "live/8", "172.18.0.9:41002", 413L, ""));
+        }
+
+        @Test
+        @DisplayName("should return the query of each session when MediaMTX lists it")
+        void returnsQuery() {
+            String withQuery = session("live/7", "172.18.0.9:41000").replace("\"query\":\"\"", "\"query\":\"p=play&v=viewer\"");
+            server.expect(requestTo(startsWith(SESSIONS)))
+                    .andRespond(withSuccess(sessionPage(1, withQuery), MediaType.APPLICATION_JSON));
+
+            assertThat(client.findHlsSessions()).extracting(HlsSession::query).containsExactly("p=play&v=viewer");
         }
 
         @Test

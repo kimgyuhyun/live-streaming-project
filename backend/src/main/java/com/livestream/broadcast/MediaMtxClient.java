@@ -163,10 +163,11 @@ class MediaMtxClient implements PublisherDisconnector {
     record CodecProps(Integer width, Integer height) {
     }
 
-    // 주소는 회차 집계에서 IP별 한도를 적용하는 데 사용하며 저장·로그하지 않는다
+    // 주소는 회차 집계에서 IP별 한도를 적용하는 데 사용하며 저장·로그하지 않는다.
+    // query에는 시청자가 넣은 값이 그대로 있다. WatchNumbers로만 읽고 로그하지 않는다(#179)
     record HlsSessions(int pageCount, List<HlsSession> items) {
     }
 
-    record HlsSession(String id, String path, String remoteAddr, long outboundBytes) {
+    record HlsSession(String id, String path, String remoteAddr, long outboundBytes, String query) {
     }
 }

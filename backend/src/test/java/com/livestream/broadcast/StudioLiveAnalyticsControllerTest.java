@@ -15,10 +15,13 @@ import com.livestream.member.Role;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.apache.ibatis.session.SqlSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -50,6 +53,7 @@ class StudioLiveAnalyticsControllerTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BroadcastMapper mapper;
     @Autowired private ObjectMapper json;
+    @Autowired private SqlSession sqlSession;
 
     @Nested
     @DisplayName("liveAnalytics")
@@ -343,6 +347,186 @@ class StudioLiveAnalyticsControllerTest {
                     .andExpect(jsonPath("$.broadcasts.length()").value(1))
                     .andExpect(jsonPath("$.broadcasts[0].broadcastId").value(ownBroadcast))
                     .andExpect(jsonPath("$.broadcasts[0].donationPoints").value(1000));
+        }
+    }
+
+    // 시청자수·재생수와 그 값으로 구하는 비율(#179)
+    @Nested
+    @DisplayName("live analytics watch metrics")
+    class WatchMetrics {
+
+        // 1시간 방송, 2시간 방송, 이 기능 전에 끝난 방송
+        private List<Long> addThreeBroadcasts(Streamer streamer) {
+            long first = broadcast(streamer, FROM, FROM.plusHours(1));
+            setMetrics(first, 3L, 2L, 1L);
+            setCounts(first, 4L, 6L, 7200L);
+            long second = broadcast(streamer, FROM.plusHours(2), FROM.plusHours(4));
+            setMetrics(second, 2L, 1L, 3L);
+            setCounts(second, 1L, 1L, 10000L);
+            long legacy = broadcast(streamer, FROM.plusHours(5), FROM.plusHours(6));
+            setMetrics(legacy, null, null, 2L);
+            return List.of(first, second, legacy);
+        }
+
+        @Test
+        @DisplayName("should save 1440 watch seconds and show 24 minutes in the analytics when a one-hour broadcast averaged 0.4 viewers")
+        void savesUnroundedWatchTime() throws Exception {
+            Streamer streamer = newStreamer(true);
+            jdbc.update("INSERT INTO broadcast(channel_id, started_at) VALUES (?, "
+                    + "CAST(SYSTIMESTAMP AS TIMESTAMP) - INTERVAL '1' HOUR)", streamer.channelId());
+            long id = mapper.findLiveIdByChannelId(streamer.channelId()).orElseThrow();
+
+            assertThat(mapper.endLive(id, new BroadcastMapper.EndMetrics(1L, 0L, null, 2L, 5L, 1L, 1L))).isEqualTo(1);
+
+            assertThat(jdbc.queryForObject("SELECT watch_seconds FROM broadcast WHERE id = ?", Long.class, id))
+                    .isEqualTo(1440L);
+            LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+            JsonNode response = json.readTree(request(streamer.memberId(), Role.STREAMER,
+                    today.minusDays(1).toString(), today.plusDays(1).toString())
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertMetric(response.path("broadcasts").get(0), "watchSeconds", 1440L);
+            assertMetric(response, "watchSeconds", 1440L);
+        }
+
+        @Test
+        @DisplayName("should return average watch time retention and chat percentage for each counted broadcast and nulls for one that ended before counting")
+        void returnsRatiosByBroadcast() throws Exception {
+            Streamer streamer = newStreamer(true);
+            List<Long> ids = addThreeBroadcasts(streamer);
+
+            JsonNode rows = analyticsJson(streamer).path("broadcasts");
+
+            assertThat(rows.findValuesAsText("broadcastId"))
+                    .containsExactly(ids.get(2).toString(), ids.get(1).toString(), ids.get(0).toString());
+            assertWatchMetrics(rows.get(0), null, null, null, null, null);
+            assertWatchMetrics(rows.get(1), 1L, 1L, 7200L, 100.0, 100.0);
+            assertWatchMetrics(rows.get(2), 4L, 6L, 1800L, 50.0, 25.0);
+        }
+
+        @Test
+        @DisplayName("should return 7 plays 5 viewers 66.7 retention and 40.0 chat percentage without capping the shown watch time and participants when the three broadcasts are totalled")
+        void returnsTotals() throws Exception {
+            Streamer streamer = newStreamer(true);
+            addThreeBroadcasts(streamer);
+
+            JsonNode response = analyticsJson(streamer);
+
+            assertTotals(response, 5L, 7L, 66.7, 40.0);
+            assertMetric(response, "watchSeconds", 17200L);
+            assertMetric(response, "chatParticipants", 6L);
+        }
+
+        @Test
+        @DisplayName("should return a three-second average and 33.3 retention when three viewers watched ten seconds of a ten-second broadcast")
+        void roundsShortBroadcast() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long id = broadcast(streamer, FROM, FROM.plusSeconds(10));
+            setMetrics(id, 1L, 1L, 0L);
+            setCounts(id, 3L, 3L, 10L);
+
+            assertWatchMetrics(analyticsJson(streamer).path("broadcasts").get(0), 3L, 3L, 3L, 33.3, 0.0);
+        }
+
+        @Test
+        @DisplayName("should return zero viewers and plays with null ratios when nobody watched a counted broadcast")
+        void returnsZeroCountsWithoutRatios() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long id = broadcast(streamer, FROM, FROM.plusHours(1));
+            setMetrics(id, 0L, 0L, 2L);
+            setCounts(id, 0L, 0L, 0L);
+
+            JsonNode response = analyticsJson(streamer);
+
+            assertWatchMetrics(response.path("broadcasts").get(0), 0L, 0L, null, null, null);
+            assertTotals(response, 0L, 0L, null, null);
+        }
+
+        @Test
+        @DisplayName("should return null retention when the broadcast lasted zero seconds")
+        void returnsNullRetentionForZeroSeconds() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long id = broadcast(streamer, FROM, FROM);
+            setMetrics(id, 1L, 1L, 1L);
+            setCounts(id, 1L, 1L, 0L);
+
+            JsonNode response = analyticsJson(streamer);
+
+            assertWatchMetrics(response.path("broadcasts").get(0), 1L, 1L, 0L, null, 100.0);
+            assertTotals(response, 1L, 1L, null, 100.0);
+        }
+
+        @Test
+        @DisplayName("should turn the plays and viewers totals from null to zero when a broadcast counted with no viewers joins one without counts")
+        void separatesUncountedFromZero() throws Exception {
+            Streamer streamer = newStreamer(true);
+            broadcast(streamer, FROM, FROM.plusHours(1));
+            assertTotals(analyticsJson(streamer), null, null, null, null);
+
+            setCounts(broadcast(streamer, FROM.plusHours(2), FROM.plusHours(3)), 0L, 0L, 0L);
+            // 테스트 트랜잭션 안에서 같은 조회를 다시 하면 MyBatis가 앞의 결과를 돌려준다
+            sqlSession.clearCache();
+
+            assertTotals(analyticsJson(streamer), 0L, 0L, null, null);
+        }
+
+        @Test
+        @DisplayName("should leave a broadcast out of the total ratio when its watch time or chat participants are missing")
+        void excludesMissingValuesFromRatios() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long withoutChat = broadcast(streamer, FROM, FROM.plusHours(1));
+            setCounts(withoutChat, 2L, 2L, 3600L);
+            long withoutWatchTime = broadcast(streamer, FROM.plusHours(2), FROM.plusHours(3));
+            setMetrics(withoutWatchTime, null, null, 1L);
+            setCounts(withoutWatchTime, 4L, 4L, null);
+
+            assertTotals(analyticsJson(streamer), 6L, 6L, 50.0, 25.0);
+        }
+
+        @Test
+        @DisplayName("should return null for the five values of an ongoing broadcast and total only the ended one when both have saved counts")
+        void hidesOngoingValues() throws Exception {
+            Streamer streamer = newStreamer(true);
+            long ended = broadcast(streamer, FROM, FROM.plusHours(1));
+            setMetrics(ended, 3L, 2L, 1L);
+            setCounts(ended, 4L, 6L, 7200L);
+            long ongoing = broadcast(streamer, FROM.plusHours(2), null);
+            setMetrics(ongoing, 9L, 9L, 9L);
+            setCounts(ongoing, 9L, 9L, 9L);
+
+            JsonNode response = analyticsJson(streamer);
+
+            assertThat(response.path("broadcasts").get(0).path("broadcastId").asLong()).isEqualTo(ongoing);
+            assertWatchMetrics(response.path("broadcasts").get(0), null, null, null, null, null);
+            assertTotals(response, 4L, 6L, 50.0, 25.0);
+        }
+
+        private void setCounts(long broadcastId, Long viewers, Long plays, Long watchSeconds) {
+            jdbc.update("UPDATE broadcast SET viewers = ?, plays = ?, watch_seconds = ? WHERE id = ?",
+                    viewers, plays, watchSeconds, broadcastId);
+        }
+
+        private void assertWatchMetrics(JsonNode row, Long viewers, Long plays, Long averageWatchSeconds,
+                                        Double retention, Double chat) {
+            assertTotals(row, viewers, plays, retention, chat);
+            assertMetric(row, "averageWatchSeconds", averageWatchSeconds);
+        }
+
+        private void assertTotals(JsonNode node, Long viewers, Long plays, Double retention, Double chat) {
+            assertMetric(node, "viewers", viewers);
+            assertMetric(node, "plays", plays);
+            assertPercent(node, "retentionPercent", retention);
+            assertPercent(node, "chatPercent", chat);
+        }
+
+        private void assertPercent(JsonNode node, String name, Double expected) {
+            JsonNode percent = node.get(name);
+            assertThat(percent).as(name).isNotNull();
+            if (expected == null) {
+                assertThat(percent.isNull()).as(name).isTrue();
+            } else {
+                assertThat(percent.isNumber()).as(name).isTrue();
+                assertThat(percent.doubleValue()).as(name).isEqualTo(expected);
+            }
         }
     }
 

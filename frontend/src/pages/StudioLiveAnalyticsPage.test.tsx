@@ -9,8 +9,14 @@ vi.mock('../api/liveAnalytics.ts', () => ({ fetchLiveAnalytics: vi.fn() }))
 
 const request = vi.mocked(fetchLiveAnalytics)
 const INITIAL_RANGE = { from: '2026-06-01', to: '2026-07-01' }
-const NO_METRICS = { peakViewers: null, averageViewers: null, watchSeconds: null, chatParticipants: null }
-const SAVED_METRICS = { peakViewers: 12, averageViewers: 8, watchSeconds: 1440, chatParticipants: 0 }
+// 시청자수·재생수와 비율(#179)
+const NO_COUNTS = { viewers: null, plays: null, averageWatchSeconds: null, retentionPercent: null, chatPercent: null }
+const NO_METRICS = {
+  peakViewers: null, averageViewers: null, watchSeconds: null, chatParticipants: null, ...NO_COUNTS,
+}
+const SAVED_METRICS = {
+  peakViewers: 12, averageViewers: 8, watchSeconds: 1440, chatParticipants: 0, ...NO_COUNTS,
+}
 const RESPONSE: LiveAnalyticsResponse = {
   broadcastCount: 2,
   totalSeconds: 360180,
@@ -43,12 +49,48 @@ const MEASURED_RESPONSE: LiveAnalyticsResponse = {
   ...SAVED_METRICS,
   broadcasts: [{ ...RESPONSE.broadcasts[0], ...SAVED_METRICS }, RESPONSE.broadcasts[1]],
 }
+// 센 방송 둘, 진행 중 방송, 이 기능 전에 끝난 방송
+const COUNTED_RESPONSE: LiveAnalyticsResponse = {
+  broadcastCount: 4,
+  totalSeconds: 18000,
+  donationCount: 0,
+  donationPoints: 0,
+  peakViewers: 3,
+  averageViewers: 2,
+  watchSeconds: 17200,
+  chatParticipants: 6,
+  viewers: 5,
+  plays: 7,
+  retentionPercent: 66.7,
+  chatPercent: 40,
+  broadcasts: [
+    {
+      broadcastId: 34, startedAt: '2026-06-06T15:00:00Z', endedAt: '2026-06-06T16:00:00Z', durationSeconds: 3600,
+      donationCount: 0, donationPoints: 0, peakViewers: 3, averageViewers: 2, watchSeconds: 7200, chatParticipants: 1,
+      viewers: 4, plays: 6, averageWatchSeconds: 1800, retentionPercent: 50, chatPercent: 25,
+    },
+    {
+      broadcastId: 33, startedAt: '2026-06-05T15:00:00Z', endedAt: '2026-06-05T17:00:00Z', durationSeconds: 7200,
+      donationCount: 0, donationPoints: 0, peakViewers: 2, averageViewers: 1, watchSeconds: 10000, chatParticipants: 3,
+      viewers: 1, plays: 1, averageWatchSeconds: 7200, retentionPercent: 100, chatPercent: 100,
+    },
+    {
+      broadcastId: 32, startedAt: '2026-06-04T15:00:00Z', endedAt: null, durationSeconds: 3600,
+      donationCount: 0, donationPoints: 0, ...NO_METRICS,
+    },
+    {
+      broadcastId: 31, startedAt: '2026-06-03T15:00:00Z', endedAt: '2026-06-03T16:00:00Z', durationSeconds: 3600,
+      donationCount: 0, donationPoints: 0, ...NO_METRICS, chatParticipants: 2,
+    },
+  ],
+}
 const HEADERS = [
   '영상', '재생수', '총 시청자', '최대 동시 시청자', '평균 동시 시청자',
   '총 시청 시간', '평균 시청 지속 시간', '채팅 참여', '후원',
 ]
 const DASHES = ['-', '-', '-', '-', '-', '-', '-']
-const CSV_HEADER = '시작,종료,길이,후원 건수,후원 합계(포인트),최대 동시 시청자,평균 동시 시청자,시청 시간,채팅 참여자'
+const CSV_HEADER = '시작,종료,길이,후원 건수,후원 합계(포인트),최대 동시 시청자,평균 동시 시청자,시청 시간,채팅 참여자,'
+  + '재생수,시청자수,평균 시청 지속 시간,평균 시청 지속률(%),채팅 참여 비율(%)'
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -170,19 +212,19 @@ describe('StudioLiveAnalyticsPage', () => {
     const blob = download.create.mock.calls[0][0]
     expect(new TextDecoder().decode(await readBytes(blob))).toBe([
       CSV_HEADER,
-      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000,12,8,00:24:00,0',
-      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0,,,,',
+      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000,12,8,00:24:00,0,,,,,',
+      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0,,,,,,,,,',
     ].join('\r\n'))
   })
 
-  it('should keep playback unique viewers and retention placeholders when the live analytics response is displayed', async () => {
+  it('should show dashes for plays viewers and retention when the live analytics response has no values', async () => {
     request.mockResolvedValue(MEASURED_RESPONSE)
     render(<StudioLiveAnalyticsPage />)
 
     await screen.findByText('총 3건')
-    expect(statValue('재생수')).toBe('0회')
-    expect(statValue('시청자수')).toBe('0명')
-    expect(statValue('평균 시청 지속률')).toBe('0%')
+    expect(statValue('재생수')).toBe('-')
+    expect(statValue('시청자수')).toBe('-')
+    expect(statValue('평균 시청 지속률')).toBe('-')
     const [header, ...rows] = within(liveTable()).getAllByRole('row')
     const columns = [1, 2, 6]
     const headings = within(header).getAllByRole('columnheader')
@@ -191,6 +233,62 @@ describe('StudioLiveAnalyticsPage', () => {
       const cells = within(row).getAllByRole('cell')
       expect(columns.map((column) => cells[column].textContent)).toEqual(['-', '-', '-'])
     }
+  })
+
+  it('should show 7 plays 5 viewers with a per-broadcast label 66.7% retention and 6 participants with 40% when the totals have values', async () => {
+    request.mockResolvedValue(COUNTED_RESPONSE)
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('4', { selector: 'dd' })
+    expect(statValue('재생수')).toBe('7회')
+    expect(statValue('시청자수')).toBe('5명')
+    expect(screen.getByText('시청자수', { selector: 'dt' }).textContent).toBe('시청자수방송별 합계')
+    expect(statValue('평균 시청 지속률')).toBe('66.7%')
+    expect(statValue('채팅 참여자')).toBe('6명 (40%)')
+  })
+
+  it('should show plays viewers and average watch time in the row of a counted broadcast and dashes in the legacy and ongoing rows', async () => {
+    request.mockResolvedValue(COUNTED_RESPONSE)
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('4', { selector: 'dd' })
+    const rows = within(liveTable()).getAllByRole('row').slice(1)
+    const watchCells = rows.map((row) => {
+      const cells = within(row).getAllByRole('cell')
+      return [1, 2, 6].map((column) => cells[column].textContent)
+    })
+    expect(watchCells).toEqual([
+      ['6', '4', '00:30:00'],
+      ['1', '1', '02:00:00'],
+      ['-', '-', '-'],
+      ['-', '-', '-'],
+    ])
+  })
+
+  it('should add plays viewers average watch time retention and chat percentage to the CSV and leave them empty for a legacy broadcast', async () => {
+    request.mockResolvedValue(COUNTED_RESPONSE)
+    const download = watchDownload()
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('4', { selector: 'dd' })
+    fireEvent.click(downloadButton())
+
+    const blob = download.create.mock.calls[0][0]
+    const [header, first, , , legacy] = new TextDecoder().decode(await readBytes(blob)).split('\r\n')
+    expect(header).toBe(CSV_HEADER)
+    expect(first).toBe('2026-06-06T15:00:00Z,2026-06-06T16:00:00Z,01:00:00,0,0,3,2,02:00:00,1,6,4,00:30:00,50,25')
+    expect(legacy).toBe('2026-06-03T15:00:00Z,2026-06-03T16:00:00Z,01:00:00,0,0,,,,2,,,,,')
+  })
+
+  it('should show 0 plays and 0 viewers with a dash for the ratios when nobody watched', async () => {
+    request.mockResolvedValue({ ...MEASURED_RESPONSE, broadcastCount: 4, viewers: 0, plays: 0 })
+    render(<StudioLiveAnalyticsPage />)
+
+    await screen.findByText('4', { selector: 'dd' })
+    expect(statValue('재생수')).toBe('0회')
+    expect(statValue('시청자수')).toBe('0명')
+    expect(statValue('평균 시청 지속률')).toBe('-')
+    expect(statValue('채팅 참여자')).toBe('0명 (-)')
   })
 
   it('should load the default 31 Korean dates and render the returned totals', async () => {
@@ -274,8 +372,8 @@ describe('StudioLiveAnalyticsPage', () => {
     expect(Array.from((await readBytes(blob)).slice(0, 3))).toEqual([0xef, 0xbb, 0xbf])
     expect(new TextDecoder().decode(await readBytes(blob))).toBe([
       CSV_HEADER,
-      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000,,,,',
-      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0,,,,',
+      '2026-06-06T15:00:00Z,2026-06-06T15:03:00Z,00:03:00,3,3000,,,,,,,,,',
+      '2026-06-01T15:00:00Z,진행 중,100:00:00,0,0,,,,,,,,,',
     ].join('\r\n'))
   })
 
@@ -310,7 +408,7 @@ describe('StudioLiveAnalyticsPage', () => {
 
     const placeholders = [
       ['재생수', '0회'],
-      ['시청자수', '0명'],
+      ['시청자수방송별 합계', '0명'],
       ['시청 시간', '00:00:00'],
       ['최대 동시 시청자', '0명'],
       ['평균 동시 시청자', '0명'],
