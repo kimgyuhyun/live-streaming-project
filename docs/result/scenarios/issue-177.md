@@ -258,6 +258,13 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 - [x] [경계] `ChannelImagePicker` — should read my channel again and show the saved banner when the upload response arrives while the first lookup of my channel is held open
 - [x] [경계] `ChannelManagePage` — should show the new channel name on returning to the page when the image response arrives while the lookup after the name save is held open
 
+### 보안 점검 후 추가
+
+보안 점검의 🔴 1을 재현한다. 기준 20번은 사용자가 정했다(2026-12-25).
+
+- [ ] [경계] `ChannelImageJpeg.reencode` — should store a JPEG with 20 scans and reject one with 21 scans with IMAGE_INVALID
+- [ ] [예외] `ChannelImageJpeg.reencode` — should reject without decoding when a small JPEG declares 20000 scans
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
