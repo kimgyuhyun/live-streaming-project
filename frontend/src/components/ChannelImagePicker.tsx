@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   deleteChannelImage,
@@ -32,6 +32,18 @@ const LABELS = { profile: '프로필 이미지', preview: '미리보기 이미�
 function reasonOf(error: unknown): string {
   if (error instanceof ImageRejectedError) return error.message
   return error instanceof ApiError && error.status === 413 ? IMAGE_TOO_LARGE_MESSAGE : errorMessage(error)
+}
+
+// 받아 둔 검색 결과는 다음에 열 때 다시 읽게 표시만 한다.
+// 아직 답이 없는 검색은 저장 전 값으로 끝나며 그 표시를 지울 수 있어, 끊고 다시 보낸다
+async function searchBroadcastsAgain(queryClient: QueryClient) {
+  const queryKey = ['broadcast-search']
+  const waiting = queryClient
+    .getQueryCache()
+    .findAll({ queryKey, predicate: (query) => query.state.fetchStatus !== 'idle' })
+  await queryClient.cancelQueries({ queryKey })
+  void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
+  void queryClient.refetchQueries({ queryKey, type: 'active', predicate: (query) => waiting.includes(query) })
 }
 
 // 올린 미리보기 이미지(#178). 없거나 읽지 못하면 방송 카드와 같은 기본 그림
@@ -70,7 +82,7 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
       // 지금 다시 읽으면 nginx의 1초 캐시가 옛 값을 준다. 그 화면에 갈 때 읽게 표시만 한다
       void queryClient.invalidateQueries({ queryKey: ['channel', updated.id], refetchType: 'none' })
       void queryClient.invalidateQueries({ queryKey: ['following'], refetchType: 'none' })
-      void queryClient.invalidateQueries({ queryKey: ['broadcast-search'], refetchType: 'none' })
+      await searchBroadcastsAgain(queryClient)
     },
   })
 

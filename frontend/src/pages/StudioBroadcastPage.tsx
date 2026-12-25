@@ -57,7 +57,8 @@ function StudioBroadcastPage() {
   const chatSettings = useChatSettings(memberId)
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 재조회만 실패하면 받아 둔 채널로 계속 보인다. 화면을 없애면 고른 파일과 쓰던 제목이 사라진다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
   const { id, live, followerCount } = channel.data
   const stats = live ? broadcastStats : null
