@@ -30,6 +30,7 @@ x-api: &api
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
   volumes:
     - thumbnails:/thumbnails
+    - channel-images:/channel-images
   # MediaMTX가 키 확인을 보낼 내부 이름. api-1·api-2가 같은 이름을 나눠 가져 한 대가 죽어도 다른 대가 받는다(PRD channel)
   networks:
     default:
@@ -123,6 +124,7 @@ services:
       - "127.0.0.1:8000:80"
     volumes:
       - thumbnails:/thumbnails:ro
+      - channel-images:/channel-images:ro
     depends_on:
       - api-1
       - api-2
@@ -135,6 +137,8 @@ volumes:
   oracle-data:
   redis-data:
   thumbnails:
+  # 채널이 올린 이미지(#177). DB의 이름이 가리키는 원본이라 지우면 되살릴 수 없다
+  channel-images:
 
 networks:
   default:

@@ -70,6 +70,7 @@ function HomePage() {
                       viewers: live.viewerCount,
                       category: live.category,
                       tags: live.tags,
+                      profileImage: live.profileImage,
                     }}
                     to={`/channels/${live.channelId}`}
                     channelId={live.channelId}

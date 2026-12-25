@@ -59,10 +59,14 @@ export function updateLinks(links: string[]): Promise<ChannelResponse> {
 
 // 올릴 JPEG를 보낸다(#177). 형식·크기가 틀리면 400, 너무 크면 413, 너무 자주 올리면 429, 저장할 수 없으면 503
 export function uploadChannelImage(kind: ChannelImageKind, image: Blob): Promise<ChannelResponse> {
-  throw new Error('not implemented')
+  return api<ChannelResponse>(`/studio/images/${kind}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'image/jpeg' },
+    body: image,
+  })
 }
 
 // 올린 것이 없어도 200
 export function deleteChannelImage(kind: ChannelImageKind): Promise<ChannelResponse> {
-  throw new Error('not implemented')
+  return api<ChannelResponse>(`/studio/images/${kind}`, { method: 'DELETE' })
 }

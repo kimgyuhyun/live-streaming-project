@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { fetchMyChannel, updateChannel, updateLinks, type ChannelResponse } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
-import { CloseIcon, UserIcon } from '../components/icons.tsx'
+import ChannelImagePicker from '../components/ChannelImagePicker.tsx'
+import { CloseIcon } from '../components/icons.tsx'
 import { isValidChannelLink } from './channelLink.ts'
 import styles from './ChannelManagePage.module.css'
 
@@ -10,8 +11,9 @@ import styles from './ChannelManagePage.module.css'
 const NAME_MAX = 20
 const DESCRIPTION_MAX = 200
 const MAX_LINKS = 5
+const IMAGE_FILE_NOTE = '파일 형식: JPG, PNG, WebP (5MB 이하)'
 
-// 내 채널 > 채널 관리. 채널 이름·소개와 소셜 링크를 저장한다.
+// 내 채널 > 채널 관리. 채널 이름·소개와 소셜 링크, 프로필 이미지와 배너(#177)를 저장한다.
 // 내 채널 정보는 스튜디오 API로 읽어서, 스튜디오 약관에 동의해야 열린다(내 채널의 "채널 관리"가 먼저 묻는다)
 function ChannelManagePage() {
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel })
@@ -72,13 +74,7 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
       <form id="channel-profile-form" onSubmit={handleSubmit}>
         <Section title="기본 정보" text="설정한 프로필은 내 채널 페이지와 방송 화면에 보입니다.">
           <Row label="프로필 이미지">
-            <div className={styles.profileImage}>
-              <UserIcon className={styles.avatar} />
-              {/* 모양만 있다: 이미지 업로드가 아직 없다 */}
-              <button className={styles.outlineButton} type="button">
-                이미지 수정
-              </button>
-            </div>
+            <ChannelImagePicker kind="profile" channel={channel} notes={[IMAGE_FILE_NOTE]} />
           </Row>
           <Row label="채널 이름" htmlFor="channel-name">
             <div className={styles.field}>
@@ -118,14 +114,11 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
 
       <Section title="채널 홈 관리">
         <Row label="배너 설정">
-          {/* 모양만 있다: 배너 업로드가 아직 없다 */}
-          <button className={styles.addButton} type="button">
-            배너 추가
-          </button>
-          <ul className={styles.notes}>
-            <li>내 채널에 배너를 등록할 수 있습니다. (최대 10개)</li>
-            <li>파일 형식: jpeg, png, gif, webp 형식의 파일만 첨부하실 수 있습니다. (1MB 이하)</li>
-          </ul>
+          <ChannelImagePicker
+            kind="banner"
+            channel={channel}
+            notes={['내 채널에 배너를 한 장 등록할 수 있습니다', IMAGE_FILE_NOTE]}
+          />
         </Row>
         <Row label="영상 상단 고정">
           {/* 모양만 있다: 다시보기(VOD)가 아직 없다 */}

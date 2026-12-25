@@ -5,6 +5,7 @@ import { ApiError } from '../api/client.ts'
 import { fetchFollowing, type FollowingChannel } from '../api/follows.ts'
 import { ChatIcon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, ImageIcon, UserIcon } from '../components/icons.tsx'
 import LiveCard from '../components/LiveCard.tsx'
+import ProfileImage from '../components/ProfileImage.tsx'
 import VideoCard from '../components/VideoCard.tsx'
 import { SAMPLE_POSTS, type PostSummary } from './samplePosts.ts'
 import { formatDate, SAMPLE_VIDEOS } from './sampleVideos.ts'
@@ -108,7 +109,7 @@ function FollowingPage() {
                     {lives.map((channel) => (
                       <li key={channel.channelId}>
                         <LiveCard
-                          live={{ title: channel.title, channelName: channel.name }}
+                          live={{ title: channel.title, channelName: channel.name, profileImage: channel.profileImage }}
                           to={`/channels/${channel.channelId}`}
                           channelId={channel.channelId}
                         />
@@ -179,7 +180,11 @@ function ChannelRow({ channels }: { channels: FollowingChannel[] }) {
         <li key={channel.channelId}>
           <Link className={styles.channel} to={`/channels/${channel.channelId}`}>
             <span className={`${styles.channelAvatar} ${channel.live ? styles.channelLive : ''}`}>
-              <UserIcon className={styles.channelIcon} />
+              <ProfileImage
+                image={channel.profileImage}
+                iconClassName={styles.channelIcon}
+                photoClassName={styles.channelPhoto}
+              />
               {channel.live && <span className={styles.liveTag}>LIVE</span>}
             </span>
             <span className={styles.channelName}>{channel.name}</span>

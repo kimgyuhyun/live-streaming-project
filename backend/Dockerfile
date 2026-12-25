@@ -11,7 +11,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 app \
-    && install -d -o app -g app /thumbnails/live
+    && install -d -o app -g app /thumbnails/live /channel-images
 WORKDIR /app
 COPY --from=build /src/build/libs/app.jar app.jar
 USER app

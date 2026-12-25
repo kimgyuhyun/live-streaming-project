@@ -152,97 +152,97 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 
 ### 정상
 
-- [ ] [정상] `ChannelImageKind.of` — should return the kind when the path value is profile or banner
-- [ ] [정상] `ChannelImageJpeg.reencode` — should return a JPEG of the same size without the GPS position and the trailing data when the received JPEG has both
-- [ ] [정상] `ChannelImageFiles.save` — should publish each image under a new 22-character name and leave no temporary file when two images are saved
-- [ ] [정상] `ChannelImageService.upload` — should store the image and change only the profile of the caller's channel when a streamer uploads a profile
-- [ ] [정상] `ChannelImageService.upload` — should answer with a new name and keep the banner, the channel name and the description when a profile is replaced
-- [ ] [정상] `ChannelImageService.delete` — should clear only the given kind and answer the same when it is already empty
-- [ ] [정상] `ChannelImageRateLimiter.check` — should keep other channels open when one channel has used up its uploads
-- [ ] [정상] `ChannelImagePurger.purge` — should delete only the unused files made 61 minutes ago when a used file, old unused files and an unused file made 59 minutes ago exist
-- [ ] [정상] `PUT /api/studio/images/{kind}` — should answer 200 with the images of the channel when a streamer sends a JPEG
-- [ ] [정상] `ChannelService.find` — should include the image names or null for each kind when the channel is read
-- [ ] [정상] `ChannelService.find` — should read the database once when the channel is offline
-- [ ] [정상] `BroadcastListService.list` — should read the live rows once when a page of the main list is requested
-- [ ] [정상] `BroadcastMapper` — should read the profile image in the main, fallback, explore and search rows when a live channel has one
-- [ ] [정상] `BroadcastListItem.of` — should carry the profile image of the row
-- [ ] [정상] `FollowService.following` — should include the profile image of the followed channel
-- [ ] [정상] `ChannelMapper.searchChannels` — should include the profile image of the found channel
-- [ ] [정상] `MemberService.findMe` — should include the profile image of my channel or null when there is no channel or no image
-- [ ] [정상] `nginx /images` — should serve a stored image as JPEG with a one-year immutable cache header and nosniff
-- [ ] [정상] `uploadChannelImage` — should send the image as image/jpeg with PUT
-- [ ] [정상] `cropArea` — should take the center of the image in the ratio of the kind
-- [ ] [정상] `prepareChannelImage` — should draw the center of a 1600x900 file on white at 320x320 with quality 0.9
-- [ ] [정상] `prepareChannelImage` — should not enlarge the image when the cropped area is smaller than the target
-- [ ] [정상] `ProfileImage` — should show the uploaded image, or the default picture when there is none
-- [ ] [정상] `ChannelBanner` — should show the uploaded banner, or nothing when there is none
-- [ ] [정상] `ChannelManagePage` — should show the cropped image without uploading and offer only 저장 and 취소 when a file is picked
-- [ ] [정상] `ChannelManagePage` — should show the new image with 삭제 when the picked file is saved
-- [ ] [정상] `ChannelManagePage` — should return to the previous image when 취소 is clicked
-- [ ] [정상] `ChannelManagePage` — should show the default picture without asking when 삭제 is clicked
-- [ ] [정상] `ChannelManagePage` — should label the banner button 배너 추가 without a banner and 배너 수정 with one, and show the file guidance for both kinds
-- [ ] [정상] `ChannelManagePage` — should update both cached copies of my channel and read my info again when an image is saved
-- [ ] [정상] `Header` — should show my profile image on the menu button
-- [ ] [정상] `StudioHeader` — should show my profile image on the menu button
-- [ ] [정상] `MyChannelPage` — should show my profile image, and the banner only on the 홈 tab
-- [ ] [정상] `MyChannelPage` — should lead to the channel management page from 배너 설정하기 when a streamer or an operator has no banner
-- [ ] [정상] `MyChannelPage` — should show 배너 설정하기 and ask for the terms first when the streamer has not agreed
-- [ ] [정상] `ChannelPage` — should show the profile image, and the banner below the social links
-- [ ] [정상] `LiveCard` — should show the profile image of the channel
-- [ ] [정상] `HomePage` — should pass the profile image to the live card
-- [ ] [정상] `LivesPage` — should pass the profile image to the live card
-- [ ] [정상] `SearchPage` — should show the profile image in both the broadcast and the channel results
-- [ ] [정상] `FollowingPage` — should show the profile image on the live card and in the channel row
-- [ ] [정상] `Sidebar` — should show the profile image of a followed channel
+- [x] [정상] `ChannelImageKind.of` — should return the kind when the path value is profile or banner
+- [x] [정상] `ChannelImageJpeg.reencode` — should return a JPEG of the same size without the GPS position and the trailing data when the received JPEG has both
+- [x] [정상] `ChannelImageFiles.save` — should publish each image under a new 22-character name and leave no temporary file when two images are saved
+- [x] [정상] `ChannelImageService.upload` — should store the image and change only the profile of the caller's channel when a streamer uploads a profile
+- [x] [정상] `ChannelImageService.upload` — should answer with a new name and keep the banner, the channel name and the description when a profile is replaced
+- [x] [정상] `ChannelImageService.delete` — should clear only the given kind and answer the same when it is already empty
+- [x] [정상] `ChannelImageRateLimiter.check` — should keep other channels open when one channel has used up its uploads
+- [x] [정상] `ChannelImagePurger.purge` — should delete only the unused files made 61 minutes ago when a used file, old unused files and an unused file made 59 minutes ago exist
+- [x] [정상] `PUT /api/studio/images/{kind}` — should answer 200 with the images of the channel when a streamer sends a JPEG
+- [x] [정상] `ChannelService.find` — should include the image names or null for each kind when the channel is read
+- [x] [정상] `ChannelService.find` — should read the database once when the channel is offline
+- [x] [정상] `BroadcastListService.list` — should read the live rows once when a page of the main list is requested
+- [x] [정상] `BroadcastMapper` — should read the profile image in the main, fallback, explore and search rows when a live channel has one
+- [x] [정상] `BroadcastListItem.of` — should carry the profile image of the row
+- [x] [정상] `FollowService.following` — should include the profile image of the followed channel
+- [x] [정상] `ChannelMapper.searchChannels` — should include the profile image of the found channel
+- [x] [정상] `MemberService.findMe` — should include the profile image of my channel or null when there is no channel or no image
+- [x] [정상] `nginx /images` — should serve a stored image as JPEG with a one-year immutable cache header and nosniff
+- [x] [정상] `uploadChannelImage` — should send the image as image/jpeg with PUT
+- [x] [정상] `cropArea` — should take the center of the image in the ratio of the kind
+- [x] [정상] `prepareChannelImage` — should draw the center of a 1600x900 file on white at 320x320 with quality 0.9
+- [x] [정상] `prepareChannelImage` — should not enlarge the image when the cropped area is smaller than the target
+- [x] [정상] `ProfileImage` — should show the uploaded image, or the default picture when there is none
+- [x] [정상] `ChannelBanner` — should show the uploaded banner, or nothing when there is none
+- [x] [정상] `ChannelManagePage` — should show the cropped image without uploading and offer only 저장 and 취소 when a file is picked
+- [x] [정상] `ChannelManagePage` — should show the new image with 삭제 when the picked file is saved
+- [x] [정상] `ChannelManagePage` — should return to the previous image when 취소 is clicked
+- [x] [정상] `ChannelManagePage` — should show the default picture without asking when 삭제 is clicked
+- [x] [정상] `ChannelManagePage` — should label the banner button 배너 추가 without a banner and 배너 수정 with one, and show the file guidance for both kinds
+- [x] [정상] `ChannelManagePage` — should update both cached copies of my channel and read my info again when an image is saved
+- [x] [정상] `Header` — should show my profile image on the menu button
+- [x] [정상] `StudioHeader` — should show my profile image on the menu button
+- [x] [정상] `MyChannelPage` — should show my profile image, and the banner only on the 홈 tab
+- [x] [정상] `MyChannelPage` — should lead to the channel management page from 배너 설정하기 when a streamer or an operator has no banner
+- [x] [정상] `MyChannelPage` — should show 배너 설정하기 and ask for the terms first when the streamer has not agreed
+- [x] [정상] `ChannelPage` — should show the profile image, and the banner below the social links
+- [x] [정상] `LiveCard` — should show the profile image of the channel
+- [x] [정상] `HomePage` — should pass the profile image to the live card
+- [x] [정상] `LivesPage` — should pass the profile image to the live card
+- [x] [정상] `SearchPage` — should show the profile image in both the broadcast and the channel results
+- [x] [정상] `FollowingPage` — should show the profile image on the live card and in the channel row
+- [x] [정상] `Sidebar` — should show the profile image of a followed channel
 
 ### 경계
 
-- [ ] [경계] `ChannelImageKind.accepts` — should accept 80x80 and 320x320 but reject 79x79 and 321x321 when the kind is profile
-- [ ] [경계] `ChannelImageKind.accepts` — should accept 300x75 and 1200x300 but reject 299x75, 300x74, 1201x300 and 1200x301 when the kind is banner
-- [ ] [경계] `ChannelImageKind.accepts` — should accept a height one pixel off the ratio but reject two pixels off
-- [ ] [경계] `ChannelImageService.upload` — should accept a body of 1048576 bytes but reject 1048577 bytes with IMAGE_TOO_LARGE
-- [ ] [경계] `ChannelImageRateLimiter.check` — should allow five uploads in a minute and reject the sixth without recording it when two servers share the count
-- [ ] [경계] `ChannelImageRateLimiter.check` — should reject while five uploads are 55 seconds old and allow when they are 65 seconds old
-- [ ] [경계] `ChannelImageRateLimiter.check` — should reject the 21st upload in 24 hours and allow it when the oldest one has passed 24 hours
-- [ ] [경계] `ChannelImageRateLimiter.check` — should allow exactly five when ten uploads arrive at the same time
-- [ ] [경계] `ChannelImagePurger.purge` — should run on only one server when two servers start at the same time
-- [ ] [경계] `nginx /api/studio/images` — should pass a body of 1048576 bytes to Spring and reject 1048577 bytes with 413
-- [ ] [경계] `prepareChannelImage` — should accept a crop of 80x80 or 300x75 but reject 79x79 or 299x75 with the minimum size in the message
-- [ ] [경계] `prepareChannelImage` — should accept a file of 5242880 bytes but reject 5242881 bytes
-- [ ] [경계] `prepareChannelImage` — should accept 25000000 pixels but reject more
-- [ ] [경계] `prepareChannelImage` — should lower the quality to 0.8 and 0.7 while the result is over 1048576 bytes and reject when it still is
-- [ ] [경계] `ProfileImage` — should show the new image when the name changes after the previous one failed to load
-- [ ] [경계] `ChannelManagePage` — should keep the unsaved channel name and the newer banner when the profile response arrives late
-- [ ] [경계] `ChannelManagePage` — should keep the saved image when an older channel lookup answers afterwards
+- [x] [경계] `ChannelImageKind.accepts` — should accept 80x80 and 320x320 but reject 79x79 and 321x321 when the kind is profile
+- [x] [경계] `ChannelImageKind.accepts` — should accept 300x75 and 1200x300 but reject 299x75, 300x74, 1201x300 and 1200x301 when the kind is banner
+- [x] [경계] `ChannelImageKind.accepts` — should accept a height one pixel off the ratio but reject two pixels off
+- [x] [경계] `ChannelImageService.upload` — should accept a body of 1048576 bytes but reject 1048577 bytes with IMAGE_TOO_LARGE
+- [x] [경계] `ChannelImageRateLimiter.check` — should allow five uploads in a minute and reject the sixth without recording it when two servers share the count
+- [x] [경계] `ChannelImageRateLimiter.check` — should reject while five uploads are 55 seconds old and allow when they are 65 seconds old
+- [x] [경계] `ChannelImageRateLimiter.check` — should reject the 21st upload in 24 hours and allow it when the oldest one has passed 24 hours
+- [x] [경계] `ChannelImageRateLimiter.check` — should allow exactly five when ten uploads arrive at the same time
+- [x] [경계] `ChannelImagePurger.purge` — should run on only one server when two servers start at the same time
+- [x] [경계] `nginx /api/studio/images` — should pass a body of 1048576 bytes to Spring and reject 1048577 bytes with 413
+- [x] [경계] `prepareChannelImage` — should accept a crop of 80x80 or 300x75 but reject 79x79 or 299x75 with the minimum size in the message
+- [x] [경계] `prepareChannelImage` — should accept a file of 5242880 bytes but reject 5242881 bytes
+- [x] [경계] `prepareChannelImage` — should accept 25000000 pixels but reject more
+- [x] [경계] `prepareChannelImage` — should lower the quality to 0.8 and 0.7 while the result is over 1048576 bytes and reject when it still is
+- [x] [경계] `ProfileImage` — should show the new image when the name changes after the previous one failed to load
+- [x] [경계] `ChannelManagePage` — should keep the unsaved channel name and the newer banner when the profile response arrives late
+- [x] [경계] `ChannelManagePage` — should keep the saved image when an older channel lookup answers afterwards
 
 ### 예외
 
-- [ ] [예외] `ChannelImageKind.of` — should reject with INVALID_INPUT when the path value is neither profile nor banner
-- [ ] [예외] `ChannelImageJpeg.reencode` — should reject with IMAGE_INVALID when the body is empty, text, PNG or a JPEG cut off after its size
-- [ ] [예외] `ChannelImageJpeg.reencode` — should reject without decoding when the JPEG declares 65500x65500 pixels
-- [ ] [예외] `ChannelImageService.upload` — should reject with IMAGE_INVALID and leave the channel and the folder unchanged when the size or the ratio is wrong
-- [ ] [예외] `ChannelImageService.upload` — should count the upload and reject with IMAGE_INVALID when the content type is not image/jpeg
-- [ ] [예외] `ChannelImageService.upload` — should reject a valid image after five invalid ones but still allow deleting
-- [ ] [예외] `ChannelImageService.upload` — should not read the body when the upload limit is exceeded
-- [ ] [예외] `ChannelImageService.upload` — should reject with IMAGE_STORE_UNAVAILABLE and keep the previous image when the folder cannot be written
-- [ ] [예외] `ChannelImageRateLimiter.check` — should allow the upload when Redis cannot be reached
-- [ ] [예외] `ChannelImagePurger.purge` — should delete nothing when the database cannot be read
-- [ ] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 401 when not logged in
-- [ ] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 FORBIDDEN when a member without the streamer role calls
-- [ ] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 STUDIO_TERMS_NOT_AGREED when a streamer has not agreed to the terms
-- [ ] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 400 INVALID_INPUT when the kind is preview
-- [ ] [예외] `nginx /images` — should answer 404 for a temporary file, the folder and any other name
-- [ ] [예외] `prepareChannelImage` — should reject a GIF without reading it
-- [ ] [예외] `prepareChannelImage` — should reject a text file renamed to jpg as unreadable
-- [ ] [예외] `ProfileImage` — should show the default picture when the image fails to load
-- [ ] [예외] `ChannelBanner` — should draw nothing when the banner fails to load
-- [ ] [예외] `ChannelManagePage` — should show the reason and keep the previous image without uploading when the picked file is rejected
-- [ ] [예외] `ChannelManagePage` — should show the reason and keep the picked file for another try when saving fails
-- [ ] [예외] `ChannelManagePage` — should say the image is too large when nginx answers 413 without JSON
-- [ ] [예외] `ChannelManagePage` — should keep the image and show the reason when deleting fails
-- [ ] [예외] `MyChannelPage` — should hide 배너 설정하기 from a member without a channel
-- [ ] [예외] `MyChannelPage` — should hide 배너 설정하기 while the channel is loading and when it cannot be read
-- [ ] [예외] `MyChannelPage` — should show neither the banner nor 배너 설정하기 when the banner fails to load
+- [x] [예외] `ChannelImageKind.of` — should reject with INVALID_INPUT when the path value is neither profile nor banner
+- [x] [예외] `ChannelImageJpeg.reencode` — should reject with IMAGE_INVALID when the body is empty, text, PNG or a JPEG cut off after its size
+- [x] [예외] `ChannelImageJpeg.reencode` — should reject without decoding when the JPEG declares 65500x65500 pixels
+- [x] [예외] `ChannelImageService.upload` — should reject with IMAGE_INVALID and leave the channel and the folder unchanged when the size or the ratio is wrong
+- [x] [예외] `ChannelImageService.upload` — should count the upload and reject with IMAGE_INVALID when the content type is not image/jpeg
+- [x] [예외] `ChannelImageService.upload` — should reject a valid image after five invalid ones but still allow deleting
+- [x] [예외] `ChannelImageService.upload` — should not read the body when the upload limit is exceeded
+- [x] [예외] `ChannelImageService.upload` — should reject with IMAGE_STORE_UNAVAILABLE and keep the previous image when the folder cannot be written
+- [x] [예외] `ChannelImageRateLimiter.check` — should allow the upload when Redis cannot be reached
+- [x] [예외] `ChannelImagePurger.purge` — should delete nothing when the database cannot be read
+- [x] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 401 when not logged in
+- [x] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 FORBIDDEN when a member without the streamer role calls
+- [x] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 STUDIO_TERMS_NOT_AGREED when a streamer has not agreed to the terms
+- [x] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 400 INVALID_INPUT when the kind is preview
+- [x] [예외] `nginx /images` — should answer 404 for a temporary file, the folder and any other name
+- [x] [예외] `prepareChannelImage` — should reject a GIF without reading it
+- [x] [예외] `prepareChannelImage` — should reject a text file renamed to jpg as unreadable
+- [x] [예외] `ProfileImage` — should show the default picture when the image fails to load
+- [x] [예외] `ChannelBanner` — should draw nothing when the banner fails to load
+- [x] [예외] `ChannelManagePage` — should show the reason and keep the previous image without uploading when the picked file is rejected
+- [x] [예외] `ChannelManagePage` — should show the reason and keep the picked file for another try when saving fails
+- [x] [예외] `ChannelManagePage` — should say the image is too large when nginx answers 413 without JSON
+- [x] [예외] `ChannelManagePage` — should keep the image and show the reason when deleting fails
+- [x] [예외] `MyChannelPage` — should hide 배너 설정하기 from a member without a channel
+- [x] [예외] `MyChannelPage` — should hide 배너 설정하기 while the channel is loading and when it cannot be read
+- [x] [예외] `MyChannelPage` — should show neither the banner nor 배너 설정하기 when the banner fails to load
 
 ---
 
@@ -273,6 +273,7 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 | `channel/ChannelServiceTest.java:56·171·199` | `ChannelResponse(…)` | 끝에 `new ChannelImages(null, null)` | 필드 추가 |
 | `broadcast/BroadcastListServiceTest.java:200·201` | `BroadcastListItem(…)` | 끝에 `null` | 필드 추가 |
 | `follow/FollowServiceTest.java:263` | `FollowingChannel(…)` | 끝에 `null` | 필드 추가 |
+| `follow/FollowControllerTest.java:119` | 항목에 `title`까지 | 항목 끝에 `"profileImage": null` | 필드 추가. 엄격 비교라 Green에서 실패해 사람의 승인을 받아 더했다 |
 
 ---
 
@@ -351,3 +352,41 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 
 ### Red에서 고친 테스트
 - `MyChannelPage`의 기존 테스트 `should show the terms popup when a streamer who has not agreed clicks 방송하기` — 원인: 앞 테스트가 실패하면 한 번만 쓰는 약관 응답이 남아 넘어왔다 / 고친 것: `beforeEach`에서 흉내를 처음 모양으로 되돌린다 / 고친 뒤: 통과. 새 테스트 6개는 그대로 단언에서 실패
+
+---
+
+## Green 기록
+
+시나리오 85개가 모두 통과한다.
+
+### 장치에 기대는 테스트
+- `should allow exactly five when ten uploads arrive at the same time` — `backend/src/main/java/com/livestream/channel/ChannelImageRateLimiter.java`의 `ACQUIRE`(판정과 기록을 한 스크립트로 한다)
+- `should run on only one server when two servers start at the same time` — `backend/src/main/java/com/livestream/channel/ChannelImagePurger.java`의 `setIfAbsent`
+
+---
+
+## 화면 확인
+
+Docker로 띄운 `:8000`을 창 없는 Chrome으로 봤다. 좁은 폭은 개발자 도구 프로토콜로 화면 폭을 360으로 정하고 `innerWidth`가 360인 것을 확인했다.
+
+| 올린 파일 | 본 것 |
+| --- | --- |
+| 옆으로 눕혀 저장하고 방향 표시(Exif 6)를 넣은 세로 사진 1200×1600 | 바로 선 채로 가운데가 잘렸다. 위 빨강·가운데 흰 표시·아래 파랑이 제자리다. 저장한 파일 320×320, 3,196바이트. 넣어 둔 Exif·위치 글자·덧붙인 글자가 없다 |
+| 투명한 PNG 800×800 | 투명한 모서리가 흰색(255,255,255)이다 |
+| WebP 2400×1350 | 배너 1200×300으로 잘렸다 |
+| GIF, 확장자만 .jpg인 글자 파일 | 각각 형식 문구와 읽을 수 없다는 문구가 뜨고 그림은 그대로다 |
+
+| 화면 | 1280 배너 | 360 배너 | 360에서 가로 넘침 |
+| --- | --- | --- | --- |
+| 채널 관리 | 704×176 | 265×66.3 | 없음 |
+| 내 채널 | 961×240.3 | 328×82 | 없음 |
+| 방송 화면 | 609×152.3 | 313×78.3 | 없음 |
+| 검색 결과 | 배너 없음, 프로필 40×40 | 배너 없음, 프로필 40×40 | 없음 |
+
+- 저장하면 헤더의 프로필 이미지가 같은 주소로 바뀐다. 약관에 동의하기 전의 "배너 설정하기"는 약관 팝업을 띄운다
+- 실제 볼륨에 api가 쓰고 nginx가 읽는다. 응답은 200, `image/jpeg`, `public, max-age=31536000, immutable`, `nosniff`다. `/images`, `/images/`, `/images/none.jpg`는 404다
+- API로 1,048,577바이트를 보내면 413이다. 1분에 다섯 번(올린 3번, 거절된 2번)을 쓴 뒤에는 429 `IMAGE_RATE_LIMITED`다
+
+### 확인 안 함
+- 방송 카드, 사이드바, 팔로잉 화면의 프로필 이미지 모양(테스트로만 확인)
+- 배너를 읽지 못했을 때 빈자리가 없는지(브라우저에서는 보지 않았다)

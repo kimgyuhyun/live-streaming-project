@@ -2,13 +2,20 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { fetchMyChannel } from '../api/channels.ts'
+import { ApiError } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
-import { BroadcastIcon, ChevronRightIcon, SettingsIcon, UserIcon, VideoIcon } from '../components/icons.tsx'
+import ChannelBanner from '../components/ChannelBanner.tsx'
+import { BroadcastIcon, ChevronRightIcon, SettingsIcon, VideoIcon } from '../components/icons.tsx'
+import ProfileImage from '../components/ProfileImage.tsx'
 import { useStudioEntry } from '../components/useStudioEntry.tsx'
 import styles from './MyChannelPage.module.css'
 
-// 아직 올린 콘텐츠·배너 기능이 없어 모든 탭이 빈 화면이다. 배너 설정하기는 모양만 있다
+// 아직 올린 콘텐츠 기능이 없어 모든 탭이 빈 화면이다. 홈 탭에는 배너(#177)가 있다
 const TABS = ['홈', '동영상', '커뮤니티', '정보']
+
+function termsNotAgreed(error: unknown): boolean {
+  return error instanceof ApiError && (error.body as { code?: string } | null)?.code === 'STUDIO_TERMS_NOT_AGREED'
+}
 
 function MyChannelPage() {
   // RootLayout과 같은 쿼리를 쓴다. 401이면 비로그인으로 본다
@@ -28,6 +35,10 @@ function MyChannelPage() {
   // 약관에 동의하지 않았으면 이 화면에 동의 팝업을 띄운다(#35). 채널 관리도 스튜디오 API로 내 채널을 읽어서 같다
   const { enterStudio, enterAfterTerms, termsModal } = useStudioEntry()
 
+  const banner = channel.data?.images.banner
+  // 배너가 없는 것을 확인했을 때만 권한다. 약관에 동의하기 전에는 채널을 읽을 수 없지만 올린 배너도 없다
+  const suggestBanner = canStream && (channel.isSuccess ? !banner : termsNotAgreed(channel.error))
+
   if (me.isPending) return null
   if (me.isError) {
     return (
@@ -40,7 +51,11 @@ function MyChannelPage() {
   return (
     <div className={styles.page}>
       <section className={styles.profile}>
-        <UserIcon className={styles.avatar} />
+        <ProfileImage
+          image={me.data.profileImage}
+          iconClassName={styles.avatar}
+          photoClassName={`${styles.avatar} ${styles.avatarPhoto}`}
+        />
         <div className={styles.identity}>
           <h1 className={styles.nickname}>{me.data.nickname}</h1>
           <p className={styles.meta}>
@@ -92,10 +107,15 @@ function MyChannelPage() {
         <p className={styles.emptyText}>언젠간 {me.data.nickname}님을 만날 수 있겠죠?</p>
       </div>
 
-      {tab === '홈' && (
+      {tab === '홈' && banner && (
+        <div className={styles.bannerImage}>
+          <ChannelBanner image={banner} />
+        </div>
+      )}
+      {tab === '홈' && suggestBanner && (
         <div className={styles.banner}>
           <p>내 채널을 알리는 배너를 등록해보세요.</p>
-          <button className={styles.bannerButton} type="button">
+          <button className={styles.bannerButton} type="button" onClick={() => enterAfterTerms('/me/manage')}>
             배너 설정하기
           </button>
         </div>

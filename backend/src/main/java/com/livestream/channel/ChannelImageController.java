@@ -23,11 +23,11 @@ class ChannelImageController {
     ChannelResponse upload(@AuthenticationPrincipal LoginMember loginMember, @PathVariable String kind,
                            @RequestHeader(name = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
                            InputStream body) {
-        throw new UnsupportedOperationException("not implemented");
+        return channelImageService.upload(loginMember.id(), ChannelImageKind.of(kind), contentType, body);
     }
 
     @DeleteMapping("/api/studio/images/{kind}")
     ChannelResponse delete(@AuthenticationPrincipal LoginMember loginMember, @PathVariable String kind) {
-        throw new UnsupportedOperationException("not implemented");
+        return channelImageService.delete(loginMember.id(), ChannelImageKind.of(kind));
     }
 }

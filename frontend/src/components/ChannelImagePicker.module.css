@@ -1,0 +1,106 @@
+/* 채널 관리의 이미지 한 칸: 그림 · 버튼 · 이유 · 안내 */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* 프로필은 그림 옆에, 배너는 그림 아래에 버튼을 둔다 */
+.profileRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.bannerRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.profile {
+  flex-shrink: 0;
+  width: 7.5rem;
+  height: 7.5rem;
+  padding: var(--space-5);
+  border-radius: 50%;
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+}
+
+.profilePhoto {
+  padding: 0;
+  object-fit: cover;
+}
+
+/* ChannelBanner와 같은 모양 */
+.bannerPreview {
+  display: block;
+  width: 100%;
+  max-width: 75rem;
+  aspect-ratio: 4 / 1;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.button,
+.primaryButton {
+  height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled),
+.button:focus-visible {
+  outline: none;
+  background: var(--color-surface-raised);
+}
+
+.primaryButton {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
+.primaryButton:hover:not(:disabled),
+.primaryButton:focus-visible {
+  outline: none;
+  background: var(--color-primary-hover);
+}
+
+.button:disabled,
+.primaryButton:disabled {
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.error {
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+
+.notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.notes li::before {
+  content: '· ';
+}

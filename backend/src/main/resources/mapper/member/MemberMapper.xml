@@ -33,6 +33,14 @@
         WHERE id = #{id}
     </select>
 
+    <!-- 채널이 없는 회원도 나온다(#177 헤더의 프로필 이미지) -->
+    <select id="findMyInfo" resultType="com.livestream.member.MyInfoResponse">
+        SELECT m.id, m.email, m.nickname, m.role, c.profile_image
+        FROM member m
+        LEFT JOIN channel c ON c.member_id = m.id
+        WHERE m.id = #{id}
+    </select>
+
     <update id="updateNickname">
         UPDATE member SET nickname = #{nickname} WHERE id = #{id}
     </update>
