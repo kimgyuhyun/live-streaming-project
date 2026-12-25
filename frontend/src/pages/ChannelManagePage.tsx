@@ -4,6 +4,7 @@ import { fetchMyChannel, updateChannel, updateLinks, type ChannelResponse } from
 import { errorMessage } from '../api/client.ts'
 import ChannelImagePicker from '../components/ChannelImagePicker.tsx'
 import { CloseIcon } from '../components/icons.tsx'
+import { putInMyChannel } from '../components/myChannelCache.ts'
 import { isValidChannelLink } from './channelLink.ts'
 import styles from './ChannelManagePage.module.css'
 
@@ -19,28 +20,32 @@ function ChannelManagePage() {
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel })
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 한 번 읽었으면 다시 읽기가 실패해도 화면을 둔다. 바꾸면 쓰던 이름이 사라진다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
   return <ChannelManageForm key={channel.data.id} channel={channel.data} />
 }
 
-// 입력란은 처음 읽은 값으로 채운다. 바꾼 것이 있을 때만 취소·저장이 눌린다
+// 고친 칸만 따로 들고, 고치지 않은 칸은 저장된 값을 그대로 보인다. 처음 읽은 값을 들고 있으면 늦게 온 새 이름을 옛 이름으로 되돌려 저장한다.
+// 바꾼 것이 있을 때만 취소·저장이 눌린다
 function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
   const queryClient = useQueryClient()
-  const [saved, setSaved] = useState({ name: channel.name, description: channel.description })
-  const [name, setName] = useState(saved.name)
-  const [description, setDescription] = useState(saved.description)
+  const [editedName, setName] = useState<string | null>(null)
+  const [editedDescription, setDescription] = useState<string | null>(null)
+  // 저장된 값과 같아지면 고친 칸이 아니다
+  if (editedName === channel.name) setName(null)
+  if (editedDescription === channel.description) setDescription(null)
+  const name = editedName ?? channel.name
+  const description = editedDescription ?? channel.description
   const mutation = useMutation({
     mutationFn: () => updateChannel(channel.id, { name, description }),
-    onSuccess: (updated) => {
-      setSaved({ name: updated.name, description: updated.description })
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['myChannel'] }),
+    onSuccess: (updated) =>
+      Promise.all([
+        putInMyChannel(queryClient, updated.id, () => ({ name: updated.name, description: updated.description })),
         queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
-      ])
-    },
+      ]),
   })
-  const dirty = name !== saved.name || description !== saved.description
+  const dirty = name !== channel.name || description !== channel.description
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -48,8 +53,8 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
   }
 
   function cancel() {
-    setName(saved.name)
-    setDescription(saved.description)
+    setName(null)
+    setDescription(null)
     mutation.reset()
   }
 
@@ -157,11 +162,7 @@ function ChannelLinks({ links }: { links: string[] }) {
   const mutation = useMutation({
     mutationFn: (nextLinks: string[]) => updateLinks(nextLinks),
     onSuccess: async (updated) => {
-      const queryKey = ['myChannel']
-      await queryClient.cancelQueries({ queryKey, exact: true })
-      queryClient.setQueryData<ChannelResponse>(queryKey, (current) =>
-        current?.id === updated.id ? { ...current, links: updated.links } : current,
-      )
+      await putInMyChannel(queryClient, updated.id, () => ({ links: updated.links }))
       void queryClient.invalidateQueries({ queryKey: ['channel', updated.id] })
     },
   })

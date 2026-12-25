@@ -9,6 +9,7 @@ import {
 import { ApiError, errorMessage } from '../api/client.ts'
 import ChannelBanner from './ChannelBanner.tsx'
 import styles from './ChannelImagePicker.module.css'
+import { putInMyChannel } from './myChannelCache.ts'
 import {
   IMAGE_FILE_TYPES,
   IMAGE_TOO_LARGE_MESSAGE,
@@ -42,16 +43,9 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
   const change = useMutation({
     mutationFn: (image: Blob | null) => (image ? uploadChannelImage(kind, image) : deleteChannelImage(kind)),
     onSuccess: async (updated) => {
-      // 저장 전에 보낸 조회가 늦게 와서 옛 이미지로 되돌리지 않게 먼저 끊는다
-      await queryClient.cancelQueries({ queryKey: ['myChannel'] })
-      // 이번에 바꾼 종류만 옮긴다. 응답이 늦게 오면 다른 종류는 그 사이 바뀌었을 수 있다
-      queryClient.setQueriesData<ChannelResponse>({ queryKey: ['myChannel'] }, (current) =>
-        current?.id === updated.id
-          ? { ...current, images: { ...current.images, [kind]: updated.images[kind] } }
-          : current,
-      )
-      // 위에서 끊은 조회를 다시 한다. 다른 화면에 있을 때도 읽어 두어야 채널 관리로 돌아왔을 때 옛 이름이 입력란에 남지 않는다
-      void queryClient.invalidateQueries({ queryKey: ['myChannel'], refetchType: 'all' })
+      await putInMyChannel(queryClient, updated.id, (current) => ({
+        images: { ...current.images, [kind]: updated.images[kind] },
+      }))
       setPicked(null)
       // 헤더의 프로필 이미지
       void queryClient.invalidateQueries({ queryKey: ['me'] })
