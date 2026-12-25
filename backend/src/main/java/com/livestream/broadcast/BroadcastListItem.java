@@ -18,6 +18,6 @@ public record BroadcastListItem(long broadcastId, long channelId, String channel
         List<String> tags = row.tagsCsv() == null ? List.of() : List.of(row.tagsCsv().split(","));
         return new BroadcastListItem(row.broadcastId(), row.channelId(), row.channelName(),
                 Objects.requireNonNullElse(row.title(), row.channelName() + "의 방송"), viewerCount, row.startedAt(),
-                category, tags, row.profileImage(), null);
+                category, tags, row.profileImage(), row.previewImage());
     }
 }

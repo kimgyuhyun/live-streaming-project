@@ -1,4 +1,4 @@
-/* 채널 관리의 이미지 한 칸: 그림 · 버튼 · 이유 · 안내 */
+/* 채널 관리와 방송하기의 이미지 한 칸: 그림 · 버튼 · 이유 · 안내 */
 .picker {
   display: flex;
   flex-direction: column;
@@ -6,7 +6,7 @@
   min-width: 0;
 }
 
-/* 프로필은 그림 옆에, 배너는 그림 아래에 버튼을 둔다 */
+/* 프로필은 그림 옆에, 미리보기와 배너는 그림 아래에 버튼을 둔다 */
 .profileRow {
   display: flex;
   flex-wrap: wrap;
@@ -14,7 +14,7 @@
   gap: var(--space-3) var(--space-5);
 }
 
-.bannerRow {
+.wideRow {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -33,6 +33,25 @@
 .profilePhoto {
   padding: 0;
   object-fit: cover;
+}
+
+/* 방송 카드의 그림과 같은 16:9. 올린 것이 없으면 같은 자리에 기본 그림을 둔다 */
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 16rem;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  object-fit: cover;
+}
+
+.previewIcon {
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--color-text-muted);
 }
 
 /* 저장 전 모습과 저장한 뒤 모습이 달라지지 않게 같은 스타일을 쓴다 */

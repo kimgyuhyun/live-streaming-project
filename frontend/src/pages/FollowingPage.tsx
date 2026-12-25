@@ -109,7 +109,12 @@ function FollowingPage() {
                     {lives.map((channel) => (
                       <li key={channel.channelId}>
                         <LiveCard
-                          live={{ title: channel.title, channelName: channel.name, profileImage: channel.profileImage }}
+                          live={{
+                            title: channel.title,
+                            channelName: channel.name,
+                            profileImage: channel.profileImage,
+                            previewImage: channel.previewImage,
+                          }}
                           to={`/channels/${channel.channelId}`}
                           channelId={channel.channelId}
                         />

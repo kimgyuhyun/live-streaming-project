@@ -60,6 +60,7 @@ export default function SearchPage() {
                         category: broadcast.category,
                         tags: broadcast.tags,
                         profileImage: broadcast.profileImage,
+                        previewImage: broadcast.previewImage,
                       }}
                     />
                   </li>
