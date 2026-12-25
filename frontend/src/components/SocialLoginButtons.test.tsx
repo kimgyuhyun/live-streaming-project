@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchSocialLoginOptions, startSocialLogin } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
@@ -81,5 +81,40 @@ describe('SocialLoginButtons', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('잠시 후 다시 시도해 주세요')
     expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false)
     expect(assign).not.toHaveBeenCalled()
+  })
+
+  // 시작이 답했고 회사 화면으로 옮기는 중인 화면
+  async function renderLeaving() {
+    vi.mocked(fetchSocialLoginOptions).mockResolvedValue({ providers: ['KAKAO', 'GOOGLE'], signupEnabled: true })
+    vi.mocked(startSocialLogin).mockResolvedValue({ url: 'https://company.example/authorize?state=1' })
+    renderButtons()
+    fireEvent.click(await screen.findByRole('button', { name: '카카오로 로그인' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+  }
+
+  function blocked() {
+    return screen.getAllByRole('button').map((button) => (button as HTMLButtonElement).disabled)
+  }
+
+  it('should not start again when a button is clicked after the start answered and the browser is still moving to the company page', async () => {
+    await renderLeaving()
+
+    fireEvent.click(screen.getByRole('button', { name: '카카오로 로그인' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+
+    expect(startSocialLogin).toHaveBeenCalledTimes(1)
+  })
+
+  it('should unblock the buttons when the browser restores the page after going back', async () => {
+    await renderLeaving()
+    expect(blocked()).toEqual([true, true])
+
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+
+    await waitFor(() => expect(blocked()).toEqual([false, false]))
+    fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }))
+    await waitFor(() => expect(startSocialLogin).toHaveBeenCalledTimes(2))
   })
 })

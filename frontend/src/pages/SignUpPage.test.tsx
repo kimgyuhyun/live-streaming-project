@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchSocialLoginOptions } from '../api/auth.ts'
@@ -17,6 +17,12 @@ function renderSignUp() {
         <SignUpPage />
       </MemoryRouter>
     </QueryClientProvider>,
+  )
+}
+
+function typedValues() {
+  return ['이메일', '비밀번호', '닉네임'].map(
+    (label) => (screen.queryByLabelText(label) as HTMLInputElement | null)?.value,
   )
 }
 
@@ -44,5 +50,22 @@ describe('SignUpPage', () => {
 
     expect(await screen.findByLabelText('닉네임')).not.toBeNull()
     expect(screen.getByRole('button', { name: '회원가입' })).not.toBeNull()
+  })
+
+  it('should keep the typed values when the lookup failed and the window becomes visible again while the next lookup is still waiting', async () => {
+    vi.mocked(fetchSocialLoginOptions).mockRejectedValue(new ApiError(503, null))
+    renderSignUp()
+    fireEvent.change(await screen.findByLabelText('이메일'), { target: { value: 'me@example.com' } })
+    fireEvent.change(screen.getByLabelText('비밀번호'), { target: { value: 'abcd1234' } })
+    fireEvent.change(screen.getByLabelText('닉네임'), { target: { value: '시청자1' } })
+    vi.mocked(fetchSocialLoginOptions).mockClear()
+    vi.mocked(fetchSocialLoginOptions).mockReturnValue(new Promise(() => {}))
+
+    window.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(fetchSocialLoginOptions).toHaveBeenCalledTimes(1))
+    // 다시 조회하기 시작한 화면이 그려질 때까지 기다린다
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+
+    expect(typedValues()).toEqual(['me@example.com', 'abcd1234', '시청자1'])
   })
 })

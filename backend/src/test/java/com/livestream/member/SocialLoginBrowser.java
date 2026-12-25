@@ -32,6 +32,14 @@ final class SocialLoginBrowser {
         this.objectMapper = objectMapper;
     }
 
+    // 같은 쿠키로 보내지만 응답을 버리는 요청. 회사 화면에서 다시 누르면 브라우저는 먼저 보낸 요청의 쿠키를 받지 못한다
+    SocialLoginBrowser abandonedRequest() {
+        SocialLoginBrowser copy = new SocialLoginBrowser(mockMvc, objectMapper);
+        copy.session = session;
+        copy.startedParams = startedParams;
+        return copy;
+    }
+
     MockHttpServletResponse send(MockHttpServletRequestBuilder request) throws Exception {
         if (session != null) {
             request.cookie(session);

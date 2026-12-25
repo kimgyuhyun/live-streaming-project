@@ -4,6 +4,7 @@ import static com.livestream.member.SocialProvider.GOOGLE;
 import static com.livestream.member.SocialProvider.KAKAO;
 import static com.livestream.member.SocialProvider.NAVER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -23,6 +24,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -339,6 +342,51 @@ class SocialLoginIntegrationTest {
             assertThat(newBrowser().comeBack(GOOGLE, "some-state", "some-code", null)).isEqualTo("/login?social=expired");
         }
 
+        @Test
+        @DisplayName("should keep the browser able to log in when the same state returns with a new code while the first return is held at the company token endpoint and the first one finishes first")
+        void survivesRepeatedReturn() throws Exception {
+            String email = "r" + UniqueSuffix.next() + "@example.com";
+            memberService.signUp(new SignUpRequest(email, PASSWORD, newNickname()));
+            String subject = newSubject();
+            linkedMember(subject);
+            SocialLoginBrowser browser = newBrowser();
+            browser.start(GOOGLE);
+            SocialLoginBrowser abandoned = browser.abandonedRequest();
+            String firstCode = COMPANY.approveHeld(GOOGLE, subject, browser.nonce());
+            String secondCode = COMPANY.approveHeld(GOOGLE, subject, browser.nonce());
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Future<String> first = pool.submit(() -> abandoned.comeBack(GOOGLE, firstCode));
+                waitUntil(() -> askedCompany(firstCode));
+                Future<String> second = pool.submit(() -> browser.comeBack(GOOGLE, secondCode));
+                waitUntil(() -> second.isDone() || askedCompany(secondCode));
+                COMPANY.release(firstCode);
+                assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("/");
+                COMPANY.release(secondCode);
+                String secondLocation = second.get(10, TimeUnit.SECONDS);
+
+                assertThatCode(browser::me).doesNotThrowAnyException();
+                assertThat(browser.logInByEmail(email, PASSWORD).getStatus()).isEqualTo(200);
+                assertThat(browser.me().getStatus()).isEqualTo(200);
+                assertThat(secondLocation).isEqualTo("/login?social=expired");
+                assertThat(askedCompany(secondCode)).isFalse();
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+
+        private boolean askedCompany(String code) {
+            return !COMPANY.tokenRequestBodiesOf(code).isEmpty();
+        }
+
+        private void waitUntil(BooleanSupplier condition) throws InterruptedException {
+            Instant deadline = Instant.now().plusSeconds(2);
+            while (!condition.getAsBoolean()) {
+                assertThat(Instant.now()).isBefore(deadline);
+                Thread.sleep(10);
+            }
+        }
+
         private void assertRejected(SocialLoginBrowser browser, String code) throws Exception {
             assertThat(browser.comeBack(GOOGLE, code)).isEqualTo("/login?social=failed");
             assertThat(browser.me().getStatus()).isEqualTo(401);
@@ -628,6 +676,27 @@ class SocialLoginIntegrationTest {
             assertThat(session.getAttributeNames()).doesNotContain("pendingSocialLogin", "pendingSocialSignUp");
             assertThat(session.<Instant>getAttribute("loggedInAt")).isBetween(before, Instant.now());
             assertThat(session.getMaxInactiveInterval()).isEqualTo(SEVEN_DAYS);
+        }
+    }
+
+    @Nested
+    @DisplayName("session")
+    class BrokenSession {
+
+        @Test
+        @DisplayName("should treat the session as absent and let the member log in when its creation time is missing in redis")
+        void readsIncompleteSessionAsAbsent() throws Exception {
+            String email = "b" + UniqueSuffix.next() + "@example.com";
+            memberService.signUp(new SignUpRequest(email, PASSWORD, newNickname()));
+            SocialLoginBrowser browser = newBrowser();
+            assertThat(browser.logInByEmail(email, PASSWORD).getStatus()).isEqualTo(200);
+            assertThat(browser.me().getStatus()).isEqualTo(200);
+            assertThat(redis.opsForHash().delete("spring:session:sessions:" + browser.sessionId(), "creationTime"))
+                    .isEqualTo(1);
+
+            assertThatCode(() -> assertThat(browser.me().getStatus()).isEqualTo(401)).doesNotThrowAnyException();
+            assertThat(browser.logInByEmail(email, PASSWORD).getStatus()).isEqualTo(200);
+            assertThat(browser.me().getStatus()).isEqualTo(200);
         }
     }
 

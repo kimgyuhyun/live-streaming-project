@@ -24,7 +24,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -49,7 +51,8 @@ final class FakeSocialCompany {
     private final List<String> tokenRequestBodies = new CopyOnWriteArrayList<>();
     private volatile boolean keysSilent;
 
-    private record Reply(int status, String body, boolean silent) {
+    // hold가 있으면 풀 때까지 답하지 않는다
+    private record Reply(int status, String body, boolean silent, CountDownLatch hold) {
     }
 
     private FakeSocialCompany() {
@@ -131,7 +134,17 @@ final class FakeSocialCompany {
     }
 
     String approveButNeverAnswer() {
-        return reply(new Reply(200, "{}", true));
+        return reply(new Reply(200, "{}", true, null));
+    }
+
+    // release를 부를 때까지 토큰 주소가 답하지 않는다. 앱의 응답 제한(3초) 안에 풀어야 한다
+    String approveHeld(SocialProvider provider, String subject, String nonce) {
+        String idToken = sign(claims(provider, subject, nonce).build(), KEY, JWSAlgorithm.RS256);
+        return reply(new Reply(200, tokenBody(idToken), false, new CountDownLatch(1)));
+    }
+
+    void release(String code) {
+        replies.get(code).hold().countDown();
     }
 
     void silenceKeys(boolean silent) {
@@ -143,9 +156,13 @@ final class FakeSocialCompany {
     }
 
     private String replyWithToken(String idToken) {
-        return reply(new Reply(200, """
+        return reply(new Reply(200, tokenBody(idToken), false, null));
+    }
+
+    private static String tokenBody(String idToken) {
+        return """
                 {"access_token":"%s","token_type":"bearer","expires_in":3600,"id_token":"%s"}"""
-                .formatted(ACCESS_TOKEN, idToken), false));
+                .formatted(ACCESS_TOKEN, idToken);
     }
 
     private String reply(Reply reply) {
@@ -169,9 +186,12 @@ final class FakeSocialCompany {
         tokenRequestBodies.add(body);
         Reply reply = new ArrayList<>(replies.entrySet()).stream()
                 .filter(entry -> body.contains("code=" + entry.getKey())).map(Map.Entry::getValue).findFirst()
-                .orElse(new Reply(400, "{\"error\":\"invalid_grant\"}", false));
+                .orElse(new Reply(400, "{\"error\":\"invalid_grant\"}", false, null));
         if (reply.silent()) {
             staySilent();
+        }
+        if (reply.hold() != null) {
+            waitFor(reply.hold());
         }
         send(exchange, reply.status(), reply.body());
     }
@@ -181,6 +201,14 @@ final class FakeSocialCompany {
             staySilent();
         }
         send(exchange, 200, new JWKSet(KEY).toString());
+    }
+
+    private static void waitFor(CountDownLatch hold) {
+        try {
+            hold.await(SILENCE_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void staySilent() {
