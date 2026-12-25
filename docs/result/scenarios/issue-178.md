@@ -250,3 +250,189 @@ type ChannelImageKind = 'profile' | 'preview' | 'banner'
 ### 확인 안 함
 - Docker로 띄운 실제 서버에서의 저장과 이미지 내려받기(서버 쪽은 실제 DB·Redis·파일을 쓰는 통합 테스트로만 확인)
 - 전체 방송·검색·팔로잉 화면의 카드 모양(같은 부품이고 값 전달은 테스트로 확인)
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-25). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+경로 줄임: `channel/`·`broadcast/`·`follow/`는 `backend/src/{main,test}/java/com/livestream/` 아래, `components/`·`pages/`는 `frontend/src/` 아래다.
+
+### AC 1 — Given 방송하기 화면, When 1920×1080 이미지를 고르고 저장하면, Then 1280×720으로 저장되어 칸에 보이고 새로고침해도 남는다. 5초 재조회 중에도 옛 이미지로 돌아가지 않는다. 고르기·취소·거르는 이유는 프로필과 같고 319×180은 거절된다
+
+✅ 충족 (테스트 ✅ / 수동 확인 ✅)
+- 크기: `should make a 1280x720 JPEG from a 1920x1080 file…`(`components/prepareChannelImage.test.ts:81`)이 그린 영역과 캔버스 크기를 단언한다. `should store a 1280x720 file…`(`channel/ChannelImageIntegrationTest.java:197`)이 저장된 파일을 다시 읽어 1280×720을 확인한다
+- 새로고침해도 남음: 같은 통합 테스트가 실제 DB에서 채널을 다시 읽어 `images.preview`가 새 이름인 것을 단언한다. 구현은 `channel/ChannelImageService.java`의 `updateImage`와 `ChannelMapper.xml`의 `updatePreviewImage`
+- 칸에 보임: `pages/StudioBroadcastPage.test.tsx:467`
+- 재조회: `pages/StudioBroadcastPage.test.tsx:504`. 5초 재조회가 떠난 것을 호출 횟수로 확인한 뒤 저장하고, 옛 응답이 늦게 와도 새 이미지인 것을 단언한다. 구현은 `components/myChannelCache.ts`의 `cancelQueries`
+- 고르기·취소·이유: `pages/StudioBroadcastPage.test.tsx:449`, `:528`. 형식·용량·화소 검사는 종류를 가리지 않는 같은 코드다(`components/prepareChannelImage.ts`)
+- 경계: 화면 320×180 받음 / 319×180 거절과 문구(`components/prepareChannelImage.test.ts:91`), 서버 320×180·1280×720 받음 / 319×180·320×179·1281×720·1280×721 거절(`channel/ChannelImageKindTest.java:68`). 1920×1080은 예시값
+- 수동 확인: `## 화면 확인` 절에 절차(창 없는 Chrome, 실제 화면 부품, 모의 응답)와 결과(받은 JPEG의 SOF0 1280×720, 네 변의 색과 가운데 원의 위치, 저장 6초 뒤에도 새 이미지, 319×180 문구)가 있다. 기록으로 판정했고 화면을 다시 열어 보지는 않았다
+
+### AC 2 — Given 방송 중이고 미리보기 이미지가 있는 채널, When 메인·전체 방송·검색·팔로잉 화면을 새로 열면, Then 썸네일 대신 그 이미지가 보인다. 없는 채널은 썸네일이 보인다
+
+✅ 충족
+- 카드: `components/LiveCard.test.tsx:23`(미리보기만 부르고 보인다), `:34`(없으면 썸네일이 보인다). 구현 `components/LiveCard.tsx`의 `photoUrl`
+- 네 화면 전달: `pages/HomePage.test.tsx:106`, `pages/LivesPage.test.tsx:51`, `pages/SearchPage.test.tsx:105`, `pages/FollowingPage.test.tsx:69`. 프로필에 다른 이름을 넣어 두 값이 바뀌면 실패한다
+- 서버 값: `broadcast/BroadcastSearchIntegrationTest.java:137`이 실제 DB로 네 조회(메인·집계가 멈춘 때·전체 방송·검색)를 각각 단언한다. `:189`가 응답 항목, `channel/ChannelImageIntegrationTest.java:606`과 `follow/FollowServiceTest.java:267`이 팔로잉을 본다. 구현 `BroadcastMapper.xml:73`, `:97`
+- 새로 열 때: 검색은 `staleTime: Infinity`라 다시 읽기 표시가 필요하고 `components/ChannelImagePicker.test.tsx:99`가 요청 2번과 새 이미지를 단언한다
+
+### AC 3 — Given 미리보기 이미지를 불러오지 못함, When 카드를 그리면, Then 썸네일이 보이고, 썸네일도 없으면 기본 그림이 보인다
+
+✅ 충족
+- 테스트: `components/LiveCard.test.tsx:45`(실패 → 썸네일, 다시 그려도 실패한 주소를 부르지 않음), `:59`(둘 다 실패 → 이미지 요청 없음, 기본 그림)
+- 구현: `components/LiveCard.tsx`의 `failed` 목록
+- 근거: 단계마다 부르는 주소 목록 전체를 `toEqual`로 단언해 순서가 어긋나면 실패한다
+
+### AC 4 — Given 미리보기 이미지가 있는 채널, When 방송을 끝내고 다시 시작하면, Then 같은 이미지가 보인다. 지우면 새로 열 때 바로 썸네일이 보인다(그동안에도 썸네일은 5분마다 만들어진다)
+
+✅ 충족
+- 다시 시작: `broadcast/BroadcastSearchIntegrationTest.java:159`가 실제 DB에서 방송을 끝내고 새로 만든 뒤(id가 다름을 확인) 같은 이름을, 지운 뒤 null을 단언한다
+- 지우기: `channel/ChannelImageIntegrationTest.java:325`(미리보기만 비움), `pages/StudioBroadcastPage.test.tsx:486`, `components/LiveCard.test.tsx:34`(null이면 썸네일). 저장과 삭제는 같은 `onSuccess`로 다시 읽기를 표시한다(`components/ChannelImagePicker.tsx`)
+- 썸네일 계속 생성: `broadcast/BroadcastSearchIntegrationTest.java:180`. `ThumbnailRound.run()`이 대상을 고르는 `findLiveBroadcasts`에 채널 이미지 조건이 없다
+- 뺀 경계(5분): 성립한다. `ThumbnailRound.java`는 바뀌지 않았고 `broadcast/ThumbnailRoundTest.java:95`(4분 59초), `:105`(정확히 5분)가 있다
+
+### AC 5 — Given 만든 지 1시간이 지난 미리보기 이미지, When 정리 작업이 돌면, Then 쓰이는 것은 남고 바꾸거나 지운 것은 없어진다
+
+✅ 충족
+- 테스트: `channel/ChannelImageIntegrationTest.java:474`. 실제 DB와 파일로 바꾼 것·쓰는 것·지운 것을 61분 전으로 만들고, 2개가 지워지고 쓰는 것만 남는 것을 단언한다
+- 구현: `ChannelMapper.xml`의 `findImageNames`에 `preview_image`가 있다. 빠지면 쓰는 파일도 지워져 이 테스트가 실패한다
+- 뺀 경계(59분·61분): 성립한다. 나이 판정은 종류를 보지 않고(`channel/ChannelImagePurger.java`), `:455` 테스트가 59분은 남고 61분은 지워지는 것을 본다
+
+### AC 6 — Given 프로필을 5번 올린 채널, When 1분 안에 미리보기 이미지를 올리면, Then 429다. 세 종류가 한도를 함께 쓴다
+
+✅ 충족
+- 테스트: `channel/ChannelImageIntegrationTest.java:576`(프로필 5번 성공 뒤 미리보기 429 `IMAGE_RATE_LIMITED`), `:229`(세 종류를 섞어 5번째까지 성공, 6번째는 세 종류 모두 거절)
+- 구현: `channel/ChannelImageService.java:32` `rateLimiter.check(channelId)`
+- 1분이 지나면 풀리는 것은 이 이슈가 바꾸지 않은 #177의 제한기이고, 같은 파일의 `minutePasses`가 55초·65초로 본다
+- 변이 검사: 아래 절. 장치를 망가뜨리면 두 테스트가 모두 실패한다
+
+### 요약
+
+AC 6개 중 — ✅ 6 / ⚠️ 0 / ❌ 0
+
+### 변이 검사
+
+`rateLimiter.check(channelId)`를 종류마다 따로 세게(`channelId * 1000 + kind.ordinal()`) 바꾸고 `ChannelImageIntegrationTest`를 돌렸다. 29개 중 3개 실패.
+
+| 실패한 테스트 | 예상 | 실패 이유 |
+| --- | --- | --- |
+| `should count the three kinds together and reject every kind when five uploads were made in a minute` | 예상함 | 6번째가 거절되지 않음(`:238`) |
+| `should answer 429 IMAGE_RATE_LIMITED for a preview when five profiles were uploaded within a minute` | 예상함 | 429가 아니라 400 |
+| `should reject a valid image after five invalid ones but still allow deleting` | 예상하지 못함 | 프로필 5번 뒤 배너를 올리는 #177 테스트라 같은 장치를 본다. 변이가 하나뿐이라 원인은 섞이지 않는다 |
+
+되돌린 뒤 `git status --short`가 비었고, 같은 테스트를 다시 돌려 통과했다.
+
+### "기존 구현으로 통과" 테스트 3개
+
+셋 다 실제로 검사한다. 가짜가 아니다.
+
+| 테스트 | 판단 |
+| --- | --- |
+| `LiveCard — should show the thumbnail when the channel has no preview image` (`components/LiveCard.test.tsx:34`) | AC 2·4를 맡는다. 부른 주소가 썸네일 하나뿐이고, 읽은 뒤 숨김이 풀리고 기본 그림이 없는 것까지 단언한다 |
+| `ChannelImageKind.of — should reject with INVALID_INPUT…` (`channel/ChannelImageKindTest.java:33`) | 예외 종류와 코드 `INVALID_INPUT`을 단언한다. AC를 직접 맡지 않고 에러 케이스 표의 400을 지킨다 |
+| `should answer 400 INVALID_INPUT when the kind is thumbnail` (`channel/ChannelImageIntegrationTest.java:566`) | 약관에 동의한 스트리머로 PUT과 DELETE 둘 다 상태 400과 코드를 단언한다. 역시 에러 케이스 표를 지킨다 |
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음
+
+### 가짜 테스트 목록
+
+없음
+
+### 실행한 명령 목록
+
+```
+1. git status --short; cat docs/result/scenarios/issue-178.md; git diff main...HEAD --stat → 작업 트리 깨끗함, 파일 59개 변경
+2. git diff main...HEAD (구현 / 테스트 나눠서)          → 구현과 테스트 본문 확인
+3. cat ChannelImage{Service,Kind,Purger,RateLimiter,Jpeg}.java, ThumbnailRound.java, ChannelImagePicker.tsx, LiveCard.tsx, prepareChannelImage.ts(.test.ts), myChannelCache.ts → 구현 확인
+4. grep -n DisplayName / it('should …                   → 위 테스트들의 위치 확인
+5. (변이) ./gradlew test --tests "ChannelImageIntegrationTest*" → 종료 코드 1, 29개 중 3개 실패
+6. git restore ChannelImageService.java; git status --short → 변경 없음, 32줄이 원래대로
+7. ./gradlew test --tests ChannelImageIntegrationTest* ChannelImageKindTest* BroadcastSearchIntegrationTest* FollowServiceTest* ThumbnailRoundTest* → 종료 코드 0, 112개 통과
+8. npx vitest run LiveCard ChannelImagePicker prepareChannelImage HomePage LivesPage SearchPage FollowingPage StudioBroadcastPage → 파일 8개, 164개 통과
+```
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-25). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ 저장 구조 `channel.preview_image`(NULL 허용, 기존 행 그대로) — `backend/src/main/resources/db/migration/V33__add_channel_preview_image.sql`
+- ✅ API `PUT·DELETE /api/studio/images/{kind}`의 `preview` — `ChannelImageKind.java`, `ChannelImageService.java`
+- ✅ 채널 응답 `images.preview` — `ChannelImages.java`, `Channel.java`, `ChannelService.java`, `ChannelMapper.java`, `ChannelMapper.xml`
+- ✅ 목록 항목 `previewImage` — `BroadcastListItem.java`, `BroadcastListRow.java`, `BroadcastMapper.xml`, `FollowingChannel.java`, `FollowService.java`, `FollowMapper.xml`
+- ✅ 정리 작업이 새 열을 본다 — `ChannelMapper.xml`(`findImageNames`)
+- ✅ 화면 타입·부품·네 화면·방송하기 — `api/{broadcasts,channels,follows}.ts`, `ChannelImagePicker.tsx`·`.module.css`, `prepareChannelImage.ts`, `LiveCard.tsx`, `HomePage.tsx`, `LivesPage.tsx`, `SearchPage.tsx`, `FollowingPage.tsx`, `StudioBroadcastPage.tsx`·`.module.css`
+- ✅ 멈춤 조건에 걸린 것 없음(목록 경로는 이미 읽는 행의 열 하나, `nginx.conf`·`ThumbnailFiles.java`·`ThumbnailRound.java` 변경 없음) — `git diff main...HEAD --stat`
+- ✅ 기존 테스트: 없는 종류의 예시 값과 이름만 `thumbnail`로 교체(이슈가 정한 예외) — `ChannelImageKindTest.java`, `ChannelImageIntegrationTest.java`
+- ✅ 기존 테스트: 응답에 새 필드 추가(이슈가 정한 예외) — `FollowControllerTest.java`
+- ✅ 기존 테스트의 준비 코드(생성자 인자, 예시 값, 가짜 API, 매퍼 위임)만 바뀜. 지우거나 느슨해진 단언 없음 — 나머지 수정된 테스트 파일
+목록에 있으나 바뀌지 않음:
+- `ChannelResponse.java`(안에 든 `ChannelImages`만 바뀌면 되어 고칠 것이 없다)
+- 정리 작업 클래스 `ChannelImagePurger.java`(`findImageNames`가 세 열을 읽어 고칠 것이 없다)
+
+### 🔴 1 — 방송하기에서 이미지를 고른 뒤 서버가 7초쯤 응답하지 못하면 화면 전체가 오류 문구로 바뀌고 고른 파일이 사라진다
+- 위치: `frontend/src/pages/StudioBroadcastPage.tsx:60`(이번에 고르기 부품을 넣은 곳은 `:313` 부근)
+- 상황: 미리보기 이미지를 고르고 아직 저장하지 않았거나, 저장을 눌렀는데 서버 장애로 실패해 이유와 고른 파일이 보이는 상태다. 5초마다 하는 내 채널 조회가 처음과 재시도 3번(1·2·4초 간격) 모두 실패한다 → 방송하기 화면 전체가 "잠시 후 다시 시도해 주세요" 한 줄로 바뀐다. 조회가 되살아나면 화면이 새로 만들어져 고른 파일과 실패 이유가 없다
+- 근거: `useQuery`는 받아 둔 값이 있어도 다시 읽기가 실패하면 `isError`가 된다. 60행이 그때 `BroadcastInfo`를 통째로 없애므로 `ChannelImagePicker`의 `picked` 상태도 사라진다. 설치된 query-core 5.106.1로 확인했다: 값이 있는 조회가 5초에 처음 실패하고 12초에 `isError=true data=channel`이 됐다
+- 어긋난 기준: 확정 사양 3절 "올리지 못하면 앞의 이미지가 그대로 보이고, 이유와 함께 고른 파일이 남아 다시 누를 수 있다", AC 1 "고르기는 프로필과 같고". 프로필을 고르는 `ChannelManagePage.tsx`는 #177에서 같은 이유로 `!channel.data`일 때만 오류 문구를 보이게 고쳤다
+- 등급: 60행은 이 이슈 전부터 있었고 저장된 데이터는 틀어지지 않는다. 그래도 🔴로 본 것은 고른 파일을 이 화면에 처음 둔 것이 이번 변경이고, 5초 재조회 때문에 7초 넘는 장애면 반드시 일어나며, 사양이 정한 실패 동작이 깨지기 때문이다. #177 리뷰는 채널 관리의 비슷한 경로(저장에 성공한 직후 조회만 실패)를 ⚪로 봤다
+- 고칠 방향: 채널 관리처럼 값이 없을 때만 오류 문구를 보인다. 고친 코드는 돌려 보지 않았다
+- 제안 시나리오:
+- [ ] [예외] `StudioBroadcastPage` — should keep the picked preview with 저장 and 취소 when the 5-second channel lookup and its three retries all fail after the file is picked
+
+### 🔴 2 — 저장하는 동안 떠 있던 방송 검색이 저장 뒤에 옛 값으로 끝나면, 검색 결과를 다시 열어도 옛 카드가 계속 보인다
+- 위치: `frontend/src/components/ChannelImagePicker.tsx:73`
+- 상황: 방송 중인 스트리머가 검색 결과에서 방송하기로 와 5분 넘게 있다가(받아 둔 검색 결과가 지워진다) 미리보기 이미지를 저장하고 바로 뒤로 간다. 검색 요청은 저장이 반영되기 전 값을 읽었고, 그 답은 저장 응답보다 늦게 온다 → 그 뒤 카드를 눌러 채널에 갔다가 뒤로 와서 같은 결과를 다시 열어도 요청이 나가지 않고 옛 이미지(지웠으면 지운 이미지)가 보인다. 새로고침하거나 새로 검색해야 바뀐다
+- 근거: `invalidateQueries(..., refetchType: 'none')`는 표시만 하고 떠 있는 요청을 끊지 않는다. 요청이 성공하면 라이브러리가 그 표시를 지운다(query-core `query.js`의 `successState`, `isInvalidated: false`). `SearchPage.tsx:20`은 `staleTime: Infinity`라 표시가 없으면 다시 읽지 않는다. 같은 순서를 만들어 돌렸더니 다시 연 결과가 `old`, 요청 횟수는 1번이었다. `['channel', id]`와 `['following']`은 `staleTime`이 0이라 표시가 지워져도 다음에 열 때 읽는다
+- 어긋난 기준: 이슈 "저장·삭제 뒤 방송 목록 조회도 다음에 열 때 다시 읽도록 표시한다", PRD C7 "저장한 뒤", AC 2·4
+- 등급: 요청 둘이 겹쳐야 해서 드물고 저장된 값은 맞다. 늦게 온 응답 때문에 보이는 상태가 실제와 달라지는 경우라 드물다는 이유로 내리지 않았다
+- 고칠 방향: 저장 응답이 왔을 때 아직 떠 있는 검색 요청만 끊고 다시 보낸다. 값이 없는 조회를 끊기만 하고 `refetchType: 'none'`으로 두면 열려 있는 검색 화면이 빈 채로 멈추므로 다시 보내는 것까지 함께 해야 한다. `/api/search/`는 nginx가 담아 두지 않아 바로 다시 읽어도 새 값이다. 이미 다 받은 화면은 저절로 바꾸지 않는다(사양 3절). 고친 코드는 돌려 보지 않았다
+- 제안 시나리오:
+- [ ] [경계] `ChannelImagePicker` — should show the new preview in the reopened search results when a search held open before saving answers with the old preview after the save response
+
+### 🟡 1 — 읽지 못하면 기본 그림으로 바꾸는 코드가 부품 안에 한 벌 더 생겼다
+- 위치: `frontend/src/components/ChannelImagePicker.tsx:38`(`PreviewImage`), 같은 코드는 `frontend/src/components/ProfileImage.tsx:12`
+- 어긋난 규칙: PRD C7 "이미지를 보이는 부품 하나가 못 불러오면 기본 그림으로 바꾼다"
+- 내용: `failed` 상태, `!image || image === failed` 판정, `onError`가 `ProfileImage`와 같다. 다른 것은 기본 그림과 `alt`뿐이다. 동작은 맞다
+- 바꿀 방향: 기본 그림과 `alt`를 받는 부품 하나로 합치거나, 고르기 칸에서만 쓰는 부품이라 따로 둔다고 정한다
+
+### 요약
+🔴 2 / 🟡 1 / ⚪ 0 · 범위 ❌ 0
+
+### 문제없다고 본 것
+- 프로필과 미리보기 이름의 자리: 레코드의 자리와 SELECT의 열 순서가 네 방송 목록 조회와 팔로잉 조회 모두 같다. `FollowService.withDefaultTitle`도 옮긴다
+- 정리 작업: `findImageNames`가 세 열을 읽고, 파일 목록을 먼저 읽는 순서는 그대로다
+- 자르기 계산: 너비 320~2999, 높이 180~1699에서 최소 크기를 잘못 거절하는 경우 0건, 화면이 만드는 320~1280 너비의 크기를 서버가 비율로 거절하는 경우 0건
+- 카드의 그림 순서: 실패한 주소를 모두 기억해 미리보기 → 썸네일 → 기본 그림으로 한 번씩만 부른다. 이름이 바뀌면 새 주소를 부른다
+- 권한과 횟수 제한: 새 종류도 같은 경로와 같은 `rateLimiter.check(channelId)`를 지난다. nginx의 1MB 제한은 접두 경로라 `preview`에도 걸린다
+- 태그·카테고리 저장과 겹침: 바꾼 값만 캐시에 옮기고 옮기기 전에 진행 중인 조회를 끊어 서로 덮지 않는다
+
+### 판단하지 않은 것
+- 프로필 이미지를 저장해도 채널 검색 결과(`['channel-search']`, `staleTime: Infinity`)에는 다시 읽기 표시가 없다. #177의 범위이고 이번 diff가 바꾸지 않았다. 뒤로 가서 연 채널 검색에 옛 프로필이 보일 수 있으니 따로 다룰지 정한다
+- 방송 제목·태그·카테고리를 저장해도 방송 검색에 표시하지 않는다. 이 이슈가 요구하지 않는다
+- 방송하기의 쓰던 제목도 🔴 1과 같은 장애에서 사라진다. 이 이슈 전부터 있던 경로라 따로 세지 않았다. 60행을 고치면 함께 막힌다
+- `docs/design.md`의 표 한 줄은 코드가 아니라 범위 대조에 넣지 않았다. 시나리오 문서의 `## 범위 확인`에 적혀 있다
+- AC 충족 여부는 `harness:ac-verifier`, 비밀값·의존성·로그는 `/harness:security-review`의 몫이다
+
+### 실행한 명령 목록
+테스트와 빌드는 돌리지 않았다. 임시 스크립트는 저장소 밖에 두었다.
+```
+1. git status --short; git log main..HEAD; git diff main...HEAD --stat; git diff main...HEAD -- backend/src/main, frontend/src → 변경 범위와 운영 코드 확인
+2. grep·sed docs/result/prd/channel.md(C6·C7), docs/conventions.md, docs/result/spec-fixed.md(3절 채널 이미지) → 기준 확인
+3. cat ChannelImage{Service,Kind,Purger,Jpeg}.java, ChannelImagePicker.tsx, myChannelCache.ts, LiveCard.tsx, prepareChannelImage.ts, ProfileImage.tsx → 구현 확인
+4. grep profile_image·profileImage·BroadcastListRow·FollowingChannel·ChannelImages → 새 값을 옮겨야 할 곳에 빠진 것 없음
+5. grep queryKey·staleTime(frontend/src) → 방송 검색과 채널 검색이 staleTime: Infinity
+6. grep location·proxy_cache infra/nginx/nginx.conf → /api/search/는 담아 두지 않음, /api/studio/images/는 접두 경로
+7. git diff --diff-filter=M -U0의 지운 줄, 바뀐 기존 테스트의 diff → 지우거나 느슨해진 단언 없음
+8. node -e(자르기 계산) → 잘못된 거절 0건
+9. grep isInvalidated·cancelRefetch query-core/build/modern/query.js → 성공하면 표시가 지워짐
+10. node q.mjs(검색 조회 중 무효화) → 다시 연 결과 old, 요청 1번. 같은 스크립트의 재조회 실패 부분은 서버 환경으로 돌아 재조회가 나가지 않아 결과로 쓰지 않음
+11. node q2.mjs(window를 두고 5초 재조회 실패) → 12초에 isError=true, 값은 남음
+12. git blame StudioBroadcastPage.tsx:59-61; grep issue-177.md → 60행은 이 이슈 전 코드, 채널 관리는 #177에서 고침
+```
