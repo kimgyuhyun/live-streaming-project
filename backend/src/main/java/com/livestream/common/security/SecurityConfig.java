@@ -52,12 +52,15 @@ class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/members").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // 소셜 로그인(PRD member M5). 돌아오기는 회사에서 옮겨 온 GET이라 state로 확인한다
+                        .requestMatchers(HttpMethod.GET, "/api/auth/social", "/api/auth/social/*/callback").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/social/*/start", "/api/auth/social/signup").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/webhooks/portone").permitAll()
                         .requestMatchers("/api/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/ws/chat").permitAll()
                         // MediaMTX의 송출 키 확인. 도커 내부망에서만 오고 nginx는 넘기지 않는다(PRD channel)
                         .requestMatchers("/internal/**").permitAll()
-                        // 로그인할 때 ROLE_{역할} 권한을 싣는다(AuthController)
+                        // 로그인할 때 ROLE_{역할} 권한을 싣는다(MemberSession)
                         .requestMatchers("/api/operator/**").hasRole("OPERATOR")
                         // 채널 페이지는 비로그인 시청자도 본다. 고치기(PUT)는 로그인 + 주인 확인(ChannelService)
                         .requestMatchers(HttpMethod.GET, "/api/channels/*", "/api/channels/*/alert-settings").permitAll()
@@ -71,7 +74,7 @@ class SecurityConfig {
         return http.build();
     }
 
-    // 로그인한 사람을 세션에 저장한다. AuthController가 로그인할 때 같은 인스턴스를 쓴다
+    // 로그인한 사람을 세션에 저장한다. MemberSession이 로그인할 때 같은 인스턴스를 쓴다
     @Bean
     SecurityContextRepository securityContextRepository() {
         return new HttpSessionSecurityContextRepository();

@@ -65,9 +65,3 @@
 .google {
   background: #ffffff;
 }
-
-.notice {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  text-align: center;
-}

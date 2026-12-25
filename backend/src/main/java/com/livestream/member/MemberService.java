@@ -26,6 +26,7 @@ public class MemberService {
     private final LoginAttemptLimiter loginAttemptLimiter;
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
     private final StringRedisTemplate redis;
+    private final SignUpPolicy signUpPolicy;
     // 없는 이메일로 로그인할 때 비교할 해시. 어떤 비밀번호와도 맞지 않는다
     private final String dummyHash;
 
@@ -33,23 +34,26 @@ public class MemberService {
     public MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder,
                          LoginAttemptLimiter loginAttemptLimiter,
                          FindByIndexNameSessionRepository<? extends Session> sessionRepository,
-                         StringRedisTemplate redis) {
+                         StringRedisTemplate redis, SignUpPolicy signUpPolicy) {
         this.memberMapper = memberMapper;
         this.passwordEncoder = passwordEncoder;
         this.loginAttemptLimiter = loginAttemptLimiter;
         this.sessionRepository = sessionRepository;
         this.redis = redis;
+        this.signUpPolicy = signUpPolicy;
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
+    // 테스트용. 닉네임 캐시가 없고 가입을 연다
     MemberService(MemberMapper memberMapper, PasswordEncoder passwordEncoder,
                   LoginAttemptLimiter loginAttemptLimiter,
                   FindByIndexNameSessionRepository<? extends Session> sessionRepository) {
-        this(memberMapper, passwordEncoder, loginAttemptLimiter, sessionRepository, null);
+        this(memberMapper, passwordEncoder, loginAttemptLimiter, sessionRepository, null, new SignUpPolicy("true"));
     }
 
     // 미리 조회해서 중복을 막고, 동시에 들어와 조회를 함께 통과한 경우는 DB UNIQUE 제약이 막는다
     public MemberResponse signUp(SignUpRequest request) {
+        signUpPolicy.requireOpen();
         String email = request.email().toLowerCase(Locale.ROOT);
         if (memberMapper.existsByEmail(email)) {
             throw new BusinessException(ErrorCode.MEMBER_EMAIL_DUPLICATED);
@@ -119,6 +123,10 @@ public class MemberService {
     public void changePassword(long memberId, ChangePasswordRequest request, String currentSessionId,
                                String clientIp) {
         Member member = memberMapper.findById(memberId).orElseThrow();
+        // 소셜 계정으로 가입한 회원. 시도 제한은 이메일로 세므로 그 전에 막는다
+        if (member.getPasswordHash() == null) {
+            throw new BusinessException(ErrorCode.MEMBER_PASSWORD_NOT_SET);
+        }
         loginAttemptLimiter.acquire(member.getEmail(), clientIp);
         if (!passwordEncoder.matches(request.currentPassword(), member.getPasswordHash())) {
             throw new BusinessException(ErrorCode.MEMBER_PASSWORD_MISMATCH);
@@ -136,7 +144,7 @@ public class MemberService {
                 .forEach(sessionRepository::deleteById);
     }
 
-    private static MemberResponse toResponse(Member member) {
+    static MemberResponse toResponse(Member member) {
         return new MemberResponse(member.getId(), member.getEmail(), member.getNickname(), member.getRole());
     }
 

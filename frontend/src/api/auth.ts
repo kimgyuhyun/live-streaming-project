@@ -23,13 +23,15 @@ export interface SocialLoginOptions {
 }
 
 export function fetchSocialLoginOptions(): Promise<SocialLoginOptions> {
-  throw new Error('not implemented')
+  return api<SocialLoginOptions>('/auth/social')
 }
 
-export function startSocialLogin(_provider: SocialProvider): Promise<{ url: string }> {
-  throw new Error('not implemented')
+// 옮겨 갈 회사 로그인 화면의 주소를 받는다
+export function startSocialLogin(provider: SocialProvider): Promise<{ url: string }> {
+  return api<{ url: string }>(`/auth/social/${provider.toLowerCase()}/start`, { method: 'POST' })
 }
 
-export function signUpWithSocial(_nickname: string): Promise<MemberResponse> {
-  throw new Error('not implemented')
+// 회사 로그인을 마친 뒤 닉네임을 정해 가입하고 로그인한다. 기다리는 가입이 없으면 409(SOCIAL_SIGNUP_EXPIRED)
+export function signUpWithSocial(nickname: string): Promise<MemberResponse> {
+  return api<MemberResponse>('/auth/social/signup', { method: 'POST', body: JSON.stringify({ nickname }) })
 }
