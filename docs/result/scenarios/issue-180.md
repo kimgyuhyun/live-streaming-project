@@ -108,6 +108,11 @@ enum SocialLoginFailure { CANCELLED, EXPIRED, SIGNUP_CLOSED, FAILED }   // 화�
     Optional<Member> findMember(SocialProvider provider, String subject);
 }
 
+// 같은 state로 돌아온 요청 중 하나만 회사로 보낸다(리뷰 🔴 1). Redis `social:return:{state}`를 없을 때만 만들고 10분 뒤 사라진다
+@Component class SocialReturnClaim {
+    boolean claim(String state);                   // 이미 쓴 state면 false
+}
+
 // AuthController에서 뺀 코드. 세션 ID 교체 → LoginMember 저장 → 유휴 만료 7일(spring.session.timeout) → loggedInAt → 진행 중인 요청과 기다리는 가입 지우기
 @Component class MemberSession {
     void login(MemberResponse member, HttpServletRequest request, HttpServletResponse response);
@@ -324,6 +329,14 @@ SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_E
 - [x] [예외] `SocialSignUpPage` — should show the duplicate message and accept another nickname when the nickname is taken
 - [x] [예외] `SocialSignUpPage` — should move to /login?social=expired when the waiting sign up has expired
 - [x] [예외] `MyPage` — should show 이미 끝났거나 시간이 지난 요청입니다 when the address has expired
+
+### 리뷰 후 추가
+
+- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should keep the browser able to log in when the same state returns with a new code while the first return is held at the company token endpoint and the first one finishes first
+- [ ] [예외] `SignUpPage` — should keep the typed values when the lookup failed and the window becomes visible again while the next lookup is still waiting
+- [ ] [예외] `SocialLoginButtons` — should not start again when a button is clicked after the start answered and the browser is still moving to the company page
+- [ ] [예외] `session` — should treat the session as absent and let the member log in when its creation time is missing in redis
+- [ ] [경계] `SocialLoginButtons` — should unblock the buttons when the browser restores the page after going back
 
 ---
 
@@ -715,3 +728,7 @@ AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
 12. grep -rnE "api/members|SIGNUP" perf, compose*.yml        → 측정 준비 스크립트 둘이 가입 API를 씀
 13. grep (SocialLoginIntegrationTest의 동시성, SignUpPage·SocialLoginButtons 테스트의 focus·두 번 누르기) → 🔴 셋을 짚는 테스트 없음
 ```
+
+### 범위 판단
+
+- `frontend/src/components/SocialLoginButtons.module.css` — 인정(2026-12-26 사용자). 안내 문구를 빼며 쓰이지 않게 된 `.notice`만 지웠고 화면은 달라지지 않는다
