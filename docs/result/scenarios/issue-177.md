@@ -388,7 +388,7 @@ AC 검증 뒤에 더한 두 줄(2026-12-25, 돌리기 전에 승인. 구현은 �
 ### 준비 코드 수정
 단언과 테스트 이름은 그대로다(2026-12-25 사용자 승인).
 
-- `frontend/src/pages/ChannelManagePage.test.tsx`의 이미지 테스트 여섯 개 — 저장하거나 지운 뒤에는 가짜 채널 조회도 바뀐 값을 준다(`changedOnServer`). 이미지를 바꾼 뒤 내 채널을 다시 읽게 되었다
+- `frontend/src/pages/ChannelManagePage.test.tsx`의 이미지 테스트 일곱 개 — 저장하거나 지운 뒤에는 가짜 채널 조회도 바뀐 값을 준다(`changedOnServer`). 이미지를 바꾼 뒤 내 채널을 다시 읽게 되었다
 - 그중 `should keep the unsaved channel name and the newer banner when the profile response arrives late` — 늦은 응답이 온 뒤의 조회는 끝나지 않게 했다. 다시 읽은 값이 덮어쓴 배너를 가리면 이 테스트가 결함을 놓친다. 응답을 통째로 넣게 바꿔 보니 실패했다
 
 ---
