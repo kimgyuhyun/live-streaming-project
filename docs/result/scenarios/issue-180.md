@@ -444,3 +444,152 @@ SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_E
 - `should log in as the existing member and keep the new nickname unused when the same social account signed up elsewhere meanwhile` — `SocialLoginService.java:104`의 `transactionTemplate`(회원과 소셜 계정을 함께 되돌린다)
 - `should reject a second account of the same provider when the member already has one` — `V35__create_social_account.sql:17`의 `uk_social_account_member`
 - `should reject a row when only one of email and password hash is present` — `V35__create_social_account.sql:4`의 `ck_member_credentials`
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+백엔드 경로는 `backend/src/test/java/com/livestream/member/`(테스트)와 `backend/src/main/java/com/livestream/member/`(구현), 프론트 경로는 `frontend/src/` 기준으로 줄여 적는다.
+
+### AC 1 — Google만 등록 → 두 화면 모두 Google 버튼만, 등록이 없으면 구역 없음
+
+✅ 충족
+- 테스트: `should list only GOOGLE…`(SocialClientsTest.java:32), `should be empty…when no provider is configured`(같은 파일:43), `should leave a provider out…`(:50), `should show only the Google button…`(components/SocialLoginButtons.test.tsx:34), `should render nothing when no provider is enabled`(:54), `should show the enabled social login buttons…`(pages/LoginPage.test.tsx:60, pages/SignUpPage.test.tsx:24)
+- 구현: SocialClients.java:48-62, components/SocialLoginButtons.tsx, pages/LoginPage.tsx:69, pages/SignUpPage.tsx:22
+- 근거: id와 시크릿 중 하나만 있는 경우까지 확인한다. 등록이 없으면 버튼과 "또는"이 모두 없는 것을 조회가 끝난 뒤에 단언한다
+
+### AC 2 — 처음 보는 계정 → 닉네임 화면, 아직 비로그인, 닉네임을 정하면 가입과 로그인, `email`은 `null`
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:242(`/signup/social`로 가고 `me`가 401), :499(가입 뒤 `me`의 닉네임·역할과 `email`이 null), pages/SocialSignUpPage.test.tsx:42
+- 구현: SocialLoginController.java:87-92·97-110, SocialLoginService.java:93-114, frontend `router.tsx:44`
+- 근거: 실제 Oracle·Redis와 보안 필터를 지난다. 가짜는 회사 서버뿐이다
+
+### AC 3 — 연결된 계정 → 그 회원으로 로그인, 메인, 세션 ID가 다름, 유휴 7일
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:251(`/`로 가고 회원 id가 같다), :262(ID가 바뀌고 옛 세션이 없고 7일이다)
+- 구현: SocialLoginController.java:83-86, MemberSession.java:35-52
+
+### AC 4 — 시작 주소의 값들, Host를 바꿔도 돌아오는 주소가 같음
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:140(세 회사 모두 scope·S256·redirect_uri·state·nonce), :162(Host 변경), :179(두 번 시작하면 state·nonce·challenge가 다르다)
+- 구현: SocialClients.java:75-92(고정 주소, `requireProofKey`), SocialLoginController.java:47-59
+
+### AC 5 — state나 회사가 다르면 expired이고 남아 있음, 끝낸 요청은 내 정보로
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:291(state 다름), :302(state 없음), :313(회사 다름). 셋 다 이어서 같은 로그인을 끝낸다. :324(다시 열면 `/me/profile?social=expired`), pages/MyPage.test.tsx:49(문구)
+- 구현: SocialLoginController.java:74-80, pages/MyPage.tsx:47, components/SocialLoginNotice.tsx
+
+### AC 6 — 서명·발급자·대상·만료·nonce가 틀린 ID 토큰 거절
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:348, 359, 371, 383, 397. 다섯 경우 모두 `/login?social=failed`와 `me` 401을 본다
+- 구현: SocialIdentityVerifier.java:46-67(nonce), :106-114(서명·만료·발급자·대상)
+- 근거: 연결된 회원의 번호로 만든 토큰이라, 확인이 빠지면 실제로 로그인되어 테스트가 실패한다. 서명 테스트는 같은 키 번호의 다른 키로 서명한다(FakeSocialCompany.java:41-42)
+- 뺀 경계(만료 전후 1초): 이유가 성립한다. 시계 차이 60초는 라이브러리 값이고 AC가 정하지 않는다
+
+### AC 7 — 취소·3초 무응답·10분 → cancelled·failed·expired, 이유가 보이고 다시 누를 수 있음
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:419(취소), :438(토큰 주소), :451(서명 키 주소), SocialLoginServiceTest.java:74(9분 59초)·87(정확히 10분), components/SocialLoginNotice.test.tsx:9(네 문구), pages/LoginPage.test.tsx:67(이유와 버튼이 함께 보인다)
+- 구현: SocialLoginService.java:59-88·116-118, SocialIdentityVerifier.java:39-40·83-103
+- 뺀 경계(3초 전후): 이유가 성립한다. 6초를 멈추는 서버에 2.9~5초로 답하는지를 봐서 제한이 없거나 많이 다르면 실패한다
+
+### AC 8 — 닉네임 중복이면 알리고 다시 가입, 10분이 지나면 로그인 화면
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:574(409 뒤 다른 닉네임으로 200), SocialLoginServiceTest.java:112(9분 59초)·121(정확히 10분), pages/SocialSignUpPage.test.tsx:52(문구와 재시도)·67(`/login?social=expired`), components/SocialLoginNotice.test.tsx:9(문구)
+- 구현: SocialLoginService.java:97-113, pages/SocialSignUpPage.tsx
+
+### AC 9 — 같은 소셜 계정 동시 2번 → 회원 하나, 둘 다 그 회원으로 로그인
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:544(스레드 둘, 실제 Oracle·Redis. 둘 다 200, 회원 1명, 두 브라우저의 회원 id가 같다), :515(차례로 온 경우)
+- 구현: SocialLoginService.java:103-113, `V35__create_social_account.sql:15`
+- 근거: 미리 조회하지 않고 바로 넣으므로, 두 요청이 겹치든 차례로 오든 같은 제약과 같은 되돌리기를 지난다. 아래 변이 1·2·5가 모두 잡혔다
+
+### AC 10 — 가입을 막음 → 403, signup_closed, 회원 없음, 연결된 회원은 로그인, 링크와 양식 없음, 없음·빈 값도 막힘
+
+✅ 충족
+- 테스트: SocialSignUpClosedIntegrationTest.java:98(빈 값으로 띄운 앱에서 403 `SIGNUP_CLOSED`, 회원 0), :130(signup_closed, 소셜 계정 0, 이어서 가입해도 409), :119(연결된 회원 로그인), :171(기다리는 사이 막힘), SignUpPolicyTest.java:16·23, pages/LoginPage.test.tsx:74(링크 없음), pages/SignUpPage.test.tsx:32(양식 없음)
+- 구현: SignUpPolicy.java:15-27, MemberService.java:56, SocialLoginService.java:84·100, pages/LoginPage.tsx:36, pages/SignUpPage.tsx:19-22
+- 근거: 값이 없을 때는 `application.yml:58`의 `${APP_SIGNUP_ENABLED:}`가 빈 문자열을 줘서 빈 값과 같은 길을 간다(설정을 읽어 확인). `/signup`으로 가는 링크는 LoginPage.tsx:36 하나뿐이다(grep)
+
+### AC 11 — 소셜 회원의 내 정보와 비밀번호 변경 API
+
+✅ 충족
+- 테스트: pages/MyPage.test.tsx:34("없음", 비밀번호 변경 칸 없음)·42(이메일 회원은 보인다), MemberServiceTest.java:461(`MEMBER_PASSWORD_NOT_SET`), SocialLoginIntegrationTest.java:499(실제 `me`의 `email`이 null)
+- 구현: pages/MyPage.tsx:50·66, MemberService.java:127-129, ErrorCode.java:22(409)
+- 근거: API의 409를 HTTP로 직접 부르는 테스트는 없다. 컨트롤러는 서비스를 그대로 부르고(MemberController.java:43-47) 상태는 `ErrorCode`가 정하므로 판정은 바뀌지 않는다
+
+### AC 12 — 비로그인 세션 10분, Redis 키 15분 이하, 로그인한 세션은 7일 그대로
+
+✅ 충족
+- 테스트: SocialLoginIntegrationTest.java:192(유휴 10분, 키의 남은 시간 1~900초), :203(로그인한 회원은 7일)
+- 구현: SocialLoginController.java:54-57
+- 근거: 실제 Redis의 키 만료를 읽는다
+
+### AC 13 — nginx 접속 기록과 앱 로그에 인가 코드·state·시크릿·토큰·회원 번호가 없음
+
+✅ 충족
+- 테스트: NginxSocialCallbackTest.java:97(정상), :110(429), :123(502). 실제 `nginx.conf`와 배포와 같은 nginx 이미지를 쓴다. SocialLoginIntegrationTest.java:470(성공 1번, 실패 2번의 앱 로그)
+- 구현: `infra/nginx/nginx.conf:11`(형식)·`64-65`·`130-138`, SocialIdentityVerifier.java:69-81(원본 예외와 회사 문구를 버린다)
+- **나눠 확인한 것으로 되는가:** 된다. AC가 보는 기록은 nginx 접속 기록과 앱 로그 둘이고, 각각 실제 설정과 실제 코드로 본다. 두 테스트가 비워 둔 곳은 실제 Tomcat이다. 앱 쪽 테스트가 MockMvc라 Tomcat을 지나지 않는다
+- 그 빈 곳은 이번 검증에서 직접 이어서 확인했다. 저장소 밖 사본에 임시 테스트를 두고 실제 `nginx.conf` → 중계 → 실제 Tomcat으로 뜬 앱(실제 Oracle·Redis) → 가짜 회사로 처음 가입 1번과 다시 로그인 1번을 했다. nginx 기록과 앱 로그 어디에도 인가 코드, state, nonce, 시크릿, 액세스 토큰, ID 토큰, 회원 번호가 없었다. nginx에는 `"GET /api/auth/social/google/callback HTTP/1.1" 302`로 남았다
+- 확인하지 못한 것: `compose.yml`로 띄운 스택 그대로의 로그와 실제 회사와의 로그인. 사용자가 쓰는 스택을 건드리지 않았고, 실제 회사는 앱 등록이 필요하다. `compose.yml`과 `application.yml`에 로그 단계나 Tomcat 접속 기록을 켜는 설정은 없다(grep 0건)
+
+### 변이 검사
+
+저장소가 아니라 `git archive HEAD`로 만든 사본에서 했다. 테스트 Oracle은 실행마다 빈 사용자를 새로 만들어 V1부터 다시 적용하므로(TestcontainersConfiguration.java) V35를 바꿔도 체크섬이 부딪히지 않는다. 네 실행 모두 로그에 `checksum`이 0건이고, 실패는 전부 단언 실패다.
+
+| # | 묶음 | 변이 | 실패해야 할 테스트 | 결과 |
+| --- | --- | --- | --- | --- |
+| 1 | A | `uk_social_account_subject` 제거 | 동시 가입, signed up elsewhere | 잡힘. 회원 2명(기대 1), 다른 회원으로 로그인(기대 5, 실제 6) |
+| 2 | B | `transactionTemplate` 제거 | 동시 가입, signed up elsewhere | 잡힘. 회원 2명(기대 1), 쓰지 않아야 할 닉네임의 회원 1명(기대 0) |
+| 3 | A | `uk_social_account_member` 제거 | second account of the same provider | 잡힘. 예외가 나지 않음 |
+| 4 | A | `ck_member_credentials` 제거 | only one of email and password hash | 잡힘. 예외가 나지 않음 |
+| 5 | C | 중복 뒤 그 소셜 계정의 회원을 찾는 부분 제거(AC 9) | 동시 가입, signed up elsewhere | 잡힘. 409(기대 200) |
+
+묶음마다 적어 둔 테스트만 실패했고 나머지는 통과했다(A 38개 중 4, B 38개 중 2, C 38개 중 2). 되돌린 뒤 38개 모두 통과했다. 1·2·5는 같은 두 테스트를 실패시키므로 서로 다른 묶음에 뒀다.
+
+### 요약
+
+```
+AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
+```
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음
+
+### 가짜 테스트 목록
+
+가짜 테스트는 없다. 아래는 판정을 바꾸지 않는 약한 단언이다.
+
+- (선택) MemberServiceTest.java:461 — 409를 HTTP로 확인하지 않는다. 소셜로 가입한 브라우저로 `PUT /api/members/me/password`를 불러 409와 코드를 보면 조여진다
+- (선택) SocialLoginIntegrationTest.java:470 — MockMvc라 Tomcat이 남기는 로그는 보지 않는다. 실제 포트로 띄워 부르면 조여진다
+
+### 실행한 명령 목록
+
+```
+1. git status --short, git diff main...HEAD            → 작업 트리 깨끗함, 바뀐 구현·테스트·설정을 읽음
+2. cat -n (구현 파일, 테스트 파일, nginx.conf, V35)     → 본문의 줄 번호 근거
+3. grep dev-setup.md, cat TestcontainersConfiguration   → 실행마다 새 Oracle 사용자. 마이그레이션 변이가 가능함
+4. grep -rn "/signup" frontend/src                      → 가입 화면으로 가는 링크는 LoginPage.tsx:36 하나
+5. grep accesslog·logging (compose.yml, backend/src/main) → 0건
+6. npx vitest run (이슈의 프론트 테스트 파일 6개)        → 21개 통과
+7. git archive HEAD backend infra | tar -x (저장소 밖)   → 변이와 임시 테스트용 사본
+8. ./gradlew test --tests "Social*" "SignUpPolicyTest*" "NginxSocialCallbackTest*" "MemberServiceTest*"
+   "StreamerApplicationReviewIntegrationTest*" "AuthControllerTest*" + 임시 이어보기 테스트
+                                                        → 117개 통과(임시 1개 포함)
+9. ./gradlew test --tests "SocialLoginIntegrationTest*" 변이 묶음 A → 38개 중 4개 실패(예상대로)
+10. 같은 명령, 묶음 B                                    → 38개 중 2개 실패(예상대로)
+11. 같은 명령, 묶음 C                                    → 38개 중 2개 실패(예상대로)
+12. 같은 명령, 되돌린 뒤                                 → 38개 통과
+13. git status --short (저장소)                          → 이 절을 붙이기 전까지 변경 없음
+```
