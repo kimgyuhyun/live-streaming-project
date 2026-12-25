@@ -116,7 +116,7 @@ class FollowControllerTest {
             mockMvc.perform(get(FOLLOWING_PATH))
                     .andExpect(status().isOk())
                     .andExpect(content().json("""
-                            {"items": [{"channelId": 5, "name": "하늘", "live": true, "title": "새벽 잡담"}], "hasMore": true}
+                            {"items": [{"channelId": 5, "name": "하늘", "live": true, "title": "새벽 잡담", "profileImage": null}], "hasMore": true}
                             """, JsonCompareMode.STRICT));
         }
 
