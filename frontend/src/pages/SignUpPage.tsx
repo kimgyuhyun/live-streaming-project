@@ -18,7 +18,7 @@ function SignUpPage() {
     >
       {signUpOpen === false && <p role="status">지금은 회원가입을 받지 않습니다</p>}
       {signUpOpen && <SignUpForm />}
-      {/* 조회가 끝난 뒤에 붙이면 안 된다. 실패한 조회는 새로 붙는 부품이 다시 부르므로 양식이 사라졌다 나타나기를 되풀이한다 */}
+      {/* 처음부터 붙인다. 조회가 끝난 뒤에 붙이면 실패한 조회를 한 번 더 부른다 */}
       {signUpOpen !== false && <SocialLoginButtons />}
     </AuthCard>
   )

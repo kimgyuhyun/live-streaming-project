@@ -27,13 +27,16 @@ class SocialLoginController {
     private final SocialLoginService socialLoginService;
     private final SocialClients clients;
     private final MemberSession memberSession;
+    private final SocialReturnClaim returnClaim;
     // state·nonce·PKCE 값을 만들어 이동할 주소를 채운다
     private final DefaultOAuth2AuthorizationRequestResolver requestResolver;
 
-    SocialLoginController(SocialLoginService socialLoginService, SocialClients clients, MemberSession memberSession) {
+    SocialLoginController(SocialLoginService socialLoginService, SocialClients clients, MemberSession memberSession,
+                          SocialReturnClaim returnClaim) {
         this.socialLoginService = socialLoginService;
         this.clients = clients;
         this.memberSession = memberSession;
+        this.returnClaim = returnClaim;
         this.requestResolver = new DefaultOAuth2AuthorizationRequestResolver(
                 registrationId -> clients.get(SocialProvider.fromPath(registrationId)), "/api/auth/social");
     }
@@ -59,7 +62,7 @@ class SocialLoginController {
     }
 
     // 회사와 state가 맞지 않으면 진행 중인 요청을 남긴다. 다른 창이나 다른 사이트가 진행 중인 로그인을 끊지 못하게 한다.
-    // 맞으면 바로 지워 한 번만 쓴다
+    // 맞으면 한 번만 쓴다. 함께 돌아온 요청은 SocialReturnClaim이, 끝난 뒤 다시 온 요청은 세션에서 지운 것이 막는다
     @GetMapping("/{provider}/callback")
     ResponseEntity<Void> callback(@PathVariable String provider, @RequestParam(required = false) String code,
                                   @RequestParam(required = false) String state,
@@ -74,7 +77,8 @@ class SocialLoginController {
         if (pending == null) {
             return redirect((loginMember == null ? "/login" : "/me/profile") + query(SocialLoginFailure.EXPIRED));
         }
-        if (pending.provider() != returned || !pending.request().getState().equals(state)) {
+        if (pending.provider() != returned || !pending.request().getState().equals(state)
+                || !returnClaim.claim(state)) {
             return redirect("/login" + query(SocialLoginFailure.EXPIRED));
         }
         session.removeAttribute(MemberSession.PENDING_SOCIAL_LOGIN);
