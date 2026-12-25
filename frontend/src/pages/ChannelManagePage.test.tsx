@@ -251,6 +251,12 @@ function withImages(profile: string | null, banner: string | null = null): Chann
   return { ...CHANNEL, images: { profile, banner } }
 }
 
+// 저장하거나 지운 뒤에는 서버의 채널 조회도 바뀐 값을 준다
+async function changedOnServer(channel: ChannelResponse) {
+  fetchMyChannelMock.mockResolvedValue(channel)
+  return channel
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((done) => { resolve = done })
@@ -274,7 +280,7 @@ describe('ChannelManagePage images', () => {
   })
 
   it('should show the new image with 삭제 when the picked file is saved', async () => {
-    uploadMock.mockResolvedValue(withImages('new'))
+    uploadMock.mockImplementation(() => changedOnServer(withImages('new')))
     renderPage()
     const box = await imageBox()
     pick(box)
@@ -303,7 +309,7 @@ describe('ChannelManagePage images', () => {
 
   it('should show the default picture without asking when 삭제 is clicked', async () => {
     fetchMyChannelMock.mockResolvedValue(withImages('old'))
-    deleteMock.mockResolvedValue(withImages(null))
+    deleteMock.mockImplementation(() => changedOnServer(withImages(null)))
     renderPage()
     const box = await imageBox()
 
@@ -317,7 +323,7 @@ describe('ChannelManagePage images', () => {
 
   it('should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner', async () => {
     fetchMyChannelMock.mockResolvedValue(withImages('face', 'wide'))
-    deleteMock.mockResolvedValue(withImages('face'))
+    deleteMock.mockImplementation(() => changedOnServer(withImages('face')))
     renderPage()
     const box = await imageBox('배너')
     expect(shownImage(box)).toBe('/images/wide.jpg')
@@ -351,7 +357,7 @@ describe('ChannelManagePage images', () => {
     }
     const client = new QueryClient()
     client.setQueryData(['myChannel', 1], CHANNEL)
-    uploadMock.mockResolvedValue(withImages('new'))
+    uploadMock.mockImplementation(() => changedOnServer(withImages('new')))
     render(
       <QueryClientProvider client={client}>
         <Me />
@@ -373,7 +379,7 @@ describe('ChannelManagePage images', () => {
   it('should keep the unsaved channel name and the newer banner when the profile response arrives late', async () => {
     const profile = deferred<ChannelResponse>()
     uploadMock.mockImplementation((kind) =>
-      kind === 'profile' ? profile.promise : Promise.resolve(withImages(null, 'new-banner')))
+      kind === 'profile' ? profile.promise : changedOnServer(withImages(null, 'new-banner')))
     renderPage()
     const box = await imageBox()
     const banner = await imageBox('배너')
@@ -386,6 +392,8 @@ describe('ChannelManagePage images', () => {
     press(box, '저장')
     press(banner, '저장')
     await waitFor(() => expect(shownImage(banner)).toBe('/images/new-banner.jpg'))
+    // 다시 읽은 값이 오기 전의 화면을 본다. 그 값이 덮어쓴 배너를 가리지 않게 한다
+    fetchMyChannelMock.mockReturnValue(new Promise(() => {}))
     profile.resolve(withImages('new-profile', null))
 
     await waitFor(() => expect(shownImage(box)).toBe('/images/new-profile.jpg'))
@@ -395,7 +403,7 @@ describe('ChannelManagePage images', () => {
 
   it('should keep the saved image when an older channel lookup answers afterwards', async () => {
     const client = new QueryClient()
-    uploadMock.mockResolvedValue(withImages('new'))
+    uploadMock.mockImplementation(() => changedOnServer(withImages('new')))
     render(
       <QueryClientProvider client={client}>
         <ChannelManagePage />
@@ -466,7 +474,7 @@ describe('ChannelManagePage images', () => {
     fetchMyChannelMock.mockResolvedValue(withImages('old'))
     uploadMock
       .mockRejectedValueOnce(new ApiError(503, { code: 'IMAGE_STORE_UNAVAILABLE', message: '저장할 수 없습니다' }))
-      .mockResolvedValueOnce(withImages('new'))
+      .mockImplementationOnce(() => changedOnServer(withImages('new')))
     renderPage()
     const box = await imageBox()
     pick(box)
