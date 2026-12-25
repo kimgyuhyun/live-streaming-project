@@ -1,0 +1,195 @@
+# 이슈 #178 — 방송 카드에 직접 올린 미리보기 이미지를 보인다
+
+> GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/178
+> PRD: `docs/result/prd/channel.md`
+> 담당: 미지정
+> 상태: 시나리오 승인
+
+---
+
+## 시그니처
+
+### 관련 ADR
+
+- C6(올린 이미지는 배포 전에는 서버 디스크에 둔다): `preview_image` 열, `preview` 종류, 응답 필드, 횟수 제한, 정리 작업
+- C7(브라우저가 줄이고 서버가 확인해 다시 저장한다): 1280×720 자르기, 고르기 부품, 카드의 그림 순서(미리보기 이미지 → 썸네일 → 기본 그림), 저장한 뒤의 캐시(받아 둔 응답) 갱신
+- 확정 사양 3절 "채널 이미지"가 화면 동작의 기준이다
+
+새 라이브러리와 새 오류 코드는 없다.
+
+### 저장 구조
+
+- `V33__add_channel_preview_image.sql`: `ALTER TABLE channel ADD (preview_image VARCHAR2(22))`. NULL을 허용하고 기존 행은 NULL(올린 것 없음)이다
+
+### 타입 — 백엔드
+
+```java
+enum ChannelImageKind { PROFILE(320, 320), PREVIEW(1280, 720), BANNER(1200, 300); }   // of("preview") → PREVIEW
+record ChannelImages(String profile, String preview, String banner) {}
+// Channel에 previewImage
+
+// ChannelMapper
+void updatePreviewImage(long id, String name);   // name이 null이면 비운다
+List<String> findImageNames();                    // 세 열에 있는 이름 전부
+
+// 끝에(profileImage 바로 뒤) String previewImage를 더한다. 올린 것이 없으면 null
+BroadcastListRow, BroadcastListItem, FollowingChannel
+```
+
+SELECT 열도 `profile_image` 바로 뒤에 `preview_image`를 둔다. 레코드는 열 순서로 채워져, 자리가 다르면 두 이미지가 오류 없이 뒤바뀐다.
+
+### 타입 — 화면
+
+```ts
+type ChannelImageKind = 'profile' | 'preview' | 'banner'
+// BroadcastItem · FollowingChannel 에 previewImage: string | null
+// prepareChannelImage: preview는 1280×720, 최소 320×180
+```
+
+### 에러 케이스
+
+| 상황 | 에러 코드 | HTTP |
+| --- | --- | --- |
+| `kind`가 `profile`·`preview`·`banner`가 아님 | `INVALID_INPUT` | 400 |
+| 크기나 비율이 1280×720의 조건과 다름 | `IMAGE_INVALID` | 400 |
+| 세 종류를 합쳐 직전 1분에 5번을 이미 올림 | `IMAGE_RATE_LIMITED` | 429 |
+
+나머지는 #177과 같다.
+
+### 컴포넌트 Props
+
+- `LiveCardData`에 `previewImage?: string | null`. 미리보기 이미지 → 썸네일 → 기본 그림 순서로 보인다. 읽지 못한 주소는 기억해 다시 부르지 않는다
+- `ChannelImagePicker`의 `kind`에 `preview`. 칸 이름은 "미리보기 이미지", 버튼은 저장된 것이 없으면 "이미지 추가", 있으면 "이미지 수정"·"삭제"다. 올린 것이 없거나 읽지 못하면 16:9 칸에 방송 기본 그림을 보인다
+- `StudioBroadcastPage`의 `BroadcastInfo`는 채널 전체를 받는다
+
+### 판단이 갈렸던 지점
+
+- 버튼 이름을 "이미지 추가"로 한다. 같은 화면의 태그 "추가" 버튼과 구분된다
+- 저장·삭제 뒤 `['broadcast-search']`를 다음에 열 때 다시 읽도록 표시한다. 메인과 전체 방송은 받아 둔 응답 없이 화면을 열 때마다 읽으므로 표시할 것이 없다
+- 동작 없는 "업로드" 칸의 스타일은 쓰는 곳이 없어져 지운다
+
+### 이 이슈에서 만들지 않는 것
+
+- 썸네일을 만드는 쪽(`ThumbnailFiles`·`ThumbnailRound`)은 고치지 않는다
+- 이미 열어 둔 화면을 저절로 바꾸지 않는다(확정 사양 3절)
+
+---
+
+## 범위 확인
+
+| 이슈의 "건드리는 것" | 이 시그니처 |
+| --- | --- |
+| `channel.preview_image` 열 하나 | 같다 |
+| `preview` 종류, 응답 필드 `images.preview`·`previewImage` | 같다 |
+| 고칠 기존 파일 | 같다. 새 파일은 마이그레이션 하나다 |
+| 목록 밖 | `docs/design.md` 5절 공통 부품 표의 "이미지 고르기" 쓰는 곳에 방송하기를 더한다. 코드가 아닌 문서다 |
+
+멈춤 조건: 목록 경로의 왕복 수는 그대로다(이미 읽는 `channel` 행의 열 하나). `nginx.conf`·`ThumbnailFiles.java`·`ThumbnailRound.java`는 고치지 않는다.
+
+---
+
+## 테스트 시나리오
+
+### 정상
+
+- [ ] [정상] `ChannelImageKind.of` — should return PREVIEW when the path value is preview
+- [ ] [정상] `ChannelImageService.upload` — should store a 1280x720 file and change only the preview of the caller's channel when a streamer uploads a preview
+- [ ] [정상] `ChannelImageService.upload` — should answer with a new preview name and keep the profile and the banner when a preview is replaced
+- [ ] [정상] `ChannelImageService.delete` — should clear only the preview and answer the same when it is already empty
+- [ ] [정상] `ChannelImagePurger.purge` — should keep the preview in use and delete the replaced and the deleted previews when the files are 61 minutes old
+- [ ] [정상] `BroadcastMapper` — should read the preview image next to the profile image without swapping them in the main, fallback, explore and search rows
+- [ ] [정상] `BroadcastMapper` — should show the same preview image on the next broadcast and none after it is deleted
+- [ ] [정상] `BroadcastMapper` — should still list the broadcast for the thumbnail round when the channel has a preview image
+- [ ] [정상] `BroadcastListItem.of` — should carry the preview image of the row next to the profile image
+- [ ] [정상] `FollowService.following` — should keep the preview image when the default title is filled in
+- [ ] [정상] `FollowService.following` — should read the preview image of the followed channel without swapping it with the profile image
+- [ ] [정상] `cropArea` — should take the center in 16:9 when the kind is preview
+- [ ] [정상] `prepareChannelImage` — should make a 1280x720 JPEG from a 1920x1080 file when the kind is preview
+- [ ] [정상] `LiveCard` — should show the preview image instead of the thumbnail when the channel has one
+- [ ] [정상] `LiveCard` — should show the thumbnail when the channel has no preview image
+- [ ] [정상] `HomePage` — should pass the preview image to the popular live card
+- [ ] [정상] `LivesPage` — should pass the preview image to the card in the full list
+- [ ] [정상] `SearchPage` — should pass the preview image to the card in the broadcast results
+- [ ] [정상] `FollowingPage` — should pass the preview image to the card of a live channel
+- [ ] [정상] `StudioBroadcastPage` — should show the cropped preview without uploading and return to the saved one when 취소 is clicked
+- [ ] [정상] `StudioBroadcastPage` — should show the saved preview with 이미지 수정 and 삭제 when the picked file is saved
+- [ ] [정상] `StudioBroadcastPage` — should show the default picture with only 이미지 추가 when the preview is deleted
+- [ ] [정상] `ChannelImagePicker` — should search broadcasts again when the search results are reopened after a preview is saved
+
+### 경계
+
+- [ ] [경계] `ChannelImageKind.accepts` — should accept 320x180 and 1280x720 but reject 319x180, 320x179, 1281x720 and 1280x721 when the kind is preview
+- [ ] [경계] `prepareChannelImage` — should accept a 320x180 file but reject 319x180 with the minimum size in the message when the kind is preview
+- [ ] [경계] `ChannelImageService.upload` — should count the three kinds together and reject every kind when five uploads were made in a minute
+- [ ] [경계] `StudioBroadcastPage` — should keep the new preview when a channel lookup sent before saving answers with the old one afterwards
+- [ ] [경계] `LiveCard` — should try the new preview image when the name changes after a failure
+
+### 예외
+
+- [ ] [예외] `ChannelImageKind.of` — should reject with INVALID_INPUT when the path value is none of profile, preview and banner
+- [ ] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 400 INVALID_INPUT when the kind is thumbnail
+- [ ] [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 429 IMAGE_RATE_LIMITED for a preview when five profiles were uploaded within a minute
+- [ ] [예외] `LiveCard` — should show the thumbnail and not request the preview again when the preview image fails to load
+- [ ] [예외] `LiveCard` — should show the default picture when both the preview image and the thumbnail fail to load
+- [ ] [예외] `StudioBroadcastPage` — should show why the picked preview was refused and keep the saved one
+- [ ] [예외] `ChannelImagePicker` — should show the default picture when the saved preview cannot be loaded
+
+---
+
+## 기존 구현으로 이미 동작하는 시나리오
+
+| 시나리오 (체크박스 문장 그대로) | 구현 위치 | 들어온 이슈 |
+| --- | --- | --- |
+| [정상] `LiveCard` — should show the thumbnail when the channel has no preview image | `frontend/src/components/LiveCard.tsx:41` | #41 이후 썸네일 이슈 |
+| [예외] `ChannelImageKind.of` — should reject with INVALID_INPUT when the path value is none of profile, preview and banner | `backend/src/main/java/com/livestream/channel/ChannelImageKind.java:28` | #177 |
+| [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 400 INVALID_INPUT when the kind is thumbnail | `backend/src/main/java/com/livestream/channel/ChannelImageKind.java:28` | #177 |
+
+---
+
+## 기대값이 바뀌는 기존 테스트
+
+| 테스트 | 지금 기대값 | 새 기대값 | 이유 |
+| --- | --- | --- | --- |
+| `channel/ChannelImageKindTest.java:28` `rejectsOthers` | 예시 `preview` → `INVALID_INPUT` | 예시 `thumbnail` → `INVALID_INPUT`, 이름도 바꾼다 | 이슈가 정한 예외. `preview`가 있는 종류가 된다 |
+| `channel/ChannelImageIntegrationTest.java` `unknownKind` | 예시 `preview` → 400 | 예시 `thumbnail` → 400, 이름도 바꾼다 | 같다 |
+| `follow/FollowControllerTest.java:119` | 항목이 `profileImage`까지(STRICT) | `previewImage: null`을 더한다 | 응답에 새 필드를 더하는 예외. 필드는 타입 stub에 들어가 Red에서도 통과한다 |
+
+---
+
+## 준비 코드만 바뀌는 기존 테스트
+
+| 테스트 | 바꿀 것 |
+| --- | --- |
+| `BroadcastExploreServiceTest`·`BroadcastListServiceTest`·`BroadcastSearchServiceTest`·`BroadcastSearchIntegrationTest` | `BroadcastListRow`·`BroadcastListItem` 생성자 끝에 `null` |
+| `ChannelControllerTest`·`ChannelImageControllerTest`·`ChannelImageIntegrationTest`·`ChannelOperatorControllerTest`·`ChannelServiceTest` | `ChannelImages` 생성자 가운데에 `null` |
+| `FollowControllerTest`·`FollowServiceTest` | `FollowingChannel` 생성자 끝에 `null` |
+| `StreamerApplicationReviewIntegrationTest` | `ChannelMapper` 구현에 `updatePreviewImage`를 넘기는 메서드 |
+| 화면 테스트의 채널·방송·팔로잉 예시 값 | `images.preview: null`, `previewImage: null` |
+| `StudioBroadcastPage.test.tsx` | `api/channels.ts` 가짜에 `uploadChannelImage`·`deleteChannelImage`, `prepareChannelImage` 가짜 |
+
+---
+
+## AC 대조
+
+| AC | 확인 방법 | 커버하는 시나리오 · 근거 |
+| --- | --- | --- |
+| 1. 1920×1080을 고르고 저장하면 1280×720으로 저장되어 보이고 새로고침해도 남는다. 5초 재조회 중에도 옛 이미지로 돌아가지 않는다. 고르기·취소·거르는 이유는 프로필과 같고 319×180은 거절된다 | 테스트 + 수동 확인 | 크기: `[정상] prepareChannelImage — should make a 1280x720 JPEG from a 1920x1080 file when the kind is preview`, `[정상] ChannelImageService.upload — should store a 1280x720 file…`(저장한 파일의 크기와 다시 읽은 채널)<br>칸에 보임: `[정상] StudioBroadcastPage — should show the saved preview…`<br>재조회: `[경계] StudioBroadcastPage — should keep the new preview…`<br>고르기·취소: `[정상] StudioBroadcastPage — should show the cropped preview…`<br>거르는 이유: `[예외] StudioBroadcastPage — should show why…`<br>319×180: `[경계] prepareChannelImage — …`, `[경계] ChannelImageKind.accepts — …`<br>수동 확인: 캔버스가 만든 그림은 jsdom이 그리지 못한다. 창 없는 Chrome으로 보고 `## 화면 확인` 절에 남긴다. 1920×1080은 예시값 |
+| 2. 메인·전체 방송·검색·팔로잉 카드에 그 이미지가 보이고, 없는 채널은 썸네일이 보인다 | 테스트 | 네 화면의 `should pass the preview image…`, `LiveCard — should show the preview image instead of the thumbnail…`, `LiveCard — should show the thumbnail when the channel has no preview image`, `BroadcastMapper — should read the preview image…`, `BroadcastListItem.of — …`, `FollowService.following — …` 두 개, `ChannelImagePicker — should search broadcasts again…` |
+| 3. 불러오지 못하면 썸네일, 썸네일도 없으면 기본 그림 | 테스트 | `[예외] LiveCard` 두 개 |
+| 4. 끝내고 다시 시작해도 같은 이미지. 지우면 새로 열 때 썸네일. 그동안에도 썸네일은 5분마다 만들어진다 | 테스트 | `BroadcastMapper — should show the same preview image on the next broadcast…`, `ChannelImageService.delete — …`, `LiveCard — should show the thumbnail when…`, `BroadcastMapper — should still list the broadcast for the thumbnail round…`. 뺀 경계: 5분은 이 이슈가 바꾸지 않고 `ThumbnailRoundTest`의 4분 59초·5분 테스트가 지킨다 |
+| 5. 1시간이 지난 것 중 쓰이는 것은 남고 바꾸거나 지운 것은 없어진다 | 테스트 | `ChannelImagePurger.purge — should keep the preview in use…`. 뺀 경계: 59분·61분은 종류를 보지 않는 기존 테스트 `deletesOldUnused`가 지킨다 |
+| 6. 프로필 5번 뒤 1분 안에 미리보기를 올리면 429. 세 종류가 한도를 함께 쓴다 | 테스트 | `PUT, DELETE… — should answer 429…`, `[경계] ChannelImageService.upload — should count the three kinds together…`. 5번째까지는 성공하고 6번째가 거절되는 양쪽을 본다 |
+
+**커버리지:** AC 6개 / 시나리오 35개 / 미커버 0개 / 테스트 아닌 확인 1개(AC 1의 캔버스 그림)
+
+---
+
+## 놓치기 쉬운 위험
+
+| 위험 (위험한 것부터) | 처리 | 근거 |
+| --- | --- | --- |
+| 정리 작업이 쓰이는 미리보기 파일을 지운다 | 시나리오 | [정상] `ChannelImagePurger.purge` — should keep the preview in use and delete the replaced and the deleted previews when the files are 61 minutes old |
+| 프로필과 미리보기 이미지가 오류 없이 뒤바뀐다 | 시나리오 | [정상] `BroadcastMapper` — should read the preview image next to the profile image without swapping them in the main, fallback, explore and search rows |
+| 미리보기를 저장하면 프로필·배너를 덮는다 | 시나리오 | [정상] `ChannelImageService.upload` — should answer with a new preview name and keep the profile and the banner when a preview is replaced |
+| 읽지 못한 미리보기를 끝없이 다시 부른다 | 시나리오 | [예외] `LiveCard` — should show the thumbnail and not request the preview again when the preview image fails to load |
+| 남의 채널이나 권한 없는 회원이 올린다 | 이미 막힘 | 경로 규칙과 약관 검사는 종류를 가리지 않고, 채널은 로그인한 회원으로 찾는다(`ChannelImageService.java:57`) |
