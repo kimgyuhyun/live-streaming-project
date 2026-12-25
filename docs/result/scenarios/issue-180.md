@@ -393,3 +393,31 @@ SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_E
 | 이메일이 `null`인 회원이 이메일을 쓰는 기존 기능에서 오류를 낸다 | 시나리오 | 비밀번호 변경과 스트리머 신청 목록. 그 밖에 이메일을 읽는 곳은 이메일로 찾는 조회뿐이다 |
 | 회사가 멈추면 요청 스레드가 오래 묶인다 | 시나리오 | 토큰 주소와 서명 키 주소의 3초 시나리오. 최악은 (연결 2초 + 응답 3초) × 2 = 10초다 |
 | 비로그인으로 시작을 반복해 Redis에 세션을 쌓는다 | 이미 막힘 | `infra/nginx/nginx.conf`의 `/api/` 한도(IP당 초당 10건)와 세션 키 15분 |
+
+---
+
+## Red 기록
+
+- 백엔드(`./gradlew test --tests …`, 파일 9개): 종료 코드 1. 새 테스트 63개 중 62개 실패, 1개는 선언한 대로 통과. `StreamerApplicationReviewIntegrationTest`·`MemberServiceTest`의 기존 테스트는 모두 통과
+- 프론트(`npx vitest run …`, 파일 6개): 종료 코드 1. 새 테스트 19개 중 16개 실패, 3개는 선언한 대로 통과. `LoginPage`의 기존 테스트 2개는 통과
+
+### 기존 구현으로 통과
+
+- `should return 403 FORBIDDEN_ORIGIN when the request comes from another origin` — `backend/src/main/java/com/livestream/common/security/OriginValidationFilter.java:48`
+- `should show the email and the password form when the member has an email` — `frontend/src/pages/MyPage.tsx:48,63`
+- `should show the sign up link when the lookup fails` — `frontend/src/pages/LoginPage.tsx:34`
+- `should show the form when the lookup fails` — `frontend/src/pages/SignUpPage.tsx:30`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+통과한 테스트를 고친 것은 없다. 나쁜 실패 하나를 고쳤다.
+
+- `SocialLoginIntegrationTest`·`SocialSignUpClosedIntegrationTest` 전체 — 원인: 가짜 회사 빈을 만들 때 stub이 예외를 던져 컨텍스트가 뜨지 않았다 / 고친 것: `SocialClients`의 테스트용 입구를 완성된 등록 정보 대신 회사 주소를 받는 생성자로 바꿨다 / 고친 뒤 실패: 401(열리지 않은 경로), 제약 없음
+
+### stub
+
+`backend/src/main/java/com/livestream/member/`의 새 파일 16개(`SocialProvider`, `SignUpPolicy`, `SocialClients`, `SocialIdentityVerifier`, `SocialLoginFailedException`, `SocialLoginService`, `SocialLoginController`, `SocialAccountMapper`, `MemberSession`과 값 타입 7개), `ErrorCode`의 새 값 4개, `api/auth.ts`의 함수 3개, `SocialLoginNotice.tsx`, `SocialSignUpPage.tsx`

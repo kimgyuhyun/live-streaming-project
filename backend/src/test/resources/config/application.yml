@@ -1,4 +1,6 @@
 # 테스트 전체에 같은 값을 준다(컨텍스트 캐시가 갈리지 않게). classpath:/config/ 는 classpath:/application.yml 위에 겹쳐 읽힌다.
+# 가입 API로 회원을 만드는 테스트가 많아 가입을 연다. 막은 경우는 SocialSignUpClosedIntegrationTest가 본다
+APP_SIGNUP_ENABLED: true
 app:
   # 재발급·대조 통합 테스트(StreamKeyReissueIntegrationTest, BroadcastIntegrationTest)가 이 포트에 가짜 MediaMTX API를 띄운다.
   # 그 밖의 테스트에서는 아무도 듣지 않아 연결이 거부된다(재발급은 그래도 성공해야 한다)

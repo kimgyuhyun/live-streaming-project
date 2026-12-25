@@ -506,4 +506,30 @@ class StreamerApplicationReviewIntegrationTest {
             assertThat(statusOf(applicationId)).isEqualTo("PENDING");
         }
     }
+
+    @Nested
+    @DisplayName("GET /api/operator/streamer-applications")
+    class PendingList {
+
+        @Test
+        @DisplayName("should return null email when a member who signed up with a social account applies")
+        void listsMemberWithoutEmail() throws Exception {
+            String nickname = "심사" + unique();
+            jdbcTemplate.update("INSERT INTO member (nickname, role) VALUES (?, 'MEMBER')", nickname);
+            long memberId = jdbcTemplate.queryForObject("SELECT id FROM member WHERE nickname = ?", Long.class, nickname);
+            long applicationId = application(memberId, ApplicationStatus.PENDING);
+
+            String body = mockMvc.perform(get(OPERATOR_PATH).cookie(operatorCookie()))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+
+            assertThat(objectMapper.readTree(body))
+                    .filteredOn(application -> application.path("id").asLong() == applicationId)
+                    .singleElement()
+                    .satisfies(application -> {
+                        assertThat(application.path("nickname").asText()).isEqualTo(nickname);
+                        assertThat(application.get("email").isNull()).isTrue();
+                    });
+        }
+    }
 }

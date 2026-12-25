@@ -18,6 +18,13 @@ public enum ErrorCode {
     MEMBER_NICKNAME_DUPLICATED(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다"),
     // 401이 아니라 400. 401이면 화면이 "로그인이 풀렸다"로 읽는다
     MEMBER_PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "현재 비밀번호가 맞지 않습니다"),
+    // 소셜 계정으로 가입한 회원이다. 비밀번호가 없다
+    MEMBER_PASSWORD_NOT_SET(HttpStatus.CONFLICT, "비밀번호가 없는 계정입니다"),
+    // 이메일 가입과 소셜 첫 가입을 함께 막는다(SignUpPolicy)
+    SIGNUP_CLOSED(HttpStatus.FORBIDDEN, "지금은 회원가입을 받지 않습니다"),
+    SOCIAL_SIGNUP_EXPIRED(HttpStatus.CONFLICT, "이미 끝났거나 시간이 지난 요청입니다"),
+    // 모르는 회사이거나 등록 값이 없어 켜지 않은 회사다
+    SOCIAL_PROVIDER_NOT_FOUND(HttpStatus.NOT_FOUND, "지원하지 않는 소셜 로그인입니다"),
     CHANNEL_APPLICATION_PENDING(HttpStatus.CONFLICT, "이미 대기 중인 스트리머 신청이 있습니다"),
     CHANNEL_APPLICATION_NOT_MEMBER(HttpStatus.CONFLICT, "회원만 스트리머 신청을 할 수 있습니다"),
     CHANNEL_APPLICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "스트리머 신청을 찾을 수 없습니다"),

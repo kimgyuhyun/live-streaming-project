@@ -16,6 +16,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
@@ -453,6 +454,22 @@ class MemberServiceTest {
                     new ChangePasswordRequest(CURRENT_PASSWORD, NEW_PASSWORD), CURRENT_SESSION, IP));
 
             verify(encoder, never()).matches(anyString(), anyString());
+        }
+
+        // 시도 제한은 이메일로 센다. 이메일이 없으므로 그 전에 막는다
+        @Test
+        @DisplayName("should throw MEMBER_PASSWORD_NOT_SET without counting an attempt when the member has no password")
+        void rejectsMemberWithoutPassword() {
+            Member social = new Member(null, null, "소셜회원", Role.MEMBER);
+            social.setId(MEMBER_ID);
+            given(memberMapper.findById(MEMBER_ID)).willReturn(Optional.of(social));
+
+            assertThatThrownBy(() -> memberService.changePassword(MEMBER_ID,
+                    new ChangePasswordRequest(CURRENT_PASSWORD, NEW_PASSWORD), CURRENT_SESSION, IP))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ErrorCode.MEMBER_PASSWORD_NOT_SET);
+            verifyNoInteractions(loginAttemptLimiter);
         }
     }
 }
