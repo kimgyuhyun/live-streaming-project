@@ -422,6 +422,21 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public void updateProfileImage(long id, String name) {
+                    channelMapper.updateProfileImage(id, name);
+                }
+
+                @Override
+                public void updateBannerImage(long id, String name) {
+                    channelMapper.updateBannerImage(id, name);
+                }
+
+                @Override
+                public List<String> findImageNames() {
+                    return channelMapper.findImageNames();
+                }
+
+                @Override
                 public void markDemo(long id) {
                     channelMapper.markDemo(id);
                 }

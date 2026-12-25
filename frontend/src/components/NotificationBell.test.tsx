@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('EventSource', FakeEventSource)
   FakeEventSource.reset()
-  vi.mocked(fetchMe).mockResolvedValue({ id: 1, nickname: '나', email: 'a@test.com', role: 'STREAMER' })
+  vi.mocked(fetchMe).mockResolvedValue({ id: 1, nickname: '나', email: 'a@test.com', role: 'STREAMER', profileImage: null })
   unread.mockResolvedValue({ broadcastIds: [] })
   list.mockResolvedValue(page([]))
   mark.mockResolvedValue({ readAt })

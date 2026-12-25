@@ -43,7 +43,7 @@
     <select id="findFollowing" resultType="com.livestream.follow.FollowingChannel">
         SELECT c.id AS channel_id, c.name,
                <include refid="com.livestream.channel.ChannelMapper.live"/> AS live,
-               c.title
+               c.title, CAST(NULL AS VARCHAR2(22)) AS profile_image
         FROM follow f
         JOIN channel c ON c.id = f.channel_id
         WHERE f.member_id = #{memberId}

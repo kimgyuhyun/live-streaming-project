@@ -6,7 +6,7 @@ import {
   fetchChatRestrictions, releaseMember, restrictMember, type ChatRestrictionItem,
 } from '../api/chatRestrictions.ts'
 import { ApiError } from '../api/client.ts'
-import type { MemberResponse } from '../api/members.ts'
+import type { MyInfoResponse } from '../api/members.ts'
 import StudioRestrictionsPage from './StudioRestrictionsPage.tsx'
 
 vi.mock('../api/chatRestrictions.ts', () => ({
@@ -16,7 +16,7 @@ vi.mock('../api/chatRestrictions.ts', () => ({
 const fetchMock = vi.mocked(fetchChatRestrictions)
 const restrictMock = vi.mocked(restrictMember)
 const releaseMock = vi.mocked(releaseMember)
-const STREAMER: MemberResponse = { id: 17, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER' }
+const STREAMER: MyInfoResponse = { id: 17, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER', profileImage: null }
 
 // 서버가 들고 있는 목록. 최근에 막은 순이다
 let saved: ChatRestrictionItem[] = []

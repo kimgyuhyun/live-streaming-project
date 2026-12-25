@@ -1,15 +1,37 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchMyChannel, updateChannel, updateLinks, type ChannelResponse } from '../api/channels.ts'
+import {
+  deleteChannelImage,
+  fetchMyChannel,
+  updateChannel,
+  updateLinks,
+  uploadChannelImage,
+  type ChannelResponse,
+} from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
+import { ImageRejectedError, prepareChannelImage } from '../components/prepareChannelImage.ts'
 import ChannelManagePage from './ChannelManagePage.tsx'
 
-vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateChannel: vi.fn(), updateLinks: vi.fn() }))
+vi.mock('../api/channels.ts', () => ({
+  fetchMyChannel: vi.fn(),
+  updateChannel: vi.fn(),
+  updateLinks: vi.fn(),
+  uploadChannelImage: vi.fn(),
+  deleteChannelImage: vi.fn(),
+}))
+// 자르기는 prepareChannelImage.test.ts가 본다. 여기서는 잘린 결과를 정해 준다
+vi.mock('../components/prepareChannelImage.ts', async (original) => ({
+  ...(await original<typeof import('../components/prepareChannelImage.ts')>()),
+  prepareChannelImage: vi.fn(),
+}))
 
 const fetchMyChannelMock = vi.mocked(fetchMyChannel)
 const updateChannelMock = vi.mocked(updateChannel)
 const updateLinksMock = vi.mocked(updateLinks)
+const uploadMock = vi.mocked(uploadChannelImage)
+const deleteMock = vi.mocked(deleteChannelImage)
+const prepareMock = vi.mocked(prepareChannelImage)
 
 const FIRST_LINK = 'https://youtube.com/@a'
 const SECOND_LINK = 'https://instagram.com/a'
@@ -26,7 +48,10 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
   links: [],
+  images: { profile: null, banner: null },
 }
+
+const CROPPED = new Blob(['cropped'], { type: 'image/jpeg' })
 
 function renderPage() {
   render(
@@ -42,6 +67,11 @@ function button(name: string) {
 }
 
 beforeEach(() => {
+  uploadMock.mockReset()
+  deleteMock.mockReset()
+  prepareMock.mockReset().mockResolvedValue(CROPPED)
+  URL.createObjectURL = vi.fn(() => 'blob:cropped')
+  URL.revokeObjectURL = vi.fn()
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
   updateChannelMock.mockReset().mockResolvedValue({ ...CHANNEL, name: '새 이름' })
   updateLinksMock.mockReset().mockResolvedValue(CHANNEL)
@@ -189,5 +219,246 @@ describe('ChannelManagePage', () => {
     expect([name.value, description.value, button('저장').disabled])
       .toEqual(['저장 전 이름', '저장 전 소개', saveWasDisabled])
     expect(updateChannelMock).not.toHaveBeenCalled()
+  })
+})
+
+type Label = '프로필 이미지' | '배너'
+
+// 이미지 한 칸(그림·버튼·이유)
+function imageBox(label: Label = '프로필 이미지') {
+  return screen.findByRole('group', { name: label })
+}
+
+function pick(box: HTMLElement) {
+  const input = box.querySelector('input[type="file"]') as HTMLInputElement
+  fireEvent.change(input, { target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] } })
+}
+
+function shownImage(box: HTMLElement) {
+  return box.querySelector('img')?.getAttribute('src') ?? null
+}
+
+function buttonsIn(box: HTMLElement) {
+  return within(box).getAllByRole('button').map((element) => element.textContent)
+}
+
+function press(box: HTMLElement, name: string) {
+  fireEvent.click(within(box).getByRole('button', { name }))
+}
+
+function withImages(profile: string | null, banner: string | null = null): ChannelResponse {
+  return { ...CHANNEL, images: { profile, banner } }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+describe('ChannelManagePage images', () => {
+  it('should show the cropped image without uploading and offer only 저장 and 취소 when a file is picked', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('old'))
+    renderPage()
+    const box = await imageBox()
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+
+    pick(box)
+
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    expect(URL.createObjectURL).toHaveBeenCalledWith(CROPPED)
+    expect(buttonsIn(box)).toEqual(['저장', '취소'])
+    expect(uploadMock).not.toHaveBeenCalled()
+  })
+
+  it('should show the new image with 삭제 when the picked file is saved', async () => {
+    uploadMock.mockResolvedValue(withImages('new'))
+    renderPage()
+    const box = await imageBox()
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+
+    press(box, '저장')
+
+    await waitFor(() => expect(shownImage(box)).toBe('/images/new.jpg'))
+    expect(uploadMock.mock.calls).toEqual([['profile', CROPPED]])
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+  })
+
+  it('should return to the previous image when 취소 is clicked', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('old'))
+    renderPage()
+    const box = await imageBox()
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+
+    press(box, '취소')
+
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+    expect(uploadMock).not.toHaveBeenCalled()
+  })
+
+  it('should show the default picture without asking when 삭제 is clicked', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('old'))
+    deleteMock.mockResolvedValue(withImages(null))
+    renderPage()
+    const box = await imageBox()
+
+    press(box, '삭제')
+
+    await waitFor(() => expect(shownImage(box)).toBeNull())
+    expect(box.querySelector('svg')).not.toBeNull()
+    expect(deleteMock.mock.calls).toEqual([['profile']])
+    expect(buttonsIn(box)).toEqual(['이미지 수정'])
+  })
+
+  it('should label the banner button 배너 추가 without a banner and 배너 수정 with one, and show the file guidance for both kinds', async () => {
+    renderPage()
+    const empty = await imageBox('배너')
+    expect(buttonsIn(empty)).toEqual(['배너 추가'])
+    expect(empty.textContent).toContain('내 채널에 배너를 한 장 등록할 수 있습니다')
+    expect(empty.textContent).toContain('파일 형식: JPG, PNG, WebP (5MB 이하)')
+    expect((await imageBox()).textContent).toContain('파일 형식: JPG, PNG, WebP (5MB 이하)')
+    cleanup()
+
+    fetchMyChannelMock.mockResolvedValue(withImages(null, 'wide'))
+    renderPage()
+    expect(buttonsIn(await imageBox('배너'))).toEqual(['배너 수정', '삭제'])
+  })
+
+  it('should update both cached copies of my channel and read my info again when an image is saved', async () => {
+    const fetchMe = vi.fn().mockResolvedValueOnce('이전').mockResolvedValue('새 정보')
+    function Me() {
+      return <p>{useQuery({ queryKey: ['me'], queryFn: fetchMe }).data as string}</p>
+    }
+    const client = new QueryClient()
+    client.setQueryData(['myChannel', 1], CHANNEL)
+    uploadMock.mockResolvedValue(withImages('new'))
+    render(
+      <QueryClientProvider client={client}>
+        <Me />
+        <ChannelManagePage />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('이전')).not.toBeNull()
+    const box = await imageBox()
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+
+    press(box, '저장')
+
+    expect(await screen.findByText('새 정보')).not.toBeNull()
+    expect(client.getQueryData<ChannelResponse>(['myChannel'])?.images.profile).toBe('new')
+    expect(client.getQueryData<ChannelResponse>(['myChannel', 1])?.images.profile).toBe('new')
+  })
+
+  it('should keep the unsaved channel name and the newer banner when the profile response arrives late', async () => {
+    const profile = deferred<ChannelResponse>()
+    uploadMock.mockImplementation((kind) =>
+      kind === 'profile' ? profile.promise : Promise.resolve(withImages(null, 'new-banner')))
+    renderPage()
+    const box = await imageBox()
+    const banner = await imageBox('배너')
+    const name = screen.getByLabelText('채널 이름') as HTMLInputElement
+    fireEvent.change(name, { target: { value: '바꾸는 중' } })
+    pick(box)
+    pick(banner)
+    await waitFor(() => expect([shownImage(box), shownImage(banner)]).toEqual(['blob:cropped', 'blob:cropped']))
+
+    press(box, '저장')
+    press(banner, '저장')
+    await waitFor(() => expect(shownImage(banner)).toBe('/images/new-banner.jpg'))
+    profile.resolve(withImages('new-profile', null))
+
+    await waitFor(() => expect(shownImage(box)).toBe('/images/new-profile.jpg'))
+    expect(shownImage(banner)).toBe('/images/new-banner.jpg')
+    expect(name.value).toBe('바꾸는 중')
+  })
+
+  it('should keep the saved image when an older channel lookup answers afterwards', async () => {
+    const client = new QueryClient()
+    uploadMock.mockResolvedValue(withImages('new'))
+    render(
+      <QueryClientProvider client={client}>
+        <ChannelManagePage />
+      </QueryClientProvider>,
+    )
+    const box = await imageBox()
+    const older = deferred<ChannelResponse>()
+    fetchMyChannelMock.mockReturnValue(older.promise)
+    void client.refetchQueries({ queryKey: ['myChannel'] })
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+
+    press(box, '저장')
+    await waitFor(() => expect(shownImage(box)).toBe('/images/new.jpg'))
+    await act(async () => {
+      older.resolve(withImages('old'))
+      await older.promise
+    })
+
+    expect(shownImage(box)).toBe('/images/new.jpg')
+  })
+
+  it('should show the reason and keep the previous image without uploading when the picked file is rejected', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('old'))
+    prepareMock.mockRejectedValue(new ImageRejectedError('5MB 이하의 파일을 골라 주세요'))
+    renderPage()
+    const box = await imageBox()
+
+    pick(box)
+
+    expect((await within(box).findByRole('alert')).textContent).toBe('5MB 이하의 파일을 골라 주세요')
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+    expect(uploadMock).not.toHaveBeenCalled()
+  })
+
+  it('should show the reason and keep the picked file for another try when saving fails', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('old'))
+    uploadMock
+      .mockRejectedValueOnce(new ApiError(503, { code: 'IMAGE_STORE_UNAVAILABLE', message: '저장할 수 없습니다' }))
+      .mockResolvedValueOnce(withImages('new'))
+    renderPage()
+    const box = await imageBox()
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    press(box, '저장')
+    expect((await within(box).findByRole('alert')).textContent).toBe('저장할 수 없습니다')
+    expect(shownImage(box)).toBe('blob:cropped')
+
+    press(box, '저장')
+
+    await waitFor(() => expect(shownImage(box)).toBe('/images/new.jpg'))
+    expect(uploadMock).toHaveBeenCalledTimes(2)
+    expect(within(box).queryByRole('alert')).toBeNull()
+  })
+
+  it('should say the image is too large when nginx answers 413 without JSON', async () => {
+    uploadMock.mockRejectedValue(new ApiError(413, '<html>413 Request Entity Too Large</html>'))
+    renderPage()
+    const box = await imageBox()
+    pick(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+
+    press(box, '저장')
+
+    expect((await within(box).findByRole('alert')).textContent).toBe('이미지가 너무 큽니다')
+  })
+
+  it('should keep the image and show the reason when deleting fails', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('old'))
+    deleteMock.mockRejectedValue(new ApiError(500, { code: 'X', message: '지우지 못했습니다' }))
+    renderPage()
+    const box = await imageBox()
+
+    press(box, '삭제')
+
+    expect((await within(box).findByRole('alert')).textContent).toBe('지우지 못했습니다')
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
   })
 })

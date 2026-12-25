@@ -32,6 +32,14 @@ public interface ChannelMapper {
     void deleteLinks(long channelId);
     void insertLink(@Param("channelId") long channelId, @Param("sortOrder") int sortOrder, @Param("url") String url);
 
+    // 올린 이미지의 이름을 바꾼다(#177). name이 null이면 비운다
+    void updateProfileImage(@Param("id") long id, @Param("name") String name);
+
+    void updateBannerImage(@Param("id") long id, @Param("name") String name);
+
+    // 채널들이 쓰고 있는 이미지 이름 전부. 정리 작업이 읽는다(ChannelImagePurger)
+    List<String> findImageNames();
+
     // channel.demo = 1. 이미 1이어도 그대로(#14)
     void markDemo(long id);
 

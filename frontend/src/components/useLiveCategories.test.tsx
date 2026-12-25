@@ -118,6 +118,7 @@ beforeEach(() => {
           startedAt: '2026-12-23T10:00:00',
           category: null,
           tags: [],
+          profileImage: null,
         },
       ],
       hasMore: false,

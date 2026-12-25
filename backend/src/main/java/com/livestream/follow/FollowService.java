@@ -102,7 +102,7 @@ public class FollowService {
     // 제목을 정한 적 없으면 "{채널 이름}의 방송"(확정 사양 4절, ChannelService.find와 같은 규칙)
     private static FollowingChannel withDefaultTitle(FollowingChannel row) {
         return new FollowingChannel(row.channelId(), row.name(), row.live(),
-                Objects.requireNonNullElse(row.title(), row.name() + "의 방송"));
+                Objects.requireNonNullElse(row.title(), row.name() + "의 방송"), null);
     }
 
     private void checkFollowable(long memberId, long channelId) {

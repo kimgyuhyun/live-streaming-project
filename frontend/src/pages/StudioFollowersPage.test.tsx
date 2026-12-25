@@ -5,7 +5,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel, type ChannelResponse } from '../api/channels.ts'
 import { fetchFollowers, type FollowerItem } from '../api/follows.ts'
-import { fetchMe, type MemberResponse } from '../api/members.ts'
+import { fetchMe, type MyInfoResponse } from '../api/members.ts'
 import StudioFollowersPage from './StudioFollowersPage.tsx'
 
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn() }))
@@ -28,6 +28,7 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
   links: [],
+  images: { profile: null, banner: null },
 }
 
 function renderPage(followerCount: number, items: FollowerItem[] = [], hasMore = false) {
@@ -40,8 +41,8 @@ function renderStudio(client: QueryClient, id: number) {
   return renderStudioRoute(client, <Outlet context={streamer(id)} />)
 }
 
-function streamer(id: number): MemberResponse {
-  return { id, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER' }
+function streamer(id: number): MyInfoResponse {
+  return { id, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER', profileImage: null }
 }
 
 function renderStudioRoute(client: QueryClient, layout: ReactElement) {

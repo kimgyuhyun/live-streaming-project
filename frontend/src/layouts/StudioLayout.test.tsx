@@ -38,10 +38,10 @@ function renderStudio() {
 
 beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource)
-  fetchMeMock.mockReset().mockResolvedValue({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER' })
+  fetchMeMock.mockReset().mockResolvedValue({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER', profileImage: null })
   fetchMyChannelMock
     .mockReset()
-    .mockResolvedValue({ id: 7, name: '하늘', description: '', live: false, title: '하늘의 방송', demo: false, followerCount: 0, viewerCount: 0, category: null, tags: [], links: [] })
+    .mockResolvedValue({ id: 7, name: '하늘', description: '', live: false, title: '하늘의 방송', demo: false, followerCount: 0, viewerCount: 0, category: null, tags: [], links: [], images: { profile: null, banner: null } })
   fetchStreamKeyMock.mockReset().mockResolvedValue({ keyPrefix: null, obsServer: 'rtmp://localhost/live' })
   fetchStudioTermsMock.mockReset()
 })
@@ -58,7 +58,7 @@ describe('StudioLayout', () => {
   })
 
   it('should show the studio when an operator has agreed', async () => {
-    fetchMeMock.mockResolvedValue({ id: 2, email: 'o@example.test', nickname: '운영자', role: 'OPERATOR' })
+    fetchMeMock.mockResolvedValue({ id: 2, email: 'o@example.test', nickname: '운영자', role: 'OPERATOR', profileImage: null })
     fetchStudioTermsMock.mockResolvedValue({ agreed: true })
 
     renderStudio()

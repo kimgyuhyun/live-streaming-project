@@ -84,8 +84,9 @@ public class MemberService {
         return toResponse(member.get());
     }
 
-    public MemberResponse findMe(long memberId) {
-        return toResponse(memberMapper.findById(memberId).orElseThrow());
+    public MyInfoResponse findMe(long memberId) {
+        Member member = memberMapper.findById(memberId).orElseThrow();
+        return new MyInfoResponse(member.getId(), member.getEmail(), member.getNickname(), member.getRole(), null);
     }
 
     // 지금 닉네임과 같으면 그대로 돌려준다. 미리 조회만 하면 자기 닉네임도 "사용 중"으로 걸린다

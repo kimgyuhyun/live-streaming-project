@@ -39,7 +39,7 @@ function confirmUnfollow() {
 }
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
-  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [], links: [] }
+  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [], links: [], images: { profile: null, banner: null } }
 }
 
 async function advanceViewerTime(milliseconds: number) {
@@ -78,6 +78,21 @@ afterEach(() => {
 })
 
 describe('ChannelPage', () => {
+  it('should show the profile image, and the banner below the social links', async () => {
+    fetchChannelMock.mockResolvedValue({
+      ...channel(false),
+      links: ['https://example.com/a'],
+      images: { profile: 'face', banner: 'wide' },
+    })
+    const { container } = renderPage()
+
+    const banner = await screen.findByRole('img', { name: '채널 배너' })
+    expect(banner.getAttribute('src')).toBe('/images/wide.jpg')
+    expect(container.querySelector('img[src="/images/face.jpg"]')).not.toBeNull()
+    const links = screen.getByRole('list', { name: '소셜 링크' })
+    expect(links.compareDocumentPosition(banner)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+
   it('should show ordered host names below the description with safe new-tab links', async () => {
     const links = ['https://www.youtube.com/@a', 'https://instagram.com/a']
     fetchChannelMock.mockResolvedValue({ ...channel(false), description: '안녕하세요', links })

@@ -13,7 +13,7 @@ vi.mock('../api/notifications.ts', () => ({
 }))
 
 vi.mock('../api/members.ts', () => ({
-  fetchMe: vi.fn(async () => ({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER' })),
+  fetchMe: vi.fn(async () => ({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER', profileImage: null })),
 }))
 vi.mock('../api/auth.ts', () => ({ logout: vi.fn() }))
 vi.mock('../api/studioTerms.ts', () => ({
@@ -25,6 +25,16 @@ beforeEach(() => vi.stubGlobal('EventSource', FakeEventSource))
 afterEach(cleanup)
 
 describe('Header', () => {
+  it('should show my profile image on the menu button', async () => {
+    vi.mocked(fetchMe).mockResolvedValueOnce({
+      id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER', profileImage: 'mine',
+    })
+    renderWithRoutes()
+
+    const menu = await screen.findByRole('button', { name: '내 메뉴' })
+    await waitFor(() => expect(menu.querySelector('img')?.getAttribute('src')).toBe('/images/mine.jpg'))
+  })
+
   it('should load trimmed search only after enter or button submission', async () => {
     for (const submit of [
       () => fireEvent.submit(screen.getByRole('search')),

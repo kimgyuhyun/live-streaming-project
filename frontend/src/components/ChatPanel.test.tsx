@@ -103,7 +103,7 @@ function openRetry() {
 }
 
 async function openMemberChat() {
-  fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+  fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
   fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
   renderPanel()
   await screen.findByRole('textbox', { name: '채팅 입력' })
@@ -138,7 +138,7 @@ describe('ChatPanel', () => {
   })
 
   it('should clear the input and show the sent message at the end of the chat list when a member presses Enter', async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
     const input = await screen.findByRole('textbox', { name: '채팅 입력' })
     const socket = FakeWebSocket.instances[0]!
@@ -152,7 +152,7 @@ describe('ChatPanel', () => {
   })
 
   it('should render the server-echoed member message after existing messages when a member submits a message through the WebSocket', async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
     const input = await screen.findByRole('textbox', { name: '채팅 입력' })
     const socket = FakeWebSocket.instances[0]!
@@ -170,7 +170,7 @@ describe('ChatPanel', () => {
   })
 
   it('should replace the message input with the login prompt after receiving LOGIN_REQUIRED', async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
     await screen.findByRole('textbox', { name: '채팅 입력' })
     const socket = FakeWebSocket.instances[0]!
@@ -181,7 +181,7 @@ describe('ChatPanel', () => {
   })
 
   it('should open the donation popup from 후원하기 when a member watches a live channel', async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
     renderPanel()
 
@@ -191,7 +191,7 @@ describe('ChatPanel', () => {
   })
 
   it('should open the donation popup outside the chat form so the popup form is not nested', async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
     renderPanel()
 
@@ -201,7 +201,7 @@ describe('ChatPanel', () => {
   })
 
   it('should send the typed message when a member clicks 채팅', async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
     const input = await screen.findByRole('textbox', { name: '채팅 입력' })
     const socket = FakeWebSocket.instances[0]!
@@ -240,7 +240,7 @@ describe('ChatPanel', () => {
   })
 
   it("should show the rate limit message in the sending connection's chat list and keep the input enabled", async () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
     const input = await screen.findByRole('textbox', { name: '채팅 입력' })
     const socket = FakeWebSocket.instances[0]!
@@ -290,7 +290,7 @@ describe('ChatPanel', () => {
   })
 
   it('should distinguish a formatted donation with a message from ordinary chat', () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
     const socket = FakeWebSocket.instances[0]!
 
@@ -306,7 +306,7 @@ describe('ChatPanel', () => {
   })
 
   it('should omit the message line when a donation has empty text', () => {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
     renderPanel()
 
     act(() => FakeWebSocket.instances[0]!.receive({
@@ -330,7 +330,7 @@ describe('ChatPanel', () => {
 
   // 회원 7이 채널을 보는 중. ownChannel이면 팔로우 여부 조회가 내 채널이라고(400) 답한다
   async function watchAsMember(ownChannel: boolean) {
-    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'STREAMER' })
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'STREAMER', profileImage: null })
     if (ownChannel) {
       fetchFollowStatusMock.mockRejectedValue(new ApiError(400, {
         code: 'CANNOT_FOLLOW_OWN_CHANNEL', message: '내 채널은 팔로우할 수 없습니다',

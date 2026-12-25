@@ -253,6 +253,11 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 | [정상] `ChannelService.find` — should read the database once when the channel is offline | `backend/src/main/java/com/livestream/channel/ChannelService.java`의 `find`·`viewerCountOf` | #11, #39 |
 | [정상] `BroadcastListService.list` — should read the live rows once when a page of the main list is requested | `backend/src/main/java/com/livestream/broadcast/BroadcastListService.java` | #41 |
 | [경계] `nginx /api/studio/images` — should pass a body of 1048576 bytes to Spring and reject 1048577 bytes with 413 | `infra/nginx/nginx.conf`의 `location /api/`. nginx의 본문 상한 기본값이 1MB다. 이 이슈는 그 값을 경로에 직접 적는다 | 골격 |
+| [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 401 when not logged in | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java`의 `/api/studio/**` 규칙 | 기존 장치 |
+| [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 FORBIDDEN when a member without the streamer role calls | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java`의 `/api/studio/**` 규칙 | 기존 장치 |
+| [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 STUDIO_TERMS_NOT_AGREED when a streamer has not agreed to the terms | `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java` | 기존 장치 |
+
+뒤의 세 줄은 Red에서 통과한 것을 보고 사람의 승인을 받아 더했다. 스튜디오 경로를 막는 장치가 새 경로에도 걸리는지 지키는 테스트다.
 
 앞의 두 줄은 왕복 수가 늘지 않는지 지키는 테스트다.
 
@@ -317,3 +322,32 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 | 요청을 동시에 여러 개 보내 횟수 제한을 넘긴다 | 시나리오 | [경계] `ChannelImageRateLimiter.check` — should allow exactly five when ten uploads arrive at the same time |
 | 프로필과 배너를 거의 같이 저장하면 늦은 응답이 새 배너를 옛것으로 덮는다 | 시나리오 | [경계] `ChannelManagePage` — should keep the unsaved channel name and the newer banner when the profile response arrives late |
 | 저장 전에 보낸 채널 조회가 늦게 와서 옛 이미지로 돌아간다 | 시나리오 | [경계] `ChannelManagePage` — should keep the saved image when an older channel lookup answers afterwards |
+
+---
+
+## Red 기록
+
+이 이슈의 시나리오 85개를 테스트 85개로 옮겼다(`check-scenarios.mjs` 불일치 0).
+
+| 러너 | 종료 코드 | 새 테스트 | 실패 | 통과 |
+| --- | --- | --- | --- | --- |
+| Gradle(JUnit) | 1 | 43 | 37 | 6(모두 기존 구현) |
+| Vitest | 1 | 42 | 42 | 0 |
+
+기대값이 바뀐 기존 `MemberServiceTest`의 `should return email, nickname and role when member exists`도 실패한다. `findMe`가 아직 `findMyInfo`를 부르지 않는다.
+
+### 기존 구현으로 통과
+- `should read the database once when the channel is offline` — `backend/src/main/java/com/livestream/channel/ChannelService.java`의 `find`
+- `should read the live rows once when a page of the main list is requested` — `backend/src/main/java/com/livestream/broadcast/BroadcastListService.java`의 `list`
+- `should pass a body of 1048576 bytes to Spring and reject 1048577 bytes with 413` — `infra/nginx/nginx.conf`의 `location /api/`
+- `should answer 401 when not logged in` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:69`
+- `should answer 403 FORBIDDEN when a member without the streamer role calls` — 같은 곳
+- `should answer 403 STUDIO_TERMS_NOT_AGREED when a streamer has not agreed to the terms` — `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java`
+
+뒤의 세 줄은 시나리오 단계에서 선언하지 않아 멈추고 물었고, 테스트를 그대로 두고 기존 구현으로 선언하는 승인을 받았다.
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- `MyChannelPage`의 기존 테스트 `should show the terms popup when a streamer who has not agreed clicks 방송하기` — 원인: 앞 테스트가 실패하면 한 번만 쓰는 약관 응답이 남아 넘어왔다 / 고친 것: `beforeEach`에서 흉내를 처음 모양으로 되돌린다 / 고친 뒤: 통과. 새 테스트 6개는 그대로 단언에서 실패

@@ -24,7 +24,7 @@ function response(body: unknown) {
 
 const fetchMock = vi.fn((path: string) => {
   if (path === '/api/members/me') {
-    return response({ id: 1, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER' })
+    return response({ id: 1, email: 'streamer@example.test', nickname: '스트리머', role: 'STREAMER', profileImage: null })
   }
   if (path === '/api/studio/terms') return response({ agreed: true })
   if (path === '/api/studio/earnings') return response({ earnedPoints: 1600 })

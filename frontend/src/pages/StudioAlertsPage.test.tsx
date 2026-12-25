@@ -47,6 +47,7 @@ beforeEach(() => {
     category: null,
   tags: [],
     links: [],
+    images: { profile: null, banner: null },
   })
 })
 

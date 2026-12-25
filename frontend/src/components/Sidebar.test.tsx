@@ -34,7 +34,7 @@ const TWELVE: LiveCategory[] = [
 ]
 
 function logIn() {
-  fetchMeMock.mockResolvedValue({ id: 1, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER' })
+  fetchMeMock.mockResolvedValue({ id: 1, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER', profileImage: null })
 }
 
 function region(name: string): HTMLElement {
@@ -95,9 +95,21 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Sidebar', () => {
+  it('should show the profile image of a followed channel', async () => {
+    logIn()
+    fetchFollowingMock.mockResolvedValue({
+      items: [{ channelId: 12, name: '연필깎이', live: false, title: '연필깎이의 방송', profileImage: 'pencil' }],
+      hasMore: false,
+    })
+    renderWithSidebar()
+
+    const row = await within(await screen.findByRole('region', { name: '팔로잉 채널' })).findByRole('listitem')
+    expect(row.querySelector('img')?.getAttribute('src')).toBe('/images/pencil.jpg')
+  })
+
   it('should open the following page when 팔로잉 is clicked', async () => {
     fetchFollowingMock.mockResolvedValue({
-      items: [{ channelId: 12, name: '연필깎이', live: false, title: '연필깎이의 방송' }],
+      items: [{ channelId: 12, name: '연필깎이', live: false, title: '연필깎이의 방송', profileImage: null }],
       hasMore: false,
     })
     renderWithSidebar()
@@ -128,8 +140,8 @@ describe('Sidebar', () => {
     logIn()
     fetchFollowingMock.mockResolvedValue({
       items: [
-        { channelId: 12, name: '연필깎이', live: true, title: '그림 그리면서 수다' },
-        { channelId: 11, name: '스쿼트왕', live: false, title: '아침 운동' },
+        { channelId: 12, name: '연필깎이', live: true, title: '그림 그리면서 수다', profileImage: null },
+        { channelId: 11, name: '스쿼트왕', live: false, title: '아침 운동', profileImage: null },
       ],
       hasMore: false,
     })
@@ -155,7 +167,7 @@ describe('Sidebar', () => {
   it('should hide the followed channels when 팔로잉 채널 접기 is clicked', async () => {
     logIn()
     fetchFollowingMock.mockResolvedValue({
-      items: [{ channelId: 12, name: '연필깎이', live: false, title: '연필깎이의 방송' }],
+      items: [{ channelId: 12, name: '연필깎이', live: false, title: '연필깎이의 방송', profileImage: null }],
       hasMore: false,
     })
     renderWithSidebar()

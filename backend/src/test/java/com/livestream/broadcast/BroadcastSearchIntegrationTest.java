@@ -84,6 +84,36 @@ class BroadcastSearchIntegrationTest {
     }
 
     @Nested
+    class ProfileImage {
+
+        @Test
+        @DisplayName("should read the profile image in the main, fallback, explore and search rows when a live channel has one")
+        void readsProfileImage() {
+            String name = "그림" + UUID.randomUUID().toString().substring(0, 8);
+            long id = broadcast(name, "제목", false);
+            jdbc.update("UPDATE channel SET profile_image = 'profileprofileprofile1' WHERE name = ?", name);
+
+            assertThat(mapper.findLiveRows(List.of(id))).extracting(BroadcastListRow::profileImage)
+                    .containsExactly("profileprofileprofile1");
+            assertThat(mapper.findLiveRowsByStart(0, 10_000)).filteredOn(row -> row.broadcastId() == id)
+                    .extracting(BroadcastListRow::profileImage).containsExactly("profileprofileprofile1");
+            assertThat(mapper.findLiveExploreRows(List.of(id), new BroadcastExploreFilter(null, List.of(), "LATEST")))
+                    .extracting(BroadcastListRow::profileImage).containsExactly("profileprofileprofile1");
+            assertThat(mapper.findLiveSearchRows(List.of(id), name)).extracting(BroadcastListRow::profileImage)
+                    .containsExactly("profileprofileprofile1");
+        }
+
+        @Test
+        @DisplayName("should carry the profile image of the row")
+        void itemCarriesProfileImage() {
+            BroadcastListRow row = new BroadcastListRow(1, 2, "채널", "제목", LocalDateTime.of(2026, 12, 25, 0, 0), null,
+                    null, null, "profileprofileprofile1");
+
+            assertThat(BroadcastListItem.of(row, 3L).profileImage()).isEqualTo("profileprofileprofile1");
+        }
+    }
+
+    @Nested
     class Search {
         private void accepts(int length) throws Exception {
             for (String group : List.of("channels", "broadcasts")) {

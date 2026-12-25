@@ -28,7 +28,7 @@ class MemberController {
     }
 
     @GetMapping("/me")
-    MemberResponse me(@AuthenticationPrincipal LoginMember loginMember) {
+    MyInfoResponse me(@AuthenticationPrincipal LoginMember loginMember) {
         return memberService.findMe(loginMember.id());
     }
 

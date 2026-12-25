@@ -18,6 +18,7 @@
             <arg column="name" javaType="String"/>
             <arg column="follower_count" javaType="_long"/>
             <arg column="live" javaType="_boolean"/>
+            <arg column="profile_image" javaType="String"/>
         </constructor>
     </resultMap>
 
@@ -75,7 +76,8 @@
     </select>
 
     <select id="searchChannels" resultMap="channelSearchItem">
-        SELECT c.id AS channel_id, c.name, c.follower_count, <include refid="live"/> AS live
+        SELECT c.id AS channel_id, c.name, c.follower_count, <include refid="live"/> AS live,
+               CAST(NULL AS VARCHAR2(22)) AS profile_image
         FROM channel c
         WHERE INSTR(LOWER(c.name), LOWER(#{q})) > 0
         ORDER BY c.follower_count DESC, c.id ASC

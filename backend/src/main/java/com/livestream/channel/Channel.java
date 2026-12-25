@@ -26,6 +26,9 @@ public class Channel {
     private Category category;
     private List<String> tags = List.of();
     private List<String> links = List.of();
+    // 올린 이미지의 이름(#177). 올린 것이 없으면 null
+    private String profileImage;
+    private String bannerImage;
 
     public Channel() {
     }
@@ -154,5 +157,21 @@ public class Channel {
 
     public void setLinksJoined(String linksJoined) {
         this.links = linksJoined == null ? List.of() : List.of(linksJoined.split(" "));
+    }
+
+    public String getProfileImage() {
+        return profileImage;
+    }
+
+    public void setProfileImage(String profileImage) {
+        this.profileImage = profileImage;
+    }
+
+    public String getBannerImage() {
+        return bannerImage;
+    }
+
+    public void setBannerImage(String bannerImage) {
+        this.bannerImage = bannerImage;
     }
 }

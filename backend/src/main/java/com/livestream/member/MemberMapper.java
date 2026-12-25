@@ -22,6 +22,9 @@ public interface MemberMapper {
 
     Optional<Member> findById(long id);
 
+    // 내 채널의 프로필 이미지 이름까지 함께 읽는다(#177)
+    Optional<MyInfoResponse> findMyInfo(long id);
+
     void updateNickname(@Param("id") long id, @Param("nickname") String nickname);
 
     // 저장된 해시가 아직 currentHash일 때만 바꾼다. 그사이 다른 요청이 바꿨으면 0
