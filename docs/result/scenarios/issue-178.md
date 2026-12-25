@@ -134,6 +134,11 @@ type ChannelImageKind = 'profile' | 'preview' | 'banner'
 - [x] [예외] `StudioBroadcastPage` — should show why the picked preview was refused and keep the saved one
 - [x] [예외] `ChannelImagePicker` — should show the default picture when the saved preview cannot be loaded
 
+### 리뷰 후 추가
+
+- [ ] [예외] `StudioBroadcastPage` — should keep the picked preview with 저장 and 취소 when the 5-second channel lookup and its three retries all fail after the file is picked
+- [ ] [경계] `ChannelImagePicker` — should show the new preview in the reopened search results when a search held open before saving answers with the old preview after the save response
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
