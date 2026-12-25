@@ -593,3 +593,125 @@ AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
 12. 같은 명령, 되돌린 뒤                                 → 38개 통과
 13. git status --short (저장소)                          → 이 절을 붙이기 전까지 변경 없음
 ```
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 테이블 `social_account`, `member.email`·`password_hash`의 `null` 허용, `ck_member_credentials` — backend/src/main/resources/db/migration/V35__create_social_account.sql
+- ✅ 세션 속성 `pendingSocialLogin`·`pendingSocialSignUp`·`loggedInAt` — backend/src/main/java/com/livestream/member/MemberSession.java
+- ✅ 새 API 4개 — backend/src/main/java/com/livestream/member/SocialLoginController.java
+- ✅ 새 오류 코드 4개 — backend/src/main/java/com/livestream/common/error/ErrorCode.java
+- ✅ `spring-security-oauth2-client`와 잠금 파일 — backend/build.gradle.kts, backend/gradle.lockfile
+- ✅ `spring-security-oauth2-jose`(시그니처 게이트에서 승인) — backend/build.gradle.kts
+- ✅ 세션에 넣는 코드를 뺀 것 — backend/src/main/java/com/livestream/member/AuthController.java
+- ✅ 가입 막기, 비밀번호 없는 회원의 비밀번호 변경 — backend/src/main/java/com/livestream/member/MemberService.java
+- ✅ `insert`의 `jdbcType` — backend/src/main/resources/mapper/member/MemberMapper.xml
+- ✅ 비로그인 경로 4개 — backend/src/main/java/com/livestream/common/security/SecurityConfig.java
+- ✅ 설정 — backend/src/main/resources/application.yml, compose.yml, .env.example
+- ✅ 돌아오는 주소의 접속 기록, 429와 앱 연결 실패 기록도 가림(시그니처 게이트에서 승인) — infra/nginx/nginx.conf
+- ✅ 개인정보 항목 — CLAUDE.md
+- ✅ 공통 부품 표 한 줄(시그니처 게이트에서 승인) — docs/design.md
+- ✅ 화면과 API 함수 — frontend/src/router.tsx, frontend/src/pages/LoginPage.tsx, frontend/src/pages/SignUpPage.tsx, frontend/src/pages/MyPage.tsx, frontend/src/components/SocialLoginButtons.tsx, frontend/src/api/auth.ts, frontend/src/api/members.ts
+- ❌ 목록 밖: 쓰지 않게 된 `.notice` 스타일 삭제 — frontend/src/components/SocialLoginButtons.module.css
+- ✅ 준비 코드만(`@Import(MemberSession.class)`) — backend/src/test/java/com/livestream/member/AuthControllerTest.java
+- ✅ 준비 코드만(가입을 연다) — backend/src/test/resources/config/application.yml
+- ✅ 준비 코드(`fetchSocialLoginOptions` 가짜)와 새 테스트 추가. 기존 단언은 그대로 — frontend/src/pages/LoginPage.test.tsx
+- ✅ 새 테스트 추가만 — backend/src/test/java/com/livestream/member/MemberServiceTest.java, backend/src/test/java/com/livestream/channel/StreamerApplicationReviewIntegrationTest.java
+- ✅ 이번 이슈가 만든 테스트의 준비 코드(a275f07). 서명 키 목록과 이름만 바뀌었고 단언·테스트 이름·확인하려는 입력(모르는 키 번호)은 그대로 — backend/src/test/java/com/livestream/member/FakeSocialCompany.java, backend/src/test/java/com/livestream/member/SocialLoginIntegrationTest.java
+
+목록에 있으나 바뀌지 않음:
+- `MemberMapper.java`(SQL만 바꾸면 되어 인터페이스는 그대로다)
+
+이슈에 `## 자율 루프를 멈추는 조건`이 없어 `docs/conventions.md`의 `## 트래픽 경로와 장치`로 봤다. 걸린 것은 없다. 승인된 기존 테스트 기대값 변경은 "없음"이고, 실제로 바뀐 기대값도 없다.
+
+### 🔴 1 — 회사 확인을 기다리는 동안 같은 state로 한 번 더 돌아오면 그 브라우저의 세션이 깨져 모든 요청이 500이 된다
+
+- 위치: `backend/src/main/java/com/livestream/member/SocialLoginController.java:80`(지우기), `:82`(회사 호출), `:89`·`backend/src/main/java/com/livestream/member/MemberSession.java:37`(세션 ID 교체)
+- 상황: 회사의 토큰 응답이 2초 걸리는 동안, 사용자가 회사 화면에서 "계속"을 한 번 더 누르거나 새로고침해 같은 state로 다시 돌아온다(새 인가 코드가 붙을 수도, 같은 코드일 수도 있다). 두 요청이 모두 진행 중인 로그인을 찾아 회사로 간다. 첫 요청이 먼저 끝나 세션 ID를 X에서 Y로 바꾸지만, 브라우저는 그 응답을 버렸으므로 Y를 받지 못한다 → 둘째 요청이 끝나면 두 갈래 모두 깨진 세션이 남는다.
+  - 둘째 확인이 성공: 로그인되어 `/`로 가지만 새 쿠키 Z의 세션에 만든 시각이 없다. 유휴 만료를 7일로 늘려 둔 채라 최대 7일(키는 5분 더) 동안 `GET /api/members/me`를 포함해 세션을 읽는 모든 요청이 500이다
+  - 둘째 확인이 실패(같은 코드라 회사가 거절): `/login?social=failed`로 가고 브라우저의 쿠키는 X 그대로인데, 지워진 X 자리에 만든 시각이 없는 조각이 다시 저장된다. 약 15분 동안(로그인한 세션에서 시작했으면 7일) 500이다
+  - 두 경우 모두 이메일 로그인과 소셜 로그인 시작도 세션을 읽으므로 500이다. 사용자는 쿠키를 지우기 전에는 들어올 수 없다
+- 근거:
+  - `spring.session`에 flush 설정이 없어 기본값(응답할 때 저장)이다. 80행의 `removeAttribute`는 회사 호출이 끝나고 응답할 때에야 Redis에 반영된다. PRD M5의 "맞으면 바로 지워 한 번만 쓴다"가 회사를 부르는 최대 10초 동안 지켜지지 않는다. 앱이 2대라 JVM 안의 잠금으로는 막지 못한다
+  - Spring Session 3.5.7 `RedisIndexedSessionRepository$RedisSession.saveChangeSessionId`는 rename 대상이 없으면(`ERR no such key`) 조용히 넘어가고, `saveDelta`는 바뀐 값만 `putAll`한다. 그래서 `creationTime`이 없는 해시가 생긴다
+  - 그 키를 읽으면 `RedisSessionMapper.apply`가 `handleMissingKey("creationTime")`에서 `IllegalStateException`을 던진다. `getSession`과 `SessionRepositoryFilter`의 `getRequestedSession`에는 잡는 곳이 없다(바이트코드로 확인). 이 프로젝트에 mapper를 바꾸는 설정도 없다
+  - 이메일 로그인에도 같은 저장 방식이 있지만 응답이 짧고 화면이 버튼을 막는다. 돌아오기는 주소 이동(GET)이라 화면이 막을 수 없고, 회사 응답을 기다리는 만큼 겹치는 시간이 길다
+- 드문 정도: 회사 응답이 느릴 때의 재시도에서만 난다. 난 뒤에는 저절로 풀리지 않는다
+- 고칠 때 볼 것: 회사로 가기 전에 state를 두 앱이 함께 보는 곳에서 한 번만 쓰이게 해야 둘째 요청이 회사로 가지 않는다. 그래도 세션 ID가 바뀌는 순간 옛 쿠키로 겹친 다른 요청이 같은 조각을 남길 수 있다. 필수 값이 빠진 세션을 없는 세션으로 읽게 하는 것(`setRedisSessionMapper`)까지 해야 500에 갇히지 않는다
+- 제안 시나리오: - [ ] [예외] `GET /api/auth/social/{provider}/callback` — should keep the browser able to log in when the same state returns with a new code while the first return is held at the company token endpoint and the first one finishes first
+
+### 🔴 2 — 켜진 회사 조회가 실패한 가입 화면에서 다른 탭에 다녀오면 입력하던 가입 양식이 비워진다
+
+- 위치: `frontend/src/pages/SignUpPage.tsx:20`, `frontend/src/components/useSocialLoginOptions.ts:14`
+- 상황: `GET /api/auth/social`이 실패한 채(429, 배포 중 502 등) 가입 화면이 열려 양식이 보인다. 이메일·비밀번호·닉네임을 입력하다 다른 탭(메일, 비밀번호 관리 도구)에 다녀온다 → 양식이 사라졌다가 빈 칸으로 다시 나타나고 입력한 값이 모두 없어진다. 네트워크가 끊겼다 이어질 때도 같다
+- 근거: `main.tsx:9`의 `QueryClient`는 기본값이라 탭으로 돌아오면 오래된 조회를 다시 부른다. 데이터가 없는 조회는 `query-core` 5.106.1의 `fetchState`가 `status: 'pending'`, `error: null`로 되돌린다. 그러면 `signUpOpenIn`이 `undefined`가 되어 20행이 `SignUpForm`을 떼어 낸다. 입력값은 `SignUpForm`의 `useState`(29~31행)에 있어 함께 사라진다. `retry: false`는 이 재조회를 막지 않는다. PRD M5는 이 조회가 실패해도 회원가입은 그대로 보인다고 정했다
+- 이번 변경 전에는 양식이 늘 그려져 있어 생기지 않았다. Green 기록의 "양식이 사라졌다 나타나기"를 고친 방법(소셜 버튼을 처음부터 붙인다)은 마운트 때의 재조회만 막는다
+- 제안 시나리오: - [ ] [예외] `SignUpPage` — should keep the typed values when the lookup failed and the window becomes visible again while the next lookup is still waiting
+
+### 🔴 3 — 소셜 버튼을 두 번 누르면 회사 로그인을 정상으로 마치고도 "이미 끝났거나 시간이 지난 요청"이 될 수 있다
+
+- 위치: `frontend/src/components/SocialLoginButtons.tsx:40`(막는 조건), `:23`(이동)
+- 상황: 버튼을 두 번 누른다. 첫 시작의 응답이 와서 회사 화면으로 옮기기 시작하면 버튼이 다시 열리고, 회사 화면이 뜨기 전에 둘째 클릭이 시작을 한 번 더 부른다. 서버는 진행 중인 로그인을 둘째 것으로 덮는데, 둘째 응답이 오기 전에 화면이 첫 주소로 넘어간다 → 사용자는 첫 state로 로그인을 마치고 돌아와 `/login?social=expired`를 본다. 카카오를 누른 직후 Google을 눌러도 같다
+- 근거: `disabled={mutation.isPending}`은 응답을 받으면 풀린다. `window.location.assign`은 이동을 시작만 하고 바로 끝나므로, 회사 화면의 첫 응답이 올 때까지 버튼이 살아 있다. 서버의 `start`는 앞의 요청을 덮고(`SocialLoginController.java:52`), 돌아오기는 state가 다르면 `expired`다(`:77`)
+- 드문 정도: 둘째 응답이 화면이 넘어가기 전에 오면 둘째 주소로 옮겨져 정상이다. 둘째 요청이 서버에 닿은 뒤 응답이 오기 전에 화면이 넘어갈 때만 난다. 다시 누르면 로그인된다
+- 고칠 때 볼 것: 이동을 시작한 뒤에도 막아 두면 된다. 다만 회사 화면에서 뒤로 가기로 돌아오면 브라우저가 화면을 그대로 되살리므로(`pageshow`의 `persisted`) 그때는 다시 눌러져야 한다(AC 7)
+- 제안 시나리오: - [ ] [예외] `SocialLoginButtons` — should not start again when a button is clicked after the start answered and the browser is still moving to the company page
+
+### ⚪ 1 — 서명 키 주소가 멈추면 요청 스레드가 10초보다 오래 묶인다
+
+- `SocialIdentityVerifier.java:35`의 "전체 상한은 10초다"와 시나리오 문서의 위험 표는 요청 하나만 본 값이다. `NimbusJwtDecoder`는 회사마다 서명 키를 5분만 담아 두고(`DEFAULT_CACHE_TIME_TO_LIVE` 300000), 다시 읽을 때 잠금 하나를 쓴다. 기다리는 쪽은 최대 15초(`DEFAULT_CACHE_REFRESH_TIMEOUT` 15000)를 기다린 뒤 직접 다시 읽는다
+- 토큰 주소는 살아 있고 서명 키 주소만 멈췄을 때 여러 명이 함께 돌아오면, 늦은 요청은 토큰 5초 + 대기 15초 + 조회 5초로 25초 가까이 걸린다. 결과는 어차피 `failed`이고 끝은 있어 🔴로 올리지 않았다. 적어도 주석의 숫자는 틀리다
+
+### ⚪ 2 — `SOCIAL_REDIRECT_BASE_URL` 끝에 `/`를 붙이면 돌아오는 주소가 `//api/…`가 된다
+
+- `SocialClients.java:86`이 그대로 이어 붙인다. 서버는 뜨고, 회사가 등록하지 않은 주소라며 거절한다. 설정 실수에서만 나고 저장되는 것은 없다
+
+### ⚪ 3 — 회사 확인이 끝난 뒤 DB 조회가 실패하면 화면 대신 JSON 500이 보인다
+
+- `SocialLoginService.java:80`의 `findMember`가 던지는 예외는 `failed`로 옮기지 않는다. PRD M5는 나머지 실패를 `failed`로 적는다. DB가 멈추면 로그인 화면으로 보내도 할 수 있는 일이 없고 저장되는 것도 없어 기록만 한다
+
+### ⚪ 4 — 측정 준비 스크립트가 가입 설정에 기댄다
+
+- `perf/chat-prepare.js:16`·`perf/donation-prepare.js:9`는 가입 API로 회원을 만든다. `perf/compose.donation.yml:32`는 무료 충전을 직접 켜지만 가입은 루트 `.env`에 맡긴다. `.env`에 `APP_SIGNUP_ENABLED=true`가 없으면 준비가 403으로 멈춘다. 조용히 틀린 값을 재지는 않는다
+
+### ⚪ 5 — 닉네임 규칙이 세 번째로 복사됐다
+
+- `SocialSignUpRequest.java:8`, `SignUpRequest.java`, `ChangeNicknameRequest.java`가 같은 정규식과 문구를 가진다. 앞의 둘이 이미 이 방식이라 이번 변경만의 문제는 아니다. 규칙을 바꿀 때 세 곳을 함께 고쳐야 한다
+
+### 요약
+
+🔴 3 / 🟡 0 / ⚪ 5 · 범위 ❌ 1
+
+범위 ❌ 1은 `SocialLoginButtons.tsx`에서 안내 문구를 빼며 쓰이지 않게 된 스타일을 지운 것이다. 이슈 목록에 `.css` 파일 이름이 없어 표시했다.
+
+### 판단하지 않은 것
+
+- AC 충족 여부 — `harness:ac-verifier`의 몫이다
+- 비밀값, 의존성 취약점, 로그의 개인정보, 시작을 되풀이해 세션을 쌓는 것 — `/harness:security-review`의 몫이다
+- 실제 회사와의 로그인(nonce를 돌려주는지, `openid`만으로 되는지) — PRD M5가 앱 등록 뒤 손으로 확인하기로 했다
+- 연결·해제와 `loggedInAt`을 읽는 본인 확인 — #181의 범위다
+- 이메일 로그인을 같은 세션에서 겹쳐 보낼 때도 🔴 1과 같은 깨진 세션이 생길 수 있는 것 — 이번 diff 전부터 있던 저장 방식이다. 🔴 1의 mapper 쪽을 고치면 함께 풀린다
+- 🔴 셋은 코드와 라이브러리를 읽어 판정했다. 실제로 돌려 재현하지는 않았다(리뷰는 테스트를 돌리지 않는다)
+
+### 실행한 명령 목록
+
+```
+1. git status --short, git diff main...HEAD --stat          → 작업 트리 깨끗함, 63개 파일
+2. sed (issue-180.md, prd/member.md M1·M2·M5, conventions.md) → 시그니처·위험·결정·계층 규칙을 읽음
+3. cat -n (com.livestream.member의 새 파일과 바뀐 파일, V35, 매퍼, application.yml) → 운영 코드를 읽음
+4. git diff main...HEAD (nginx.conf, compose.yml, .env.example, build.gradle.kts, 잠금 파일, common, frontend/src) → 바뀐 줄을 읽음
+5. git diff --diff-filter=M main...HEAD (테스트), git show a275f07 → 기존 테스트의 단언이 바뀐 곳 없음
+6. grep -rnE "flush|RedisSessionMapper|SessionRepositoryCustomizer" backend/src/main → 0건. 세션 저장은 기본값
+7. javap -c (spring-session-data-redis·core 3.5.7) → rename 실패를 넘기고 바뀐 값만 저장, creationTime이 없으면 IllegalStateException
+8. javap -c (spring-security-oauth2-jose 6.5.11, nimbus-jose-jwt 9.37.4) → 서명 키 5분 보관, 잠금 대기 15초
+9. grep (query-core 5.106.1의 fetchState·shouldFetchOn·focusManager), grep "new QueryClient" → 데이터 없는 조회는 다시 부를 때 pending, 앱은 기본 설정
+10. grep "location.assign|pageshow" frontend/src            → 이동은 SocialLoginButtons 한 곳, pageshow 처리 없음
+11. grep (이메일을 읽는 곳, getSession, 예외 처리기)         → null 이메일로 오류가 나는 다른 경로 없음
+12. grep -rnE "api/members|SIGNUP" perf, compose*.yml        → 측정 준비 스크립트 둘이 가입 API를 씀
+13. grep (SocialLoginIntegrationTest의 동시성, SignUpPage·SocialLoginButtons 테스트의 focus·두 번 누르기) → 🔴 셋을 짚는 테스트 없음
+```
