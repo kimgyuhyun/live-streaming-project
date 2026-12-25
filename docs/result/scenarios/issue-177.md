@@ -606,3 +606,83 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
 확인 안 함: 두 파일 밖의 테스트, 브라우저에서 배너를 지우는 화면
 
 나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-25). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+🔴 2 / 🟡 1 / ⚪ 2 · 범위 ❌ 0
+
+### 범위 대조
+- ✅ `channel.profile_image`·`channel.banner_image` 열 추가(main의 마지막 V31 다음 번호) — backend/src/main/resources/db/migration/V32__add_channel_images.sql
+- ✅ Docker 볼륨 `channel-images`(api 읽기·쓰기, nginx 읽기 전용) — compose.yml, backend/Dockerfile
+- ✅ Redis 키 `channel:image:rate:{channelId}`, `channel:image:purge:lock` — ChannelImageRateLimiter.java, ChannelImagePurger.java
+- ✅ `PUT·DELETE /api/studio/images/{kind}` — ChannelImageController.java
+- ✅ 채널 응답의 `images` — ChannelResponse.java, ChannelImages.java
+- ✅ 목록·검색·팔로잉 항목의 `profileImage` — BroadcastListItem.java, BroadcastListRow.java, FollowingChannel.java, ChannelSearchItem.java
+- ✅ `GET /api/members/me`의 `profileImage` — MyInfoResponse.java, MemberController.java, MemberService.java, MemberMapper.java, MemberMapper.xml
+- ✅ 새 오류 코드 4개 — ErrorCode.java
+- ✅ nginx `/images/`와 올리기 경로(기존 캐시 키·시간은 diff에 없다) — infra/nginx/nginx.conf
+- ✅ 이슈 목록에 있는 나머지 운영 코드(서버와 화면) — 목록의 파일이 모두 바뀌었고, 새 파일은 시그니처에 적힌 것뿐이다
+- ✅ 공통 부품 표 세 줄(사람 승인) — docs/design.md
+- ✅ 기대값이 바뀐 기존 테스트 5개 파일(표에 있다) — MemberServiceTest.java, ChannelServiceTest.java, BroadcastListServiceTest.java, FollowServiceTest.java, FollowControllerTest.java
+- ✅ 준비 코드 표에 적힌 기존 테스트 — 지운 줄은 import, 흉내 응답, 예시 값, 생성자 인자뿐이고 단언과 테스트 이름은 그대로다
+- ✅ `beforeEach`에서 흉내를 되돌린 것 — frontend/src/pages/MyChannelPage.test.tsx. 기존 단언은 그대로다
+- ✅ 표에 없지만 준비 코드만 바뀐 기존 테스트 — StreamerApplicationReviewIntegrationTest.java, MemberSignUpIntegrationTest.java, OperatorAccountIntegrationTest.java(매퍼 인터페이스에 늘어난 메서드를 넘겨 주는 구현), StudioDonationsPage.test.tsx, useLiveCategories.test.tsx(예시 값에 `profileImage`)
+- ✅ 표에 없지만 새 테스트만 더한 기존 파일 — BroadcastSearchIntegrationTest.java, LiveCard.test.tsx
+- ✅ 배너 삭제 테스트 2개(사람 승인) — ChannelImageIntegrationTest.java, ChannelManagePage.test.tsx
+
+목록에 있으나 바뀌지 않음: 없음
+
+### 🔴 1 — 저장 응답이 처음 읽는 중인 내 채널 조회를 끊고 다시 읽지 않아, 내 채널에 배너가 안 보인다
+- 위치: `frontend/src/components/ChannelImagePicker.tsx:46`
+- 상황: 채널 관리를 새로고침해서 열었거나 내 채널을 본 지 5분이 지나 `['myChannel', 회원 ID]` 값이 없는 상태에서 배너 "저장"을 누르고, 올라가는 동안 내 채널로 간다. 내 채널이 채널을 처음 읽는 중에 올리기 응답이 온다 → 그 조회가 취소되고 다시 나가지 않는다. 방금 저장한 배너도, "배너 설정하기"도, 팔로워 수도 안 보인다. 다른 탭에 갔다 오거나 새로고침할 때까지 그대로다. 스튜디오의 팔로워 화면은 같은 키를 읽고 `isPending`이면 아무것도 그리지 않아 빈 화면이 된다. 확정 사양의 "저장하면 채널 관리·방송하기·내 채널·본인의 헤더에 바로 보인다"와 어긋난다
+- 근거: 46행의 `cancelQueries({ queryKey: ['myChannel'] })`는 앞부분이 같은 키를 모두 끊는다. 값이 없던 조회는 `pending`·`idle`로 돌아간다. 48행의 `setQueriesData`는 값이 없으면(`current`가 `undefined`) 아무것도 넣지 않고, 뒤에 `['myChannel']`을 다시 읽는 코드가 없다. 설치된 query-core 5.106.1에 44~52행과 같은 순서를 넣어 돌린 결과가 `pending idle data= undefined calls= 1`이었다. 앞의 조회 응답이 나중에 와도 버려진다. 기존 `ChannelLinks`는 `exact: true`라 이미 값이 있는 `['myChannel']`만 끊어 이 문제가 없다
+- 고칠 방향: 끊은 조회를 값을 넣은 뒤 다시 읽는다. `docs/conventions.md`의 「프론트 컨벤션」도 같은 값을 바꾸는 요청이 겹칠 수 있으면 다시 조회하라고 정한다. 스튜디오 조회는 nginx가 담아 두지 않아 바로 읽어도 된다. 기존 이미지 테스트의 `fetchMyChannelMock`은 저장한 뒤에도 옛 값을 돌려주므로, 다시 읽게 하면 준비 코드가 저장한 값을 돌려줘야 한다
+- 제안 시나리오: - [ ] [경계] `ChannelImagePicker` — should read my channel again and show the saved banner when the upload response arrives while the first lookup of my channel is held open
+
+### 🔴 2 — 채널 이름을 저장한 직후 이미지 저장 응답이 오면 옛 이름이 캐시에 남아, 다음 저장이 새 이름을 되돌린다
+- 위치: `frontend/src/components/ChannelImagePicker.tsx:46`
+- 상황: 이미지 "저장"을 누르고 올라가는 동안 채널 이름을 바꿔 위쪽 "저장"을 누른다. 이름이 저장되고 채널을 다시 읽는 중에 이미지 응답이 온다 → 다시 읽기가 끊겨 캐시에 옛 이름이 남는다. 5분 안에 다른 화면에 갔다가 채널 관리로 돌아오면 이름 칸에 옛 이름이 채워진다. 여기서 소개만 고쳐 저장하면 옛 이름이 함께 가서 DB의 새 이름이 옛 이름으로 돌아간다
+- 근거: 이름 저장은 `ChannelManagePage.tsx:38`에서 `['myChannel']`을 다시 읽는 것으로만 캐시를 고친다. 46행이 이 조회를 끊으면 옛 값으로 돌아가고, 48~52행은 이미지 한 칸만 넣는다. query-core로 같은 순서를 돌리니 서버가 `new`일 때 캐시는 `{"name":"old","images":{"profile":"p"}}`, `idle`로 남았다. 폼은 30~32행의 `useState`가 처음 받은 캐시 값으로 입력칸을 채우고, `key`가 채널 ID라 나중에 새 값이 와도 다시 채우지 않는다. 34행은 이름과 소개를 함께 보낸다. 화면에서 이 순서를 직접 재현하지는 않았다(확인 안 함)
+- 고칠 방향: 🔴 1과 같은 자리다. 값이 없던 조회만 다시 읽게 고치면 이 경로는 남는다. 값이 있던 조회도 끊었으면 다시 읽어야 둘 다 막힌다. 소셜 링크 저장(`ChannelManagePage.tsx:161`)에도 이 이슈 전부터 같은 모양이 있다. 이번 diff 밖이라 세지 않았다
+- 제안 시나리오: - [ ] [경계] `ChannelManagePage` — should show the new channel name on returning to the page when the image response arrives while the lookup after the name save is held open
+
+### 🟡 1 — 고른 배너의 모양을 `ChannelBanner`와 똑같이 한 번 더 적었다
+- 위치: `frontend/src/components/ChannelImagePicker.module.css`의 `.bannerPreview`와 `frontend/src/components/ChannelBanner.module.css`의 `.banner`
+- 어긋난 규칙: 이번 변경이 만든 중복. 여섯 속성이 같고 주석도 "ChannelBanner와 같은 모양"이다. 한쪽 비율이나 최대 너비만 바꾸면 저장 전 모습과 저장한 뒤 모습이 달라진다
+- 바꿀 방향: CSS 모듈의 `composes: banner from './ChannelBanner.module.css'`로 한 곳만 남긴다
+
+### ⚪ 1 — 중간에서 잘린 JPEG를 API로 직접 보내면 400이 아니라 저장된다
+- 입력과 결과: 320×320 JPEG의 앞 50%만 보내면 200이고, 나머지가 회색인 그림이 저장된다. 자바 21의 ImageIO로 앞 5%·50%·90%만 풀어 보니 셋 다 예외 없이 풀렸고 마지막 화소가 회색(`808080`)이었다. API로 보내 보지는 않았다(확인 안 함)
+- 🔴가 아닌 이유: PRD C6의 거절 기준은 "JPEG로 풀 수 없음"이고 이것은 풀린다. 저장된 것은 보낸 그림 그대로다. 화면은 캔버스로 만든 온전한 JPEG만 보내므로 이 경로가 없다. 기존 테스트의 "cut off after its size"는 그림 데이터가 하나도 없는 경우만 본다
+
+### ⚪ 2 — 방송 중인 채널 페이지는 열어 둔 채로도 5초 안에 새 이미지로 바뀐다
+- 확정 사양 3절은 "이미 열어 둔 화면은 저절로 바뀌지 않는다"고 적었다. 방송 중인 채널 페이지는 원래 5초마다 채널을 다시 읽어(`ChannelPage.tsx`의 `refetchInterval`) 새 이미지가 바로 보인다. 사용자에게 나쁜 일은 없고, 사양 문장을 맞출지는 사람이 정하면 된다
+
+### 요약
+🔴 2 / 🟡 1 / ⚪ 2 · 범위 ❌ 0
+
+놓치기 쉬운 위험 다섯 줄은 코드에서 확인했다. 크기를 먼저 보고 푼다(`ChannelImageJpeg.java:36`). 파일 목록을 먼저, DB를 나중에 읽는다(`ChannelImagePurger.java:38-39`). 횟수는 스크립트 하나로 판정하고 기록한다. 응답은 바꾼 종류만 넣는다. 저장 전 조회를 끊는다. 다만 마지막 장치가 🔴 1·2를 만든다.
+
+### 판단하지 않은 것
+- AC 충족 여부 — `harness:ac-verifier`의 몫이다
+- 장면이 아주 많은 프로그레시브 JPEG처럼 푸는 데 CPU를 오래 쓰는 입력 — 보안 점검의 몫이다. 재 보지 않았다(확인 안 함)
+- 저장한 파일을 디스크에 강제로 내려쓰지 않는 것(서버 전원이 갑자기 꺼지는 경우) — PRD C6에 정한 것이 없고 썸네일도 같은 방식이다
+- 미리보기 이미지(`preview`) — 이 이슈의 범위 밖이다
+- 실제 화면 모양과 `:8000` 동작 — 요청을 보내지 않았다(확인 안 함)
+
+### 실행한 명령 목록
+1. `git diff main...HEAD --stat`, `--name-status` → 115개 파일, 범위 파악
+2. `sed`·`cat`으로 확정 사양 3절, PRD C6·C7, `docs/conventions.md`, `docs/design.md`, `CORE.md`, 이 문서 읽기 → 기준 확인
+3. `cat`과 `git diff main...HEAD`로 새 백엔드 클래스, 매퍼 XML, `nginx.conf`, `compose.yml`, 화면 운영 코드 읽기 → 위 판정
+4. `git diff -U0 main...HEAD --diff-filter=M`(서버·화면의 기존 테스트) → 지운 줄에 단언 변경은 표에 적힌 것뿐
+5. `grep`으로 QueryClient 기본값, `staleTime`, 쿼리 키 → 기본값을 쓰고 `['myChannel']`과 `['myChannel', 회원 ID]` 두 키가 있다
+6. `ls`·`git ls-tree`로 마이그레이션 번호, `frontend/public` → main의 마지막은 V31, `/images/`와 겹치는 정적 파일 없음
+7. 저장소 밖 임시 폴더에서 `node q.mjs`(query-core 5.106.1) → 🔴 1·2의 캐시 상태 재현
+8. 저장소 밖 임시 폴더에서 `java T.java`(JDK 21) → 잘린 JPEG가 예외 없이 풀림
+9. `git status --short` → 출력 없음(이 절을 붙이기 전)
+
+테스트 스위트는 돌리지 않았다.
