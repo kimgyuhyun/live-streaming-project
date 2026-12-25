@@ -136,8 +136,8 @@ type ChannelImageKind = 'profile' | 'preview' | 'banner'
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `StudioBroadcastPage` — should keep the picked preview with 저장 and 취소 when the 5-second channel lookup and its three retries all fail after the file is picked
-- [ ] [경계] `ChannelImagePicker` — should show the new preview in the reopened search results when a search held open before saving answers with the old preview after the save response
+- [x] [예외] `StudioBroadcastPage` — should keep the picked preview with 저장 and 취소 when the 5-second channel lookup and its three retries all fail after the file is picked
+- [x] [경계] `ChannelImagePicker` — should show the new preview in the reopened search results when a search held open before saving answers with the old preview after the save response
 
 ---
 
@@ -441,3 +441,33 @@ AC 6개 중 — ✅ 6 / ⚠️ 0 / ❌ 0
 11. node q2.mjs(window를 두고 5초 재조회 실패) → 12초에 isError=true, 값은 남음
 12. git blame StudioBroadcastPage.tsx:59-61; grep issue-177.md → 60행은 이 이슈 전 코드, 채널 관리는 #177에서 고침
 ```
+
+### 결함 처리
+- 🔴 1 — 고침: 받아 둔 채널이 있으면 재조회가 실패해도 화면을 그대로 둔다. 재현 테스트가 고치기 전에 실패하고 고친 뒤 통과했다
+- 🔴 2 — 고침: 저장 응답이 왔을 때 아직 답이 없는 방송 검색은 끊고 다시 보낸다. 이미 다 받은 검색은 표시만 한다. 재현 테스트가 고치기 전에 실패하고 고친 뒤 통과했다
+- 화면 테스트 709개 전부 통과(고친 뒤 전체 실행)
+
+---
+
+## 리팩터
+
+- 고친 것: 없음
+- 점검: 리뷰의 🟡 1 하나. 같은 실패 처리가 `PreviewImage`·`ProfileImage`·`ChannelBanner` 세 곳에 있다
+- 손대지 않은 것: 하나로 합치려면 이번 이슈가 바꾸지 않은 `ProfileImage.tsx`·`ChannelBanner.tsx`를 고쳐야 한다. 리팩터 대상 파일 밖이라 장부에 남겼다
+- 테스트: 코드를 바꾸지 않아 다시 돌리지 않았다. 기준선은 결함을 고친 뒤의 화면 테스트 709개 통과다
+
+---
+
+## 보안 점검
+
+스캔 생략 — security-scope: 해당 파일 없음
+
+- 백엔드 테스트 1547개 실패 0·건너뜀 0, 화면 테스트 709개 통과. 빌드·린트·부하 측정 검사 통과(종료 코드 0)
+
+전체 검증: {verify} 통과, 코드 지문 58526c64202f89e5f7f8acfbabc6c97688f923bb
+
+---
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 장부
