@@ -49,7 +49,7 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
   links: [],
-  images: { profile: null, banner: null },
+  images: { profile: null, preview: null, banner: null },
 }
 
 const CROPPED = new Blob(['cropped'], { type: 'image/jpeg' })
@@ -322,7 +322,7 @@ function press(box: HTMLElement, name: string) {
 }
 
 function withImages(profile: string | null, banner: string | null = null): ChannelResponse {
-  return { ...CHANNEL, images: { profile, banner } }
+  return { ...CHANNEL, images: { profile, preview: null, banner } }
 }
 
 // 저장하거나 지운 뒤에는 서버의 채널 조회도 바뀐 값을 준다

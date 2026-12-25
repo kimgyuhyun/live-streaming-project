@@ -55,7 +55,7 @@ class ChannelServiceTest {
             ChannelResponse response = channelService.find(CHANNEL_ID);
 
             assertThat(response).isEqualTo(new ChannelResponse(CHANNEL_ID, "방송채널", "안녕하세요", false, "방송채널의 방송", false, 0, 0, null, List.of(), List.of(),
-                    new ChannelImages(null, null)));
+                    new ChannelImages(null, null, null)));
         }
 
         @Test
@@ -67,7 +67,7 @@ class ChannelServiceTest {
 
             ChannelResponse response = channelService.find(CHANNEL_ID);
 
-            assertThat(response.images()).isEqualTo(new ChannelImages("profileprofileprofile1", null));
+            assertThat(response.images()).isEqualTo(new ChannelImages("profileprofileprofile1", null, null));
         }
 
         @Test
@@ -195,7 +195,7 @@ class ChannelServiceTest {
 
             assertThat(channelService.findMine(OWNER_ID))
                     .isEqualTo(new ChannelResponse(CHANNEL_ID, "방송채널", "소개", false, "방송채널의 방송", false, 0, 0, null, List.of(), List.of(),
-                    new ChannelImages(null, null)));
+                    new ChannelImages(null, null, null)));
         }
 
         @Test
@@ -224,7 +224,7 @@ class ChannelServiceTest {
 
             verify(channelMapper).update(CHANNEL_ID, "새이름", "새 소개");
             assertThat(response).isEqualTo(new ChannelResponse(CHANNEL_ID, "새이름", "새 소개", false, "새이름의 방송", false, 0, 0, null, List.of(), List.of(),
-                    new ChannelImages(null, null)));
+                    new ChannelImages(null, null, null)));
         }
 
         @Test

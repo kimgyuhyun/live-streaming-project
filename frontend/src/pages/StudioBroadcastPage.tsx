@@ -11,6 +11,7 @@ import type { MemberResponse } from '../api/members.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import chatStyles from '../components/ChatPanel.module.css'
 import ChatDonation from '../components/ChatDonation.tsx'
+import ChannelImagePicker from '../components/ChannelImagePicker.tsx'
 import HelpTip from '../components/HelpTip.tsx'
 import {
   BotIcon,
@@ -20,7 +21,6 @@ import {
   CloseIcon,
   GaugeIcon,
   MoreVerticalIcon,
-  PlusIcon,
   SearchIcon,
 } from '../components/icons.tsx'
 import RestrictMemberModal from '../components/RestrictMemberModal.tsx'
@@ -57,9 +57,10 @@ function StudioBroadcastPage() {
   const chatSettings = useChatSettings(memberId)
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 재조회만 실패하면 받아 둔 채널로 계속 보인다. 화면을 없애면 고른 파일과 쓰던 제목이 사라진다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
-  const { id, live, title, followerCount, category, tags } = channel.data
+  const { id, live, followerCount } = channel.data
   const stats = live ? broadcastStats : null
 
   return (
@@ -90,7 +91,7 @@ function StudioBroadcastPage() {
               <StreamStatus channelId={id} live={live} stats={stats} />
               <LiveStats channelId={id} followerCount={followerCount} stats={stats} />
             </div>
-            <BroadcastInfo key={memberId} title={title} category={category} tags={tags} channelKey={channelKey} />
+            <BroadcastInfo key={memberId} channel={channel.data} channelKey={channelKey} />
           </div>
         </div>
 
@@ -254,21 +255,16 @@ function Radios<T extends string>({ name, options, value, onChange }: {
   )
 }
 
-function BroadcastInfo({ title: savedTitle, category, tags, channelKey }: {
-  title: string
-  category: Category | null
-  tags: string[]
-  channelKey: MyChannelKey
-}) {
+function BroadcastInfo({ channel, channelKey }: { channel: ChannelResponse; channelKey: MyChannelKey }) {
   const queryClient = useQueryClient()
   // 입력란은 처음 읽은 값으로 채운다. 저장하면 입력한 값이 곧 저장된 값이다
-  const [title, setTitle] = useState(savedTitle)
+  const [title, setTitle] = useState(channel.title)
   const mutation = useMutation({
     mutationFn: () => updateTitle(title),
-    onSuccess: (channel) =>
+    onSuccess: (updated) =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: channelKey }),
-        queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
+        queryClient.invalidateQueries({ queryKey: ['channel', updated.id] }),
       ]),
   })
   const [replay, setReplay] = useState<'review' | 'auto' | 'none'>('review')
@@ -311,20 +307,20 @@ function BroadcastInfo({ title: savedTitle, category, tags, channelKey }: {
         </div>
       </form>
 
-      <BroadcastCategory category={category} channelKey={channelKey} />
+      <BroadcastCategory category={channel.category} channelKey={channelKey} />
 
-      <BroadcastTags tags={tags} channelKey={channelKey} />
+      <BroadcastTags tags={channel.tags} channelKey={channelKey} />
 
       <Row label="미리보기 이미지" help="방송 목록에 보이는 대표 이미지입니다">
-        {/* 모양만 있다: 이미지 업로드 API가 아직 없다 */}
-        <button className={styles.upload} type="button">
-          <PlusIcon className={styles.uploadIcon} />
-          <span className={styles.uploadLabel}>업로드</span>
-          <span className={styles.uploadSize}>(1280x720)</span>
-        </button>
-        <ul className={parts.notes}>
-          <li>등록하지 않으면 방송 중인 화면으로 썸네일이 노출됩니다.</li>
-        </ul>
+        <ChannelImagePicker
+          kind="preview"
+          channel={channel}
+          notes={[
+            '등록하지 않으면 방송 중인 화면으로 썸네일이 노출됩니다.',
+            '권장 크기: 1280×720',
+            '파일 형식: JPG, PNG, WebP (5MB 이하)',
+          ]}
+        />
       </Row>
 
       <Row label="다시보기 설정" help="방송이 끝난 뒤 다시보기 영상을 어떻게 올릴지 정합니다">

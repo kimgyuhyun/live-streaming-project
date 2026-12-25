@@ -1,7 +1,7 @@
 import type { Category } from './categories.ts'
 import { api } from './client.ts'
 
-export type ChannelImageKind = 'profile' | 'banner'
+export type ChannelImageKind = 'profile' | 'preview' | 'banner'
 
 // 올린 이미지의 이름(#177). 올린 것이 없으면 null. 주소는 channelImageUrl이 만든다
 export type ChannelImages = Record<ChannelImageKind, string | null>

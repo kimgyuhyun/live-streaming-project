@@ -35,6 +35,8 @@ public interface ChannelMapper {
     // 올린 이미지의 이름을 바꾼다(#177). name이 null이면 비운다
     void updateProfileImage(@Param("id") long id, @Param("name") String name);
 
+    void updatePreviewImage(@Param("id") long id, @Param("name") String name);
+
     void updateBannerImage(@Param("id") long id, @Param("name") String name);
 
     // 채널들이 쓰고 있는 이미지 이름 전부. 정리 작업이 읽는다(ChannelImagePurger)

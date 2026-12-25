@@ -37,7 +37,7 @@ class BroadcastExploreServiceTest {
         when(mapper.findLiveExploreRows(anyList(), eq(filter))).thenAnswer(call -> {
             List<Long> selected = call.getArgument(0);
             return selected.reversed().stream().map(id ->
-                    new BroadcastListRow(id, id, "채널", "제목", start, null, null, "게임", null)).toList();
+                    new BroadcastListRow(id, id, "채널", "제목", start, null, null, "게임", null, null)).toList();
         });
     }
 
@@ -173,7 +173,7 @@ class BroadcastExploreServiceTest {
             List<Long> ids = call.getArgument(0);
             return ids.reversed().stream().map(id -> new BroadcastListRow(
                     id, id, "채널", "제목", candidates.stream().filter(c -> c.broadcastId() == id)
-                    .findFirst().orElseThrow().startedAt(), null, null, "게임", null)).toList();
+                    .findFirst().orElseThrow().startedAt(), null, null, "게임", null, null)).toList();
         });
     }
 

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   deleteChannelImage,
@@ -8,7 +8,9 @@ import {
 } from '../api/channels.ts'
 import { ApiError, errorMessage } from '../api/client.ts'
 import ChannelBanner from './ChannelBanner.tsx'
+import { channelImageUrl } from './channelImageUrl.ts'
 import styles from './ChannelImagePicker.module.css'
+import { BroadcastIcon } from './icons.tsx'
 import { putInMyChannel } from './myChannelCache.ts'
 import {
   IMAGE_FILE_TYPES,
@@ -24,7 +26,7 @@ type Props = {
   notes: string[]
 }
 
-const LABELS = { profile: '프로필 이미지', banner: '배너' }
+const LABELS = { profile: '프로필 이미지', preview: '미리보기 이미지', banner: '배너' }
 
 // nginx가 낸 413은 본문이 JSON이 아니다. Spring의 413과 같은 문구로 보인다
 function reasonOf(error: unknown): string {
@@ -32,7 +34,35 @@ function reasonOf(error: unknown): string {
   return error instanceof ApiError && error.status === 413 ? IMAGE_TOO_LARGE_MESSAGE : errorMessage(error)
 }
 
-// 채널 관리의 이미지 한 칸(#177). 파일을 고르면 잘린 모습을 먼저 보여 주고, 저장을 눌러야 올린다. 채널 이름의 저장과는 따로다
+// 받아 둔 검색 결과는 다음에 열 때 다시 읽게 표시만 한다.
+// 아직 답이 없는 검색은 저장 전 값으로 끝나며 그 표시를 지울 수 있어, 끊고 다시 보낸다
+async function searchBroadcastsAgain(queryClient: QueryClient) {
+  const queryKey = ['broadcast-search']
+  const waiting = queryClient
+    .getQueryCache()
+    .findAll({ queryKey, predicate: (query) => query.state.fetchStatus !== 'idle' })
+  await queryClient.cancelQueries({ queryKey })
+  void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
+  void queryClient.refetchQueries({ queryKey, type: 'active', predicate: (query) => waiting.includes(query) })
+}
+
+// 올린 미리보기 이미지(#178). 없거나 읽지 못하면 방송 카드와 같은 기본 그림
+function PreviewImage({ image }: { image: string | null }) {
+  const [failed, setFailed] = useState<string | null>(null)
+
+  if (!image || image === failed) {
+    return (
+      <span className={styles.preview} role="img" aria-label="기본 미리보기 이미지">
+        <BroadcastIcon className={styles.previewIcon} />
+      </span>
+    )
+  }
+  return (
+    <img className={styles.preview} src={channelImageUrl(image)} alt="미리보기 이미지" onError={() => setFailed(image)} />
+  )
+}
+
+// 채널 관리와 방송하기의 이미지 한 칸(#177, #178). 파일을 고르면 잘린 모습을 먼저 보여 주고, 저장을 눌러야 올린다. 채널 이름의 저장과는 따로다
 function ChannelImagePicker({ kind, channel, notes }: Props) {
   const queryClient = useQueryClient()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -52,6 +82,7 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
       // 지금 다시 읽으면 nginx의 1초 캐시가 옛 값을 준다. 그 화면에 갈 때 읽게 표시만 한다
       void queryClient.invalidateQueries({ queryKey: ['channel', updated.id], refetchType: 'none' })
       void queryClient.invalidateQueries({ queryKey: ['following'], refetchType: 'none' })
+      await searchBroadcastsAgain(queryClient)
     },
   })
 
@@ -88,24 +119,28 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
   const reason = rejection ?? (change.isError ? reasonOf(change.error) : null)
   const isProfile = kind === 'profile'
 
-  let picture = isProfile ? (
-    <ProfileImage
-      image={saved}
-      iconClassName={styles.profile}
-      photoClassName={`${styles.profile} ${styles.profilePhoto}`}
-    />
-  ) : (
-    <ChannelBanner image={saved} />
-  )
+  const photoClassName = {
+    profile: `${styles.profile} ${styles.profilePhoto}`,
+    preview: styles.preview,
+    banner: styles.bannerPreview,
+  }[kind]
+  let picture = {
+    profile: <ProfileImage image={saved} iconClassName={styles.profile} photoClassName={photoClassName} />,
+    preview: <PreviewImage image={saved} />,
+    banner: <ChannelBanner image={saved} />,
+  }[kind]
   if (picked) {
-    const className = isProfile ? `${styles.profile} ${styles.profilePhoto}` : styles.bannerPreview
-    picture = <img className={className} src={picked.url} alt="저장할 이미지 미리보기" />
+    picture = <img className={photoClassName} src={picked.url} alt="저장할 이미지 미리보기" />
   }
-  const pickLabel = isProfile ? '이미지 수정' : saved ? '배너 수정' : '배너 추가'
+  const pickLabel = {
+    profile: '이미지 수정',
+    preview: saved ? '이미지 수정' : '이미지 추가',
+    banner: saved ? '배너 수정' : '배너 추가',
+  }[kind]
 
   return (
     <div className={styles.picker} role="group" aria-label={LABELS[kind]}>
-      <div className={isProfile ? styles.profileRow : styles.bannerRow}>
+      <div className={isProfile ? styles.profileRow : styles.wideRow}>
         {picture}
         <div className={styles.actions}>
           {picked ? (
@@ -125,7 +160,7 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
           ) : (
             <>
               <button
-                className={isProfile || saved ? styles.button : styles.primaryButton}
+                className={kind === 'banner' && !saved ? styles.primaryButton : styles.button}
                 type="button"
                 disabled={busy}
                 onClick={() => fileInput.current?.click()}

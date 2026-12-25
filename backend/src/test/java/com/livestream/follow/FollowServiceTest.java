@@ -208,7 +208,7 @@ class FollowServiceTest {
 
         private List<FollowingChannel> rows(int count) {
             return IntStream.rangeClosed(1, count)
-                    .mapToObj(i -> new FollowingChannel(i, "채널" + i, false, "제목" + i, null))
+                    .mapToObj(i -> new FollowingChannel(i, "채널" + i, false, "제목" + i, null, null))
                     .toList();
         }
 
@@ -256,11 +256,23 @@ class FollowServiceTest {
         @DisplayName("should return the channel name followed by 의 방송 as the title when the channel has never set a title")
         void defaultsTitle() {
             given(followMapper.findFollowing(MEMBER_ID, 0, PAGE + 1))
-                    .willReturn(List.of(new FollowingChannel(7, "하늘", true, null, null)));
+                    .willReturn(List.of(new FollowingChannel(7, "하늘", true, null, null, null)));
 
             FollowingResponse response = followService.following(MEMBER_ID, 0);
 
-            assertThat(response.items()).containsExactly(new FollowingChannel(7, "하늘", true, "하늘의 방송", null));
+            assertThat(response.items()).containsExactly(new FollowingChannel(7, "하늘", true, "하늘의 방송", null, null));
+        }
+
+        @Test
+        @DisplayName("should keep the preview image when the default title is filled in")
+        void keepsPreviewImage() {
+            given(followMapper.findFollowing(MEMBER_ID, 0, PAGE + 1)).willReturn(List.of(
+                    new FollowingChannel(7, "하늘", true, null, "profileprofileprofile1", "previewpreviewpreview1")));
+
+            FollowingResponse response = followService.following(MEMBER_ID, 0);
+
+            assertThat(response.items()).containsExactly(new FollowingChannel(7, "하늘", true, "하늘의 방송",
+                    "profileprofileprofile1", "previewpreviewpreview1"));
         }
 
         @Test

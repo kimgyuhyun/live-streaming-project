@@ -161,6 +161,7 @@ function LivesPage() {
                         category: live.category,
                         tags: live.tags,
                         profileImage: live.profileImage,
+                        previewImage: live.previewImage,
                       }}
                       to={`/channels/${live.channelId}`}
                       channelId={live.channelId}

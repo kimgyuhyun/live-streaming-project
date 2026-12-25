@@ -13,6 +13,7 @@ export interface CropArea {
 // 저장하는 크기와 가장 작은 크기. 서버(ChannelImageKind)와 같다
 const SIZES = {
   profile: { width: 320, height: 320, minWidth: 80, minHeight: 80 },
+  preview: { width: 1280, height: 720, minWidth: 320, minHeight: 180 },
   banner: { width: 1200, height: 300, minWidth: 300, minHeight: 75 },
 }
 

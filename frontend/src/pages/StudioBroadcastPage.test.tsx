@@ -4,12 +4,20 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory } from '../api/categories.ts'
-import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import {
+  deleteChannelImage,
+  fetchMyChannel,
+  updateTags,
+  updateTitle,
+  uploadChannelImage,
+  type ChannelResponse,
+} from '../api/channels.ts'
 import { restrictMember } from '../api/chatRestrictions.ts'
 import { fetchChatSettings, updateAudience, updateSlowMode, type ChatSettings } from '../api/chatSettings.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchMe, type MyInfoResponse } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
+import { ImageRejectedError, prepareChannelImage } from '../components/prepareChannelImage.ts'
 import ChatSettingsSections from './ChatSettingsSections.tsx'
 import StudioDashboardPage from './StudioDashboardPage.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
@@ -20,7 +28,14 @@ vi.mock('../api/chatBannedWords.ts', () => ({
   fetchBannedWords: vi.fn(async () => []), addBannedWord: vi.fn(), deleteBannedWord: vi.fn(),
 }))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
-vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn() }))
+vi.mock('../api/channels.ts', () => ({
+  fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn(), uploadChannelImage: vi.fn(), deleteChannelImage: vi.fn(),
+}))
+// 자르기는 prepareChannelImage.test.ts가 본다. 여기서는 잘린 결과를 정해 준다
+vi.mock('../components/prepareChannelImage.ts', async (original) => ({
+  ...(await original<typeof import('../components/prepareChannelImage.ts')>()),
+  prepareChannelImage: vi.fn(),
+}))
 vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn(() => new Promise(() => {})) }))
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 // jsdom에는 MediaSource가 없다. 미리보기 플레이어는 이름만 남긴다
@@ -42,7 +57,7 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
   links: [],
-  images: { profile: null, banner: null },
+  images: { profile: null, preview: null, banner: null },
 }
 
 const STREAMER: MyInfoResponse = { id: 12, email: 'studio@example.com', nickname: '하늘', role: 'STREAMER', profileImage: null }
@@ -120,6 +135,35 @@ function addTagButton() {
   return screen.getByRole('button', { name: '추가' })
 }
 
+const CROPPED = new Blob(['cropped'], { type: 'image/jpeg' })
+
+function withPreview(preview: string | null): ChannelResponse {
+  return { ...CHANNEL, images: { profile: 'face', preview, banner: null } }
+}
+
+// 미리보기 이미지 한 칸(그림·버튼·이유)
+function previewBox() {
+  return screen.findByRole('group', { name: '미리보기 이미지' })
+}
+
+function pickFile(box: HTMLElement) {
+  fireEvent.change(box.querySelector('input[type="file"]') as HTMLInputElement, {
+    target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+  })
+}
+
+function shownImage(box: HTMLElement) {
+  return box.querySelector('img')?.getAttribute('src') ?? null
+}
+
+function buttonsIn(box: HTMLElement) {
+  return within(box).getAllByRole('button').map((element) => element.textContent)
+}
+
+function press(box: HTMLElement, name: string) {
+  fireEvent.click(within(box).getByRole('button', { name }))
+}
+
 function pendingChannel() {
   let resolve!: (channel: ChannelResponse) => void
   const promise = new Promise<ChannelResponse>((done) => { resolve = done })
@@ -134,6 +178,11 @@ beforeEach(() => {
   statsMock.mockReset().mockResolvedValue(null)
   fetchMyChannelMock.mockReset().mockResolvedValue(CHANNEL)
   vi.mocked(updateTags).mockReset()
+  vi.mocked(uploadChannelImage).mockReset()
+  vi.mocked(deleteChannelImage).mockReset()
+  vi.mocked(prepareChannelImage).mockReset().mockResolvedValue(CROPPED)
+  URL.createObjectURL = vi.fn(() => 'blob:cropped')
+  URL.revokeObjectURL = vi.fn()
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
   vi.mocked(fetchCategories).mockReset().mockResolvedValue(CATEGORIES)
   vi.mocked(updateCategory).mockReset()
@@ -397,6 +446,123 @@ describe('BroadcastTags', () => {
 })
 
 describe('StudioBroadcastPage', () => {
+  it('should show the cropped preview without uploading and return to the saved one when 취소 is clicked', async () => {
+    fetchMyChannelMock.mockResolvedValue(withPreview('old'))
+    renderPage()
+    const box = await previewBox()
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+
+    pickFile(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    expect(vi.mocked(prepareChannelImage).mock.calls.map((call) => call[1])).toEqual(['preview'])
+    expect(buttonsIn(box)).toEqual(['저장', '취소'])
+    press(box, '취소')
+
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+    expect(uploadChannelImage).not.toHaveBeenCalled()
+  })
+
+  it('should show the saved preview with 이미지 수정 and 삭제 when the picked file is saved', async () => {
+    fetchMyChannelMock.mockResolvedValue(withPreview(null))
+    vi.mocked(uploadChannelImage).mockImplementation(async () => {
+      fetchMyChannelMock.mockResolvedValue(withPreview('new'))
+      return withPreview('new')
+    })
+    renderPage()
+    const box = await previewBox()
+    expect(buttonsIn(box)).toEqual(['이미지 추가'])
+    pickFile(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+
+    press(box, '저장')
+
+    await waitFor(() => expect(shownImage(box)).toBe('/images/new.jpg'))
+    expect(vi.mocked(uploadChannelImage).mock.calls).toEqual([['preview', CROPPED]])
+    expect(buttonsIn(box)).toEqual(['이미지 수정', '삭제'])
+  })
+
+  it('should show the default picture with only 이미지 추가 when the preview is deleted', async () => {
+    fetchMyChannelMock.mockResolvedValue(withPreview('old'))
+    vi.mocked(deleteChannelImage).mockImplementation(async () => {
+      fetchMyChannelMock.mockResolvedValue(withPreview(null))
+      return withPreview(null)
+    })
+    renderPage()
+    const box = await previewBox()
+    expect(shownImage(box)).toBe('/images/old.jpg')
+
+    press(box, '삭제')
+
+    await waitFor(() => expect(shownImage(box)).toBeNull())
+    expect(within(box).getByRole('img', { name: '기본 미리보기 이미지' })).not.toBeNull()
+    expect(vi.mocked(deleteChannelImage).mock.calls).toEqual([['preview']])
+    expect(buttonsIn(box)).toEqual(['이미지 추가'])
+  })
+
+  it('should keep the new preview when a channel lookup sent before saving answers with the old one afterwards', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMyChannelMock.mockResolvedValue(withPreview('old'))
+    vi.mocked(uploadChannelImage).mockResolvedValue(withPreview('new'))
+    renderPage()
+    const box = await previewBox()
+    pickFile(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    // 5초마다 하는 재조회가 저장 전에 떠나 아직 답이 없다. 저장한 뒤의 재조회도 답을 미뤄 화면을 가리지 않게 한다
+    const oldLookup = pendingChannel()
+    fetchMyChannelMock.mockReset().mockReturnValueOnce(oldLookup.promise).mockReturnValue(new Promise(() => {}))
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(fetchMyChannelMock).toHaveBeenCalledTimes(1)
+
+    press(box, '저장')
+    await waitFor(() => expect(shownImage(box)).toBe('/images/new.jpg'))
+    await act(async () => {
+      oldLookup.resolve(withPreview('old'))
+      await vi.advanceTimersByTimeAsync(100)
+    })
+
+    expect(shownImage(box)).toBe('/images/new.jpg')
+  })
+
+  it('should show why the picked preview was refused and keep the saved one', async () => {
+    fetchMyChannelMock.mockResolvedValue(withPreview('old'))
+    vi.mocked(prepareChannelImage).mockRejectedValue(
+      new ImageRejectedError('이미지가 너무 작습니다. 320×180 이상의 이미지를 골라 주세요'),
+    )
+    renderPage()
+    const box = await previewBox()
+
+    pickFile(box)
+
+    expect((await within(box).findByRole('alert')).textContent).toBe(
+      '이미지가 너무 작습니다. 320×180 이상의 이미지를 골라 주세요',
+    )
+    expect(shownImage(box)).toBe('/images/old.jpg')
+    expect(uploadChannelImage).not.toHaveBeenCalled()
+  })
+
+  it('should keep the picked preview with 저장 and 취소 when the 5-second channel lookup and its three retries all fail after the file is picked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchMyChannelMock.mockResolvedValue(withPreview('old'))
+    const client = new QueryClient()
+    renderPage(false, client)
+    const box = await previewBox()
+    pickFile(box)
+    await waitFor(() => expect(shownImage(box)).toBe('blob:cropped'))
+    fetchMyChannelMock.mockReset().mockRejectedValue(new Error('server down'))
+
+    // 5초 뒤의 재조회와 1·2·4초 간격의 재시도 세 번
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_500) })
+
+    expect(fetchMyChannelMock).toHaveBeenCalledTimes(4)
+    expect(client.getQueryState(['myChannel', STREAMER.id])?.status).toBe('error')
+    // 화면이 새로 만들어졌으면 앞에서 찾은 칸은 문서에 없다
+    expect(document.body.contains(box)).toBe(true)
+    expect(shownImage(box)).toBe('blob:cropped')
+    expect(buttonsIn(box)).toEqual(['저장', '취소'])
+  })
+
   it('should show saved tag chips in registration order when the studio opens', async () => {
     openWithTags(['롤', '랭크'])
 

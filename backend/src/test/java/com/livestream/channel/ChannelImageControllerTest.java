@@ -51,7 +51,7 @@ class ChannelImageControllerTest {
             given(channelImageService.upload(eq(1L), eq(ChannelImageKind.PROFILE), eq("image/jpeg"), any()))
                     .willAnswer(call -> new ChannelResponse(7, "방송채널", "", false, "방송채널의 방송", false, 0, 0, null,
                             List.of(), List.of(), new ChannelImages(
-                                    "bytes-" + call.<InputStream>getArgument(3).readAllBytes().length, null)));
+                                    "bytes-" + call.<InputStream>getArgument(3).readAllBytes().length, null, null)));
             TestSecurityContextHolder.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                     new LoginMember(1L, Role.STREAMER), null, List.of()));
 

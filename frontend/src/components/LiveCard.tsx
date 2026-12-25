@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react'
 import { Link } from 'react-router'
 import type { Category } from '../api/categories.ts'
 import { formatViewers } from '../pages/formatViewers.ts'
+import { channelImageUrl } from './channelImageUrl.ts'
 import { BroadcastIcon } from './icons.tsx'
 import styles from './LiveCard.module.css'
 import ProfileImage from './ProfileImage.tsx'
@@ -15,9 +16,10 @@ export interface LiveCardData {
   tags?: string[]
   category?: Category | null
   profileImage?: string | null
+  previewImage?: string | null
 }
 
-// 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
+// 방송 중 카드(미리보기 이미지나 썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
 // 전체 방송에서 태그 버튼은 채널 링크 밖에 둔다.
 function LiveCard({ live, to, channelId, onTagClick }: {
   live: LiveCardData
@@ -26,25 +28,30 @@ function LiveCard({ live, to, channelId, onTagClick }: {
   onTagClick?: (tag: string) => void
 }): ReactElement {
   const thumbnailUrl = channelId === undefined ? undefined : `/thumbnails/live/${channelId}.jpg`
-  const [image, setImage] = useState<{ url: string; status: 'loaded' | 'failed' }>()
-  const status = image?.url === thumbnailUrl ? image?.status : undefined
+  const previewUrl = live.previewImage ? channelImageUrl(live.previewImage) : undefined
+  const [loaded, setLoaded] = useState<string>()
+  // 읽지 못한 주소. 다시 그려도 부르지 않는다
+  const [failed, setFailed] = useState<string[]>([])
+  // 올린 미리보기 이미지가 먼저, 읽지 못하면 썸네일(#178)
+  const photoUrl = [previewUrl, thumbnailUrl].find((url) => url !== undefined && !failed.includes(url))
 
   const body = (
     <>
       <div className={styles.thumbnail}>
-        {status !== 'loaded' && (
+        {(photoUrl === undefined || photoUrl !== loaded) && (
           <span className={styles.thumbnailImage} role="img" aria-label="기본 썸네일">
             <BroadcastIcon className={styles.thumbnailIcon} />
           </span>
         )}
-        {thumbnailUrl && status !== 'failed' && (
+        {photoUrl && (
           <img
+            key={photoUrl}
             className={styles.thumbnailPhoto}
-            src={thumbnailUrl}
+            src={photoUrl}
             alt=""
-            hidden={status !== 'loaded'}
-            onLoad={() => setImage({ url: thumbnailUrl, status: 'loaded' })}
-            onError={() => setImage({ url: thumbnailUrl, status: 'failed' })}
+            hidden={photoUrl !== loaded}
+            onLoad={() => setLoaded(photoUrl)}
+            onError={() => setFailed((urls) => [...urls, photoUrl])}
           />
         )}
         <span className={styles.badges}>

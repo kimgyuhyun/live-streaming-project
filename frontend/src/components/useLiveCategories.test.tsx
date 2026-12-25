@@ -119,6 +119,7 @@ beforeEach(() => {
           category: null,
           tags: [],
           profileImage: null,
+          previewImage: null,
         },
       ],
       hasMore: false,

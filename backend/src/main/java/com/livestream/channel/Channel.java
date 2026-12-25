@@ -28,6 +28,7 @@ public class Channel {
     private List<String> links = List.of();
     // 올린 이미지의 이름(#177). 올린 것이 없으면 null
     private String profileImage;
+    private String previewImage;
     private String bannerImage;
 
     public Channel() {
@@ -165,6 +166,14 @@ public class Channel {
 
     public void setProfileImage(String profileImage) {
         this.profileImage = profileImage;
+    }
+
+    public String getPreviewImage() {
+        return previewImage;
+    }
+
+    public void setPreviewImage(String previewImage) {
+        this.previewImage = previewImage;
     }
 
     public String getBannerImage() {

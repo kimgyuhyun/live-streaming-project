@@ -11,7 +11,7 @@ vi.mock('../api/follows.ts', () => ({ fetchFollowing: vi.fn() }))
 const fetchFollowingMock = vi.mocked(fetchFollowing)
 
 function channel(channelId: number, name: string, live = false, title = `${name}의 방송`): FollowingChannel {
-  return { channelId, name, live, title, profileImage: null }
+  return { channelId, name, live, title, profileImage: null, previewImage: null }
 }
 
 function renderPage() {
@@ -64,6 +64,17 @@ describe('FollowingPage', () => {
 
     expect(itemOf('연필깎이').querySelector('img[src="/images/pencil.jpg"]')).not.toBeNull()
     expect(itemOf('스쿼트왕').querySelector('img')?.getAttribute('src')).toBe('/images/squat.jpg')
+  })
+
+  it('should pass the preview image to the card of a live channel', async () => {
+    fetchFollowingMock.mockResolvedValue({
+      items: [{ ...channel(12, '연필깎이', true), profileImage: 'pencil', previewImage: 'desk' }],
+      hasMore: false,
+    })
+    renderPage()
+    await screen.findByText('연필깎이')
+
+    expect(itemOf('연필깎이').querySelector('img[src="/images/desk.jpg"]')).not.toBeNull()
   })
 
   it('should list live channels under 라이브 and the rest under 오프라인 in the order the server returns', async () => {

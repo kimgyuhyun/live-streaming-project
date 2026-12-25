@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import com.jayway.jsonpath.JsonPath;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.doAnswer;
@@ -28,6 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.livestream.TestcontainersConfiguration;
+import com.livestream.channel.ChannelMapper;
 import com.livestream.channel.ChannelService;
 import com.livestream.channel.UpdateTitleRequest;
 import java.util.List;
@@ -74,6 +76,9 @@ class BroadcastSearchIntegrationTest {
     private ChannelService channels;
 
     @Autowired
+    private ChannelMapper channelMapper;
+
+    @Autowired
     private TransactionTemplate transactions;
 
     private BroadcastSearchService search;
@@ -107,9 +112,89 @@ class BroadcastSearchIntegrationTest {
         @DisplayName("should carry the profile image of the row")
         void itemCarriesProfileImage() {
             BroadcastListRow row = new BroadcastListRow(1, 2, "채널", "제목", LocalDateTime.of(2026, 12, 25, 0, 0), null,
-                    null, null, "profileprofileprofile1");
+                    null, null, "profileprofileprofile1", null);
 
             assertThat(BroadcastListItem.of(row, 3L).profileImage()).isEqualTo("profileprofileprofile1");
+        }
+    }
+
+    @Nested
+    class PreviewImage {
+
+        private static final String PROFILE = "profileprofileprofile1";
+        private static final String PREVIEW = "previewpreviewpreview1";
+
+        private long channelOf(long broadcastId) {
+            return jdbc.queryForObject("SELECT channel_id FROM broadcast WHERE id = ?", Long.class, broadcastId);
+        }
+
+        private String uniqueName() {
+            return "그림" + UUID.randomUUID().toString().substring(0, 8);
+        }
+
+        // 레코드는 SELECT 열 순서로 채워진다. 두 이미지에 다른 이름을 넣어 자리가 바뀌면 드러나게 한다
+        @Test
+        @DisplayName("should read the preview image next to the profile image without swapping them in the main, fallback, explore and search rows")
+        void readsPreviewImage() {
+            String name = uniqueName();
+            long id = broadcast(name, "제목", false);
+            channelMapper.updateProfileImage(channelOf(id), PROFILE);
+            channelMapper.updatePreviewImage(channelOf(id), PREVIEW);
+
+            assertThat(mapper.findLiveRows(List.of(id)))
+                    .extracting(BroadcastListRow::profileImage, BroadcastListRow::previewImage)
+                    .containsExactly(tuple(PROFILE, PREVIEW));
+            assertThat(mapper.findLiveRowsByStart(0, 10_000)).filteredOn(row -> row.broadcastId() == id)
+                    .extracting(BroadcastListRow::profileImage, BroadcastListRow::previewImage)
+                    .containsExactly(tuple(PROFILE, PREVIEW));
+            assertThat(mapper.findLiveExploreRows(List.of(id), new BroadcastExploreFilter(null, List.of(), "LATEST")))
+                    .extracting(BroadcastListRow::profileImage, BroadcastListRow::previewImage)
+                    .containsExactly(tuple(PROFILE, PREVIEW));
+            assertThat(mapper.findLiveSearchRows(List.of(id), name))
+                    .extracting(BroadcastListRow::profileImage, BroadcastListRow::previewImage)
+                    .containsExactly(tuple(PROFILE, PREVIEW));
+        }
+
+        @Test
+        @DisplayName("should show the same preview image on the next broadcast and none after it is deleted")
+        void survivesRestart() {
+            long first = broadcast(uniqueName(), "제목", false);
+            long channelId = channelOf(first);
+            channelMapper.updatePreviewImage(channelId, PREVIEW);
+            assertThat(mapper.endLive(first, new BroadcastMapper.EndMetrics(null, null, null))).isEqualTo(1);
+            mapper.insertLive(channelId);
+            long second = mapper.findLiveIdByChannelId(channelId).orElseThrow();
+            assertThat(second).isNotEqualTo(first);
+
+            assertThat(mapper.findLiveRows(List.of(second))).extracting(BroadcastListRow::previewImage)
+                    .containsExactly(PREVIEW);
+
+            channelMapper.updatePreviewImage(channelId, null);
+
+            assertThat(mapper.findLiveRows(List.of(second))).extracting(BroadcastListRow::previewImage)
+                    .containsExactly((String) null);
+        }
+
+        // 썸네일 회차(ThumbnailRound)는 이 목록에서 5분이 지난 것을 고른다
+        @Test
+        @DisplayName("should still list the broadcast for the thumbnail round when the channel has a preview image")
+        void keepsThumbnailTarget() {
+            long id = broadcast(uniqueName(), "제목", false);
+            channelMapper.updatePreviewImage(channelOf(id), PREVIEW);
+
+            assertThat(mapper.findLiveBroadcasts()).extracting(LiveBroadcast::id).contains(id);
+        }
+
+        @Test
+        @DisplayName("should carry the preview image of the row next to the profile image")
+        void itemCarriesPreviewImage() {
+            BroadcastListRow row = new BroadcastListRow(1, 2, "채널", "제목", LocalDateTime.of(2026, 12, 25, 0, 0), null,
+                    null, null, PROFILE, PREVIEW);
+
+            BroadcastListItem item = BroadcastListItem.of(row, 3L);
+
+            assertThat(item.previewImage()).isEqualTo(PREVIEW);
+            assertThat(item.profileImage()).isEqualTo(PROFILE);
         }
     }
 

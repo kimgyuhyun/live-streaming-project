@@ -69,9 +69,36 @@ describe('cropArea', () => {
     expect(cropArea(1000, 2000, 'banner')).toEqual({ x: 0, y: 875, width: 1000, height: 250 })
     expect(cropArea(5000, 1000, 'banner')).toEqual({ x: 500, y: 0, width: 4000, height: 1000 })
   })
+
+  it('should take the center in 16:9 when the kind is preview', () => {
+    expect(cropArea(1920, 1080, 'preview')).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(cropArea(3200, 900, 'preview')).toEqual({ x: 800, y: 0, width: 1600, height: 900 })
+    expect(cropArea(1600, 2000, 'preview')).toEqual({ x: 0, y: 550, width: 1600, height: 900 })
+  })
 })
 
 describe('prepareChannelImage', () => {
+  it('should make a 1280x720 JPEG from a 1920x1080 file when the kind is preview', async () => {
+    source = { width: 1920, height: 1080 }
+
+    const image = await prepareChannelImage(file('image/jpeg'), 'preview')
+
+    expect(context.drawImage).toHaveBeenCalledWith(expect.any(FakeImage), 0, 0, 1920, 1080, 0, 0, 1280, 720)
+    expect(encoded.mock.calls).toEqual([[1280, 720, 'image/jpeg', 0.9]])
+    expect(image.type).toBe('image/jpeg')
+  })
+
+  it('should accept a 320x180 file but reject 319x180 with the minimum size in the message when the kind is preview', async () => {
+    source = { width: 320, height: 180 }
+    await prepareChannelImage(file('image/jpeg'), 'preview')
+    expect(encoded.mock.calls).toEqual([[320, 180, 'image/jpeg', 0.9]])
+
+    source = { width: 319, height: 180 }
+    expect(await rejection(prepareChannelImage(file('image/jpeg'), 'preview'))).toBe(
+      '이미지가 너무 작습니다. 320×180 이상의 이미지를 골라 주세요',
+    )
+  })
+
   it('should draw the center of a 1600x900 file on white at 320x320 with quality 0.9', async () => {
     let backgroundWhenFilled = ''
     context.fillRect.mockImplementation(() => {
