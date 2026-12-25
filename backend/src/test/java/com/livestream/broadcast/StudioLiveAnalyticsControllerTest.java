@@ -21,6 +21,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.apache.ibatis.session.SqlSession;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,7 @@ class StudioLiveAnalyticsControllerTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private BroadcastMapper mapper;
     @Autowired private ObjectMapper json;
+    @Autowired private SqlSession sqlSession;
 
     @Nested
     @DisplayName("liveAnalytics")
@@ -461,6 +463,8 @@ class StudioLiveAnalyticsControllerTest {
             assertTotals(analyticsJson(streamer), null, null, null, null);
 
             setCounts(broadcast(streamer, FROM.plusHours(2), FROM.plusHours(3)), 0L, 0L, 0L);
+            // 테스트 트랜잭션 안에서 같은 조회를 다시 하면 MyBatis가 앞의 결과를 돌려준다
+            sqlSession.clearCache();
 
             assertTotals(analyticsJson(streamer), 0L, 0L, null, null);
         }
