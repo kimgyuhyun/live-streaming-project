@@ -248,8 +248,8 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 
 AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 
-- [ ] [정상] `ChannelImageService.delete` — should clear only the banner and keep the profile when the banner is deleted
-- [ ] [정상] `ChannelManagePage` — should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner
+- [x] [정상] `ChannelImageService.delete` — should clear only the banner and keep the profile when the banner is deleted
+- [x] [정상] `ChannelManagePage` — should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner
 
 ---
 
@@ -309,7 +309,7 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 | 1. 프로필 고르기·저장·취소 | 테스트 + 수동 확인 | 가운데가 잘린 모습: `cropArea`, `prepareChannelImage — should draw the center …`. 저장 전에는 보내지 않음, 저장, 취소: `ChannelManagePage` 세 줄. 320×320 저장: `ChannelImageService.upload — should store …`. 두 헤더·내 채널: `Header`, `StudioHeader`, `MyChannelPage`, `ChannelManagePage — should update both cached copies …`. 실제로 잘린 그림은 「화면 확인」. 1600×900은 예시값 |
 | 2. 다른 사람 화면의 프로필 | 테스트 | 서버: `BroadcastMapper`, `BroadcastListItem.of`, `FollowService.following`, `ChannelMapper.searchChannels`, `ChannelService.find`. 화면: `ChannelPage`, `LiveCard`, `HomePage`, `LivesPage`, `SearchPage`, `FollowingPage`, `Sidebar`. 기본 그림: `ProfileImage` 정상·예외 |
 | 3. 배너와 "배너 설정하기" | 테스트 + 수동 확인 | `ChannelPage`, `ChannelBanner` 두 줄, `MyChannelPage`의 배너 시나리오 여섯 줄. 1200×300 비율은 CSS라 「화면 확인」에서 좌표로 본다 |
-| 4. 바꾸기와 지우기 | 테스트 | 주소가 바뀜, 다른 값 유지: `upload — should answer with a new name …`, `ChannelManagePage — should keep the unsaved channel name …`. 지우기: `ChannelImageService.delete`, `ChannelManagePage`의 삭제 두 줄. 고른 파일이 있으면 삭제 없음: `should show the cropped image … offer only 저장 and 취소 …` |
+| 4. 바꾸기와 지우기 | 테스트 | 주소가 바뀜, 다른 값 유지: `upload — should answer with a new name …`, `ChannelManagePage — should keep the unsaved channel name …`. 지우기: `ChannelImageService.delete`, `ChannelManagePage`의 삭제 두 줄. 배너 지우기: 「검증 후 추가」 두 줄. 고른 파일이 있으면 삭제 없음: `should show the cropped image … offer only 저장 and 취소 …` |
 | 5. 화면이 거르는 파일 | 테스트 | `prepareChannelImage`의 경계 세 줄과 예외 두 줄이 이유마다 다른 문구를 단언한다. 보내지 않고 앞의 이미지 유지: `ChannelManagePage — should show the reason and keep the previous image …` |
 | 6. API를 직접 부를 때의 크기·형식 | 테스트 | `ChannelImageKind.accepts` 세 줄, `ChannelImageJpeg.reencode` 예외 두 줄, `upload — should reject with IMAGE_INVALID and leave …`, 1,048,576·1,048,577바이트 두 줄(앱과 nginx) |
 | 7. 촬영 위치와 덧붙은 데이터 | 테스트 | `ChannelImageJpeg.reencode — should return a JPEG of the same size without …` |
@@ -319,7 +319,7 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 | 11. 정리 작업 | 테스트 | `ChannelImagePurger.purge` 세 줄. 뺀 경계: 정확히 1시간은 같은 시계 문제로 59분·61분으로 둔다 |
 | 12. nginx 주소와 왕복 수 | 테스트 + 수동 확인 | `nginx /images` 두 줄, 왕복 수 두 줄(기존 구현). 캐시 키는 고치지 않으며 기존 `NginxChannelCacheTest`·`NginxBroadcastListCacheTest`가 지킨다. 실제 볼륨의 권한과 nginx가 읽는 것은 「화면 확인」 |
 
-**커버리지:** AC 12개 / 시나리오 85개 / 미커버 0개 / 테스트 아닌 확인 3개(모두 테스트와 함께)
+**커버리지:** AC 12개 / 시나리오 87개 / 미커버 0개 / 테스트 아닌 확인 3개(모두 테스트와 함께)
 
 수동 확인은 Docker로 띄운 `:8000`을 창 없는 Chrome으로 본다. 세로로 찍은 사진, 투명한 PNG, WebP를 한 번씩 올리고 자른 결과, 배너 비율, 좁은 폭을 「화면 확인」 절에 적는다. jsdom에는 그림을 푸는 기능과 화면 배치가 없어 테스트로 볼 수 없다.
 
@@ -356,7 +356,11 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 - `should answer 403 FORBIDDEN when a member without the streamer role calls` — 같은 곳
 - `should answer 403 STUDIO_TERMS_NOT_AGREED when a streamer has not agreed to the terms` — `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java`
 
-뒤의 세 줄은 시나리오 단계에서 선언하지 않아 멈추고 물었고, 테스트를 그대로 두고 기존 구현으로 선언하는 승인을 받았다.
+AC 검증 뒤에 더한 두 줄(2026-12-25, 돌리기 전에 승인. 구현은 고치지 않았다):
+- `should clear only the banner and keep the profile when the banner is deleted` — `backend/src/main/java/com/livestream/channel/ChannelImageService.java`의 `delete`
+- `should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner` — `frontend/src/components/ChannelImagePicker.tsx`
+
+401·403 세 줄은 시나리오 단계에서 선언하지 않아 멈추고 물었고, 테스트를 그대로 두고 기존 구현으로 선언하는 승인을 받았다.
 
 ### 선언했지만 실패 (일반 Red로 처리)
 없음
@@ -368,7 +372,7 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 
 ## Green 기록
 
-시나리오 85개가 모두 통과한다.
+처음 시나리오 85개와 「검증 후 추가」 두 줄이 모두 통과한다.
 
 ### 장치에 기대는 테스트
 - `should allow exactly five when ten uploads arrive at the same time` — `backend/src/main/java/com/livestream/channel/ChannelImageRateLimiter.java`의 `ACQUIRE`(판정과 기록을 한 스크립트로 한다)
