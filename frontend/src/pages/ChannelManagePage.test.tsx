@@ -314,6 +314,21 @@ describe('ChannelManagePage images', () => {
     expect(buttonsIn(box)).toEqual(['이미지 수정'])
   })
 
+  it('should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner', async () => {
+    fetchMyChannelMock.mockResolvedValue(withImages('face', 'wide'))
+    deleteMock.mockResolvedValue(withImages('face'))
+    renderPage()
+    const box = await imageBox('배너')
+    expect(shownImage(box)).toBe('/images/wide.jpg')
+
+    press(box, '삭제')
+
+    await waitFor(() => expect(shownImage(box)).toBeNull())
+    expect(deleteMock.mock.calls).toEqual([['banner']])
+    expect(buttonsIn(box)).toEqual(['배너 추가'])
+    expect(shownImage(await imageBox())).toBe('/images/face.jpg')
+  })
+
   it('should label the banner button 배너 추가 without a banner and 배너 수정 with one, and show the file guidance for both kinds', async () => {
     renderPage()
     const empty = await imageBox('배너')

@@ -252,6 +252,21 @@ class ChannelImageIntegrationTest {
             assertThat(again).isEqualTo(deleted);
             assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(null, banner));
         }
+
+        @Test
+        @DisplayName("should clear only the banner and keep the profile when the banner is deleted")
+        void clearsBanner() {
+            Channel channel = newChannel();
+            String profile = upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(320, 320)).images().profile();
+            upload(channel, ChannelImageKind.BANNER, ChannelImageSamples.jpeg(1200, 300));
+            assertThat(profile).isNotNull();
+            assertThat(imagesOf(channel).banner()).isNotNull();
+
+            ChannelResponse deleted = service.delete(channel.getMemberId(), ChannelImageKind.BANNER);
+
+            assertThat(deleted.images()).isEqualTo(new ChannelImages(profile, null));
+            assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(profile, null));
+        }
     }
 
     // 정확히 60초·24시간은 보지 않는다. Docker의 Redis 시계가 1초 남짓 뒤로 가기도 한다
