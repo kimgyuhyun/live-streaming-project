@@ -161,7 +161,7 @@ class BroadcastSearchIntegrationTest {
             long first = broadcast(uniqueName(), "제목", false);
             long channelId = channelOf(first);
             channelMapper.updatePreviewImage(channelId, PREVIEW);
-            assertThat(mapper.endLive(first, new BroadcastMapper.EndMetrics(null, null, null))).isEqualTo(1);
+            assertThat(mapper.endLive(first, new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null))).isEqualTo(1);
             mapper.insertLive(channelId);
             long second = mapper.findLiveIdByChannelId(channelId).orElseThrow();
             assertThat(second).isNotEqualTo(first);

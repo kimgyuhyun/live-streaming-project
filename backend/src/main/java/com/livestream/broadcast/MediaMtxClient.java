@@ -167,6 +167,7 @@ class MediaMtxClient implements PublisherDisconnector {
     record HlsSessions(int pageCount, List<HlsSession> items) {
     }
 
-    record HlsSession(String id, String path, String remoteAddr, long outboundBytes) {
+    record HlsSession(String id, String path, String remoteAddr, long outboundBytes,
+                      @com.fasterxml.jackson.annotation.JsonIgnore String query) {
     }
 }

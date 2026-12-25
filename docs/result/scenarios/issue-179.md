@@ -226,3 +226,29 @@ V9가 PR에 적으라고 한 집계 시간(고치기 전후)은 임시 스택에
 | 번호 넣기가 느려지거나 실패해 동시 시청자 수까지 멈춘다 | 시나리오 | `[예외] ViewerCounter.aggregate — should publish the new concurrent count …`. 넣기는 판을 공개한 뒤에 한다 |
 | 종료와 겹친 집계가 지운 키를 다시 만들어 남는다 | 시나리오 | 넣을 때마다 만료 24시간을 건다(`[경계] ViewerCounter.aggregate — should set both number keys to expire …`). 저장된 값은 바뀌지 않는다 |
 | DB 세션의 시간대가 서버와 달라 시청 시간이 시차만큼 틀어진다 | 시나리오 | `[정상] BroadcastMapper.endLive — should save 1440 watch seconds …` |
+
+---
+
+## Red 기록
+
+- 백엔드(`./gradlew test`, 이번 이슈 파일 8개): 종료 코드 1, 200개 중 30개 실패. 새 시나리오 29개와 기존 테스트 1개(`MediaMtxClientTest` "should return the path and remote address of each session")다. 기존 테스트는 `HlsSession.query`가 아직 채워지지 않아 실패하고 Green에서 풀린다
+- 프론트(`npx vitest run`): 종료 코드 1, 100개 중 20개 실패. 새 시나리오 12개와 `## 기대값이 바뀌는 기존 테스트`에 적힌 테스트 8개다
+- 실패 이유는 모두 단언, `not implemented`, 호출되지 않은 메서드(`WantedButNotInvoked`)다
+- `check-scenarios.mjs`: 시나리오 41, 더한 테스트 41, 불일치 0
+
+### 기존 구현으로 통과
+
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음
+
+### stub
+
+- `HlsSession.query`는 필드를 더하는 것만으로 Jackson이 값을 채운다. Red에서는 `@JsonIgnore`로 받지 않게 두었고 Green에서 뺀다
+- 레코드에 늘어난 값은 `null`로 채웠다. `V34` 마이그레이션은 테스트 준비 SQL이 새 열을 쓰므로 Red에 넣었다

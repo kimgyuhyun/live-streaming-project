@@ -1,5 +1,8 @@
 package com.livestream.broadcast;
 
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,7 +52,7 @@ class ViewerCounterTest {
     }
 
     private static HlsSession session(String path, String remoteAddr) {
-        return new HlsSession(UUID.randomUUID().toString(), path, remoteAddr, 1L);
+        return new HlsSession(UUID.randomUUID().toString(), path, remoteAddr, 1L, "");
     }
 
     // 같은 IP에서 연 세션 count개. 탭마다 포트가 다르다
@@ -68,6 +71,29 @@ class ViewerCounterTest {
             all.addAll(list);
         }
         return all;
+    }
+
+    // 번호가 붙은 세션. 브라우저 번호는 세션마다 다르다
+    private static HlsSession numbered(String id, long outboundBytes) {
+        return new HlsSession(id, "live/1", "203.0.113.7:41000", outboundBytes, "v=" + number(id) + "&p=" + number("p" + id));
+    }
+
+    private static String number(String id) {
+        return (id + "0".repeat(22)).substring(0, 22);
+    }
+
+    private void publishes(Boolean first, Boolean... next) {
+        given(broadcastMapper.findLiveBroadcasts()).willReturn(List.of(new LiveBroadcast(11, 1, STARTED_AT)));
+        given(viewerSnapshot.write(anyString(), anyList(), anyMap(), anyMap())).willReturn(first, next);
+    }
+
+    // 회차마다 방송 11에 넣은 브라우저 번호
+    @SuppressWarnings("unchecked")
+    private List<List<String>> addedViewers(int rounds) {
+        ArgumentCaptor<Map<Long, List<WatchNumbers>>> numbers = ArgumentCaptor.forClass(Map.class);
+        verify(viewerSnapshot, times(rounds)).addWatchNumbers(anyList(), numbers.capture());
+        return numbers.getAllValues().stream()
+                .map(byBroadcast -> byBroadcast.get(11L).stream().map(WatchNumbers::viewer).toList()).toList();
     }
 
     // 판에 쓴 값(방송ID → 수)
@@ -94,12 +120,12 @@ class ViewerCounterTest {
         for (int i = 0; i < 3; i++) {
             String id = "idle-" + i;
             previousBytes.put(id, 1000L);
-            currentSessions.add(new HlsSession(id, "live/1", "203.0.113.7:" + (41000 + i), 1000L));
+            currentSessions.add(new HlsSession(id, "live/1", "203.0.113.7:" + (41000 + i), 1000L, ""));
         }
         for (int i = 0; i < growingSessions; i++) {
             String id = "growing-" + i;
             previousBytes.put(id, 1000L);
-            currentSessions.add(new HlsSession(id, "live/1", "203.0.113.7:" + (42000 + i), 1001L));
+            currentSessions.add(new HlsSession(id, "live/1", "203.0.113.7:" + (42000 + i), 1001L, ""));
         }
         return aggregateFor(previousBytes, currentSessions);
     }
@@ -185,8 +211,8 @@ class ViewerCounterTest {
         @DisplayName("should count one viewer when a refresh leaves an unchanged session and creates a new one on the same IP")
         void refreshCountsOnlyNewSession() {
             Map<Long, Long> counts = aggregateFor(Map.of("s1", 1000L), List.of(
-                    new HlsSession("s1", "live/1", "203.0.113.7:41000", 1000L),
-                    new HlsSession("s2", "live/1", "203.0.113.7:41001", 200L)));
+                    new HlsSession("s1", "live/1", "203.0.113.7:41000", 1000L, ""),
+                    new HlsSession("s2", "live/1", "203.0.113.7:41001", 200L, "")));
 
             assertThat(counts).containsEntry(11L, 1L);
         }
@@ -195,8 +221,8 @@ class ViewerCounterTest {
         @DisplayName("should count both a session that gains one byte and a first-seen session")
         void countsGrowingAndFirstSeen() {
             Map<Long, Long> counts = aggregateFor(Map.of("s1", 1000L), List.of(
-                    new HlsSession("s1", "live/1", "203.0.113.7:41000", 1001L),
-                    new HlsSession("s2", "live/1", "203.0.113.7:41001", 0L)));
+                    new HlsSession("s1", "live/1", "203.0.113.7:41000", 1001L, ""),
+                    new HlsSession("s2", "live/1", "203.0.113.7:41001", 0L, "")));
 
             assertThat(counts).containsEntry(11L, 2L);
         }
@@ -204,7 +230,7 @@ class ViewerCounterTest {
         @Test
         @DisplayName("should count zero when the only session has unchanged outbound bytes")
         void doesNotCountUnchanged() {
-            HlsSession session = new HlsSession("s1", "live/1", "203.0.113.7:41000", 1000L);
+            HlsSession session = new HlsSession("s1", "live/1", "203.0.113.7:41000", 1000L, "");
 
             assertThat(aggregateFor(Map.of("s1", 1000L), List.of(session))).containsEntry(11L, 0L);
         }
@@ -212,7 +238,7 @@ class ViewerCounterTest {
         @Test
         @DisplayName("should count zero when an existing session has one fewer outbound byte than before")
         void doesNotCountDecreased() {
-            HlsSession session = new HlsSession("s1", "live/1", "203.0.113.7:41000", 999L);
+            HlsSession session = new HlsSession("s1", "live/1", "203.0.113.7:41000", 999L, "");
 
             assertThat(aggregateFor(Map.of("s1", 1000L), List.of(session))).containsEntry(11L, 0L);
         }
@@ -227,6 +253,49 @@ class ViewerCounterTest {
         @DisplayName("should count five when six sessions gained bytes and three others from the same IP did not")
         void filtersBeforeCapping() {
             assertThat(aggregateWithSameIp(6)).containsEntry(11L, 5L);
+        }
+
+        // ── 시청자수·재생수의 번호(#179) ─────────────────────────
+
+        @Test
+        @DisplayName("should add numbers from a session with one byte and not from one with zero bytes when both are seen for the first time")
+        void skipsSessionsWithoutBytes() {
+            publishes(true);
+            given(mediaMtxClient.findHlsSessions()).willReturn(List.of(numbered("s1", 0L), numbered("s2", 1L)));
+
+            viewerCounter.aggregate();
+
+            assertThat(addedViewers(1)).containsExactly(List.of(number("s2")));
+        }
+
+        @Test
+        @DisplayName("should add the same five sessions in session id order when seven numbered sessions share one IP and the list order changes")
+        void picksTheSameFiveSessions() {
+            publishes(true);
+            given(mediaMtxClient.findHlsSessions())
+                    .willReturn(List.of(numbered("s7", 1L), numbered("s3", 1L), numbered("s1", 1L), numbered("s6", 1L),
+                            numbered("s2", 1L), numbered("s5", 1L), numbered("s4", 1L)))
+                    .willReturn(List.of(numbered("s6", 2L), numbered("s7", 2L), numbered("s5", 2L), numbered("s4", 2L),
+                            numbered("s3", 2L), numbered("s2", 2L), numbered("s1", 2L)));
+
+            viewerCounter.aggregate();
+            viewerCounter.aggregate();
+
+            List<String> firstFive = List.of(number("s1"), number("s2"), number("s3"), number("s4"), number("s5"));
+            assertThat(addedViewers(2)).containsExactly(firstFive, firstFive);
+        }
+
+        @Test
+        @DisplayName("should add numbers only in the published round when an earlier round lost its lock")
+        void addsOnlyAfterPublishing() {
+            publishes(false, true);
+            given(mediaMtxClient.findHlsSessions())
+                    .willReturn(List.of(numbered("s1", 1L))).willReturn(List.of(numbered("s2", 1L)));
+
+            viewerCounter.aggregate();
+            viewerCounter.aggregate();
+
+            assertThat(addedViewers(1)).containsExactly(List.of(number("s2")));
         }
 
         // ── IP당 세션 한도(#40) ───────────────────────────────

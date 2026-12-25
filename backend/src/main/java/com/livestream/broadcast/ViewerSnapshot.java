@@ -175,13 +175,23 @@ class ViewerSnapshot implements ViewerCountReader {
     record Stats(Integer width, Integer height, Long bitrateKbps, Long viewers, Long peakViewers, Long averageViewers) {
     }
 
-    record ViewerTotals(Long peakViewers, Long averageViewers) {
+    record ViewerTotals(Long peakViewers, Long averageViewers, Long viewerSum, Long viewerSamples,
+                        Long viewers, Long plays) {
     }
 
     ViewerTotals readViewerTotals(long broadcastId) {
         List<String> values = redis.<String, String>opsForHash().multiGet(
                 statsKey(broadcastId), List.of("peak", "sum", "samples"));
-        return new ViewerTotals(longValue(values.get(0)), average(values.get(1), values.get(2)));
+        return new ViewerTotals(longValue(values.get(0)), average(values.get(1), values.get(2)),
+                null, null, null, null);
+    }
+
+    void addWatchNumbers(List<LiveBroadcast> live, Map<Long, List<WatchNumbers>> numbersByBroadcastId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    void deleteWatchNumbers(long broadcastId) {
+        throw new UnsupportedOperationException("not implemented");
     }
 
     Stats readStats(LiveBroadcast broadcast) {

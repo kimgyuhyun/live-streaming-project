@@ -63,8 +63,8 @@ class ThumbnailLifecycleTest {
         @DisplayName("should delete the channel thumbnail when the MediaMTX unavailable hook ends a broadcast")
         void deletesThumbnailOnHook() throws Exception {
             when(mapper.findLiveIdByChannelId(21L)).thenReturn(Optional.of(1021L));
-            when(viewerSnapshot.readViewerTotals(1021L)).thenReturn(new ViewerSnapshot.ViewerTotals(null, null));
-            when(mapper.endLive(1021L, new BroadcastMapper.EndMetrics(null, null, null))).thenReturn(1);
+            when(viewerSnapshot.readViewerTotals(1021L)).thenReturn(new ViewerSnapshot.ViewerTotals(null, null, null, null, null, null));
+            when(mapper.endLive(1021L, new BroadcastMapper.EndMetrics(null, null, null, null, null, null, null))).thenReturn(1);
             Path thumbnail = Files.writeString(directory.resolve("21.jpg"), "previous JPEG");
             var mvc = standaloneSetup(new BroadcastHookController(service)).build();
 

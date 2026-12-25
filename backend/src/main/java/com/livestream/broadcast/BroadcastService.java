@@ -162,9 +162,10 @@ public class BroadcastService {
     // 그쪽이 채팅을 닫기 전에 죽으면 1분 대조가 남은 키를 지운다
     private void end(long channelId, long broadcastId) {
         ViewerSnapshot.ViewerTotals totals = viewerSnapshot == null
-                ? new ViewerSnapshot.ViewerTotals(null, null) : viewerSnapshot.readViewerTotals(broadcastId);
+                ? new ViewerSnapshot.ViewerTotals(null, null, null, null, null, null) : viewerSnapshot.readViewerTotals(broadcastId);
         Long chatParticipants = readChatParticipants(channelId, broadcastId);
-        var metrics = new BroadcastMapper.EndMetrics(totals.peakViewers(), totals.averageViewers(), chatParticipants);
+        var metrics = new BroadcastMapper.EndMetrics(totals.peakViewers(), totals.averageViewers(), chatParticipants,
+                totals.viewerSum(), totals.viewerSamples(), totals.viewers(), totals.plays());
         BooleanSupplier endLive = () -> broadcastMapper.endLive(broadcastId, metrics) == 1;
         boolean ended = thumbnailFiles == null ? endLive.getAsBoolean() : thumbnailFiles.end(channelId, endLive);
         if (!ended) {

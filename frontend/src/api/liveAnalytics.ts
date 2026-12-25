@@ -12,6 +12,11 @@ export interface LiveAnalyticsBroadcast {
   averageViewers: number | null
   watchSeconds: number | null
   chatParticipants: number | null
+  viewers: number | null
+  plays: number | null
+  averageWatchSeconds: number | null
+  retentionPercent: number | null
+  chatPercent: number | null
 }
 
 export interface LiveAnalyticsResponse {
@@ -24,6 +29,10 @@ export interface LiveAnalyticsResponse {
   averageViewers: number | null
   watchSeconds: number | null
   chatParticipants: number | null
+  viewers: number | null
+  plays: number | null
+  retentionPercent: number | null
+  chatPercent: number | null
 }
 
 export function fetchLiveAnalytics({ from, to }: DateRange, signal?: AbortSignal): Promise<LiveAnalyticsResponse> {

@@ -46,7 +46,8 @@ class StudioLiveAnalyticsService {
             Long rowWatchSeconds = rowAverage == null ? null : rowAverage * duration;
             broadcasts.add(new LiveAnalyticsBroadcast(
                     row.broadcastId(), started, ended, duration, row.donationCount(), row.donationPoints(),
-                    rowPeak, rowAverage, rowWatchSeconds, rowChatParticipants));
+                    rowPeak, rowAverage, rowWatchSeconds, rowChatParticipants,
+                    null, null, null, null, null));
             totalSeconds += duration;
             donationCount += row.donationCount();
             donationPoints += row.donationPoints();
@@ -64,6 +65,6 @@ class StudioLiveAnalyticsService {
         Long averageViewers = durationWithViewerMetrics == 0 ? null
                 : Math.round(watchSeconds / (double) durationWithViewerMetrics);
         return new LiveAnalyticsResponse(broadcasts.size(), totalSeconds, donationCount, donationPoints, broadcasts,
-                peakViewers, averageViewers, watchSeconds, chatParticipants);
+                peakViewers, averageViewers, watchSeconds, chatParticipants, null, null, null, null);
     }
 }
