@@ -251,6 +251,13 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 - [x] [정상] `ChannelImageService.delete` — should clear only the banner and keep the profile when the banner is deleted
 - [x] [정상] `ChannelManagePage` — should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner
 
+### 리뷰 후 추가
+
+코드 리뷰의 🔴 2건을 재현한다(2026-12-25 사용자 승인).
+
+- [ ] [경계] `ChannelImagePicker` — should read my channel again and show the saved banner when the upload response arrives while the first lookup of my channel is held open
+- [ ] [경계] `ChannelManagePage` — should show the new channel name on returning to the page when the image response arrives while the lookup after the name save is held open
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
