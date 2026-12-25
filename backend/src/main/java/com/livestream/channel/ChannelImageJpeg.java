@@ -20,6 +20,8 @@ import javax.imageio.stream.MemoryCacheImageOutputStream;
 final class ChannelImageJpeg {
 
     private static final float QUALITY = 0.85f;
+    // 화면이 보내는 JPEG는 1번, 나눠 담는 일반 JPEG도 10번 안팎이다(PRD channel C7)
+    private static final int MAX_SCANS = 20;
 
     private ChannelImageJpeg() {
     }
@@ -30,6 +32,9 @@ final class ChannelImageJpeg {
 
     // 적힌 크기를 먼저 본다. 작은 파일도 아주 큰 그림이라고 적을 수 있어, 풀고 나서 재면 메모리를 다 쓴다
     private static BufferedImage read(byte[] received, ChannelImageKind kind) {
+        if (hasTooManyScans(received)) {
+            throw new BusinessException(ErrorCode.IMAGE_INVALID);
+        }
         ImageReader reader = ImageIO.getImageReadersByFormatName("jpeg").next();
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(received))) {
             reader.setInput(input, true, true);
@@ -45,6 +50,18 @@ final class ChannelImageJpeg {
         } finally {
             reader.dispose();
         }
+    }
+
+    // ImageIO는 스캔 수만큼 그림을 되풀이해 푼다. 스캔은 12바이트로도 만들 수 있어 작은 파일이 CPU를 수십 초 쓸 수 있다.
+    // 스캔은 FF DA로 시작한다. 그림 데이터 안의 FF 뒤에는 00이 붙어 이 두 바이트가 나오지 않는다
+    private static boolean hasTooManyScans(byte[] received) {
+        int scans = 0;
+        for (int i = 0; i < received.length - 1; i++) {
+            if ((received[i] & 0xFF) == 0xFF && (received[i + 1] & 0xFF) == 0xDA) {
+                scans++;
+            }
+        }
+        return scans > MAX_SCANS;
     }
 
     private static byte[] write(BufferedImage image) {
