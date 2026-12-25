@@ -549,3 +549,60 @@ AC 4
 8. `grep -rnE "deleteMock|deleteChannelImage" frontend/src --include=*.test.ts*`, `grep -rnE "service\.delete\(|updateBannerImage|/api/studio/images/banner|DELETE"`(채널 이미지 테스트) → 있는 배너를 지우는 테스트 0건
 
 확인 안 함: 백엔드 전체 테스트, 브라우저 화면(기록으로만 판정했다)
+
+---
+
+## AC 검증 (재검증 2026-12-25)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-25). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+대상은 AC 4 하나다. 첫 검증 뒤 테스트 2개를 더했다(커밋 `039e299`). 구현은 그대로다.
+
+### AC 4 — 바꾸기와 지우기
+
+✅ 충족
+- 새 테스트
+  - `should clear only the banner and keep the profile when the banner is deleted` (`ChannelImageIntegrationTest.java:258`): 프로필과 배너를 모두 올려 둘 다 있는 것을 먼저 확인하고 배너를 지운다. 응답과 다시 읽은 값이 모두 `(profile, null)`이다
+  - `should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner` (`ChannelManagePage.test.tsx:317`): 배너가 보이는 상태에서 "삭제"를 누르면 그림이 없어지고, `banner`로 한 번만 부르고, 버튼은 "배너 추가"만 남고, 프로필은 그대로다
+- 구현: `ChannelImageService.delete()`(`ChannelImageService.java:42`)와 `updateImage()`(53행)가 종류에 맞는 열만 비운다(`ChannelMapper.xml:101·105`). 화면은 `ChannelImagePicker.tsx:43`이 종류를 그대로 보내고, `ChannelBanner.tsx`는 이미지가 없으면 아무것도 그리지 않는다
+- 근거: 첫 검증에서 빠졌던 "배너 자리가 없어진다"를 서버와 화면이 각각 단언으로 확인한다. 아래 변이 검사에서 두 테스트 모두 빨간불이 켜졌다
+- 나머지 조건의 테스트도 그대로 있고 이번 실행에서 통과했다
+  - 주소가 바뀌고 배너·이름·소개는 그대로: `ChannelImageIntegrationTest.java:180`
+  - 프로필 지우기, 없는 것 지우기: `ChannelImageIntegrationTest.java:243`
+  - 새 이미지가 보임: `ChannelManagePage.test.tsx:275`. 확인 창 없이 기본 그림: 303. 지우지 못하면 그대로 + 이유: 467. 고른 파일이 있으면 "삭제" 없음: 260
+- 경계: 이 AC에는 판정이 갈리는 숫자 값이 없다
+
+### 요약
+
+AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+
+### 추가 시나리오 제안
+
+없음.
+
+### 변이 검사
+
+| 변이 | 실패를 예상한 테스트 | 결과 |
+| --- | --- | --- |
+| `ChannelImageService.delete`가 종류를 무시하고 프로필만 비운다 | `should clear only the banner and keep the profile when the banner is deleted` | 실패(잡음). 267행의 응답 단언. 22개 중 이것만 실패 |
+| `ChannelImagePicker`의 지우기가 언제나 `'profile'`을 보낸다 | `should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner` | 실패(잡음). `[['profile']]`이 `[['banner']]`와 다르다. 24개 중 이것만 실패 |
+
+되돌린 뒤 `git status --short`가 비어 있었고, 같은 테스트가 22개와 24개 모두 통과했다.
+
+### 가짜 테스트 목록
+
+없음.
+
+### 실행한 명령
+
+1. 이슈 본문 파일, 이 문서, `git show 039e299`, 구현 파일(`ChannelImageService`·`ChannelImageController`·`ChannelImagePicker`·`ChannelBanner`)과 두 테스트 파일의 관련 부분 읽기 → AC 4의 조건과 새 단언 대조
+2. `sed`로 변이 2개를 넣고 `git diff` → 두 파일에서 한 줄씩만 바뀜
+3. `./gradlew test --tests "ChannelImageIntegrationTest*"`(변이) → 22개 중 1개 실패(예상한 것)
+4. `npx vitest run ChannelManagePage.test.tsx`(변이) → 24개 중 1개 실패(예상한 것)
+5. `sed`로 되돌리고 `git status --short` → 출력 없음
+6. 3번과 4번의 명령을 다시 실행 → 22개 통과, 24개 통과
+7. `grep`으로 테스트와 구현의 줄 번호, `ChannelMapper.xml`의 두 UPDATE 확인 → 열이 하나씩 따로 바뀜
+
+확인 안 함: 두 파일 밖의 테스트, 브라우저에서 배너를 지우는 화면
+
+나머지 AC는 첫 검증 판정을 유지한다.
