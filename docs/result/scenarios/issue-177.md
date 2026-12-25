@@ -255,8 +255,8 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 
 코드 리뷰의 🔴 2건을 재현한다(2026-12-25 사용자 승인).
 
-- [ ] [경계] `ChannelImagePicker` — should read my channel again and show the saved banner when the upload response arrives while the first lookup of my channel is held open
-- [ ] [경계] `ChannelManagePage` — should show the new channel name on returning to the page when the image response arrives while the lookup after the name save is held open
+- [x] [경계] `ChannelImagePicker` — should read my channel again and show the saved banner when the upload response arrives while the first lookup of my channel is held open
+- [x] [경계] `ChannelManagePage` — should show the new channel name on returning to the page when the image response arrives while the lookup after the name save is held open
 
 ---
 
@@ -326,7 +326,7 @@ AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
 | 11. 정리 작업 | 테스트 | `ChannelImagePurger.purge` 세 줄. 뺀 경계: 정확히 1시간은 같은 시계 문제로 59분·61분으로 둔다 |
 | 12. nginx 주소와 왕복 수 | 테스트 + 수동 확인 | `nginx /images` 두 줄, 왕복 수 두 줄(기존 구현). 캐시 키는 고치지 않으며 기존 `NginxChannelCacheTest`·`NginxBroadcastListCacheTest`가 지킨다. 실제 볼륨의 권한과 nginx가 읽는 것은 「화면 확인」 |
 
-**커버리지:** AC 12개 / 시나리오 87개 / 미커버 0개 / 테스트 아닌 확인 3개(모두 테스트와 함께)
+**커버리지:** AC 12개 / 시나리오 89개 / 미커버 0개 / 테스트 아닌 확인 3개(모두 테스트와 함께)
 
 수동 확인은 Docker로 띄운 `:8000`을 창 없는 Chrome으로 본다. 세로로 찍은 사진, 투명한 PNG, WebP를 한 번씩 올리고 자른 결과, 배너 비율, 좁은 폭을 「화면 확인」 절에 적는다. jsdom에는 그림을 푸는 기능과 화면 배치가 없어 테스트로 볼 수 없다.
 
@@ -379,11 +379,17 @@ AC 검증 뒤에 더한 두 줄(2026-12-25, 돌리기 전에 승인. 구현은 �
 
 ## Green 기록
 
-처음 시나리오 85개와 「검증 후 추가」 두 줄이 모두 통과한다.
+처음 시나리오 85개, 「검증 후 추가」 두 줄, 「리뷰 후 추가」 두 줄이 모두 통과한다.
 
 ### 장치에 기대는 테스트
 - `should allow exactly five when ten uploads arrive at the same time` — `backend/src/main/java/com/livestream/channel/ChannelImageRateLimiter.java`의 `ACQUIRE`(판정과 기록을 한 스크립트로 한다)
 - `should run on only one server when two servers start at the same time` — `backend/src/main/java/com/livestream/channel/ChannelImagePurger.java`의 `setIfAbsent`
+
+### 준비 코드 수정
+단언과 테스트 이름은 그대로다(2026-12-25 사용자 승인).
+
+- `frontend/src/pages/ChannelManagePage.test.tsx`의 이미지 테스트 여섯 개 — 저장하거나 지운 뒤에는 가짜 채널 조회도 바뀐 값을 준다(`changedOnServer`). 이미지를 바꾼 뒤 내 채널을 다시 읽게 되었다
+- 그중 `should keep the unsaved channel name and the newer banner when the profile response arrives late` — 늦은 응답이 온 뒤의 조회는 끝나지 않게 했다. 다시 읽은 값이 덮어쓴 배너를 가리면 이 테스트가 결함을 놓친다. 응답을 통째로 넣게 바꿔 보니 실패했다
 
 ---
 
@@ -693,3 +699,8 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
 9. `git status --short` → 출력 없음(이 절을 붙이기 전)
 
 테스트 스위트는 돌리지 않았다.
+
+### 결함 처리
+- 🔴 1 — 고침: 이미지 값을 넣은 뒤 `['myChannel']`을 다시 읽는다. 재현 테스트가 고치기 전에 실패하고 고친 뒤 통과했다
+- 🔴 2 — 고침: 같은 줄. 다른 화면에 있을 때 응답이 와도 읽게 `refetchType: 'all'`로 했다. 보이는 화면의 조회만 다시 읽게 하면 재현 테스트가 그대로 실패했다
+- 범위 밖: 소셜 링크 저장(`ChannelManagePage.tsx:161`)에도 🔴 2와 같은 모양이 이 이슈 전부터 있다. 이번에는 고치지 않고 PR에 적는다(2026-12-25 사용자 결정)
