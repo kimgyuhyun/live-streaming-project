@@ -2,12 +2,14 @@ package com.livestream.channel;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -82,6 +84,26 @@ class ChannelImageJpegTest {
         void rejectsHugeSize() {
             assertInvalid("65500", ChannelImageSamples.declaringSize(65500, 65500));
             assertInvalid("20000", ChannelImageSamples.declaringSize(20000, 20000));
+        }
+
+        @Test
+        @DisplayName("should store a JPEG with 20 scans and reject one with 21 scans with IMAGE_INVALID")
+        void limitsScans() throws Exception {
+            byte[] stored = ChannelImageJpeg.reencode(ChannelImageSamples.withScans(320, 320, 20), ChannelImageKind.PROFILE);
+
+            var image = ImageIO.read(new ByteArrayInputStream(stored));
+            assertThat(new int[] {image.getWidth(), image.getHeight()}).containsExactly(320, 320);
+            assertInvalid("21 scans", ChannelImageSamples.withScans(320, 320, 21));
+        }
+
+        // 푸는 데 몇 초가 걸리는 그림이다. 풀고 나서 거절하면 시간 안에 끝나지 않는다
+        @Test
+        @DisplayName("should reject without decoding when a small JPEG declares 20000 scans")
+        void rejectsManyScans() {
+            byte[] received = ChannelImageSamples.withScans(320, 320, 20_000);
+            assertThat(received.length).isLessThan(1_048_576);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertInvalid("20000 scans", received));
         }
     }
 }
