@@ -24,7 +24,7 @@ type Props = {
   notes: string[]
 }
 
-const LABELS = { profile: '프로필 이미지', banner: '배너' }
+const LABELS = { profile: '프로필 이미지', preview: '미리보기 이미지', banner: '배너' }
 
 // nginx가 낸 413은 본문이 JSON이 아니다. Spring의 413과 같은 문구로 보인다
 function reasonOf(error: unknown): string {

@@ -13,6 +13,7 @@ function item(broadcastId: number): BroadcastItem {
     category: null,
     tags: [],
     profileImage: null,
+    previewImage: null,
   }
 }
 

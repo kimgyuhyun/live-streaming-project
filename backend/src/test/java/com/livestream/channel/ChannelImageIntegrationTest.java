@@ -3,6 +3,7 @@ package com.livestream.channel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -36,6 +37,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -171,8 +173,8 @@ class ChannelImageIntegrationTest {
             String name = response.images().profile();
             assertThat(response.id()).isEqualTo(mine.getId());
             assertThat(storedFiles()).containsExactly(name + ".jpg");
-            assertThat(imagesOf(mine)).isEqualTo(new ChannelImages(name, null));
-            assertThat(imagesOf(other)).isEqualTo(new ChannelImages(null, null));
+            assertThat(imagesOf(mine)).isEqualTo(new ChannelImages(name, null, null));
+            assertThat(imagesOf(other)).isEqualTo(new ChannelImages(null, null, null));
         }
 
         @Test
@@ -189,6 +191,57 @@ class ChannelImageIntegrationTest {
             assertThat(replaced.name()).isEqualTo(channel.getName());
             assertThat(replaced.description()).isEqualTo("안녕하세요");
             assertThat(channelService.find(channel.getId())).isEqualTo(replaced);
+        }
+
+        @Test
+        @DisplayName("should store a 1280x720 file and change only the preview of the caller's channel when a streamer uploads a preview")
+        void storesPreview() throws Exception {
+            Channel mine = newChannel();
+            Channel other = newChannel();
+
+            ChannelResponse response = upload(mine, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(1280, 720));
+
+            String name = response.images().preview();
+            assertThat(name).isNotNull();
+            assertThat(storedFiles()).containsExactly(name + ".jpg");
+            var stored = ImageIO.read(directory.resolve(name + ".jpg").toFile());
+            assertThat(tuple(stored.getWidth(), stored.getHeight())).isEqualTo(tuple(1280, 720));
+            assertThat(imagesOf(mine)).isEqualTo(new ChannelImages(null, name, null));
+            assertThat(imagesOf(other)).isEqualTo(new ChannelImages(null, null, null));
+        }
+
+        @Test
+        @DisplayName("should answer with a new preview name and keep the profile and the banner when a preview is replaced")
+        void replacesOnlyPreview() {
+            Channel channel = newChannel();
+            String profile = upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(320, 320)).images().profile();
+            String banner = upload(channel, ChannelImageKind.BANNER, ChannelImageSamples.jpeg(1200, 300)).images().banner();
+            String first = upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(1280, 720)).images().preview();
+
+            ChannelImages replaced = upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180)).images();
+
+            assertThat(replaced.preview()).isNotNull().isNotEqualTo(first);
+            assertThat(replaced).isEqualTo(new ChannelImages(profile, replaced.preview(), banner));
+            assertThat(imagesOf(channel)).isEqualTo(replaced);
+        }
+
+        @Test
+        @DisplayName("should count the three kinds together and reject every kind when five uploads were made in a minute")
+        void countsKindsTogether() {
+            Channel channel = newChannel();
+            upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180));
+            upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180));
+            upload(channel, ChannelImageKind.BANNER, ChannelImageSamples.jpeg(300, 75));
+            upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(80, 80));
+            ChannelImages fifth = upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(80, 80)).images();
+
+            assertRejected(ErrorCode.IMAGE_RATE_LIMITED,
+                    () -> upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180)));
+            assertRejected(ErrorCode.IMAGE_RATE_LIMITED,
+                    () -> upload(channel, ChannelImageKind.BANNER, ChannelImageSamples.jpeg(300, 75)));
+            assertRejected(ErrorCode.IMAGE_RATE_LIMITED,
+                    () -> upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(80, 80)));
+            assertThat(imagesOf(channel)).isEqualTo(fifth);
         }
 
         @Test
@@ -248,9 +301,9 @@ class ChannelImageIntegrationTest {
             ChannelResponse deleted = service.delete(channel.getMemberId(), ChannelImageKind.PROFILE);
             ChannelResponse again = service.delete(channel.getMemberId(), ChannelImageKind.PROFILE);
 
-            assertThat(deleted.images()).isEqualTo(new ChannelImages(null, banner));
+            assertThat(deleted.images()).isEqualTo(new ChannelImages(null, null, banner));
             assertThat(again).isEqualTo(deleted);
-            assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(null, banner));
+            assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(null, null, banner));
         }
 
         @Test
@@ -264,8 +317,24 @@ class ChannelImageIntegrationTest {
 
             ChannelResponse deleted = service.delete(channel.getMemberId(), ChannelImageKind.BANNER);
 
-            assertThat(deleted.images()).isEqualTo(new ChannelImages(profile, null));
-            assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(profile, null));
+            assertThat(deleted.images()).isEqualTo(new ChannelImages(profile, null, null));
+            assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(profile, null, null));
+        }
+
+        @Test
+        @DisplayName("should clear only the preview and answer the same when it is already empty")
+        void clearsPreview() {
+            Channel channel = newChannel();
+            String profile = upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(320, 320)).images().profile();
+            String banner = upload(channel, ChannelImageKind.BANNER, ChannelImageSamples.jpeg(1200, 300)).images().banner();
+            assertThat(upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(1280, 720)).images().preview()).isNotNull();
+
+            ChannelResponse deleted = service.delete(channel.getMemberId(), ChannelImageKind.PREVIEW);
+            ChannelResponse again = service.delete(channel.getMemberId(), ChannelImageKind.PREVIEW);
+
+            assertThat(deleted.images()).isEqualTo(new ChannelImages(profile, null, banner));
+            assertThat(again).isEqualTo(deleted);
+            assertThat(imagesOf(channel)).isEqualTo(new ChannelImages(profile, null, banner));
         }
     }
 
@@ -402,6 +471,24 @@ class ChannelImageIntegrationTest {
         }
 
         @Test
+        @DisplayName("should keep the preview in use and delete the replaced and the deleted previews when the files are 61 minutes old")
+        void keepsPreviewInUse() throws Exception {
+            Channel channel = newChannel();
+            Channel cleared = newChannel();
+            String replaced = upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180)).images().preview();
+            String used = upload(channel, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180)).images().preview();
+            String deleted = upload(cleared, ChannelImageKind.PREVIEW, ChannelImageSamples.jpeg(320, 180)).images().preview();
+            service.delete(cleared.getMemberId(), ChannelImageKind.PREVIEW);
+            for (String name : List.of(replaced, used, deleted)) {
+                file(name + ".jpg", Duration.ofMinutes(61));
+            }
+
+            assertThat(purger().purge()).hasValue(2);
+
+            assertThat(storedFiles()).containsExactly(used + ".jpg");
+        }
+
+        @Test
         @DisplayName("should run on only one server when two servers start at the same time")
         void runsOnOneServer() throws Exception {
             file("oldoldoldoldoldoldold1.jpg", Duration.ofMinutes(61));
@@ -476,13 +563,25 @@ class ChannelImageIntegrationTest {
         }
 
         @Test
-        @DisplayName("should answer 400 INVALID_INPUT when the kind is preview")
+        @DisplayName("should answer 400 INVALID_INPUT when the kind is thumbnail")
         void unknownKind() throws Exception {
             long memberId = newChannel().getMemberId();
             studioTermsService.agree(memberId, List.of(StudioTerms.values()));
-            for (var request : requests("preview")) {
+            for (var request : requests("thumbnail")) {
                 assertAnswer(as(memberId, Role.STREAMER, request), 400, "INVALID_INPUT");
             }
+        }
+
+        @Test
+        @DisplayName("should answer 429 IMAGE_RATE_LIMITED for a preview when five profiles were uploaded within a minute")
+        void sharesTheLimit() throws Exception {
+            Channel channel = newChannel();
+            studioTermsService.agree(channel.getMemberId(), List.of(StudioTerms.values()));
+            for (int i = 0; i < 5; i++) {
+                upload(channel, ChannelImageKind.PROFILE, ChannelImageSamples.jpeg(80, 80));
+            }
+
+            assertAnswer(as(channel.getMemberId(), Role.STREAMER, requests("preview").getFirst()), 429, "IMAGE_RATE_LIMITED");
         }
     }
 
@@ -501,6 +600,20 @@ class ChannelImageIntegrationTest {
 
             assertThat(followService.following(viewer, 0).items()).extracting(FollowingChannel::profileImage)
                     .containsExactly(NAME);
+        }
+
+        @Test
+        @DisplayName("should read the preview image of the followed channel without swapping it with the profile image")
+        void followingPreview() {
+            Channel channel = newChannel();
+            channelMapper.updateProfileImage(channel.getId(), NAME);
+            channelMapper.updatePreviewImage(channel.getId(), "previewpreviewpreview1");
+            long viewer = newMember(Role.MEMBER).getId();
+            followService.follow(viewer, channel.getId());
+
+            assertThat(followService.following(viewer, 0).items())
+                    .extracting(FollowingChannel::profileImage, FollowingChannel::previewImage)
+                    .containsExactly(tuple(NAME, "previewpreviewpreview1"));
         }
 
         @Test

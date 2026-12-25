@@ -15,6 +15,7 @@ export interface LiveCardData {
   tags?: string[]
   category?: Category | null
   profileImage?: string | null
+  previewImage?: string | null
 }
 
 // 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.

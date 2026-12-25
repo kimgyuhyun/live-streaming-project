@@ -39,7 +39,7 @@ function confirmUnfollow() {
 }
 
 function channel(live: boolean, demo = false, followerCount = 0, viewerCount = 0): ChannelResponse {
-  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [], links: [], images: { profile: null, banner: null } }
+  return { id: 7, name: '하늘', description: '', live, title: '오늘은 노래', demo, followerCount, viewerCount, category: null, tags: [], links: [], images: { profile: null, preview: null, banner: null } }
 }
 
 async function advanceViewerTime(milliseconds: number) {
@@ -82,7 +82,7 @@ describe('ChannelPage', () => {
     fetchChannelMock.mockResolvedValue({
       ...channel(false),
       links: ['https://example.com/a'],
-      images: { profile: 'face', banner: 'wide' },
+      images: { profile: 'face', preview: null, banner: 'wide' },
     })
     const { container } = renderPage()
 

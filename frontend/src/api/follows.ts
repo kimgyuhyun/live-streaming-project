@@ -37,6 +37,8 @@ export interface FollowingChannel {
   title: string
   // 채널의 프로필 이미지 이름. 올린 것이 없으면 null(#177)
   profileImage: string | null
+  // 채널의 미리보기 이미지 이름. 올린 것이 없으면 null(#178)
+  previewImage: string | null
 }
 
 export interface FollowingResponse {

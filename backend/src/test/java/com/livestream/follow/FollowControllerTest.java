@@ -111,12 +111,12 @@ class FollowControllerTest {
         @DisplayName("should return 200 with items and hasMore of the logged-in member")
         void returnsFollowing() throws Exception {
             given(followService.following(MEMBER_ID, 0)).willReturn(new FollowingResponse(
-                    List.of(new FollowingChannel(CHANNEL_ID, "하늘", true, "새벽 잡담", null)), true));
+                    List.of(new FollowingChannel(CHANNEL_ID, "하늘", true, "새벽 잡담", null, null)), true));
 
             mockMvc.perform(get(FOLLOWING_PATH))
                     .andExpect(status().isOk())
                     .andExpect(content().json("""
-                            {"items": [{"channelId": 5, "name": "하늘", "live": true, "title": "새벽 잡담", "profileImage": null}], "hasMore": true}
+                            {"items": [{"channelId": 5, "name": "하늘", "live": true, "title": "새벽 잡담", "profileImage": null, "previewImage": null}], "hasMore": true}
                             """, JsonCompareMode.STRICT));
         }
 

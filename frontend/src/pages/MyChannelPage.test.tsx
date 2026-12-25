@@ -29,7 +29,7 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
   links: [],
-  images: { profile: null, banner: null },
+  images: { profile: null, preview: null, banner: null },
 }
 
 beforeEach(() => {
@@ -64,7 +64,7 @@ const STREAMER = { id: 1, email: 's@example.test', nickname: '하늘', role: 'ST
 describe('MyChannelPage', () => {
   it('should show my profile image, and the banner only on the 홈 tab', async () => {
     vi.mocked(fetchMe).mockResolvedValueOnce({ ...STREAMER, profileImage: 'face' })
-    vi.mocked(fetchMyChannel).mockResolvedValue({ ...CHANNEL, images: { profile: 'face', banner: 'wide' } })
+    vi.mocked(fetchMyChannel).mockResolvedValue({ ...CHANNEL, images: { profile: 'face', preview: null, banner: 'wide' } })
     renderPage()
 
     await waitFor(() => expect(photo('wide')).not.toBeNull())
@@ -134,7 +134,7 @@ describe('MyChannelPage', () => {
   })
 
   it('should show neither the banner nor 배너 설정하기 when the banner fails to load', async () => {
-    vi.mocked(fetchMyChannel).mockResolvedValue({ ...CHANNEL, images: { profile: null, banner: 'wide' } })
+    vi.mocked(fetchMyChannel).mockResolvedValue({ ...CHANNEL, images: { profile: null, preview: null, banner: 'wide' } })
     renderPage()
 
     fireEvent.error(await screen.findByRole('img', { name: '채널 배너' }))

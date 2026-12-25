@@ -43,6 +43,7 @@ function item(broadcastId: number, title = `제목${broadcastId}`, viewerCount: 
     category: null,
     tags: [],
     profileImage: null,
+    previewImage: null,
   }
 }
 
@@ -100,6 +101,14 @@ describe('HomePage', () => {
 
     const card = (await within(liveSection()).findByText('가')).closest('li') as HTMLElement
     expect(card.querySelector('img[src="/images/owner.jpg"]')).not.toBeNull()
+  })
+
+  it('should pass the preview image to the popular live card', async () => {
+    fetchBroadcastsMock.mockResolvedValue(page(7, [{ ...item(1, '가'), profileImage: 'owner', previewImage: 'stage' }]))
+    renderPage()
+
+    const card = (await within(liveSection()).findByText('가')).closest('li') as HTMLElement
+    expect(card.querySelector('img[src="/images/stage.jpg"]')).not.toBeNull()
   })
 
   it('should render the thumbnail URL for channel 21 on its popular live card', async () => {

@@ -53,6 +53,7 @@ class ChannelImageService {
     private void updateImage(long channelId, ChannelImageKind kind, String name) {
         switch (kind) {
             case PROFILE -> channelMapper.updateProfileImage(channelId, name);
+            case PREVIEW -> throw new UnsupportedOperationException("not implemented");
             case BANNER -> channelMapper.updateBannerImage(channelId, name);
         }
     }

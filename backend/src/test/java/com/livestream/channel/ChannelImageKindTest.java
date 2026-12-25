@@ -24,9 +24,15 @@ class ChannelImageKindTest {
         }
 
         @Test
-        @DisplayName("should reject with INVALID_INPUT when the path value is neither profile nor banner")
+        @DisplayName("should return PREVIEW when the path value is preview")
+        void returnsPreview() {
+            assertThat(ChannelImageKind.of("preview")).isEqualTo(ChannelImageKind.PREVIEW);
+        }
+
+        @Test
+        @DisplayName("should reject with INVALID_INPUT when the path value is none of profile, preview and banner")
         void rejectsOthers() {
-            for (String value : List.of("preview", "PROFILE", "")) {
+            for (String value : List.of("thumbnail", "PROFILE", "")) {
                 assertThatThrownBy(() -> ChannelImageKind.of(value)).as(value)
                         .isInstanceOfSatisfying(BusinessException.class,
                                 e -> assertThat(e.getCode()).isEqualTo(ErrorCode.INVALID_INPUT));
@@ -56,6 +62,17 @@ class ChannelImageKindTest {
             assertThat(ChannelImageKind.BANNER.accepts(300, 74)).isFalse();
             assertThat(ChannelImageKind.BANNER.accepts(1201, 300)).isFalse();
             assertThat(ChannelImageKind.BANNER.accepts(1200, 301)).isFalse();
+        }
+
+        @Test
+        @DisplayName("should accept 320x180 and 1280x720 but reject 319x180, 320x179, 1281x720 and 1280x721 when the kind is preview")
+        void previewSize() {
+            assertThat(ChannelImageKind.PREVIEW.accepts(320, 180)).isTrue();
+            assertThat(ChannelImageKind.PREVIEW.accepts(1280, 720)).isTrue();
+            assertThat(ChannelImageKind.PREVIEW.accepts(319, 180)).isFalse();
+            assertThat(ChannelImageKind.PREVIEW.accepts(320, 179)).isFalse();
+            assertThat(ChannelImageKind.PREVIEW.accepts(1281, 720)).isFalse();
+            assertThat(ChannelImageKind.PREVIEW.accepts(1280, 721)).isFalse();
         }
 
         // 배너 1000×250이 정확한 비율이다. 1002×250은 250.5라 세로 249.5~251.5 안의 정수만 맞는다

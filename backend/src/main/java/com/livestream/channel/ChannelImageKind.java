@@ -7,6 +7,7 @@ import com.livestream.common.error.ErrorCode;
 enum ChannelImageKind {
 
     PROFILE(320, 320),
+    PREVIEW(0, 0),
     BANNER(1200, 300);
 
     // 가장 작은 크기는 저장하는 크기의 4분의 1이다(프로필 80×80, 배너 300×75)

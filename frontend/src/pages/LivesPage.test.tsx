@@ -21,6 +21,7 @@ function item(broadcastId: number, title: string, viewerCount: number): Broadcas
     category: null,
     tags: [],
     profileImage: null,
+    previewImage: null,
   }
 }
 
@@ -45,6 +46,22 @@ describe('LivesPage', () => {
 
     const card = (await screen.findByText('노래 방송')).closest('li') as HTMLElement
     expect(card.querySelector('img[src="/images/owner.jpg"]')).not.toBeNull()
+  })
+
+  it('should pass the preview image to the card in the full list', async () => {
+    fetchBroadcastsMock.mockResolvedValue({
+      snapshot: 7,
+      items: [{ ...item(1, '노래 방송', 900), profileImage: 'owner', previewImage: 'stage' }],
+      hasMore: false,
+    })
+    render(
+      <MemoryRouter>
+        <LivesPage />
+      </MemoryRouter>,
+    )
+
+    const card = (await screen.findByText('노래 방송')).closest('li') as HTMLElement
+    expect(card.querySelector('img[src="/images/stage.jpg"]')).not.toBeNull()
   })
 
   it('API가 준 방송이 시청자순 그대로 카드로 보인다', async () => {

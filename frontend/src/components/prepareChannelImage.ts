@@ -26,6 +26,7 @@ const QUALITIES = [0.9, 0.8, 0.7]
 
 // 가운데에서 비율에 맞는 가장 큰 칸
 export function cropArea(width: number, height: number, kind: ChannelImageKind): CropArea {
+  if (kind === 'preview') throw new Error('not implemented')
   const size = SIZES[kind]
   const ratio = size.width / size.height
   const cropWidth = Math.min(width, height * ratio)
@@ -35,6 +36,7 @@ export function cropArea(width: number, height: number, kind: ChannelImageKind):
 
 // 고른 파일을 가운데로 잘라 올릴 크기의 JPEG로 만든다(PRD channel C7). 작은 이미지는 키우지 않는다
 export async function prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob> {
+  if (kind === 'preview') throw new Error('not implemented')
   if (!IMAGE_FILE_TYPES.includes(file.type)) {
     throw new ImageRejectedError('JPG, PNG, WebP 파일만 올릴 수 있습니다')
   }
@@ -68,6 +70,7 @@ async function drawJpeg(image: HTMLImageElement, kind: ChannelImageKind): Promis
   if (naturalWidth * naturalHeight > MAX_PIXELS) {
     throw new ImageRejectedError('이미지가 너무 큽니다. 더 작은 이미지를 골라 주세요')
   }
+  if (kind === 'preview') throw new Error('not implemented')
   const size = SIZES[kind]
   const area = cropArea(naturalWidth, naturalHeight, kind)
   if (area.width < size.minWidth || area.height < size.minHeight) {

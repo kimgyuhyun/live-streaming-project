@@ -60,7 +60,7 @@ function broadcastRequests(fetchSearch: ReturnType<typeof setup>) {
 
 const firstLive: BroadcastItem = {
   broadcastId: 101, channelId: 51, channelName: '게임 채널', title: '첫 방송',
-  startedAt: '2026-12-17T09:00:00', viewerCount: 5, category: null, tags: [], profileImage: null,
+  startedAt: '2026-12-17T09:00:00', viewerCount: 5, category: null, tags: [], profileImage: null, previewImage: null,
 }
 const lastLive = { ...firstLive, broadcastId: 102, channelId: 52, title: '마지막 방송' }
 const newLive = { ...firstLive, broadcastId: 103, channelId: 53, title: '새 방송' }
@@ -100,6 +100,13 @@ describe('SearchPage', () => {
     expect(card.querySelector('img[src="/images/owner.jpg"]')).not.toBeNull()
     const row = (await channelGroup().findByText('MyRank')).closest('li') as HTMLElement
     expect(row.querySelector('img')?.getAttribute('src')).toBe('/images/found.jpg')
+  })
+
+  it('should pass the preview image to the card in the broadcast results', async () => {
+    setup([], '/search?q=rank', [broadcastPage(7, [{ ...firstLive, profileImage: 'owner', previewImage: 'stage' }])])
+
+    const card = (await broadcastGroup().findByText('첫 방송')).closest('li') as HTMLElement
+    expect(card.querySelector('img[src="/images/stage.jpg"]')).not.toBeNull()
   })
 
   it('should preserve Hangul and literal wildcard characters in the URL and API', async () => {

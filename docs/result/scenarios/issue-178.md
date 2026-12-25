@@ -193,3 +193,23 @@ type ChannelImageKind = 'profile' | 'preview' | 'banner'
 | 미리보기를 저장하면 프로필·배너를 덮는다 | 시나리오 | [정상] `ChannelImageService.upload` — should answer with a new preview name and keep the profile and the banner when a preview is replaced |
 | 읽지 못한 미리보기를 끝없이 다시 부른다 | 시나리오 | [예외] `LiveCard` — should show the thumbnail and not request the preview again when the preview image fails to load |
 | 남의 채널이나 권한 없는 회원이 올린다 | 이미 막힘 | 경로 규칙과 약관 검사는 종류를 가리지 않고, 채널은 로그인한 회원으로 찾는다(`ChannelImageService.java:57`) |
+
+---
+
+## Red 기록
+
+- 백엔드: `./gradlew test`로 바꾼 테스트 파일 5개, 종료 코드 1. 104개 중 14개 실패(모두 이번 시나리오)
+- 화면: `npx vitest run`으로 바꾼 테스트 파일 8개. 164개 중 18개 실패(모두 이번 시나리오)
+- 실패 이유는 단언, `not implemented`, 아직 SQL이 없는 `updatePreviewImage`의 `BindingException`, stub 크기(0×0)의 `IMAGE_INVALID`다
+- `FollowControllerTest`는 새 필드를 기대하게 고쳤고, 필드가 타입 stub에 있어 통과한다(미리 적은 대로다)
+
+### 기존 구현으로 통과
+- `should show the thumbnail when the channel has no preview image` — `frontend/src/components/LiveCard.tsx:41`
+- `should reject with INVALID_INPUT when the path value is none of profile, preview and banner` — `backend/src/main/java/com/livestream/channel/ChannelImageKind.java:29`
+- `should answer 400 INVALID_INPUT when the kind is thumbnail` — `backend/src/main/java/com/livestream/channel/ChannelImageKind.java:29`
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
