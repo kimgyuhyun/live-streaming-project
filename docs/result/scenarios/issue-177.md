@@ -244,6 +244,13 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 - [x] [예외] `MyChannelPage` — should hide 배너 설정하기 while the channel is loading and when it cannot be read
 - [x] [예외] `MyChannelPage` — should show neither the banner nor 배너 설정하기 when the banner fails to load
 
+### 검증 후 추가
+
+AC 4의 배너 지우기를 확인한다(2026-12-25 사용자 승인).
+
+- [ ] [정상] `ChannelImageService.delete` — should clear only the banner and keep the profile when the banner is deleted
+- [ ] [정상] `ChannelManagePage` — should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
@@ -256,8 +263,12 @@ prepareChannelImage(file: File, kind: ChannelImageKind): Promise<Blob>          
 | [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 401 when not logged in | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java`의 `/api/studio/**` 규칙 | 기존 장치 |
 | [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 FORBIDDEN when a member without the streamer role calls | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java`의 `/api/studio/**` 규칙 | 기존 장치 |
 | [예외] `PUT, DELETE /api/studio/images/{kind}` — should answer 403 STUDIO_TERMS_NOT_AGREED when a streamer has not agreed to the terms | `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java` | 기존 장치 |
+| [정상] `ChannelImageService.delete` — should clear only the banner and keep the profile when the banner is deleted | `backend/src/main/java/com/livestream/channel/ChannelImageService.java`의 `delete` | #177(이 이슈의 Green) |
+| [정상] `ChannelManagePage` — should remove the banner and offer only 배너 추가 when 삭제 is clicked on the banner | `frontend/src/components/ChannelImagePicker.tsx` | #177(이 이슈의 Green) |
 
-뒤의 세 줄은 Red에서 통과한 것을 보고 사람의 승인을 받아 더했다. 스튜디오 경로를 막는 장치가 새 경로에도 걸리는지 지키는 테스트다.
+마지막 두 줄은 AC 검증 뒤에 더했다. 처음부터 통과할 수 있다는 것까지 테스트를 돌리기 전에 승인받았다.
+
+401·403 세 줄은 Red에서 통과한 것을 보고 사람의 승인을 받아 더했다. 스튜디오 경로를 막는 장치가 새 경로에도 걸리는지 지키는 테스트다.
 
 앞의 두 줄은 왕복 수가 늘지 않는지 지키는 테스트다.
 
