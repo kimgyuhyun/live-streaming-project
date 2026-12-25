@@ -50,6 +50,8 @@ function ChannelImagePicker({ kind, channel, notes }: Props) {
           ? { ...current, images: { ...current.images, [kind]: updated.images[kind] } }
           : current,
       )
+      // 위에서 끊은 조회를 다시 한다. 다른 화면에 있을 때도 읽어 두어야 채널 관리로 돌아왔을 때 옛 이름이 입력란에 남지 않는다
+      void queryClient.invalidateQueries({ queryKey: ['myChannel'], refetchType: 'all' })
       setPicked(null)
       // 헤더의 프로필 이미지
       void queryClient.invalidateQueries({ queryKey: ['me'] })
