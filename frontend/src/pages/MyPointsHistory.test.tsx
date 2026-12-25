@@ -39,7 +39,7 @@ const decemberInKorea = new Date('2026-11-30T15:30:00Z')
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(decemberInKorea)
-  vi.mocked(fetchMe).mockResolvedValue({ id: 42, email: 'viewer@example.test', nickname: '시청자', role: 'MEMBER' })
+  vi.mocked(fetchMe).mockResolvedValue({ id: 42, email: 'viewer@example.test', nickname: '시청자', role: 'MEMBER', profileImage: null })
   vi.mocked(fetchPointBalance).mockResolvedValue({ balance: 12000 })
   vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: [], freeCharge: true })
   charges.mockResolvedValue(emptyPage)

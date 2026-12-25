@@ -21,7 +21,7 @@ describe('overlay', () => {
       close() {}
     })
     // 로그인한 브라우저여도 같다
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 1, nickname: '나', role: 'MEMBER' })))
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ id: 1, nickname: '나', role: 'MEMBER', profileImage: null })))
     FakeEventSource.reset()
 
     for (const page of ['chat', 'donations', 'tts']) {

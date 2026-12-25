@@ -4,8 +4,9 @@ import { Link } from 'react-router'
 import { fetchMe } from '../api/members.ts'
 // 둥근 버튼·아이콘 버튼·프로필 메뉴는 사이트 헤더와 모양이 같다
 import common from './Header.module.css'
-import { HelpIcon, MenuIcon, PlusIcon, UserIcon } from './icons.tsx'
+import { HelpIcon, MenuIcon, PlusIcon } from './icons.tsx'
 import NotificationBell from './NotificationBell.tsx'
+import ProfileImage from './ProfileImage.tsx'
 import styles from './StudioHeader.module.css'
 
 // 스튜디오 헤더. 만들기·도움말은 아직 기능이 없어 모양만 있다
@@ -53,7 +54,7 @@ function StudioHeader({ onMenuClick }: { onMenuClick: () => void }) {
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((open) => !open)}
             >
-              <UserIcon className={common.icon} />
+              <ProfileImage image={me.data.profileImage} iconClassName={common.icon} photoClassName={common.avatarPhoto} />
             </button>
             {menuOpen && (
               <div className={common.menu}>

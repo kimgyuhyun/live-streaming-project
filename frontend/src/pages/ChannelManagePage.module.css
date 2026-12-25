@@ -190,41 +190,6 @@
   min-width: 0;
 }
 
-/* 프로필 사진 + 이미지 수정 */
-.profileImage {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-}
-
-.avatar {
-  flex-shrink: 0;
-  width: 7.5rem;
-  height: 7.5rem;
-  padding: var(--space-5);
-  border-radius: 50%;
-  background: var(--color-surface-raised);
-  color: var(--color-text-muted);
-}
-
-.outlineButton {
-  height: 2.25rem;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.outlineButton:hover,
-.outlineButton:focus-visible {
-  outline: none;
-  background: var(--color-surface-raised);
-}
-
 /* 글자 수가 오른쪽에 붙는 입력칸 */
 .field {
   position: relative;

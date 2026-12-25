@@ -23,6 +23,11 @@
   color: var(--color-text-muted);
 }
 
+.avatarPhoto {
+  padding: 0;
+  object-fit: cover;
+}
+
 .identity {
   display: flex;
   flex: 1;
@@ -156,6 +161,17 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   text-align: center;
+}
+
+.bannerImage {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--space-8);
+}
+
+/* 배너를 읽지 못하면 빈자리를 남기지 않는다 */
+.bannerImage:empty {
+  display: none;
 }
 
 .bannerButton {

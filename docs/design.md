@@ -71,6 +71,9 @@
 | 플레이어 설정 메뉴(해상도·라디오 모드·재생 문제 제보) | `src/pages/PlayerSettings.tsx` | 방송 화면 |
 | 채팅 칸 | `src/components/ChatPanel.tsx` | 방송 화면 |
 | 동영상 카드 목록(더보기 → 전체보기) | `src/components/ChannelVideos.tsx` | 방송 화면. 지금은 예시 데이터(`src/pages/sampleVideos.ts`) |
+| 프로필 이미지(없거나 읽지 못하면 기본 그림) | `src/components/ProfileImage.tsx` | 헤더, 사이드바, 방송 카드, 방송 화면, 내 채널, 팔로잉, 채널 검색, 채널 관리 |
+| 채널 배너 | `src/components/ChannelBanner.tsx` | 방송 화면, 내 채널, 채널 관리 |
+| 이미지 고르기(미리보기 → 저장·취소, 삭제) | `src/components/ChannelImagePicker.tsx` | 채널 관리 |
 | 소셜 로그인 버튼 | `src/components/SocialLoginButtons.tsx` | 로그인 |
 | 이미지 아이콘 파일 | `src/assets/icons/` | 소셜 로그인 |
 

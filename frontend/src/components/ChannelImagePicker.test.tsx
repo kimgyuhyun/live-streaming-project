@@ -1,0 +1,75 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchMyChannel, uploadChannelImage, type ChannelResponse } from '../api/channels.ts'
+import MyChannelPage from '../pages/MyChannelPage.tsx'
+import ChannelImagePicker from './ChannelImagePicker.tsx'
+
+vi.mock('../api/channels.ts', () => ({
+  fetchMyChannel: vi.fn(),
+  uploadChannelImage: vi.fn(),
+  deleteChannelImage: vi.fn(),
+}))
+vi.mock('../api/members.ts', () => ({
+  fetchMe: vi.fn(async () => ({ id: 1, email: 's@example.test', nickname: '하늘', role: 'STREAMER', profileImage: null })),
+}))
+vi.mock('../api/studioTerms.ts', () => ({
+  fetchStudioTerms: vi.fn(async () => ({ agreed: true })),
+  agreeStudioTerms: vi.fn(),
+}))
+vi.mock('./prepareChannelImage.ts', async (original) => ({
+  ...(await original<typeof import('./prepareChannelImage.ts')>()),
+  prepareChannelImage: vi.fn(async () => new Blob(['cropped'], { type: 'image/jpeg' })),
+}))
+
+const CHANNEL: ChannelResponse = {
+  id: 7,
+  name: '하늘',
+  description: '',
+  live: false,
+  title: '하늘의 방송',
+  demo: false,
+  followerCount: 1234,
+  viewerCount: 0,
+  category: null,
+  tags: [],
+  links: [],
+  images: { profile: null, banner: null },
+}
+
+afterEach(cleanup)
+
+describe('ChannelImagePicker', () => {
+  it('should read my channel again and show the saved banner when the upload response arrives while the first lookup of my channel is held open', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:cropped')
+    URL.revokeObjectURL = vi.fn()
+    const saved = { ...CHANNEL, images: { profile: null, banner: 'new-banner' } }
+    let finishUpload!: (channel: ChannelResponse) => void
+    vi.mocked(uploadChannelImage).mockReturnValue(new Promise((resolve) => { finishUpload = resolve }))
+    // 첫 조회는 끝나지 않는다. 그다음부터는 저장한 값을 준다
+    vi.mocked(fetchMyChannel).mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(saved)
+    const client = new QueryClient()
+    const screenOf = (page: ReactNode) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>{page}</MemoryRouter>
+      </QueryClientProvider>
+    )
+    const { container, rerender } = render(
+      screenOf(<ChannelImagePicker kind="banner" channel={CHANNEL} notes={[]} />),
+    )
+    fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+      target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+    })
+    fireEvent.click(await screen.findByRole('button', { name: '저장' }))
+    await waitFor(() => expect(uploadChannelImage).toHaveBeenCalledTimes(1))
+    rerender(screenOf(<MyChannelPage />))
+    await waitFor(() => expect(fetchMyChannel).toHaveBeenCalledTimes(1))
+
+    await act(async () => finishUpload(saved))
+
+    await waitFor(() => expect(container.querySelector('img[src="/images/new-banner.jpg"]')).not.toBeNull())
+    expect(screen.getByText('팔로워 1,234명')).not.toBeNull()
+  })
+})

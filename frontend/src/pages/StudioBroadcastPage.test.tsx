@@ -8,7 +8,7 @@ import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '.
 import { restrictMember } from '../api/chatRestrictions.ts'
 import { fetchChatSettings, updateAudience, updateSlowMode, type ChatSettings } from '../api/chatSettings.ts'
 import { ApiError } from '../api/client.ts'
-import { fetchMe, type MemberResponse } from '../api/members.ts'
+import { fetchMe, type MyInfoResponse } from '../api/members.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
 import ChatSettingsSections from './ChatSettingsSections.tsx'
 import StudioDashboardPage from './StudioDashboardPage.tsx'
@@ -42,10 +42,11 @@ const CHANNEL: ChannelResponse = {
   category: null,
   tags: [],
   links: [],
+  images: { profile: null, banner: null },
 }
 
-const STREAMER: MemberResponse = { id: 12, email: 'studio@example.com', nickname: '하늘', role: 'STREAMER' }
-const OTHER_STREAMER: MemberResponse = { id: 13, email: 'other@example.com', nickname: '다른회원', role: 'STREAMER' }
+const STREAMER: MyInfoResponse = { id: 12, email: 'studio@example.com', nickname: '하늘', role: 'STREAMER', profileImage: null }
+const OTHER_STREAMER: MyInfoResponse = { id: 13, email: 'other@example.com', nickname: '다른회원', role: 'STREAMER', profileImage: null }
 const OTHER_CHANNEL = { ...CHANNEL, id: 8, name: '다른회원', tags: ['다른태그'] }
 
 const CATEGORIES = [
@@ -136,7 +137,7 @@ beforeEach(() => {
   updateTitleMock.mockReset().mockResolvedValue({ ...CHANNEL, title: '새 제목' })
   vi.mocked(fetchCategories).mockReset().mockResolvedValue(CATEGORIES)
   vi.mocked(updateCategory).mockReset()
-  vi.mocked(fetchMe).mockReset().mockResolvedValue({ id: 12, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER' })
+  vi.mocked(fetchMe).mockReset().mockResolvedValue({ id: 12, email: 'viewer@example.com', nickname: '시청자', role: 'MEMBER', profileImage: null })
   vi.stubGlobal('WebSocket', ChatSocket)
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(null))))
 })
@@ -248,7 +249,7 @@ describe('StudioDashboardPage', () => {
 })
 
 describe('useChatSettings', () => {
-  function settingsPage(client: QueryClient, member: MemberResponse) {
+  function settingsPage(client: QueryClient, member: MyInfoResponse) {
     return (
       <QueryClientProvider client={client}>
         <MemoryRouter>

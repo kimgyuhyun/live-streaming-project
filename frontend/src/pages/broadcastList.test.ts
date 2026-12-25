@@ -12,6 +12,7 @@ function item(broadcastId: number): BroadcastItem {
     startedAt: '2026-11-29T10:00:00',
     category: null,
     tags: [],
+    profileImage: null,
   }
 }
 

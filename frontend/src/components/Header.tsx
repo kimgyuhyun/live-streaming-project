@@ -7,13 +7,13 @@ import { isValidSearchQuery, SEARCH_QUERY_GUIDANCE } from '../api/search.ts'
 import tip from '../styles/tooltip.module.css'
 import styles from './Header.module.css'
 import NotificationBell from './NotificationBell.tsx'
+import ProfileImage from './ProfileImage.tsx'
 import { useStudioEntry } from './useStudioEntry.tsx'
 import {
   KeyIcon,
   MenuIcon,
   SearchIcon,
   SunIcon,
-  UserIcon,
   VideoIcon,
   WalletIcon,
 } from './icons.tsx'
@@ -161,7 +161,7 @@ function Header({ menuExpanded, onMenuClick }: Props) {
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((open) => !open)}
               >
-                <UserIcon className={styles.icon} />
+                <ProfileImage image={me.data.profileImage} iconClassName={styles.icon} photoClassName={styles.avatarPhoto} />
               </button>
               {menuOpen && (
                 <div className={styles.menu}>

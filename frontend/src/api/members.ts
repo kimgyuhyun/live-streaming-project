@@ -15,13 +15,18 @@ export interface MemberResponse {
   role: Role
 }
 
+// 내 정보 조회에만 있는 값. profileImage는 내 채널의 프로필 이미지 이름, 채널이 없거나 올린 것이 없으면 null(#177)
+export interface MyInfoResponse extends MemberResponse {
+  profileImage: string | null
+}
+
 export function signUp(req: SignUpRequest): Promise<MemberResponse> {
   return api<MemberResponse>('/members', { method: 'POST', body: JSON.stringify(req) })
 }
 
 // 로그인하지 않았으면 401(ApiError)
-export function fetchMe(): Promise<MemberResponse> {
-  return api<MemberResponse>('/members/me')
+export function fetchMe(): Promise<MyInfoResponse> {
+  return api<MyInfoResponse>('/members/me')
 }
 
 // 다른 회원이 쓰는 닉네임이면 409

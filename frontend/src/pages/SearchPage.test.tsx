@@ -8,9 +8,9 @@ import SearchPage from './SearchPage.tsx'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn(async () => { throw new Error('401') }) }))
 
-const offline = { channelId: 42, name: 'MyRank', followerCount: 17, live: false }
+const offline = { channelId: 42, name: 'MyRank', followerCount: 17, live: false, profileImage: null }
 const twenty = Array.from({ length: 20 }, (_, index) => ({
-  channelId: index + 1, name: `채널 ${index + 1}`, followerCount: 20 - index, live: false,
+  channelId: index + 1, name: `채널 ${index + 1}`, followerCount: 20 - index, live: false, profileImage: null,
 }))
 
 afterEach(() => {
@@ -60,7 +60,7 @@ function broadcastRequests(fetchSearch: ReturnType<typeof setup>) {
 
 const firstLive: BroadcastItem = {
   broadcastId: 101, channelId: 51, channelName: '게임 채널', title: '첫 방송',
-  startedAt: '2026-12-17T09:00:00', viewerCount: 5, category: null, tags: [],
+  startedAt: '2026-12-17T09:00:00', viewerCount: 5, category: null, tags: [], profileImage: null,
 }
 const lastLive = { ...firstLive, broadcastId: 102, channelId: 52, title: '마지막 방송' }
 const newLive = { ...firstLive, broadcastId: 103, channelId: 53, title: '새 방송' }
@@ -89,6 +89,19 @@ function submit(q: string) {
 }
 
 describe('SearchPage', () => {
+  it('should show the profile image in both the broadcast and the channel results', async () => {
+    setup(
+      [Response.json({ items: [{ ...offline, profileImage: 'found' }], hasMore: false })],
+      '/search?q=rank',
+      [broadcastPage(7, [{ ...firstLive, profileImage: 'owner' }])],
+    )
+
+    const card = (await broadcastGroup().findByText('첫 방송')).closest('li') as HTMLElement
+    expect(card.querySelector('img[src="/images/owner.jpg"]')).not.toBeNull()
+    const row = (await channelGroup().findByText('MyRank')).closest('li') as HTMLElement
+    expect(row.querySelector('img')?.getAttribute('src')).toBe('/images/found.jpg')
+  })
+
   it('should preserve Hangul and literal wildcard characters in the URL and API', async () => {
     const fetchSearch = setup([
       Response.json({ items: [], hasMore: false }),

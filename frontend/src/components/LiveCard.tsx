@@ -2,8 +2,9 @@ import { useState, type ReactElement } from 'react'
 import { Link } from 'react-router'
 import type { Category } from '../api/categories.ts'
 import { formatViewers } from '../pages/formatViewers.ts'
-import { BroadcastIcon, UserIcon } from './icons.tsx'
+import { BroadcastIcon } from './icons.tsx'
 import styles from './LiveCard.module.css'
+import ProfileImage from './ProfileImage.tsx'
 
 // 카드에 그리는 값. 방송 목록 API 항목에서 옮겨 담는다.
 // viewers가 없으면(집계가 멈춘 목록) 시청자 수를 그리지 않는다
@@ -13,6 +14,7 @@ export interface LiveCardData {
   viewers?: number
   tags?: string[]
   category?: Category | null
+  profileImage?: string | null
 }
 
 // 방송 중 카드(썸네일 · LIVE·시청자 수 · 프로필 · 제목 · 채널 이름 · 태그). 메인 인기 LIVE와 전체 방송이 쓴다.
@@ -51,7 +53,11 @@ function LiveCard({ live, to, channelId, onTagClick }: {
         </span>
       </div>
       <div className={styles.info}>
-        <UserIcon className={styles.avatar} />
+        <ProfileImage
+          image={live.profileImage}
+          iconClassName={styles.avatar}
+          photoClassName={`${styles.avatar} ${styles.avatarPhoto}`}
+        />
         <div className={styles.text}>
           <h3 className={styles.title}>{live.title}</h3>
           <p className={styles.channelName}>{live.channelName}</p>

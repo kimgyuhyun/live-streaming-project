@@ -53,7 +53,7 @@ async function chargeFiveThousand() {
 }
 
 beforeEach(() => {
-  fetchMeMock.mockResolvedValue({ id: 1, email: 'v@example.test', nickname: '시청자', role: 'MEMBER' })
+  fetchMeMock.mockResolvedValue({ id: 1, email: 'v@example.test', nickname: '시청자', role: 'MEMBER', profileImage: null })
   fetchPointBalanceMock.mockResolvedValue({ balance: 12_000 })
   vi.mocked(fetchChargeOptions).mockResolvedValue({ methods: [], freeCharge: true })
 })

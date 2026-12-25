@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { fetchMyChannel, updateChannel, updateLinks, type ChannelResponse } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
-import { CloseIcon, UserIcon } from '../components/icons.tsx'
+import ChannelImagePicker from '../components/ChannelImagePicker.tsx'
+import { CloseIcon } from '../components/icons.tsx'
+import { putInMyChannel } from '../components/myChannelCache.ts'
 import { isValidChannelLink } from './channelLink.ts'
 import styles from './ChannelManagePage.module.css'
 
@@ -10,35 +12,40 @@ import styles from './ChannelManagePage.module.css'
 const NAME_MAX = 20
 const DESCRIPTION_MAX = 200
 const MAX_LINKS = 5
+const IMAGE_FILE_NOTE = '파일 형식: JPG, PNG, WebP (5MB 이하)'
 
-// 내 채널 > 채널 관리. 채널 이름·소개와 소셜 링크를 저장한다.
+// 내 채널 > 채널 관리. 채널 이름·소개와 소셜 링크, 프로필 이미지와 배너(#177)를 저장한다.
 // 내 채널 정보는 스튜디오 API로 읽어서, 스튜디오 약관에 동의해야 열린다(내 채널의 "채널 관리"가 먼저 묻는다)
 function ChannelManagePage() {
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel })
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 한 번 읽었으면 다시 읽기가 실패해도 화면을 둔다. 바꾸면 쓰던 이름이 사라진다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
   return <ChannelManageForm key={channel.data.id} channel={channel.data} />
 }
 
-// 입력란은 처음 읽은 값으로 채운다. 바꾼 것이 있을 때만 취소·저장이 눌린다
+// 고친 칸만 따로 들고, 고치지 않은 칸은 저장된 값을 그대로 보인다. 처음 읽은 값을 들고 있으면 늦게 온 새 이름을 옛 이름으로 되돌려 저장한다.
+// 바꾼 것이 있을 때만 취소·저장이 눌린다
 function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
   const queryClient = useQueryClient()
-  const [saved, setSaved] = useState({ name: channel.name, description: channel.description })
-  const [name, setName] = useState(saved.name)
-  const [description, setDescription] = useState(saved.description)
+  const [editedName, setName] = useState<string | null>(null)
+  const [editedDescription, setDescription] = useState<string | null>(null)
+  // 저장된 값과 같아지면 고친 칸이 아니다
+  if (editedName === channel.name) setName(null)
+  if (editedDescription === channel.description) setDescription(null)
+  const name = editedName ?? channel.name
+  const description = editedDescription ?? channel.description
   const mutation = useMutation({
     mutationFn: () => updateChannel(channel.id, { name, description }),
-    onSuccess: (updated) => {
-      setSaved({ name: updated.name, description: updated.description })
-      return Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['myChannel'] }),
+    onSuccess: (updated) =>
+      Promise.all([
+        putInMyChannel(queryClient, updated.id, () => ({ name: updated.name, description: updated.description })),
         queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
-      ])
-    },
+      ]),
   })
-  const dirty = name !== saved.name || description !== saved.description
+  const dirty = name !== channel.name || description !== channel.description
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -46,8 +53,8 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
   }
 
   function cancel() {
-    setName(saved.name)
-    setDescription(saved.description)
+    setName(null)
+    setDescription(null)
     mutation.reset()
   }
 
@@ -72,13 +79,7 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
       <form id="channel-profile-form" onSubmit={handleSubmit}>
         <Section title="기본 정보" text="설정한 프로필은 내 채널 페이지와 방송 화면에 보입니다.">
           <Row label="프로필 이미지">
-            <div className={styles.profileImage}>
-              <UserIcon className={styles.avatar} />
-              {/* 모양만 있다: 이미지 업로드가 아직 없다 */}
-              <button className={styles.outlineButton} type="button">
-                이미지 수정
-              </button>
-            </div>
+            <ChannelImagePicker kind="profile" channel={channel} notes={[IMAGE_FILE_NOTE]} />
           </Row>
           <Row label="채널 이름" htmlFor="channel-name">
             <div className={styles.field}>
@@ -118,14 +119,11 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
 
       <Section title="채널 홈 관리">
         <Row label="배너 설정">
-          {/* 모양만 있다: 배너 업로드가 아직 없다 */}
-          <button className={styles.addButton} type="button">
-            배너 추가
-          </button>
-          <ul className={styles.notes}>
-            <li>내 채널에 배너를 등록할 수 있습니다. (최대 10개)</li>
-            <li>파일 형식: jpeg, png, gif, webp 형식의 파일만 첨부하실 수 있습니다. (1MB 이하)</li>
-          </ul>
+          <ChannelImagePicker
+            kind="banner"
+            channel={channel}
+            notes={['내 채널에 배너를 한 장 등록할 수 있습니다', IMAGE_FILE_NOTE]}
+          />
         </Row>
         <Row label="영상 상단 고정">
           {/* 모양만 있다: 다시보기(VOD)가 아직 없다 */}
@@ -164,11 +162,7 @@ function ChannelLinks({ links }: { links: string[] }) {
   const mutation = useMutation({
     mutationFn: (nextLinks: string[]) => updateLinks(nextLinks),
     onSuccess: async (updated) => {
-      const queryKey = ['myChannel']
-      await queryClient.cancelQueries({ queryKey, exact: true })
-      queryClient.setQueryData<ChannelResponse>(queryKey, (current) =>
-        current?.id === updated.id ? { ...current, links: updated.links } : current,
-      )
+      await putInMyChannel(queryClient, updated.id, () => ({ links: updated.links }))
       void queryClient.invalidateQueries({ queryKey: ['channel', updated.id] })
     },
   })

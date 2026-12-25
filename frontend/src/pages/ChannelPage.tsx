@@ -6,7 +6,9 @@ import { ApiError, errorMessage } from '../api/client.ts'
 import ChannelVideos from '../components/ChannelVideos.tsx'
 import ChatPanel from '../components/ChatPanel.tsx'
 import type { LayoutContext } from '../layouts/RootLayout.tsx'
-import { MoreHorizontalIcon, UserIcon } from '../components/icons.tsx'
+import ChannelBanner from '../components/ChannelBanner.tsx'
+import { MoreHorizontalIcon } from '../components/icons.tsx'
+import ProfileImage from '../components/ProfileImage.tsx'
 import { pollInterval, useBroadcastView, viewerCountLabel } from './broadcastView.ts'
 import styles from './ChannelPage.module.css'
 import FollowButton from './FollowButton.tsx'
@@ -106,7 +108,11 @@ function ChannelPage() {
             {viewerLabel && <span>{viewerLabel}</span>}
           </p>
           <div className={styles.streamer}>
-            <UserIcon className={styles.avatar} />
+            <ProfileImage
+              image={channel.data.images.profile}
+              iconClassName={styles.avatar}
+              photoClassName={`${styles.avatar} ${styles.avatarPhoto}`}
+            />
             <div className={styles.streamerText}>
               <p className={styles.streamerName}>{channel.data.name}</p>
               <p className={styles.followers}>팔로워 {channel.data.followerCount}명</p>
@@ -127,6 +133,11 @@ function ChannelPage() {
                 </li>
               ))}
             </ul>
+          )}
+          {channel.data.images.banner && (
+            <div className={styles.banner}>
+              <ChannelBanner image={channel.data.images.banner} />
+            </div>
           )}
         </div>
         <ChannelVideos />

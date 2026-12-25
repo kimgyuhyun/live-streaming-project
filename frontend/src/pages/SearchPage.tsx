@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { fetchBroadcastSearch, fetchChannelSearch, isValidSearchQuery, SEARCH_QUERY_GUIDANCE } from '../api/search.ts'
 import LiveCard from '../components/LiveCard.tsx'
+import ProfileImage from '../components/ProfileImage.tsx'
 import styles from './SearchPage.module.css'
 
 export default function SearchPage() {
@@ -58,6 +59,7 @@ export default function SearchPage() {
                         viewers: broadcast.viewerCount,
                         category: broadcast.category,
                         tags: broadcast.tags,
+                        profileImage: broadcast.profileImage,
                       }}
                     />
                   </li>
@@ -99,6 +101,11 @@ export default function SearchPage() {
               <ul className={styles.results}>
                 {channelItems.map((channel, index) => (
                   <li className={styles.result} key={`${channel.channelId}-${index}`}>
+                    <ProfileImage
+                      image={channel.profileImage}
+                      iconClassName={styles.avatar}
+                      photoClassName={`${styles.avatar} ${styles.avatarPhoto}`}
+                    />
                     <Link to={`/channels/${channel.channelId}`}>{channel.name}</Link>
                     <span>팔로워 {channel.followerCount.toLocaleString('ko-KR')}명</span>
                     <span>{channel.live ? '방송 중' : '오프라인'}</span>

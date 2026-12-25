@@ -69,7 +69,8 @@
     <sql id="liveRowsByIds">
         SELECT b.id AS broadcast_id, b.channel_id, c.name AS channel_name, c.title, b.started_at,
                cat.id AS category_id, cat.name AS category_name,
-               <include refid="com.livestream.channel.ChannelMapper.tagNames"/> AS tags_csv
+               <include refid="com.livestream.channel.ChannelMapper.tagNames"/> AS tags_csv,
+               c.profile_image
         FROM broadcast b
         JOIN channel c ON c.id = b.channel_id
         LEFT JOIN category cat ON cat.id = c.category_id
@@ -92,7 +93,8 @@
     <select id="findLiveRowsByStart" resultType="com.livestream.broadcast.BroadcastListRow">
         SELECT b.id AS broadcast_id, b.channel_id, c.name AS channel_name, c.title, b.started_at,
                cat.id AS category_id, cat.name AS category_name,
-               <include refid="com.livestream.channel.ChannelMapper.tagNames"/> AS tags_csv
+               <include refid="com.livestream.channel.ChannelMapper.tagNames"/> AS tags_csv,
+               c.profile_image
         FROM broadcast b
         JOIN channel c ON c.id = b.channel_id
         LEFT JOIN category cat ON cat.id = c.category_id

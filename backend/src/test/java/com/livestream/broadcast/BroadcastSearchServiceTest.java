@@ -475,6 +475,6 @@ class BroadcastSearchServiceTest {
     }
 
     private static BroadcastListRow row(long id) {
-        return new BroadcastListRow(id, id + 100, "채널 " + id, "제목 " + id, START, null, null, null);
+        return new BroadcastListRow(id, id + 100, "채널 " + id, "제목 " + id, START, null, null, null, null);
     }
 }

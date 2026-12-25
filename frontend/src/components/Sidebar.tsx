@@ -3,8 +3,9 @@ import { useState, type ComponentType, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 import { fetchFollowing } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
-import { BroadcastIcon, ChevronDownIcon, GridIcon, HeartIcon, RefreshIcon, UserIcon } from './icons.tsx'
+import { BroadcastIcon, ChevronDownIcon, GridIcon, HeartIcon, RefreshIcon } from './icons.tsx'
 import LiveCategoriesError from './LiveCategoriesError.tsx'
+import ProfileImage from './ProfileImage.tsx'
 import { useLiveCategories } from './useLiveCategories.ts'
 import styles from './Sidebar.module.css'
 
@@ -129,7 +130,11 @@ function FollowingChannels({ onNavigate }: { onNavigate: () => void }) {
               <li key={channel.channelId}>
                 <Link className={styles.row} to={`/channels/${channel.channelId}`} onClick={onNavigate}>
                   <span className={`${styles.avatar} ${channel.live ? styles.avatarLive : ''}`}>
-                    <UserIcon className={styles.avatarIcon} />
+                    <ProfileImage
+                      image={channel.profileImage}
+                      iconClassName={styles.avatarIcon}
+                      photoClassName={styles.avatarPhoto}
+                    />
                   </span>
                   <span className={styles.rowText}>
                     <span className={styles.rowName}>{channel.name}</span>

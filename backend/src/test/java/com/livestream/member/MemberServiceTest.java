@@ -256,13 +256,12 @@ class MemberServiceTest {
         @Test
         @DisplayName("should return email, nickname and role when member exists")
         void returnsMember() {
-            Member member = new Member("viewer@example.com", "hash", "시청자1", Role.STREAMER);
-            member.setId(7L);
-            given(memberMapper.findById(7L)).willReturn(Optional.of(member));
+            given(memberMapper.findMyInfo(7L)).willReturn(Optional.of(
+                    new MyInfoResponse(7L, "viewer@example.com", "시청자1", Role.STREAMER, null)));
 
-            MemberResponse result = memberService.findMe(7L);
+            MyInfoResponse result = memberService.findMe(7L);
 
-            assertThat(result).isEqualTo(new MemberResponse(7L, "viewer@example.com", "시청자1", Role.STREAMER));
+            assertThat(result).isEqualTo(new MyInfoResponse(7L, "viewer@example.com", "시청자1", Role.STREAMER, null));
         }
     }
 

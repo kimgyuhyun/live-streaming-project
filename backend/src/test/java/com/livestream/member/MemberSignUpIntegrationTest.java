@@ -100,6 +100,11 @@ class MemberSignUpIntegrationTest {
             }
 
             @Override
+            public Optional<MyInfoResponse> findMyInfo(long id) {
+                return memberMapper.findMyInfo(id);
+            }
+
+            @Override
             public void updateNickname(long id, String nickname) {
                 memberMapper.updateNickname(id, nickname);
             }

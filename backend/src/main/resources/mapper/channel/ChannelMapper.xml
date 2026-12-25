@@ -18,6 +18,7 @@
             <arg column="name" javaType="String"/>
             <arg column="follower_count" javaType="_long"/>
             <arg column="live" javaType="_boolean"/>
+            <arg column="profile_image" javaType="String"/>
         </constructor>
     </resultMap>
 
@@ -46,7 +47,7 @@
 
     <sql id="columns">
         c.id, c.member_id, c.name, c.description, c.stream_key_hash, c.stream_key_prefix, c.title, c.demo,
-        c.follower_count, cat.id AS category_id, cat.name AS category_name,
+        c.follower_count, c.profile_image, c.banner_image, cat.id AS category_id, cat.name AS category_name,
         <include refid="live"/> AS live,
         <!-- 진행 중 방송의 id(#39 시청자 수는 방송 id로 센다). live와 같은 식으로 uk_broadcast_live_channel을 탄다 -->
         (SELECT b.id FROM broadcast b WHERE (CASE WHEN b.ended_at IS NULL THEN b.channel_id END) = c.id) AS live_broadcast_id,
@@ -75,7 +76,8 @@
     </select>
 
     <select id="searchChannels" resultMap="channelSearchItem">
-        SELECT c.id AS channel_id, c.name, c.follower_count, <include refid="live"/> AS live
+        SELECT c.id AS channel_id, c.name, c.follower_count, <include refid="live"/> AS live,
+               c.profile_image
         FROM channel c
         WHERE INSTR(LOWER(c.name), LOWER(#{q})) > 0
         ORDER BY c.follower_count DESC, c.id ASC
@@ -94,6 +96,21 @@
     <update id="updateCategory">
         UPDATE channel SET category_id = #{categoryId,jdbcType=NUMERIC} WHERE id = #{id}
     </update>
+
+    <!-- 채널 이미지(#177). 다른 요청이 고치는 값을 덮지 않게 한 칸만 바꾼다. 지우면 null이 온다 -->
+    <update id="updateProfileImage">
+        UPDATE channel SET profile_image = #{name,jdbcType=VARCHAR} WHERE id = #{id}
+    </update>
+
+    <update id="updateBannerImage">
+        UPDATE channel SET banner_image = #{name,jdbcType=VARCHAR} WHERE id = #{id}
+    </update>
+
+    <select id="findImageNames" resultType="string">
+        SELECT profile_image FROM channel WHERE profile_image IS NOT NULL
+        UNION ALL
+        SELECT banner_image FROM channel WHERE banner_image IS NOT NULL
+    </select>
 
     <select id="lockForTagUpdate" resultType="long">
         SELECT id FROM channel WHERE id = #{id} FOR UPDATE WAIT 5

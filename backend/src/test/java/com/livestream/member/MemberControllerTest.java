@@ -244,7 +244,7 @@ class MemberControllerTest {
         @Test
         @DisplayName("should return 200 with email, nickname and role of logged-in member")
         void returnsLoggedInMember() throws Exception {
-            given(memberService.findMe(1L)).willReturn(new MemberResponse(1L, EMAIL, NICKNAME, Role.MEMBER));
+            given(memberService.findMe(1L)).willReturn(new MyInfoResponse(1L, EMAIL, NICKNAME, Role.MEMBER, null));
             // 필터를 껐으므로 SecurityContextHolder에 직접 올린다. 테스트가 끝나면 spring-security-test가 비운다
             TestSecurityContextHolder.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                     new LoginMember(1L, Role.MEMBER), null, List.of()));

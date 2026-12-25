@@ -35,6 +35,8 @@ export interface FollowingChannel {
   name: string
   live: boolean
   title: string
+  // 채널의 프로필 이미지 이름. 올린 것이 없으면 null(#177)
+  profileImage: string | null
 }
 
 export interface FollowingResponse {

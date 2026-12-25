@@ -1,0 +1,9 @@
+/* 저장하는 크기(1200×300)보다 넓게 늘리지 않는다. 비율로 자리를 미리 잡아 읽는 동안 아래 내용이 밀리지 않게 한다 */
+.banner {
+  display: block;
+  width: 100%;
+  max-width: 75rem;
+  aspect-ratio: 4 / 1;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}

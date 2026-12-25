@@ -14,6 +14,8 @@ export interface BroadcastItem {
   startedAt: string
   category: Category | null
   tags: string[]
+  // 채널의 프로필 이미지 이름. 올린 것이 없으면 null(#177)
+  profileImage: string | null
 }
 
 // snapshot은 이 묶음을 꺼낸 판 번호. "더 보기"는 같은 번호로 묻는다. 폴백이면 null

@@ -78,6 +78,11 @@
   color: var(--color-text-muted);
 }
 
+.avatarPhoto {
+  padding: 0;
+  object-fit: cover;
+}
+
 .streamerText {
   flex: 1;
   min-width: 0;
@@ -166,6 +171,15 @@
   color: var(--color-link);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
+}
+
+.banner {
+  margin-top: var(--space-4);
+}
+
+/* 배너를 읽지 못하면 빈자리를 남기지 않는다 */
+.banner:empty {
+  display: none;
 }
 
 .socialLinks li {
