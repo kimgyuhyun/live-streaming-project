@@ -8,6 +8,8 @@ import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.oidc.OidcScopes;
@@ -71,6 +73,12 @@ class SocialClients {
             throw new BusinessException(ErrorCode.SOCIAL_PROVIDER_NOT_FOUND);
         }
         return registration;
+    }
+
+    // state·nonce·PKCE 값을 만들어 이동할 주소를 채운다. 회사를 직접 넘겨 부르므로 주소로 찾는 두 번째 인자는 쓰이지 않는다
+    OAuth2AuthorizationRequestResolver requestResolver() {
+        return new DefaultOAuth2AuthorizationRequestResolver(
+                registrationId -> get(SocialProvider.fromPath(registrationId)), "/api/auth/social");
     }
 
     // 돌아오는 주소는 고정한다. 요청의 Host로 만들지 않는다

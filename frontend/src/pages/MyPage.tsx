@@ -5,6 +5,7 @@ import { errorMessage } from '../api/client.ts'
 import { changeNickname, changePassword, fetchMe, type Role } from '../api/members.ts'
 import SocialLoginNotice from '../components/SocialLoginNotice.tsx'
 import { applyForStreamer, fetchMyApplication, type ApplicationStatus } from '../api/streamerApplications.ts'
+import SocialAccounts from './SocialAccounts.tsx'
 
 const ROLE_LABEL: Record<Role, string> = { MEMBER: '회원', STREAMER: '스트리머', OPERATOR: '운영자' }
 const STATUS_LABEL: Record<ApplicationStatus, string> = {
@@ -64,6 +65,7 @@ function MyPage() {
       <NicknameForm />
       {/* 소셜 계정으로 가입한 회원은 비밀번호가 없다 */}
       {me.data.email !== null && <PasswordForm />}
+      <SocialAccounts memberId={me.data.id} hasPassword={me.data.email !== null} />
     </section>
   )
 }

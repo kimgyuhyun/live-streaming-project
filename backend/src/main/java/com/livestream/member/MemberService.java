@@ -119,7 +119,6 @@ public class MemberService {
 
     // 현재 비밀번호 확인 → 새 해시 저장 → 이 회원의 다른 세션 삭제 (PRD member M2). 지금 세션은 남긴다.
     // DB와 Redis는 한 트랜잭션으로 묶을 수 없다. 세션 삭제가 실패해도 비밀번호는 이미 바뀌었고, 다시 바꾸면 그때 지워진다
-    // 현재 비밀번호 확인에도 로그인과 같은 시도 제한을 건다. 안 걸면 로그인된 세션으로 비밀번호를 대입할 수 있다
     public void changePassword(long memberId, ChangePasswordRequest request, String currentSessionId,
                                String clientIp) {
         Member member = memberMapper.findById(memberId).orElseThrow();
@@ -127,11 +126,7 @@ public class MemberService {
         if (member.getPasswordHash() == null) {
             throw new BusinessException(ErrorCode.MEMBER_PASSWORD_NOT_SET);
         }
-        loginAttemptLimiter.acquire(member.getEmail(), clientIp);
-        if (!passwordEncoder.matches(request.currentPassword(), member.getPasswordHash())) {
-            throw new BusinessException(ErrorCode.MEMBER_PASSWORD_MISMATCH);
-        }
-        loginAttemptLimiter.succeeded(member.getEmail(), clientIp);
+        confirmPassword(member, request.currentPassword(), clientIp);
 
         // 확인한 뒤 다른 요청이 먼저 바꿨으면 입력한 현재 비밀번호는 이제 틀린 값이다. 그 변경을 덮지 않고 세션도 지우지 않는다
         int updated = memberMapper.updatePasswordHash(memberId, member.getPasswordHash(),
@@ -139,17 +134,24 @@ public class MemberService {
         if (updated == 0) {
             throw new BusinessException(ErrorCode.MEMBER_PASSWORD_MISMATCH);
         }
+        deleteOtherSessions(memberId, currentSessionId);
+    }
+
+    // 비밀번호가 있는 회원의 본인 확인. 비밀번호 변경과 소셜 계정 연결·해제가 함께 쓴다
+    // 현재 비밀번호 확인에도 로그인과 같은 시도 제한을 건다. 안 걸면 로그인된 세션으로 비밀번호를 대입할 수 있다
+    void confirmPassword(Member member, String currentPassword, String clientIp) {
+        loginAttemptLimiter.acquire(member.getEmail(), clientIp);
+        if (!passwordEncoder.matches(currentPassword, member.getPasswordHash())) {
+            throw new BusinessException(ErrorCode.MEMBER_PASSWORD_MISMATCH);
+        }
+        loginAttemptLimiter.succeeded(member.getEmail(), clientIp);
+    }
+
+    // 이 회원의 세션을 지금 세션만 남기고 지운다 (PRD member M2)
+    void deleteOtherSessions(long memberId, String currentSessionId) {
         sessionRepository.findByPrincipalName(String.valueOf(memberId)).keySet().stream()
                 .filter(sessionId -> !sessionId.equals(currentSessionId))
                 .forEach(sessionRepository::deleteById);
-    }
-
-    void confirmPassword(Member member, String currentPassword, String clientIp) {
-        throw new UnsupportedOperationException("not implemented");
-    }
-
-    void deleteOtherSessions(long memberId, String currentSessionId) {
-        throw new UnsupportedOperationException("not implemented");
     }
 
     static MemberResponse toResponse(Member member) {

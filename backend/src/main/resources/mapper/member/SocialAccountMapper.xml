@@ -13,4 +13,12 @@
         JOIN member m ON m.id = s.member_id
         WHERE s.provider = #{provider} AND s.subject = #{subject}
     </select>
+
+    <select id="findProviders" resultType="com.livestream.member.SocialProvider">
+        SELECT provider FROM social_account WHERE member_id = #{memberId} ORDER BY provider
+    </select>
+
+    <delete id="delete">
+        DELETE FROM social_account WHERE member_id = #{memberId} AND provider = #{provider}
+    </delete>
 </mapper>

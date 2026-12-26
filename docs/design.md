@@ -75,6 +75,7 @@
 | 채널 배너 | `src/components/ChannelBanner.tsx` | 방송 화면, 내 채널, 채널 관리 |
 | 이미지 고르기(미리보기 → 저장·취소, 삭제) | `src/components/ChannelImagePicker.tsx` | 채널 관리, 방송하기 |
 | 소셜 로그인 버튼 | `src/components/SocialLoginButtons.tsx` | 로그인, 회원가입 |
+| 소셜 회사 이름·아이콘, 회사 화면으로 옮기기 | `src/components/socialProviders.ts`, `useSocialStart.ts` | 소셜 로그인 버튼, 내 정보의 소셜 계정 |
 | 이미지 아이콘 파일 | `src/assets/icons/` | 소셜 로그인 |
 
 ## 6. 벤치마킹

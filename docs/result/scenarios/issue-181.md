@@ -153,64 +153,64 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 
 ### 정상
 
-- [ ] [정상] `GET /api/me/social` — should list only the providers this member has linked when another member has linked others
-- [ ] [정상] `POST /api/me/social/{provider}/start` — should return a url of the company with a new state when a member sends the correct password
-- [ ] [정상] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=linked and log in as the same member with that account after logout when a member with a password links Google
-- [ ] [정상] `GET /api/auth/social/{provider}/callback` — should link another provider when a social member who just logged in returns
-- [ ] [정상] `GET /api/auth/social/{provider}/callback` — should redirect both to /me/profile?social=linked when one member returns with the same account from two browsers
-- [ ] [정상] `POST /api/me/social/{provider}/unlink` — should keep this device logged in and log out the other device when a link is removed
-- [ ] [정상] `POST /api/me/social/{provider}/unlink` — should treat the account as unknown when it logs in after being unlinked
-- [ ] [정상] `POST /api/me/social/{provider}/unlink` — should remove the only link when the member has a password
-- [ ] [정상] `unlink` — should remove the link of a disabled provider when an enabled one is left
-- [ ] [정상] `SocialAccounts` — should list enabled or linked providers and hide a provider that is disabled and not linked when both lookups finish
-- [ ] [정상] `SocialAccounts` — should send the typed password and move to the returned url when a member with a password links a provider
-- [ ] [정상] `SocialAccounts` — should start without asking a password when a member without a password links a provider
-- [ ] [정상] `SocialAccounts` — should show the provider as not linked and tell that other devices are logged out when unlinking succeeds
-- [ ] [정상] `SocialLoginNotice` — should show 소셜 계정을 연결했습니다 as a status when the address has linked
-- [ ] [정상] `MyPage` — should show Google as 연결됨 when the member has linked Google
+- [x] [정상] `GET /api/me/social` — should list only the providers this member has linked when another member has linked others
+- [x] [정상] `POST /api/me/social/{provider}/start` — should return a url of the company with a new state when a member sends the correct password
+- [x] [정상] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=linked and log in as the same member with that account after logout when a member with a password links Google
+- [x] [정상] `GET /api/auth/social/{provider}/callback` — should link another provider when a social member who just logged in returns
+- [x] [정상] `GET /api/auth/social/{provider}/callback` — should redirect both to /me/profile?social=linked when one member returns with the same account from two browsers
+- [x] [정상] `POST /api/me/social/{provider}/unlink` — should keep this device logged in and log out the other device when a link is removed
+- [x] [정상] `POST /api/me/social/{provider}/unlink` — should treat the account as unknown when it logs in after being unlinked
+- [x] [정상] `POST /api/me/social/{provider}/unlink` — should remove the only link when the member has a password
+- [x] [정상] `unlink` — should remove the link of a disabled provider when an enabled one is left
+- [x] [정상] `SocialAccounts` — should list enabled or linked providers and hide a provider that is disabled and not linked when both lookups finish
+- [x] [정상] `SocialAccounts` — should send the typed password and move to the returned url when a member with a password links a provider
+- [x] [정상] `SocialAccounts` — should start without asking a password when a member without a password links a provider
+- [x] [정상] `SocialAccounts` — should show the provider as not linked and tell that other devices are logged out when unlinking succeeds
+- [x] [정상] `SocialLoginNotice` — should show 소셜 계정을 연결했습니다 as a status when the address has linked
+- [x] [정상] `MyPage` — should show Google as 연결됨 when the member has linked Google
 
 ### 경계
 
-- [ ] [경계] `begin` — should accept a member without a password when 9 minutes 59 seconds have passed since login
-- [ ] [경계] `begin` — should throw RECENT_LOGIN_REQUIRED when exactly 10 minutes have passed since login
-- [ ] [경계] `begin` — should throw RECENT_LOGIN_REQUIRED when the login time is unknown
-- [ ] [경계] `begin` — should accept a member with a password when the password is correct and the login was days ago
-- [ ] [경계] `unlink` — should throw RECENT_LOGIN_REQUIRED and keep the link when exactly 10 minutes have passed since login
-- [ ] [경계] `POST /api/me/social/{provider}/start` — should accept the correct password when it was wrong four times before
-- [ ] [경계] `POST /api/me/social/{provider}/unlink` — should block unlink, link and email login with 429 when linking and unlinking got five wrong passwords in total
-- [ ] [경계] `POST /api/me/social/{provider}/start` — should return 400 without counting when the password is missing or blank five times
-- [ ] [경계] `POST /api/me/social/{provider}/unlink` — should return 400 without counting when the password is missing or blank five times
-- [ ] [경계] `GET /api/auth/social/{provider}/callback` — should link only the first one and redirect the second to /me/profile?social=already_linked when two browsers return with different accounts of one provider
-- [ ] [경계] `GET /api/auth/social/{provider}/callback` — should change the session id and keep the 7 day idle timeout when an account is linked
-- [ ] [경계] `unlink` — should remove only one link and throw SOCIAL_LAST_LOGIN_METHOD for the other when two service instances unlink two links of a member without a password at once
-- [ ] [경계] `POST /api/me/social/{provider}/unlink` — should return 204 and keep the other device logged in when the provider is not linked
-- [ ] [경계] `SocialAccounts` — should render nothing when no provider is enabled or linked
-- [ ] [경계] `SocialAccounts` — should block the buttons when the start answered and the browser is still moving to the company page
-- [ ] [경계] `MyPage` — should drop the linked notice when the member unlinks after linking
+- [x] [경계] `begin` — should accept a member without a password when 9 minutes 59 seconds have passed since login
+- [x] [경계] `begin` — should throw RECENT_LOGIN_REQUIRED when exactly 10 minutes have passed since login
+- [x] [경계] `begin` — should throw RECENT_LOGIN_REQUIRED when the login time is unknown
+- [x] [경계] `begin` — should accept a member with a password when the password is correct and the login was days ago
+- [x] [경계] `unlink` — should throw RECENT_LOGIN_REQUIRED and keep the link when exactly 10 minutes have passed since login
+- [x] [경계] `POST /api/me/social/{provider}/start` — should accept the correct password when it was wrong four times before
+- [x] [경계] `POST /api/me/social/{provider}/unlink` — should block unlink, link and email login with 429 when linking and unlinking got five wrong passwords in total
+- [x] [경계] `POST /api/me/social/{provider}/start` — should return 400 without counting when the password is missing or blank five times
+- [x] [경계] `POST /api/me/social/{provider}/unlink` — should return 400 without counting when the password is missing or blank five times
+- [x] [경계] `GET /api/auth/social/{provider}/callback` — should link only the first one and redirect the second to /me/profile?social=already_linked when two browsers return with different accounts of one provider
+- [x] [경계] `GET /api/auth/social/{provider}/callback` — should change the session id and keep the 7 day idle timeout when an account is linked
+- [x] [경계] `unlink` — should remove only one link and throw SOCIAL_LAST_LOGIN_METHOD for the other when two service instances unlink two links of a member without a password at once
+- [x] [경계] `POST /api/me/social/{provider}/unlink` — should return 204 and keep the other device logged in when the provider is not linked
+- [x] [경계] `SocialAccounts` — should render nothing when no provider is enabled or linked
+- [x] [경계] `SocialAccounts` — should block the buttons when the start answered and the browser is still moving to the company page
+- [x] [경계] `MyPage` — should drop the linked notice when the member unlinks after linking
 
 ### 예외
 
-- [ ] [예외] `POST /api/me/social/{provider}/start` — should return 400 MEMBER_PASSWORD_MISMATCH when the password is wrong
-- [ ] [예외] `POST /api/me/social/{provider}/unlink` — should return 400 MEMBER_PASSWORD_MISMATCH and keep the link when the password is wrong
-- [ ] [예외] `POST /api/me/social/{provider}/start` — should return 400 INVALID_INPUT when the password is longer than 64 characters
-- [ ] [예외] `POST /api/me/social/{provider}/start` — should return 403 RECENT_LOGIN_REQUIRED when a member without a password logged in more than 10 minutes ago
-- [ ] [예외] `POST /api/me/social/{provider}/start` — should return 409 SOCIAL_PROVIDER_LINKED when the provider is already linked
-- [ ] [예외] `POST /api/me/social/{provider}/start` — should return 404 SOCIAL_PROVIDER_NOT_FOUND without counting an attempt when the provider is unknown
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=already_linked and keep both members' links when the account belongs to another member
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=expired and link nobody when the member logged out after starting to link
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=expired and link nobody when another member logged in after linking started
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=failed and link nobody when the pending link belongs to another member
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=expired and let the pending link finish when the state differs
-- [ ] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=cancelled when the member cancels linking at the provider
-- [ ] [예외] `unlink` — should throw SOCIAL_LAST_LOGIN_METHOD and keep the link when only a disabled provider would be left
-- [ ] [예외] `unlink` — should keep the link when deleting the other sessions fails
-- [ ] [예외] `/api/me/social` — should return 401 when a visitor without login lists, links or unlinks
-- [ ] [예외] `SocialAccounts` — should show the server message and keep the password field when the password is wrong
-- [ ] [예외] `SocialAccounts` — should show 다시 로그인한 뒤 바꿀 수 있습니다 when the login is too old
-- [ ] [예외] `SocialAccounts` — should still show a linked provider with its unlink button when the enabled provider lookup fails
-- [ ] [예외] `SocialAccounts` — should show the error when the linked provider lookup fails
-- [ ] [예외] `SocialLoginNotice` — should show 이미 다른 계정에 연결된 소셜 계정입니다 when the address has already_linked
-- [ ] [예외] `MyPage` — should show the reason when the member returns with already_linked
+- [x] [예외] `POST /api/me/social/{provider}/start` — should return 400 MEMBER_PASSWORD_MISMATCH when the password is wrong
+- [x] [예외] `POST /api/me/social/{provider}/unlink` — should return 400 MEMBER_PASSWORD_MISMATCH and keep the link when the password is wrong
+- [x] [예외] `POST /api/me/social/{provider}/start` — should return 400 INVALID_INPUT when the password is longer than 64 characters
+- [x] [예외] `POST /api/me/social/{provider}/start` — should return 403 RECENT_LOGIN_REQUIRED when a member without a password logged in more than 10 minutes ago
+- [x] [예외] `POST /api/me/social/{provider}/start` — should return 409 SOCIAL_PROVIDER_LINKED when the provider is already linked
+- [x] [예외] `POST /api/me/social/{provider}/start` — should return 404 SOCIAL_PROVIDER_NOT_FOUND without counting an attempt when the provider is unknown
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=already_linked and keep both members' links when the account belongs to another member
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /login?social=expired and link nobody when the member logged out after starting to link
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=expired and link nobody when another member logged in after linking started
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=failed and link nobody when the pending link belongs to another member
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=expired and let the pending link finish when the state differs
+- [x] [예외] `GET /api/auth/social/{provider}/callback` — should redirect to /me/profile?social=cancelled when the member cancels linking at the provider
+- [x] [예외] `unlink` — should throw SOCIAL_LAST_LOGIN_METHOD and keep the link when only a disabled provider would be left
+- [x] [예외] `unlink` — should keep the link when deleting the other sessions fails
+- [x] [예외] `/api/me/social` — should return 401 when a visitor without login lists, links or unlinks
+- [x] [예외] `SocialAccounts` — should show the server message and keep the password field when the password is wrong
+- [x] [예외] `SocialAccounts` — should show 다시 로그인한 뒤 바꿀 수 있습니다 when the login is too old
+- [x] [예외] `SocialAccounts` — should still show a linked provider with its unlink button when the enabled provider lookup fails
+- [x] [예외] `SocialAccounts` — should show the error when the linked provider lookup fails
+- [x] [예외] `SocialLoginNotice` — should show 이미 다른 계정에 연결된 소셜 계정입니다 when the address has already_linked
+- [x] [예외] `MyPage` — should show the reason when the member returns with already_linked
 
 ---
 
@@ -297,3 +297,20 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 ### stub
 
 `SocialLinkController`, `SocialLinkService`, `MemberService`의 `confirmPassword`·`deleteOtherSessions`, 매퍼 메서드 셋(SQL 없음), 값 타입 셋, `ErrorCode` 셋, `api/members.ts`의 함수 셋, `pages/SocialAccounts.tsx`. `PendingSocialLogin`에 칸이 늘어 `SocialLoginService.begin`이 `null`(로그인 목적)을 넘기게 한 줄 고쳤다. `SocialCallbackResult.Linked`는 컨트롤러의 `switch`가 컴파일되지 않아 Green에서 더한다
+
+---
+
+## Green 기록
+
+- 백엔드 `com.livestream.member`·`com.livestream.common` 패키지 263개, 프론트 `src/pages`·`src/components`·`src/api` 755개 통과. 이번 이슈의 테스트 52개를 포함한다. 첫 실행에서 모두 통과했다
+- 프론트 `lint`(기존 경고 2개)와 `build` 통과. `check-green-tests.mjs` 종료 코드 0(Red 뒤로 테스트를 고치지 않았다)
+- 커버리지: 설정에 명령이 없어 재지 않았다
+- 화면: 모의 응답으로 그린 내 정보를 창 없는 Chrome의 360px `iframe`에서 봤다. 문서 너비 360px로 가로로 넘치지 않고, 비밀번호 칸을 펼친 줄도 잘리지 않는다. 버튼 높이는 공통 부품과 같은 40px이다
+- 실제 회사와의 연결은 확인하지 않았다
+
+### 장치에 기대는 테스트
+
+- `should remove only one link and throw SOCIAL_LAST_LOGIN_METHOD for the other when two service instances unlink two links of a member without a password at once` — `backend/src/main/resources/mapper/member/MemberMapper.xml:41`의 `FOR UPDATE WAIT 5`
+- `should keep the link when deleting the other sessions fails` — `backend/src/main/java/com/livestream/member/SocialLinkService.java:62`의 `transactionTemplate`(연결 삭제를 되돌린다)
+- `should link only the first one and redirect the second to /me/profile?social=already_linked when two browsers return with different accounts of one provider` — `V35__create_social_account.sql:17`의 `uk_social_account_member`
+- `should redirect to /me/profile?social=already_linked and keep both members' links when the account belongs to another member` — `V35__create_social_account.sql:15`의 `uk_social_account_subject`
