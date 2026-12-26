@@ -738,3 +738,80 @@ AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
 - 🔴 1 — 고침: 테스트 실패 확인 후 수정. 고치기 전에는 두 번째로 돌아온 브라우저의 다음 요청이 `IllegalStateException: creationTime key must not be null`로 끝났다(테스트 2개). 회사를 부르기 전에 Redis에서 state를 한 번만 차지하게 했고(`SocialReturnClaim`), 필수 값이 빠진 세션은 없는 세션으로 읽는다(`SessionConfig`). 두 번 돌아온 사용자는 `/login?social=expired`를 보고 다시 로그인한다. PRD M5에 한 줄 더했다(2026-12-26 사용자 승인)
 - 🔴 2 — 고침: 테스트 실패 확인 후 수정. 고치기 전에는 입력 칸 셋이 모두 사라졌다. 한 번이라도 조회가 끝났으면 다시 조회하는 동안에도 양식을 둔다
 - 🔴 3 — 고침: 테스트 실패 확인 후 수정. 고치기 전에는 시작을 3번 불렀다. 답을 받은 뒤에도 버튼을 막고, 뒤로 가기로 되살아난 화면(`pageshow`의 `persisted`)에서는 다시 연다
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-26)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+대상: `git diff eb323c6...HEAD`의 운영 코드(앞 리뷰의 🔴 1~3 수정)
+
+### 범위 대조
+
+- ✅ Redis 키 `social:return:{state}`(PRD M5 2026-12-26 줄) — backend/src/main/java/com/livestream/member/SocialReturnClaim.java
+- ✅ 필수 값이 빠진 세션을 없는 세션으로 읽기 — backend/src/main/java/com/livestream/common/redis/SessionConfig.java
+- ✅ 회사를 부르기 전에 state를 한 번만 차지 — backend/src/main/java/com/livestream/member/SocialLoginController.java
+- ✅ 답을 받은 뒤에도 버튼을 막고 되살아난 화면에서 다시 연다 — frontend/src/components/SocialLoginButtons.tsx
+- ✅ 다시 조회하는 동안 가입 양식을 둔다 — frontend/src/components/useSocialLoginOptions.ts
+- ✅ 위 변경에 맞춘 주석 — frontend/src/pages/SignUpPage.tsx
+
+새 마이그레이션, 새 API, 바뀐 응답 모양은 없다. 이 diff에 테스트 파일 변경도 없다.
+
+### 앞 결함의 판정
+
+| 앞 결함 | 판정 | 근거 |
+| --- | --- | --- |
+| 🔴 1 | 막힘 | 아래 |
+| 🔴 2 | 막힘 | `isFetched`는 성공·실패 횟수의 합이 0보다 큰지다(`query-core` 5.106.1 `query.ts:499`). 다시 조회를 시작해도 횟수는 줄지 않아 `SignUpForm`이 떨어지지 않는다. 다시 조회해 `signupEnabled: false`가 오면 양식이 사라지는데, 가입이 막힌 것이라 맞다 |
+| 🔴 3 | 막힘. 다만 새 결함 하나(아래 🔴 1) | 답을 받은 뒤 `isSuccess`가 버튼을 계속 막는다. `reset`은 observer에 묶인 함수라 이벤트에서 그대로 부를 수 있다 |
+
+앞 🔴 1에서 본 것:
+
+- **state 차지:** `SET NX`라 앱 2대에서도 하나만 통과한다. state가 세션의 값과 같을 때만 차지하므로 남이 임의의 키를 만들거나 남의 state를 먼저 쓰지 못한다. 표시는 차지한 때부터 10분이고 진행 중인 요청은 시작한 때부터 10분이라, 표시가 먼저 사라져 다시 통과하는 틈이 없다. Redis에 닿지 못하면 예외가 나서 503이다. 세션도 같은 Redis라 새로 생긴 의존이 아니다
+- **진 요청이 남기는 조각:** 회사를 부르지 않고 `expired`로 끝난다. 세션 ID를 바꾸지 않으므로 새 쿠키도 내지 않는다. 이긴 요청이 ID를 바꾼 뒤에 저장하면 옛 ID에 `lastAccessedTime`만 있는 조각이 남지만, 없는 세션으로 읽혀 다음 로그인이 새 세션을 만든다
+- **설정이 실제로 걸리는가:** `RedisIndexedHttpSessionConfiguration.sessionRepository`가 끝에서 customizer를 모두 부른다. 키 이름 셋은 `RedisSessionMapper`의 상수와 같고, 이 mapper가 없으면 던지는 값도 이 셋이다. 정상 세션은 셋을 늘 가지므로 이 처리에 걸리지 않는다
+- **`null`을 받는 쪽:** `getSession`과 `onMessage`(생성·삭제·만료) 모두 `null`을 이미 처리한다. `findByIndexNameAndIndexValue`는 건너뛰고 `deleteById`는 그냥 끝난다. 그래서 비밀번호 변경과 스트리머 승인은 조각이 하나 섞여 있어도 나머지 세션을 지운다. 고치기 전에는 그 조각에서 예외가 나 멈췄다. 채팅은 조각을 `LOGIN_REQUIRED`로 거절한다
+- **조각이 로그인으로 되살아나는가:** 아니다. `creationTime`은 새 세션을 처음 저장할 때만 쓰이고, 조각은 읽히지 않으므로 뒤에 채워지지 않는다
+
+### 🔴 1 — 회사 화면이 뜨기 전에 이동을 멈추면 소셜 버튼이 모두 막힌 채 남는다
+
+- 위치: `frontend/src/components/SocialLoginButtons.tsx:53`(막는 조건), `:32`(다시 여는 조건)
+- 상황: Google을 눌렀는데 회사 화면이 늦게 뜬다. 사용자가 브라우저의 정지(또는 Esc)를 눌러 로그인 화면에 남고, 카카오로 바꾸거나 다시 누르려 한다 → 세 버튼이 모두 막혀 있고 이유도 나오지 않는다. 시간이 지나도 풀리지 않아 새로고침하거나 다른 화면에 다녀와야 한다
+- 근거: 시작이 답하면 `mutation.isSuccess`가 참으로 남는다. 이것을 되돌리는 곳은 `pageshow`의 `persisted`뿐이다. 이동을 멈추면 화면이 떠난 적이 없으므로 `pageshow`가 오지 않는다. `frontend/src`에 다른 해제 경로는 없다. 이번 수정 전에는 답을 받으면 버튼이 열려 이 상황에서 다시 누를 수 있었다
+- 드문 정도와 피해: 회사 화면이 느릴 때만 나고, 새로고침하면 풀리며, 이메일 로그인은 된다. 저장되는 데이터는 틀어지지 않는다. 화면 조작과 지연만으로 나고 이번 수정이 만든 것이라 🔴로 둔다. 이 리뷰의 🔴 기준에서 가장 가벼운 쪽이다
+- 고칠 때 볼 것: 이동이 멈춘 것을 알려 주는 이벤트를 이 리뷰에서는 확인하지 못했다. 답을 받은 뒤 일정 시간이 지나면 다시 여는 것이 가장 단순하다. 10초는 제안값이다. 너무 짧으면 앞 리뷰의 🔴 3이 되살아난다. 지금 있는 `should not start again …` 테스트는 그대로 통과해야 한다
+- 제안 시나리오: - [ ] [예외] `SocialLoginButtons` — should unblock the buttons when the page is still open 10 seconds after the start answered with the timers moved forward and no pageshow event
+
+### ⚪ 1 — 돌아온 요청이 회사를 기다리는 동안 같은 브라우저에서 이메일로 로그인하면 그 로그인이 풀린다
+
+- 상황: 소셜 로그인으로 돌아온 탭이 회사의 답을 기다린다(최대 10초). 같은 브라우저의 다른 탭에서 이메일로 로그인한다. 이메일 로그인이 세션 ID를 X에서 Y로 바꾼다. 뒤이어 끝난 소셜 요청은 이미 없는 X를 Z로 바꾸려다 조각만 저장하고 쿠키 Z를 준다 → 로그인에 성공했다는 응답을 받았는데 두 탭 모두 비로그인이다. 다시 로그인하면 된다. 같은 세션으로 로그인 요청 두 개가 겹칠 때도 같다
+- 근거: `saveChangeSessionId`는 옛 키가 없으면 조용히 넘어가고 `saveDelta`는 바뀐 값만 저장한다. state는 하나뿐이라 `SocialReturnClaim`은 이 경우를 막지 않는다
+- ⚪인 이유: 이번 수정이 만든 것이 아니다. 고치기 전에는 같은 상황에서 최대 7일 동안 500이었고, 지금은 다시 로그인하면 풀린다. 빠진 세션을 없는 것으로 읽는다는 승인된 결정(PRD M5)의 결과이고, 저장된 데이터와 권한은 틀어지지 않는다
+- 함께 남는 것: 로그인 정보가 든 조각의 ID는 회원별 세션 목록(principal index)에 들어가고, 조각이 만료될 때 `onMessage`가 `null`을 받아 먼저 끝나므로 목록에서 빠지지 않는다. 읽는 쪽이 건너뛰므로 동작은 맞고 ID 하나가 남을 뿐이다. 고치기 전에도 예외로 끝나 지워지지 않았다
+
+### 요약
+
+🔴 1 / 🟡 0 / ⚪ 1 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- 이 diff 밖의 이슈 180 코드 — 앞 리뷰가 봤고 이번 범위가 아니다. 앞 리뷰의 ⚪ 1~5도 다시 보지 않았다
+- AC 충족 여부 — `harness:ac-verifier`의 몫이다
+- 비밀값, 의존성 취약점, state가 Redis 키 이름에 들어가는 것 — `/harness:security-review`의 몫이다
+- 두 번 돌아온 사용자가 `expired`를 보고 다시 로그인해야 하는 것 — PRD M5에서 사용자가 승인한 동작이다
+- 🔴 1과 ⚪ 1은 코드와 라이브러리를 읽어 판정했다. 브라우저나 테스트로 재현하지 않았다
+
+### 실행한 명령 목록
+
+```
+1. git status --short, git log, git diff eb323c6...HEAD (--stat, 운영 코드, docs) → 작업 트리 깨끗함, 운영 파일 6개와 시나리오 문서 1개
+2. sed·grep (issue-180.md, prd/member.md M5, conventions.md)     → 앞 결함, 결함 처리, 2026-12-26 결정, 계층 규칙을 읽음
+3. cat (SocialLoginController, MemberSession, SocialLoginService, RedisUnavailableFilter) → 차지·지우기·세션 ID 교체 순서를 읽음
+4. grep "session" (StreamerApplicationReviewService, ChatService, MemberService), grep "spring:session" → 세션 저장소를 쓰는 곳 셋, 세션 키를 직접 읽는 곳은 채팅 스크립트 하나
+5. grep "save-mode|SaveMode|flush-mode" backend/src/main          → 0건. 저장은 기본값(응답할 때, 바뀐 값만)
+6. javap -c (spring-session-data-redis 3.5.7: RedisIndexedSessionRepository, RedisSession, RedisSessionMapper, RedisIndexedHttpSessionConfiguration) → null 처리, 키 상수, customizer 호출, rename 실패를 넘기는 것을 확인
+7. cat (SocialLoginButtons, useSocialLoginOptions, SignUpPage, LoginPage, SocialSignUpPage) → 화면 수정을 읽음
+8. grep (query-core 5.106.1의 isFetched, errorUpdateCount, mutationObserver의 reset) → 실패 횟수는 다시 조회해도 남음, reset은 묶인 함수
+9. grep "pageshow|location.assign|window.stop|setTimeout" frontend/src, sed (SocialLoginButtons.test.tsx) → 버튼을 다시 여는 경로는 pageshow뿐, 멈춘 이동을 짚는 테스트 없음
+```
