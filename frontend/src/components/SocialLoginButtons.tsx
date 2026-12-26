@@ -16,6 +16,9 @@ const PROVIDERS: { id: SocialProvider; name: string; icon: string; className: st
   { id: 'GOOGLE', name: 'Google', icon: googleIcon, className: styles.google },
 ]
 
+// 이 시간이 지나도 화면이 그대로면 회사 화면으로 옮기다 멈춘 것으로 본다. 짧으면 옮기는 중에 다시 누를 수 있다
+const LEAVING_LIMIT_MILLIS = 10_000
+
 // 켜진 회사의 버튼만 보인다. 하나도 없거나 조회가 실패하면 구역을 그리지 않는다
 function SocialLoginButtons() {
   const options = useSocialLoginOptions()
@@ -24,7 +27,7 @@ function SocialLoginButtons() {
     onSuccess: ({ url }) => window.location.assign(url),
   })
 
-  const { reset } = mutation
+  const { isSuccess, reset } = mutation
 
   // 회사 화면에서 뒤로 가기로 돌아오면 브라우저가 떠날 때의 화면을 되살린다. 막아 둔 버튼을 다시 연다
   useEffect(() => {
@@ -34,6 +37,13 @@ function SocialLoginButtons() {
     window.addEventListener('pageshow', unblock)
     return () => window.removeEventListener('pageshow', unblock)
   }, [reset])
+
+  // 사용자가 이동을 멈추면(정지, Esc) 알려 주는 이벤트가 없어 시간으로 연다
+  useEffect(() => {
+    if (!isSuccess) return
+    const timer = setTimeout(reset, LEAVING_LIMIT_MILLIS)
+    return () => clearTimeout(timer)
+  }, [isSuccess, reset])
 
   const enabled = PROVIDERS.filter(({ id }) => options.data?.providers.includes(id))
   if (enabled.length === 0) return null
@@ -50,7 +60,7 @@ function SocialLoginButtons() {
             aria-label={`${name}로 로그인`}
             data-tooltip={`${name}로 로그인`}
             // 답을 받은 뒤에도 회사 화면이 뜰 때까지 막는다. 다시 시작하면 먼저 받은 주소의 로그인이 끝나지 못한다
-            disabled={mutation.isPending || mutation.isSuccess}
+            disabled={mutation.isPending || isSuccess}
             onClick={() => mutation.mutate(id)}
           >
             <img className={styles.icon} src={icon} alt="" />
