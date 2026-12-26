@@ -337,6 +337,7 @@ SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_E
 - [x] [예외] `SocialLoginButtons` — should not start again when a button is clicked after the start answered and the browser is still moving to the company page
 - [x] [예외] `session` — should treat the session as absent and let the member log in when its creation time is missing in redis
 - [x] [경계] `SocialLoginButtons` — should unblock the buttons when the browser restores the page after going back
+- [ ] [예외] `SocialLoginButtons` — should unblock the buttons when the page is still open 10 seconds after the start answered with the timers moved forward and no pageshow event
 
 ---
 
