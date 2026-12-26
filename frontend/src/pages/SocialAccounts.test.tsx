@@ -173,4 +173,38 @@ describe('SocialAccounts', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('잠시 후 다시 시도해 주세요')
     expect(screen.queryByRole('button')).toBeNull()
   })
+
+  it('should not unlink the provider when the list is refetched as linked after the password field for linking was opened', async () => {
+    givenProviders(['GOOGLE'], [])
+    vi.mocked(startSocialLink).mockRejectedValue(new ApiError(409, { message: '이미 연결한 소셜 로그인입니다' }))
+    renderAccounts(true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Google 연결' }))
+    vi.mocked(fetchLinkedSocial).mockResolvedValue({ linked: ['GOOGLE'] })
+    // 다른 탭에서 연결하고 이 탭으로 돌아오면 목록을 다시 조회한다
+    window.dispatchEvent(new Event('visibilitychange'))
+    await screen.findByRole('button', { name: 'Google 해제' })
+
+    const row = await rowOf('Google')
+    fireEvent.change(row.getByLabelText('현재 비밀번호'), { target: { value: 'abcd1234' } })
+    fireEvent.click(row.getByRole('button', { name: '확인' }))
+
+    await waitFor(() => expect(vi.mocked(startSocialLink).mock.calls).toEqual([['GOOGLE', 'abcd1234']]))
+    expect((await screen.findByRole('alert')).textContent).toBe('이미 연결한 소셜 로그인입니다')
+    expect(unlinkSocial).not.toHaveBeenCalled()
+  })
+
+  it('should show the provider as linked when starting to link fails because it was already linked elsewhere', async () => {
+    givenProviders(['GOOGLE'], [])
+    vi.mocked(startSocialLink).mockImplementation(async () => {
+      vi.mocked(fetchLinkedSocial).mockResolvedValue({ linked: ['GOOGLE'] })
+      throw new ApiError(409, { message: '이미 연결한 소셜 로그인입니다' })
+    })
+    renderAccounts(true)
+
+    await submitPassword('Google', 'Google 연결', 'abcd1234')
+
+    expect(await screen.findByText('연결됨')).not.toBeNull()
+    expect(screen.queryByText('연결 안 됨')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe('이미 연결한 소셜 로그인입니다')
+  })
 })

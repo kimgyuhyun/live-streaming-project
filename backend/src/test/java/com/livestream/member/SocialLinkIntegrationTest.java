@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -613,6 +615,37 @@ class SocialLinkIntegrationTest {
                     .isInstanceOf(RedisConnectionFailureException.class);
 
             assertThat(providersOf(memberId)).containsExactly(GOOGLE, KAKAO);
+        }
+
+        @Test
+        @DisplayName("should log out a device that logged in with the removed account when its login finished after the other sessions were deleted and before the unlink committed")
+        void logsOutDeviceLoggedInDuringUnlink() throws Exception {
+            String subject = newSubject();
+            long memberId = socialMember(KAKAO);
+            link(memberId, GOOGLE, subject);
+            SocialLoginBrowser late = newBrowser();
+            AtomicReference<String> lateLogin = new AtomicReference<>();
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            MemberService slow = mock(MemberService.class);
+            // 처음 지운 직후에 로그인한다. 같은 스레드면 해제의 트랜잭션에 들어가 지워진 연결을 보므로 따로 돌린다
+            willAnswer(call -> {
+                memberService.deleteOtherSessions(call.getArgument(0), call.getArgument(1));
+                if (lateLogin.get() == null) {
+                    lateLogin.set(pool.submit(() -> late.goThrough(COMPANY, GOOGLE, subject))
+                            .get(20, TimeUnit.SECONDS));
+                }
+                return null;
+            }).given(slow).deleteOtherSessions(anyLong(), any());
+            try {
+                service(socialAccountMapper, slow, GOOGLE, KAKAO)
+                        .unlink(memberId, GOOGLE, "session-1", justLoggedIn());
+            } finally {
+                pool.shutdownNow();
+            }
+
+            assertThat(lateLogin.get()).isEqualTo("/");
+            assertThat(providersOf(memberId)).containsExactly(KAKAO);
+            assertThat(late.me().getStatus()).isEqualTo(401);
         }
     }
 
