@@ -22,6 +22,9 @@ public interface MemberMapper {
 
     Optional<Member> findById(long id);
 
+    // 트랜잭션이 끝날 때까지 이 회원의 행을 잠근다
+    Optional<Member> findByIdForUpdate(long id);
+
     // 내 채널의 프로필 이미지 이름까지 함께 읽는다(#177)
     Optional<MyInfoResponse> findMyInfo(long id);
 

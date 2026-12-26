@@ -52,7 +52,7 @@ class SocialLoginService {
     }
 
     PendingSocialLogin begin(SocialProvider provider, OAuth2AuthorizationRequest request) {
-        return new PendingSocialLogin(provider, request, clock.instant());
+        return new PendingSocialLogin(provider, request, clock.instant(), null);
     }
 
     // 회사와 state가 맞는 것은 컨트롤러가 먼저 본다. 회사를 부르는 동안 DB 트랜잭션을 열지 않는다
@@ -77,6 +77,9 @@ class SocialLoginService {
             return new SocialCallbackResult.Failed(SocialLoginFailure.FAILED);
         }
 
+        if (pending.linkMemberId() != null) {
+            return link(pending.linkMemberId(), provider, subject);
+        }
         Optional<Member> member = socialAccountMapper.findMember(provider, subject);
         if (member.isPresent()) {
             return new SocialCallbackResult.LoggedIn(MemberService.toResponse(member.get()));
@@ -85,6 +88,20 @@ class SocialLoginService {
             return new SocialCallbackResult.Failed(SocialLoginFailure.SIGNUP_CLOSED);
         }
         return new SocialCallbackResult.NeedsNickname(new PendingSocialSignUp(provider, subject, clock.instant()));
+    }
+
+    // 겹치면 DB의 UNIQUE 제약 둘이 막는다. 이미 내 계정이면 다른 브라우저에서 먼저 연결한 것이라 성공이다.
+    // 아니면 그 계정이 다른 회원의 것이거나, 이 회사의 다른 계정을 먼저 연결했다
+    private SocialCallbackResult link(long memberId, SocialProvider provider, String subject) {
+        try {
+            socialAccountMapper.insert(memberId, provider, subject);
+            return new SocialCallbackResult.Linked();
+        } catch (DuplicateKeyException e) {
+            boolean mine = socialAccountMapper.findMember(provider, subject)
+                    .filter(owner -> owner.getId() == memberId).isPresent();
+            return mine ? new SocialCallbackResult.Linked()
+                    : new SocialCallbackResult.Failed(SocialLoginFailure.ALREADY_LINKED);
+        }
     }
 
     // 회원과 소셜 계정을 함께 넣는다. 중복이면 되돌린 뒤 그 소셜 계정의 회원을 먼저 찾는다.

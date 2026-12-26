@@ -34,6 +34,13 @@
         WHERE id = #{id}
     </select>
 
+    <select id="findByIdForUpdate" resultType="com.livestream.member.Member">
+        SELECT id, email, password_hash, nickname, role
+        FROM member
+        WHERE id = #{id}
+        FOR UPDATE WAIT 5
+    </select>
+
     <!-- 채널이 없는 회원도 나온다(#177 헤더의 프로필 이미지) -->
     <select id="findMyInfo" resultType="com.livestream.member.MyInfoResponse">
         SELECT m.id, m.email, m.nickname, m.role, c.profile_image

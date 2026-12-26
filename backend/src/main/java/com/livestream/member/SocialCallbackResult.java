@@ -9,6 +9,10 @@ sealed interface SocialCallbackResult {
     record NeedsNickname(PendingSocialSignUp pending) implements SocialCallbackResult {
     }
 
+    // 연결을 시작한 회원에게 저장했다
+    record Linked() implements SocialCallbackResult {
+    }
+
     record Failed(SocialLoginFailure reason) implements SocialCallbackResult {
     }
 }

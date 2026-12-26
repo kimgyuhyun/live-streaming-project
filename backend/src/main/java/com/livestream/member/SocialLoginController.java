@@ -9,7 +9,7 @@ import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-// 소셜 로그인의 시작과 돌아오기(PRD member M5). 세션에 두는 값과 이동할 주소를 맡고, 판정은 SocialLoginService가 한다
+// 소셜 로그인의 시작과 돌아오기(PRD member M5). 돌아오기는 내 정보에서 시작한 연결도 받는다.
+// 세션에 두는 값과 이동할 주소를 맡고, 판정은 SocialLoginService가 한다
 @RestController
 @RequestMapping("/api/auth/social")
 class SocialLoginController {
@@ -28,8 +29,7 @@ class SocialLoginController {
     private final SocialClients clients;
     private final MemberSession memberSession;
     private final SocialReturnClaim returnClaim;
-    // state·nonce·PKCE 값을 만들어 이동할 주소를 채운다
-    private final DefaultOAuth2AuthorizationRequestResolver requestResolver;
+    private final OAuth2AuthorizationRequestResolver requestResolver;
 
     SocialLoginController(SocialLoginService socialLoginService, SocialClients clients, MemberSession memberSession,
                           SocialReturnClaim returnClaim) {
@@ -37,8 +37,7 @@ class SocialLoginController {
         this.clients = clients;
         this.memberSession = memberSession;
         this.returnClaim = returnClaim;
-        this.requestResolver = new DefaultOAuth2AuthorizationRequestResolver(
-                registrationId -> clients.get(SocialProvider.fromPath(registrationId)), "/api/auth/social");
+        this.requestResolver = clients.requestResolver();
     }
 
     @GetMapping
@@ -77,11 +76,17 @@ class SocialLoginController {
         if (pending == null) {
             return redirect((loginMember == null ? "/login" : "/me/profile") + query(SocialLoginFailure.EXPIRED));
         }
+        boolean linking = pending.linkMemberId() != null;
+        String startedFrom = linking ? "/me/profile" : "/login";
         if (pending.provider() != returned || !pending.request().getState().equals(state)
                 || !returnClaim.claim(state)) {
-            return redirect("/login" + query(SocialLoginFailure.EXPIRED));
+            return redirect(startedFrom + query(SocialLoginFailure.EXPIRED));
         }
         session.removeAttribute(MemberSession.PENDING_SOCIAL_LOGIN);
+        // 로그아웃하거나 다시 로그인하면 진행 중인 요청이 지워져 여기 오지 않는다. 그 처리가 빠져도 남에게 연결하지 않는다
+        if (linking && (loginMember == null || pending.linkMemberId() != loginMember.id())) {
+            return redirect(startedFrom + query(SocialLoginFailure.FAILED));
+        }
 
         return switch (socialLoginService.complete(pending, code, state, error)) {
             case SocialCallbackResult.LoggedIn(MemberResponse member) -> {
@@ -94,7 +99,11 @@ class SocialLoginController {
                 session.setAttribute(MemberSession.PENDING_SOCIAL_SIGN_UP, waiting);
                 yield redirect("/signup/social");
             }
-            case SocialCallbackResult.Failed(SocialLoginFailure reason) -> redirect("/login" + query(reason));
+            case SocialCallbackResult.Linked() -> {
+                request.changeSessionId();
+                yield redirect("/me/profile?social=linked");
+            }
+            case SocialCallbackResult.Failed(SocialLoginFailure reason) -> redirect(startedFrom + query(reason));
         };
     }
 
