@@ -443,3 +443,107 @@ AC를 맡은 가짜 테스트는 없다.
 10. npx vitest run (SocialAccounts, MyPage, SocialLoginNotice) → 19개 모두 통과
 11. grep으로 backend/build의 V35·MemberMapper.xml 확인        → 원본 내용
 ```
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+약칭: 구현 클래스는 `backend/src/main/java/com/livestream/member/`에 있다.
+
+### 범위 대조
+
+- ✅ 저장 구조 없음(마이그레이션 변경 0개), 세션의 진행 중인 요청에 회원 id — `PendingSocialLogin.java`
+- ✅ `GET /api/me/social`, `POST /api/me/social/{provider}/start`, `POST /api/me/social/{provider}/unlink` — `SocialLinkController.java`, `SocialLinkService.java`, `SocialLinkRequest.java`, `LinkedSocialAccounts.java`, `IdentityProof.java`
+- ✅ 돌아오기의 연결 목적 — `SocialLoginController.java`, `SocialLoginService.java`, `SocialCallbackResult.java`, `SocialLoginFailure.java`, `SocialClients.java`, `SocialAccountMapper.java`, `SocialAccountMapper.xml`
+- ✅ 새 오류 코드 3개 — `backend/src/main/java/com/livestream/common/error/ErrorCode.java`
+- ✅ 현재 비밀번호 확인과 다른 세션 지우기를 함께 쓰게 뺌 — `MemberService.java`
+- ✅ 회원 행 잠금(PRD M5 "해제"와 이슈가 정한 장치) — `MemberMapper.java`, `MemberMapper.xml`
+- ✅ 내 정보 화면과 API 함수 — `frontend/src/pages/MyPage.tsx`, `frontend/src/pages/SocialAccounts.tsx`, `frontend/src/pages/SocialAccounts.module.css`, `frontend/src/api/members.ts`
+- ✅ 연결 결과 문구(목록 밖이지만 시그니처 게이트에서 승인) — `frontend/src/components/SocialLoginNotice.tsx`
+- ✅ 회사 목록과 버튼 막기 처리를 옮김(목록 밖이지만 시그니처 게이트에서 승인) — `frontend/src/components/SocialLoginButtons.tsx`, `socialProviders.ts`, `useSocialStart.ts`. 로그인 화면의 조건과 처리는 옮기기 전과 같다
+- ✅ 공통 부품 표 한 줄(목록 밖이지만 시그니처 게이트에서 승인) — `docs/design.md`
+- ✅ 준비 코드만 고침: 생성자 인자 `null` — `backend/src/test/java/com/livestream/member/SocialLoginServiceTest.java:71`
+- ✅ 준비 코드만 고침: 매퍼 가짜에 메서드 추가 — `backend/src/test/java/com/livestream/member/MemberSignUpIntegrationTest.java`, `OperatorAccountIntegrationTest.java`
+- ✅ 준비 코드만 고침: import와 API 가짜. 기존 단언은 그대로다 — `frontend/src/pages/MyPage.test.tsx`
+- ✅ 준비 코드만 고침: 무작위 IP를 메서드로 뺌(단언이 없는 도우미이고 문서의 준비 코드 표에는 없다) — `backend/src/test/java/com/livestream/member/SocialLoginBrowser.java`
+- ✅ 새 테스트만 더함 — `frontend/src/components/SocialLoginNotice.test.tsx`
+
+목록에 있으나 바뀌지 않음:
+- 없음
+
+멈춤 조건: 이슈에 해당 절이 없어 `docs/conventions.md`의 `## 트래픽 경로와 장치`로 봤다. 사용자 수에 비례해 불리는 경로는 바뀌지 않았고, 새 잠금은 PRD M5가 정한 것이다.
+
+### 🔴 1 — 연결하려고 연 비밀번호 칸이 해제 요청으로 바뀐다
+
+- 위치: `frontend/src/pages/SocialAccounts.tsx:63` (`request`), `:101` (`asking === id`)
+- 상황: 비밀번호가 있는 회원이 탭 A에서 [Google 연결]을 눌러 비밀번호 칸을 연다 → 탭 B나 다른 기기에서 Google 연결을 마친다 → 탭 A로 돌아와 열려 있던 칸에 비밀번호를 넣고 [확인]을 누른다 → 연결이 아니라 **해제**가 실행된다. 방금 만든 연결이 지워지고 다른 기기의 로그인이 풀린다
+- 근거:
+  - `asking`은 회사만 기억하고 무엇을 하려던 것인지는 기억하지 않는다. `request`는 제출하는 순간의 목록(`isLinked(provider)`)으로 연결과 해제를 고른다
+  - `main.tsx`의 `new QueryClient()`는 기본값이라 탭이 다시 보일 때 목록을 다시 조회한다(`refetchOnWindowFocus` 켜짐, `staleTime` 0). 설치된 5.106.1의 `focusManager`가 `visibilitychange`를 듣는 것을 확인했다
+  - 다시 조회해도 `li`의 key와 `asking`이 그대로라 비밀번호 칸과 입력한 값이 남는다. 같은 줄의 글자는 "연결됨"·"해제"로 바뀌지만 칸의 버튼은 계속 "확인"이다
+  - 서버는 올바른 비밀번호가 온 정상 해제 요청으로 보므로 막지 못한다
+- 고칠 방향: 버튼을 누를 때 고른 동작(연결·해제)을 `asking`에 함께 넣고, 제출할 때 그 동작을 보낸다. 연결을 보내면 서버가 409 `SOCIAL_PROVIDER_LINKED`로 답한다. 반대 방향(해제하려다 연결이 시작됨)도 함께 막힌다
+- 제안 시나리오: - [ ] [예외] `SocialAccounts` — should not unlink the provider when the list is refetched as linked after the password field for linking was opened
+
+### 🔴 2 — 해제하는 도중에 해제할 계정으로 로그인한 기기가 풀리지 않는다
+
+- 위치: `SocialLinkService.java:71-72`
+- 상황: 회원이 기기 A에서 Google을 해제한다 → 서버가 다른 세션을 지운 뒤 아직 커밋하지 않았다 → 그 순간 기기 B가 같은 Google 계정으로 돌아와 로그인한다 → A의 해제가 커밋된다. 연결은 없어졌는데 B는 이 회원으로 계속 로그인돼 있고, 쓰는 동안 7일 만료가 계속 미뤄진다. AC 9의 "다른 기기는 풀린다"가 깨진다. 소셜 계정을 빼앗겨 해제하는 경우라면 빼앗은 쪽이 남는다
+- 근거:
+  - `deleteOtherSessions`는 그 순간의 세션 목록을 한 번 읽어 지운다. 삭제가 커밋되기 전이라 `SocialLoginService.complete`의 `findMember`(잠금 없는 조회)는 지워질 연결을 아직 읽고, 새 세션은 지운 목록에 없다
+  - 커밋한 뒤 다시 지우는 코드가 없다
+  - 같은 저장소의 `StreamerApplicationReviewService.approve`는 "커밋 전에 지우면 그 사이 다시 로그인한 세션에 MEMBER 역할이 남는다"는 이유로 커밋 뒤에 지운다. 해제만 순서가 반대다
+  - 시그니처의 "판단이 갈렸던 지점"은 커밋 전에 지우는 것의 대가로 잠금 시간만 적었다. 이 틈은 적혀 있지 않고 위험 표에도 없다
+  - 드물다. 틈은 Redis 명령 몇 번과 커밋 사이이고, Redis가 느리거나 지울 세션이 많으면 길어진다
+- 고칠 방향: 승인된 순서(커밋 전에 지우고, 실패하면 해제도 되돌린다)는 그대로 두고, 커밋한 뒤 한 번 더 지운다. 연결이 없어 204로 끝나는 경우에는 부르지 않는다
+- 고쳐도 남는 것: 로그인이 커밋 전에 연결을 읽고 두 번째 지우기 뒤에 세션을 저장하는 틈이다. 비밀번호 변경(M2)에도 같은 틈이 있고 이번 변경이 만든 것이 아니다
+- 테스트에서 주의할 것: B의 로그인은 `deleteOtherSessions`가 끝난 직후, 커밋 전에 **다른 스레드에서** 돌린다(진짜 `MemberService`를 감싸 첫 호출에서만 돌린다). 같은 스레드에서 부르면 해제의 트랜잭션에 함께 들어가 지워진 연결을 보게 되어, 결함이 있어도 로그인되지 않는다
+- 제안 시나리오: - [ ] [경계] `unlink` — should log out a device that logged in with the removed account when its login finished after the other sessions were deleted and before the unlink committed
+
+### ⚪ 1 — 이미 연결한 회사라는 409를 받아도 줄이 "연결 안 됨"으로 남는다
+
+다른 기기에서 먼저 연결한 뒤 이 화면에서 [연결]을 누르면 "이미 연결한 소셜 로그인입니다"와 "연결 안 됨"이 함께 보인다. 시작이 실패했을 때는 목록을 다시 조회하지 않는다(`SocialAccounts.tsx:32`). 탭을 다시 보거나 새로 고치면 맞춰지고 저장된 값은 틀어지지 않는다. 🔴 1을 고치면 이 경로를 만나는 일이 늘어나므로 함께 고칠 만하다.
+
+### ⚪ 2 — 연결 안내가 다음 연결의 오류와 함께 보인다
+
+Google을 연결하고 돌아온 주소(`?social=linked`)에서 카카오 연결을 시작해 실패하면 "소셜 계정을 연결했습니다"와 오류 문구가 함께 보인다. 주소를 비우는 것은 해제가 성공했을 때뿐이다(`SocialAccounts.tsx:38`).
+
+### ⚪ 3 — 같은 브라우저의 두 탭에서 해제와 연결이 겹치면 이 기기도 로그아웃될 수 있다
+
+탭 1의 해제가 처리되는 동안 탭 2의 연결이 끝나 세션 ID가 바뀌면, `deleteOtherSessions`는 옛 ID만 남기므로 새 ID의 세션을 지운다. 다시 로그인하면 되고 저장된 값은 맞다. 한 사람이 두 탭에서 1초 안에 겹쳐야 해서 정상 흐름으로 보지 않았다.
+
+### 요약
+
+`🔴 2 / 🟡 0 / ⚪ 3 · 범위 ❌ 0`
+
+### 판단하지 않은 것
+
+- 회사의 답을 기다리는 동안 다른 기기에서 비밀번호를 바꾸거나 해제해도 연결이 저장되는 것 — 위험 표가 "범위 밖"으로 적었고 사람이 승인한 문서다
+- 비밀번호 변경과 로그인이 겹칠 때 남는 세션 — M2의 기존 동작이고 이번 diff 밖이다
+- 취소와 실패 문구가 연결에서도 "소셜 로그인을 취소했습니다"로 나오는 것 — 승인된 시그니처가 더할 문구를 둘로 정했다
+- 회원 행 잠금을 5초 기다리다 실패하면 정해진 오류 코드 없이 500이 나는 것 — 채널 잠금과 같은 기존 방식이고, 화면은 "잠시 후 다시 시도해 주세요"를 보인다
+- AC 충족 여부, 비밀값·의존성·로그의 개인정보 — 다른 단계의 몫이다
+- 실제 회사와의 연결 — 앱을 등록하기 전이라 확인할 수 없다
+
+### 실행한 명령 목록
+
+테스트는 돌리지 않았다. 🔴 둘은 코드를 읽어 판단했고 실행해서 재현하지 않았다.
+
+```
+1. git status --short, git diff main...HEAD --stat           → 변경 없음, 파일 36개가 다름
+2. grep '^## '로 시나리오 문서·conventions·PRD의 절 확인         → 필요한 절만 읽음
+3. git diff main...HEAD -- backend/src/main                  → 백엔드 운영 코드 변경 전체
+4. git diff main...HEAD -- frontend/src (테스트 제외)          → 프론트 운영 코드 변경 전체. SocialLoginButtons의 처리는 옮긴 것만 확인
+5. sed로 PRD member의 M2·M3·M5, conventions의 해당 절 읽기      → 판정 순서·해제·트래픽 경로 대조
+6. cat MemberService, SocialLoginController, SocialLoginService, SocialClients, MemberSession, SocialReturnClaim, SessionConfig, V35 → 로그인과 해제의 순서 확인
+7. git diff --diff-filter=M main...HEAD (기존 테스트, -U0 포함)   → 지운 줄은 import·가짜·생성자 인자·IP 도우미뿐. 단언 변경 0개
+8. cat client.ts, MyPage.tsx, SocialAccounts.test.tsx         → 목록이 다시 조회되는 경우의 테스트가 없음
+9. grep "new QueryClient", refetchOnWindowFocus, staleTime (frontend/src) → 기본값으로 만들고 linkedSocial 조회에 덮은 설정이 없음
+10. react-query의 package.json과 focusManager.js 읽기           → 5.106.1, visibilitychange를 들음
+11. grep deleteOtherSessions, findByPrincipalName (backend/src/main) → 커밋 뒤에 다시 지우는 곳이 없음
+12. sed StreamerApplicationReviewService                      → 커밋 뒤에 지우는 이유가 주석에 있음
+13. grep "FOR UPDATE", ExceptionHandler                       → 채널 잠금도 WAIT 5, 잠금 실패를 따로 처리하는 곳이 없음
+14. git diff main...HEAD --name-only -- backend/src/main/resources/db → 출력 없음(마이그레이션 변경 0개)
+```
