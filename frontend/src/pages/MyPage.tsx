@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { errorMessage } from '../api/client.ts'
 import { changeNickname, changePassword, fetchMe, type Role } from '../api/members.ts'
+import SocialLoginNotice from '../components/SocialLoginNotice.tsx'
 import { applyForStreamer, fetchMyApplication, type ApplicationStatus } from '../api/streamerApplications.ts'
 
 const ROLE_LABEL: Record<Role, string> = { MEMBER: '회원', STREAMER: '스트리머', OPERATOR: '운영자' }
@@ -43,9 +44,10 @@ function MyPage() {
   return (
     <section>
       <h1>내 정보</h1>
+      <SocialLoginNotice />
       <dl>
         <dt>이메일</dt>
-        <dd>{me.data.email}</dd>
+        <dd>{me.data.email ?? '없음'}</dd>
         <dt>닉네임</dt>
         <dd>{me.data.nickname}</dd>
         <dt>역할</dt>
@@ -60,7 +62,8 @@ function MyPage() {
       )}
       {mutation.isError && <p role="alert">{errorMessage(mutation.error)}</p>}
       <NicknameForm />
-      <PasswordForm />
+      {/* 소셜 계정으로 가입한 회원은 비밀번호가 없다 */}
+      {me.data.email !== null && <PasswordForm />}
     </section>
   )
 }

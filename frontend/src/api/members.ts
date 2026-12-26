@@ -10,7 +10,8 @@ export interface SignUpRequest {
 
 export interface MemberResponse {
   id: number
-  email: string
+  // 소셜 계정으로 가입한 회원은 null
+  email: string | null
   nickname: string
   role: Role
 }

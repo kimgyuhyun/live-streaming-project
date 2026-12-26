@@ -3,22 +3,24 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { login } from '../api/auth.ts'
 import { errorMessage } from '../api/client.ts'
+import { enterAsMember } from '../api/enterAsMember.ts'
 import AuthCard from '../components/AuthCard.tsx'
 import SocialLoginButtons from '../components/SocialLoginButtons.tsx'
+import SocialLoginNotice from '../components/SocialLoginNotice.tsx'
+import { signUpOpenIn, useSocialLoginOptions } from '../components/useSocialLoginOptions.ts'
 import form from '../styles/form.module.css'
 
 function LoginPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const signUpOpen = signUpOpenIn(useSocialLoginOptions())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
 
   const mutation = useMutation({
     mutationFn: login,
     onSuccess: async () => {
-      // 이전 회원의 조회 값이 남지 않게 모두 비우고, 머리글에 쓸 내 정보만 기다린다
-      void queryClient.resetQueries({ predicate: (query) => query.queryKey[0] !== 'me' })
-      await queryClient.resetQueries({ queryKey: ['me'] })
+      await enterAsMember(queryClient)
       navigate('/')
     },
   })
@@ -31,8 +33,9 @@ function LoginPage() {
   return (
     <AuthCard
       title="로그인"
-      footer={<Link to="/signup">계정이 없으신가요? 회원가입</Link>}
+      footer={signUpOpen && <Link to="/signup">계정이 없으신가요? 회원가입</Link>}
     >
+      <SocialLoginNotice />
       <form className={form.form} onSubmit={handleSubmit}>
         <label className={form.field}>
           이메일

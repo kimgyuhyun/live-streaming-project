@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.member.SocialAccountMapper">
+
+    <insert id="insert">
+        INSERT INTO social_account (provider, subject, member_id)
+        VALUES (#{provider}, #{subject}, #{memberId})
+    </insert>
+
+    <select id="findMember" resultType="com.livestream.member.Member">
+        SELECT m.id, m.email, m.password_hash, m.nickname, m.role
+        FROM social_account s
+        JOIN member m ON m.id = s.member_id
+        WHERE s.provider = #{provider} AND s.subject = #{subject}
+    </select>
+</mapper>

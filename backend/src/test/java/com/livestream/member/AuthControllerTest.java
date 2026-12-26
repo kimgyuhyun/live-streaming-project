@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -29,6 +30,7 @@ import org.springframework.test.web.servlet.ResultActions;
 // 세션 쿠키·세션 ID 교체·출처 검증은 MemberLoginIntegrationTest에서 진짜 필터와 Redis로 본다.
 @WebMvcTest(AuthController.class)
 @AutoConfigureMockMvc(addFilters = false)
+@Import(MemberSession.class)
 class AuthControllerTest {
 
     private static final String EMAIL = "viewer@example.com";

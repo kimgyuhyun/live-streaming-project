@@ -2,9 +2,10 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.livestream.member.MemberMapper">
 
+    <!-- 소셜 계정으로 가입한 회원은 email·password_hash가 null이다. jdbcType이 없으면 Oracle이 null을 거절한다 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO member (email, password_hash, nickname, role)
-        VALUES (#{email}, #{passwordHash}, #{nickname}, #{role})
+        VALUES (#{email,jdbcType=VARCHAR}, #{passwordHash,jdbcType=VARCHAR}, #{nickname}, #{role})
     </insert>
 
     <select id="existsByEmail" resultType="boolean">

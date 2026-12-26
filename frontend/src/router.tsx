@@ -18,6 +18,7 @@ import OverlayDonationsPage from './pages/OverlayDonationsPage.tsx'
 import OverlayTtsPage from './pages/OverlayTtsPage.tsx'
 import SearchPage from './pages/SearchPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
+import SocialSignUpPage from './pages/SocialSignUpPage.tsx'
 import StudioAlertsPage from './pages/StudioAlertsPage.tsx'
 import StudioBroadcastPage from './pages/StudioBroadcastPage.tsx'
 import StudioDashboardPage from './pages/StudioDashboardPage.tsx'
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
       { path: 'categories', element: <CategoriesPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'signup', element: <SignUpPage /> },
+      { path: 'signup/social', element: <SocialSignUpPage /> },
       { path: 'login', element: <LoginPage /> },
       { path: 'me', element: <MyChannelPage /> },
       { path: 'me/manage', element: <ChannelManagePage /> },

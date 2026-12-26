@@ -53,6 +53,21 @@ mybatis:
     map-underscore-to-camel-case: true
 
 app:
+  # true일 때만 이메일 가입과 소셜 첫 가입을 받는다(SignUpPolicy, PRD member M5)
+  signup:
+    enabled: ${APP_SIGNUP_ENABLED:}
+  # 소셜 로그인. id와 시크릿이 모두 있는 회사만 켠다. 켜진 회사가 있는데 redirect-base-url이 비면 서버가 뜨지 않는다(SocialClients)
+  social:
+    redirect-base-url: ${SOCIAL_REDIRECT_BASE_URL:}
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+    kakao:
+      client-id: ${KAKAO_CLIENT_ID:}
+      client-secret: ${KAKAO_CLIENT_SECRET:}
+    naver:
+      client-id: ${NAVER_CLIENT_ID:}
+      client-secret: ${NAVER_CLIENT_SECRET:}
   charge:
     free-enabled: ${APP_FREE_CHARGE_ENABLED:false}
   portone:
