@@ -337,7 +337,7 @@ SocialSignUpPage()      // /signup/social. 닉네임 칸 하나. SOCIAL_SIGNUP_E
 - [x] [예외] `SocialLoginButtons` — should not start again when a button is clicked after the start answered and the browser is still moving to the company page
 - [x] [예외] `session` — should treat the session as absent and let the member log in when its creation time is missing in redis
 - [x] [경계] `SocialLoginButtons` — should unblock the buttons when the browser restores the page after going back
-- [ ] [예외] `SocialLoginButtons` — should unblock the buttons when the page is still open 10 seconds after the start answered with the timers moved forward and no pageshow event
+- [x] [예외] `SocialLoginButtons` — should unblock the buttons when the page is still open 10 seconds after the start answered with the timers moved forward and no pageshow event
 
 ---
 
@@ -816,3 +816,11 @@ AC 13개 중 — ✅ 13 / ⚠️ 0 / ❌ 0
 8. grep (query-core 5.106.1의 isFetched, errorUpdateCount, mutationObserver의 reset) → 실패 횟수는 다시 조회해도 남음, reset은 묶인 함수
 9. grep "pageshow|location.assign|window.stop|setTimeout" frontend/src, sed (SocialLoginButtons.test.tsx) → 버튼을 다시 여는 경로는 pageshow뿐, 멈춘 이동을 짚는 테스트 없음
 ```
+
+### 결함 처리
+
+- 🔴 1 — 고침: 테스트 실패 확인 후 수정(2026-12-26 사용자 결정). 답을 받고 10초가 지나도 화면이 그대로면 버튼을 다시 연다. 9초에는 아직 막혀 있는 것도 본다. 두 번 눌러도 한 번만 시작하는 기존 테스트는 그대로 통과한다. 세 번째 리뷰는 하지 않는다
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
