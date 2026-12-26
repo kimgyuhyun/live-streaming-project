@@ -16,6 +16,8 @@ interface Props {
   hasPassword: boolean
 }
 
+type Action = '연결' | '해제'
+
 interface Request {
   provider: SocialProvider
   password?: string
@@ -25,7 +27,8 @@ interface Request {
 function SocialAccounts({ memberId, hasPassword }: Props) {
   const queryClient = useQueryClient()
   const [, setSearchParams] = useSearchParams()
-  const [asking, setAsking] = useState<SocialProvider | null>(null)
+  // 누른 버튼의 동작을 함께 기억한다. 비밀번호를 넣는 사이 목록이 바뀌어도 연결하려던 것이 해제로 바뀌지 않게 한다
+  const [asking, setAsking] = useState<{ provider: SocialProvider; action: Action } | null>(null)
   const options = useSocialLoginOptions()
   const queryKey = ['linkedSocial', memberId]
   const linked = useQuery({ queryKey, queryFn: () => fetchLinkedSocial(), retry: false })
@@ -60,21 +63,22 @@ function SocialAccounts({ memberId, hasPassword }: Props) {
   const busy = start.blocked || unlink.isPending
   const error = start.error ?? unlink.error
 
-  function request(provider: SocialProvider, password?: string) {
+  function request(provider: SocialProvider, action: Action, password?: string) {
     start.reset()
     unlink.reset()
-    if (isLinked(provider)) unlink.mutate({ provider, password })
-    else start.mutate({ provider, password })
+    if (action === '해제') unlink.mutate({ provider, password })
+    // 다른 기기에서 이미 연결했으면 목록이 옛것이다
+    else start.mutate({ provider, password }, { onError: () => queryClient.invalidateQueries({ queryKey }) })
   }
 
-  function choose(provider: SocialProvider) {
+  function choose(provider: SocialProvider, action: Action) {
     if (!hasPassword) {
-      request(provider)
+      request(provider, action)
       return
     }
     start.reset()
     unlink.reset()
-    setAsking(provider)
+    setAsking({ provider, action })
   }
 
   return (
@@ -93,15 +97,15 @@ function SocialAccounts({ memberId, hasPassword }: Props) {
                   type="button"
                   aria-label={`${name} ${action}`}
                   disabled={busy}
-                  onClick={() => choose(id)}
+                  onClick={() => choose(id, action)}
                 >
                   {action}
                 </button>
               </div>
-              {asking === id && (
+              {asking?.provider === id && (
                 <PasswordConfirm
                   busy={busy}
-                  onConfirm={(password) => request(id, password)}
+                  onConfirm={(password) => request(id, asking.action, password)}
                   onCancel={() => setAsking(null)}
                 />
               )}

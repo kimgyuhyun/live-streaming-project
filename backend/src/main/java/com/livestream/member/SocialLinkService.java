@@ -56,21 +56,26 @@ class SocialLinkService {
 
     // 회원 행을 잠그고 남는 로그인 방법을 센다. 잠그지 않으면 두 연결을 동시에 해제할 때 둘 다 통과해 들어올 방법이 없어진다.
     // 다른 세션은 커밋하기 전에 지운다. 커밋한 뒤 Redis가 실패하면 다시 눌러도 연결이 없어 204로 끝나고, 다른 기기의 로그인을
-    // 지울 기회가 없다
+    // 지울 기회가 없다.
+    // 커밋한 뒤 한 번 더 지운다. 처음 지운 뒤 커밋하기 전까지는 해제할 계정으로 로그인할 수 있다
     void unlink(long memberId, SocialProvider provider, String currentSessionId, IdentityProof proof) {
         confirmIdentity(memberId, proof);
-        transactionTemplate.executeWithoutResult(status -> {
+        boolean removed = transactionTemplate.execute(status -> {
             Member member = memberMapper.findByIdForUpdate(memberId).orElseThrow();
             List<SocialProvider> linked = socialAccountMapper.findProviders(memberId);
             if (!linked.contains(provider)) {
-                return;
+                return false;
             }
             if (!canLogInWithout(provider, member, linked)) {
                 throw new BusinessException(ErrorCode.SOCIAL_LAST_LOGIN_METHOD);
             }
             socialAccountMapper.delete(memberId, provider);
             memberService.deleteOtherSessions(memberId, currentSessionId);
+            return true;
         });
+        if (removed) {
+            memberService.deleteOtherSessions(memberId, currentSessionId);
+        }
     }
 
     // 꺼진 회사로는 로그인할 수 없어 세지 않는다

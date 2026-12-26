@@ -215,9 +215,9 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `SocialAccounts` — should not unlink the provider when the list is refetched as linked after the password field for linking was opened
-- [ ] [경계] `unlink` — should log out a device that logged in with the removed account when its login finished after the other sessions were deleted and before the unlink committed
-- [ ] [예외] `SocialAccounts` — should show the provider as linked when starting to link fails because it was already linked elsewhere
+- [x] [예외] `SocialAccounts` — should not unlink the provider when the list is refetched as linked after the password field for linking was opened
+- [x] [경계] `unlink` — should log out a device that logged in with the removed account when its login finished after the other sessions were deleted and before the unlink committed
+- [x] [예외] `SocialAccounts` — should show the provider as linked when starting to link fails because it was already linked elsewhere
 
 ---
 
@@ -321,6 +321,8 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 - `should keep the link when deleting the other sessions fails` — `backend/src/main/java/com/livestream/member/SocialLinkService.java:62`의 `transactionTemplate`(연결 삭제를 되돌린다)
 - `should link only the first one and redirect the second to /me/profile?social=already_linked when two browsers return with different accounts of one provider` — `V35__create_social_account.sql:17`의 `uk_social_account_member`
 - `should redirect to /me/profile?social=already_linked and keep both members' links when the account belongs to another member` — `V35__create_social_account.sql:15`의 `uk_social_account_subject`
+
+- `should log out a device that logged in with the removed account when its login finished after the other sessions were deleted and before the unlink committed` — `SocialLinkService.java`의 `unlink`에서 커밋 뒤에 다시 부르는 `deleteOtherSessions`(리뷰 후 추가). 고치기 전 코드에서 실패하는 것을 봤다
 
 ---
 
@@ -554,3 +556,9 @@ Google을 연결하고 돌아온 주소(`?social=linked`)에서 카카오 연결
 13. grep "FOR UPDATE", ExceptionHandler                       → 채널 잠금도 WAIT 5, 잠금 실패를 따로 처리하는 곳이 없음
 14. git diff main...HEAD --name-only -- backend/src/main/resources/db → 출력 없음(마이그레이션 변경 0개)
 ```
+
+### 결함 처리
+
+- 🔴 1 고침 — 누른 버튼의 동작을 기억해 그 동작만 보낸다. 재현: 고치기 전에는 연결 요청이 가지 않아 테스트가 실패했다
+- 🔴 2 고침 — 커밋한 뒤 다른 세션을 한 번 더 지운다. 재현: 고치기 전에는 해제 도중 로그인한 기기가 401이 되지 않아 테스트가 실패했다. 로그인이 커밋 전에 연결을 읽고 두 번째 지우기 뒤에 세션을 저장하는 틈은 남는다(M2와 같음)
+- ⚪ 1 고침 — 사람이 함께 고치기로 정했다. 연결 시작이 실패하면 목록을 다시 조회한다
