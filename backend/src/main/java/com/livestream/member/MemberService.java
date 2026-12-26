@@ -144,6 +144,14 @@ public class MemberService {
                 .forEach(sessionRepository::deleteById);
     }
 
+    void confirmPassword(Member member, String currentPassword, String clientIp) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    void deleteOtherSessions(long memberId, String currentSessionId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     static MemberResponse toResponse(Member member) {
         return new MemberResponse(member.getId(), member.getEmail(), member.getNickname(), member.getRole());
     }

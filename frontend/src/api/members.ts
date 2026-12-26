@@ -1,3 +1,4 @@
+import type { SocialProvider } from './auth.ts'
 import { api } from './client.ts'
 
 export type Role = 'MEMBER' | 'STREAMER' | 'OPERATOR'
@@ -43,4 +44,18 @@ export interface ChangePasswordRequest {
 // 현재 비밀번호가 틀리면 400(MEMBER_PASSWORD_MISMATCH). 성공하면 다른 기기의 로그인이 풀린다
 export function changePassword(req: ChangePasswordRequest): Promise<void> {
   return api<void>('/members/me/password', { method: 'PUT', body: JSON.stringify(req) })
+}
+
+export function fetchLinkedSocial(): Promise<{ linked: SocialProvider[] }> {
+  throw new Error('not implemented')
+}
+
+export function startSocialLink(provider: SocialProvider, currentPassword?: string): Promise<{ url: string }> {
+  void [provider, currentPassword]
+  throw new Error('not implemented')
+}
+
+export function unlinkSocial(provider: SocialProvider, currentPassword?: string): Promise<void> {
+  void [provider, currentPassword]
+  throw new Error('not implemented')
 }

@@ -100,6 +100,11 @@ class MemberSignUpIntegrationTest {
             }
 
             @Override
+            public Optional<Member> findByIdForUpdate(long id) {
+                return memberMapper.findByIdForUpdate(id);
+            }
+
+            @Override
             public Optional<MyInfoResponse> findMyInfo(long id) {
                 return memberMapper.findMyInfo(id);
             }

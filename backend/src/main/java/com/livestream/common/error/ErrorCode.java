@@ -25,6 +25,11 @@ public enum ErrorCode {
     SOCIAL_SIGNUP_EXPIRED(HttpStatus.CONFLICT, "이미 끝났거나 시간이 지난 요청입니다"),
     // 모르는 회사이거나 등록 값이 없어 켜지 않은 회사다
     SOCIAL_PROVIDER_NOT_FOUND(HttpStatus.NOT_FOUND, "지원하지 않는 소셜 로그인입니다"),
+    SOCIAL_PROVIDER_LINKED(HttpStatus.CONFLICT, "이미 연결한 소셜 로그인입니다"),
+    // 비밀번호도 없고 켜진 회사의 다른 연결도 없다
+    SOCIAL_LAST_LOGIN_METHOD(HttpStatus.CONFLICT, "로그인할 방법이 하나뿐이라 해제할 수 없습니다"),
+    // 비밀번호가 없는 회원의 본인 확인. 로그인한 지 10분이 지났다
+    RECENT_LOGIN_REQUIRED(HttpStatus.FORBIDDEN, "다시 로그인한 뒤 바꿀 수 있습니다"),
     CHANNEL_APPLICATION_PENDING(HttpStatus.CONFLICT, "이미 대기 중인 스트리머 신청이 있습니다"),
     CHANNEL_APPLICATION_NOT_MEMBER(HttpStatus.CONFLICT, "회원만 스트리머 신청을 할 수 있습니다"),
     CHANNEL_APPLICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "스트리머 신청을 찾을 수 없습니다"),

@@ -234,6 +234,7 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 | --- | --- |
 | `backend/src/test/java/com/livestream/member/SocialLoginServiceTest.java:68` | `PendingSocialLogin` 생성자에 `linkMemberId` 자리의 `null`(로그인 목적)을 더한다 |
 | `frontend/src/pages/MyPage.test.tsx:8` | `../api/members.ts` 가짜에 새 함수 셋을 더하고 `../api/auth.ts`를 가짜로 바꾼다 |
+| `backend/src/test/java/com/livestream/member/MemberSignUpIntegrationTest.java:103`, `OperatorAccountIntegrationTest.java:141` | 직접 만든 `MemberMapper` 가짜에 새 메서드 `findByIdForUpdate`를 넘기는 코드를 더한다(Red에서 발견. 시나리오 승인에 들어 있는 준비 코드 수정이다) |
 
 ---
 
@@ -272,3 +273,27 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 | 로그인 시각이 없는 옛 세션이 10분 확인을 통과한다 | 시나리오 | [경계] `begin` — should throw RECENT_LOGIN_REQUIRED when the login time is unknown |
 | 다른 사이트가 로그인한 회원에게 연결이나 해제를 시킨다 | 이미 막힘 | `backend/src/main/java/com/livestream/common/security/OriginValidationFilter.java:48`. 돌아오기는 세션의 state가 막는다 |
 | 회사의 답을 기다리는 최대 10초 사이에 다른 기기에서 비밀번호를 바꾸거나 연결을 해제해도, 이미 본인 확인을 마친 연결은 저장된다 | 범위 밖 | 옛 비밀번호를 아는 사람이 그 순간에 맞춰야 한다. 저장된 연결은 내 정보에 보이고 해제할 수 있다. 막으려면 저장 직전에 세션이 살아 있는지 다시 봐야 한다 |
+
+---
+
+## Red 기록
+
+- 백엔드(`./gradlew test --tests …`, 파일 3개): 종료 코드 1. 새 테스트 37개 중 36개 실패, 1개는 선언한 대로 통과. `SocialLoginServiceTest`의 기존 테스트 6개는 통과
+- 프론트(`npx vitest run …`, 파일 3개): 종료 코드 1. 새 테스트 15개 모두 실패. 기존 테스트 4개는 통과
+- `check-scenarios.mjs 181 main`: 불일치 0
+
+### 기존 구현으로 통과
+
+- `should return 401 when a visitor without login lists, links or unlinks` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:73`
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+- `should return 400 INVALID_INPUT when the password is longer than 64 characters` — 원인: stub 컨트롤러에 `@Valid`가 있어 구현 없이도 거절됐다 / 고친 것: stub에서 `@Valid`를 뺐다. 테스트는 그대로다 / 고친 뒤 실패: `UnsupportedOperationException: not implemented`
+
+### stub
+
+`SocialLinkController`, `SocialLinkService`, `MemberService`의 `confirmPassword`·`deleteOtherSessions`, 매퍼 메서드 셋(SQL 없음), 값 타입 셋, `ErrorCode` 셋, `api/members.ts`의 함수 셋, `pages/SocialAccounts.tsx`. `PendingSocialLogin`에 칸이 늘어 `SocialLoginService.begin`이 `null`(로그인 목적)을 넘기게 한 줄 고쳤다. `SocialCallbackResult.Linked`는 컨트롤러의 `switch`가 컴파일되지 않아 Green에서 더한다

@@ -52,7 +52,7 @@ class SocialLoginService {
     }
 
     PendingSocialLogin begin(SocialProvider provider, OAuth2AuthorizationRequest request) {
-        return new PendingSocialLogin(provider, request, clock.instant());
+        return new PendingSocialLogin(provider, request, clock.instant(), null);
     }
 
     // 회사와 state가 맞는 것은 컨트롤러가 먼저 본다. 회사를 부르는 동안 DB 트랜잭션을 열지 않는다

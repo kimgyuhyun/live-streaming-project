@@ -68,7 +68,7 @@ class SocialLoginServiceTest {
         private final PendingSocialLogin pending = new PendingSocialLogin(SocialProvider.GOOGLE,
                 OAuth2AuthorizationRequest.authorizationCode().clientId("id").authorizationUri("http://a.example")
                         .redirectUri("http://b.example").scope("openid").state("state-1").build(),
-                STARTED_AT);
+                STARTED_AT, null);
 
         @Test
         @DisplayName("should accept the return when 9 minutes 59 seconds have passed since the start")

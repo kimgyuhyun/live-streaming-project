@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.web.util.UriComponentsBuilder;
 
 // 브라우저 하나. 받은 세션 쿠키를 다음 요청에 싣고, 마지막으로 시작한 요청의 state와 nonce를 기억한다
@@ -63,6 +64,55 @@ final class SocialLoginBrowser {
         }
         startedParams = paramsOf(urlIn(response));
         return response;
+    }
+
+    // password가 null이면 본문 없이 보낸다
+    MockHttpServletResponse startLink(SocialProvider provider, String password) throws Exception {
+        MockHttpServletResponse response = send(socialRequest(provider.name().toLowerCase() + "/start", password));
+        if (response.getStatus() == 200) {
+            startedParams = paramsOf(urlIn(response));
+        }
+        return response;
+    }
+
+    MockHttpServletResponse unlink(SocialProvider provider, String password) throws Exception {
+        return send(socialRequest(provider.name().toLowerCase() + "/unlink", password));
+    }
+
+    MockHttpServletRequestBuilder socialRequest(String path, String password) throws Exception {
+        MockHttpServletRequestBuilder request = post("/api/me/social/" + path).header(HttpHeaders.ORIGIN, ORIGIN)
+                .with(from(randomIp()));
+        return password == null ? request : request.contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("currentPassword", password)));
+    }
+
+    // 연결을 시작해 돌아오기까지 한 번에
+    String goThroughLink(FakeSocialCompany company, SocialProvider provider, String subject, String password)
+            throws Exception {
+        MockHttpServletResponse response = startLink(provider, password);
+        if (response.getStatus() != 200) {
+            throw new AssertionError("link start: " + response.getStatus() + " " + response.getContentAsString());
+        }
+        return comeBack(provider, company.approve(provider, subject, nonce()));
+    }
+
+    void logOut() throws Exception {
+        MockHttpServletResponse response = send(post("/api/auth/logout").header(HttpHeaders.ORIGIN, ORIGIN));
+        if (response.getStatus() != 204) {
+            throw new AssertionError("logout: " + response.getStatus());
+        }
+    }
+
+    // 시도 제한이 IP로도 세므로 요청마다 다른 주소를 쓴다
+    private static String randomIp() {
+        return "10.1." + ThreadLocalRandom.current().nextInt(256) + "." + ThreadLocalRandom.current().nextInt(1, 255);
+    }
+
+    private static RequestPostProcessor from(String ip) {
+        return request -> {
+            request.setRemoteAddr(ip);
+            return request;
+        };
     }
 
     String urlIn(MockHttpServletResponse response) throws Exception {
@@ -119,12 +169,8 @@ final class SocialLoginBrowser {
     }
 
     MockHttpServletResponse logInByEmail(String email, String password) throws Exception {
-        String ip = "10.1." + ThreadLocalRandom.current().nextInt(256) + "." + ThreadLocalRandom.current().nextInt(1, 255);
         return send(post("/api/auth/login").header(HttpHeaders.ORIGIN, ORIGIN)
-                .with(request -> {
-                    request.setRemoteAddr(ip);
-                    return request;
-                })
+                .with(from(randomIp()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new LoginRequest(email, password))));
     }
