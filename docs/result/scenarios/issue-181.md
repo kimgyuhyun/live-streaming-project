@@ -314,3 +314,132 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 - `should keep the link when deleting the other sessions fails` — `backend/src/main/java/com/livestream/member/SocialLinkService.java:62`의 `transactionTemplate`(연결 삭제를 되돌린다)
 - `should link only the first one and redirect the second to /me/profile?social=already_linked when two browsers return with different accounts of one provider` — `V35__create_social_account.sql:17`의 `uk_social_account_member`
 - `should redirect to /me/profile?social=already_linked and keep both members' links when the account belongs to another member` — `V35__create_social_account.sql:15`의 `uk_social_account_subject`
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-26). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+약칭: `통합` = `backend/src/test/java/com/livestream/member/SocialLinkIntegrationTest.java`, `단위` = 같은 폴더의 `SocialLinkServiceTest.java`, `화면` = `frontend/src/pages/SocialAccounts.test.tsx`. 구현 클래스는 `backend/src/main/java/com/livestream/member/`에 있다.
+
+### AC 1 — Given 이메일로 가입한 회원, When 현재 비밀번호를 넣고 Google 연결을 마친다, Then 연결됨으로 보이고 로그아웃 뒤 Google로 로그인하면 같은 회원이다
+
+✅ 충족
+- 테스트: `should redirect to /me/profile?social=linked and log in as the same member …` (통합:276), `should list only the providers this member has linked …` (통합:158), `should send the typed password and move to the returned url …` (화면:71), `should show Google as 연결됨 …` (`frontend/src/pages/MyPage.test.tsx:66`)
+- 구현: `SocialLinkService.begin()` (:48), `SocialLoginService.link()` (:95), `frontend/src/pages/SocialAccounts.tsx:90`
+- 근거: 실제 Oracle·Redis에서 연결 → 로그아웃(401 확인) → Google 로그인 → 회원 id가 처음 회원과 같음을 단언한다. 회사만 가짜 서버다
+
+### AC 2 — Given 이메일로 가입한 회원, When 틀린 비밀번호로 연결이나 해제를 시작한다, Then `MEMBER_PASSWORD_MISMATCH`, 5번 틀리면 로그인과 함께 15분 막힘, 빼면 400이고 세지 않음
+
+✅ 충족
+- 테스트: 연결·해제 MISMATCH(통합:226, 525), 4번 틀린 뒤 통과(통합:204), 합쳐 5번이면 해제·연결·이메일 로그인 모두 429(통합:481), 빠짐·빈 값 5번 뒤에도 통과(통합:215, 499)
+- 구현: `SocialLinkService.confirmIdentity()` (:83, 빈 값은 :93에서 세기 전에 거절), `MemberService.confirmPassword()`
+- 근거: 4번과 5번의 양쪽 경계가 있다. `뺀 경계`(15분 전후)는 성립한다. 로그인과 같은 `LoginAttemptLimiter`의 이메일 카운터를 쓰고, 15분 창과 만료 뒤 새로 세는 것은 `LoginAttemptLimiterTest.java:85, 207`이 확인한다
+
+### AC 3 — Given 소셜로 가입한 회원, When 로그인한 지 10분 안에 다른 회사를 연결한다, Then 연결된다. 지났으면 403과 문구
+
+✅ 충족
+- 테스트: 방금 로그인한 회원의 연결(통합:292), 9분 59초 통과·정확히 10분 거절(단위:76, 86), 11분 전 로그인이면 403(통합:238), 화면 문구(화면:148)
+- 구현: `SocialLinkService.java:87`, 문구는 `ErrorCode.java:32`, 표시는 `SocialAccounts.tsx:114`
+- 근거: 이웃한 두 경계값이 모두 있다. 해제에도 정확히 10분 경계가 있다(단위:124)
+
+### AC 4 — Given 다른 회원에게 연결된 소셜 계정, When 내 계정에 연결한다, Then `already_linked`, 이유가 보이고 두 회원의 연결은 그대로다
+
+✅ 충족
+- 테스트: `… keep both members' links when the account belongs to another member` (통합:358), `MyPage.test.tsx:90`, `frontend/src/components/SocialLoginNotice.test.tsx:41`
+- 구현: `SocialLoginService.link()` (:95~104), `V35__create_social_account.sql:15`, `SocialLoginNotice.tsx:7`
+- 근거: 두 회원의 연결 목록을 DB에서 각각 정확히 비교한다. 변이 검사에서 `uk_social_account_subject`를 빼면 `linked`로 바뀌어 실패하고, 내 계정인지 보는 판정을 없애도 실패한다
+
+### AC 5 — Given 이미 Google을 연결한 회원, When Google 연결을 다시 시작한다, Then 409. 두 브라우저에서 다른 계정으로 돌아오면 먼저 온 것만 연결
+
+✅ 충족
+- 테스트: `should return 409 SOCIAL_PROVIDER_LINKED …` (통합:250), `should link only the first one …` (통합:324)
+- 구현: `SocialLinkService.java:51`, `SocialLoginService.link()` (:95), `V35__create_social_account.sql:17`
+- 근거: 두 브라우저가 모두 시작을 마친 뒤 차례로 돌아오고, DB에 먼저 온 계정 하나만 남는 것을 본다. 저장 전에 미리 조회하는 코드가 없고 DB 제약이 판정하므로 동시에 와도 같다. 변이 검사에서 `uk_social_account_member`를 빼면 실패하고, 시작할 때의 확인을 빼면 409 테스트가 실패한다
+
+### AC 6 — Given 연결을 시작한 뒤 로그아웃했거나 다른 회원으로 로그인했다, When 회사에서 돌아온다, Then `/login?social=expired` / `/me/profile?social=expired`, 연결 없음
+
+✅ 충족
+- 테스트: 통합:375(로그아웃), 통합:388(다른 회원), 통합:401(앞의 처리가 빠졌을 때의 방어)
+- 구현: `SocialLoginController.java:76`, `MemberSession.java:50`
+- 근거: 이동 주소와 함께, 그 소셜 계정의 연결이 DB 전체에 0건임을 단언한다
+
+### AC 7 — Given 비밀번호 없이 연결 2개인 회원, When 두 연결을 동시에 해제한다, Then 하나만 해제되고 다른 요청은 409. 서버 2대에서도 같다
+
+✅ 충족
+- 테스트: `should remove only one link and throw SOCIAL_LAST_LOGIN_METHOD for the other when two service instances …` (통합:562)
+- 구현: `SocialLinkService.unlink()` (:60~72), `backend/src/main/resources/mapper/member/MemberMapper.xml:41`, 409는 `ErrorCode.java:30`
+- 근거: 서비스 객체 둘이 실제 Oracle을 함께 쓰고 JVM 안의 락은 없다. 결과가 성공 하나와 `SOCIAL_LAST_LOGIN_METHOD` 하나이고 남은 연결이 1개임을 본다. 변이 검사에서 `FOR UPDATE WAIT 5`를 빼면 둘 다 성공해 실패한다
+
+### AC 8 — Given 비밀번호 없이 켜진 회사와 꺼진 회사를 하나씩 연결한 회원, When 켜진 회사를 해제한다, Then 409, 꺼진 회사는 해제된다
+
+✅ 충족
+- 테스트: 통합:591(켜진 쪽 거절, 연결 둘 다 남음), 통합:552(꺼진 쪽 해제, 켜진 쪽만 남음)
+- 구현: `SocialLinkService.canLogInWithout()` (:77~79). 해제 컨트롤러는 켜졌는지를 보지 않아 꺼진 회사도 받는다(`SocialLinkController.unlink()`)
+- 근거: 양쪽 모두 DB에 남은 회사를 정확히 비교한다. 마지막 방법 확인을 빼는 변이를 통합:591이 잡았다
+
+### AC 9 — Given 두 기기에서 로그인한 회원, When 한 기기에서 연결을 해제한다, Then 그 기기는 유지, 다른 기기는 풀림, 해제한 계정으로 로그인 불가. 연결하지 않은 회사는 204이고 다른 기기도 그대로
+
+✅ 충족
+- 테스트: 통합:444(이 기기 200, 다른 기기 401), 통합:458(해제한 계정은 처음 보는 계정으로 `/signup/social`), 통합:512(204, 다른 기기 200)
+- 구현: `SocialLinkService.java:65`(연결이 없으면 끝), `:71~72`, `MemberService.deleteOtherSessions()`
+- 근거: 실제 Redis 세션으로 두 브라우저의 로그인 상태를 각각 확인한다
+
+### AC 10 — Given 비로그인, When 연결·해제·연결 조회 API를 부른다, Then 401이다
+
+✅ 충족
+- 테스트: `should return 401 when a visitor without login lists, links or unlinks` (통합:177)
+- 구현: `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:73`
+- 근거: 세 API를 각각 불러 401과 `UNAUTHENTICATED`를 단언한다
+
+### 요약
+
+```
+AC 10개 중 — ✅ 10 / ⚠️ 0 / ❌ 0
+```
+
+### 변이 검사
+
+변이마다 실패할 테스트를 먼저 적고 세 묶음으로 돌렸다. 세 묶음 모두 예상한 테스트만 실패했다. 한 묶음은 통합 테스트 32개다.
+
+| 묶음 | 뺀 장치 | 실패한 테스트 | 결과 |
+| --- | --- | --- | --- |
+| A | `MemberMapper.xml:41`의 `FOR UPDATE WAIT 5` | 통합:562 (둘 다 성공) | 잡음 |
+| A | `V35`의 `uk_social_account_member` | 통합:324 (`linked`가 나옴) | 잡음 |
+| B | `SocialLinkService.java:62`의 `transactionTemplate` | 통합:604 (Google 연결이 지워진 채 남음), 통합:562 (트랜잭션이 없으면 잠금도 바로 풀려 함께 실패. 예상한 것) | 잡음 |
+| B | `V35`의 `uk_social_account_subject` | 통합:358 (`linked`가 나옴) | 잡음 |
+| C | `SocialLinkService.java:51`의 이미 연결했는지 확인 | 통합:250 | 잡음 |
+| C | `SocialLinkService.java:68`의 마지막 로그인 방법 확인 | 통합:562, 통합:591 | 잡음 |
+| C | `SocialLoginService.java:100`의 내 계정인지 판정(늘 내 것으로) | 통합:324, 통합:358 | 잡음 |
+
+- 마이그레이션 변이는 실행마다 새로 만드는 Oracle 사용자(`T_…`)에만 적용됐다. 다른 실행과 checksum을 나누지 않으며, 그 사용자는 2시간이 지난 뒤의 실행이 지운다(`TestcontainersConfiguration`)
+- 원본 복원 뒤 `git status --short`와 `git diff --stat`이 비었고, 원본으로 다시 돌려 통과했다. `backend/build`에 복사된 마이그레이션과 매퍼도 원본이다
+
+### 추가 시나리오 제안
+
+없음
+
+### 가짜 테스트 목록
+
+AC를 맡은 가짜 테스트는 없다.
+
+- (선택) `SocialAccounts.test.tsx:148`은 문구를 가짜 응답으로 넣고 그대로 보이는지만 본다. 서버가 그 문구를 주는지는 `ErrorCode.java:32`를 읽어 확인했다. 통합:246에서 `message`까지 단언하면 문구가 바뀌는 것도 잡는다
+
+### 실행한 명령
+
+이슈 본문은 프롬프트에 있어 `gh issue view`를 부르지 않았다.
+
+```
+1. git status --short, git diff --stat main...HEAD          → 시작할 때 변경 없음, 파일 36개가 다름
+2. cat·Read로 시나리오 문서, 구현, 테스트, dev-setup.md       → 본문의 근거를 확인
+3. docker ps                                               → 재사용하는 테스트 Oracle과 compose 스택이 떠 있음(건드리지 않음)
+4. grep uk_social_account backend/src                      → V35와 SocialLoginIntegrationTest:738에서만 씀
+5. ./gradlew test --tests "SocialLinkIntegrationTest*" (A)  → 32개 중 2개 실패, 예상과 같음
+6. 같은 명령 (B)                                            → 32개 중 3개 실패, 예상과 같음
+7. 같은 명령 (C)                                            → 32개 중 5개 실패, 예상과 같음
+8. 원본 복원 뒤 git status --short, git diff --stat          → 변경 없음
+9. ./gradlew test (SocialLinkIntegrationTest, SocialLinkServiceTest, SocialLoginServiceTest, LoginAttemptLimiterTest) → 57개 모두 통과
+10. npx vitest run (SocialAccounts, MyPage, SocialLoginNotice) → 19개 모두 통과
+11. grep으로 backend/build의 V35·MemberMapper.xml 확인        → 원본 내용
+```
