@@ -117,4 +117,22 @@ describe('SocialLoginButtons', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }))
     await waitFor(() => expect(startSocialLogin).toHaveBeenCalledTimes(2))
   })
+
+  it('should unblock the buttons when the page is still open 10 seconds after the start answered with the timers moved forward and no pageshow event', async () => {
+    // 실제 시간도 함께 흐르게 해 waitFor가 돈다
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await renderLeaving()
+      act(() => vi.advanceTimersByTime(9_000))
+      expect(blocked()).toEqual([true, true])
+
+      act(() => vi.advanceTimersByTime(1_000))
+
+      await waitFor(() => expect(blocked()).toEqual([false, false]))
+      fireEvent.click(screen.getByRole('button', { name: 'Google로 로그인' }))
+      await waitFor(() => expect(startSocialLogin).toHaveBeenCalledTimes(2))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
