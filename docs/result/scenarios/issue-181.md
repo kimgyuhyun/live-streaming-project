@@ -125,6 +125,7 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 - **해제의 다른 세션 지우기는 커밋 직전(같은 트랜잭션 안)에 한다.** 비밀번호 변경처럼 커밋 뒤에 하면, 그때 Redis가 실패했을 때 연결은 이미 지워졌고 다시 눌러도 "연결 없음 → 204"라 다른 기기의 로그인을 지울 기회가 없다. 안에서 하면 실패할 때 해제도 되돌아가 다시 누를 수 있다. 대신 회원 행을 Redis 호출(명령마다 최대 2초) 동안 더 잡는다. 그 회원의 해제끼리만 기다린다
 - **연결에 성공하면 세션 ID를 바꾼다**(PRD M5 "세션 ID 교체"). 같은 브라우저의 다른 탭에 열린 채팅은 옛 세션으로 확인하므로 다시 로그인했을 때처럼 새로 고쳐야 이어진다
 - **새 클래스 둘로 나눈다.** 연결 시작과 해제는 본인 확인·잠금·세션 지우기를 쓰고 로그인은 쓰지 않는다. `SocialLoginService`에 넣으면 생성자와 기존 테스트까지 바뀐다. 돌아오기는 확인 코드가 같아 `SocialLoginService`에 둔다
+- **해제가 커밋된 뒤 다른 세션을 한 번 더 지운다**(코드 리뷰 🔴 2). 커밋 전에 지운 뒤 커밋하기 전까지는 해제할 계정으로 로그인할 수 있고, 그 세션은 처음 지운 목록에 없다. 두 번째 지우기만 실패하면 해제는 끝난 채 오류로 답한다. 다시 누르면 204이고 세션을 다시 지우지 않아 그 틈에 로그인한 기기만 남을 수 있다
 
 ### 이 이슈에서 만들지 않는 것
 
@@ -211,6 +212,12 @@ SocialAccounts({ memberId: number; hasPassword: boolean })   // pages/SocialAcco
 - [x] [예외] `SocialAccounts` — should show the error when the linked provider lookup fails
 - [x] [예외] `SocialLoginNotice` — should show 이미 다른 계정에 연결된 소셜 계정입니다 when the address has already_linked
 - [x] [예외] `MyPage` — should show the reason when the member returns with already_linked
+
+### 리뷰 후 추가
+
+- [ ] [예외] `SocialAccounts` — should not unlink the provider when the list is refetched as linked after the password field for linking was opened
+- [ ] [경계] `unlink` — should log out a device that logged in with the removed account when its login finished after the other sessions were deleted and before the unlink committed
+- [ ] [예외] `SocialAccounts` — should show the provider as linked when starting to link fails because it was already linked elsewhere
 
 ---
 
