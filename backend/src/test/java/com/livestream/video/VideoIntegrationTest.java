@@ -352,6 +352,42 @@ class VideoIntegrationTest {
     @Nested
     class Ended {
         @Test
+        @DisplayName("should reject chat as BROADCAST_ENDED when a latch blocks the recording path lookup after the broadcast end commits and a viewer sends before release")
+        void chatWhileStopping() throws Exception {
+            start();
+            long viewer = signUp();
+            Session session = open(sessions);
+            Object before = chat.send(channel, viewer, session.getId(), "방송 중", false);
+            assertThat(before).extracting("code").hasToString("SENT");
+            var reading = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var delayed = spy(mediaClient);
+            doAnswer(call -> {
+                reading.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                return call.callRealMethod();
+            }).when(delayed).recordingPaths();
+            var listener = new RecordingService(delayed, store, mapper, tx, clock, settings);
+            doAnswer(call -> {
+                listener.ended(broadcast);
+                return null;
+            }).when(recordings).ended(broadcast);
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var ending = pool.submit(() -> broadcasts.onUnavailable("live/" + channel));
+                try {
+                    assertThat(reading.await(10, TimeUnit.SECONDS)).isTrue();
+                    assertThat(db.queryForObject("SELECT ended_at FROM broadcast WHERE id=?", Timestamp.class, broadcast))
+                            .isNotNull();
+                    Object after = chat.send(channel, viewer, session.getId(), "종료 후", false);
+                    assertThat(after).extracting("code").hasToString("BROADCAST_ENDED");
+                } finally {
+                    release.countDown();
+                }
+                ending.get(10, TimeUnit.SECONDS);
+            }
+        }
+
+        @Test
         @DisplayName("should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)")
         void overlappingReconnect() throws Exception {
             start();
@@ -403,6 +439,44 @@ class VideoIntegrationTest {
 
     @Nested
     class RunOnce {
+        @Test
+        @DisplayName("should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload")
+        void recordingTimeOnResume() throws Exception {
+            for (String checkpoint : List.of("part", "rename", "removed", "uploaded")) {
+                Instant started = now;
+                start();
+                clip(60, "1700000000-123456.mp4");
+                Path chosen = clip(120, "1700000090-789123.mp4");
+                now = now.plusSeconds(210);
+                finish(210);
+                recordings.ended(broadcast);
+                Instant stopped = now;
+                now = now.plusSeconds(10);
+                Claim previous = worker.claim(now).orElseThrow();
+                if (checkpoint.equals("part") || checkpoint.equals("rename")) {
+                    Files.copy(chosen, Files.createDirectories(folder().resolve("out")).resolve(
+                            checkpoint.equals("part") ? previous.token() + ".part" : "final.mp4"));
+                } else {
+                    doAnswer(call -> {
+                        assertThat(chosen).doesNotExist();
+                        if (checkpoint.equals("uploaded")) call.callRealMethod();
+                        throw new IllegalStateException("interrupted");
+                    }).doCallRealMethod().when(store).put(any(), any());
+                    assertThatThrownBy(() -> processor.process(previous))
+                            .isInstanceOf(IllegalStateException.class).hasMessage("interrupted");
+                }
+                now = now.plusSeconds(300);
+                worker.runOnce();
+                assertThat(field("status")).as(checkpoint).isEqualTo("READY");
+                assertThat(db.queryForObject("SELECT recorded_from FROM video WHERE id=?", Timestamp.class, id())
+                        .toInstant()).isEqualTo(Instant.ofEpochMilli(1700000090789L));
+                assertThat(db.queryForObject("SELECT recording_started_at FROM video WHERE id=?", Timestamp.class, id())
+                        .toInstant()).isEqualTo(started);
+                assertThat(db.queryForObject("SELECT recording_stopped_at FROM video WHERE id=?", Timestamp.class, id())
+                        .toInstant()).isEqualTo(stopped);
+            }
+        }
+
         @Test
         @DisplayName("should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2)")
         void sameCandidate() throws Exception {
@@ -580,6 +654,20 @@ class VideoIntegrationTest {
 
     @Nested
     class ProcessReplay {
+        @Test
+        @DisplayName("should publish the longest valid segment as partial with its own start time when a MediaMTX restart leaves an empty mp4 beside a two minute recording")
+        void emptySegment() throws Exception {
+            prepare(120);
+            Files.createFile(folder().resolve("live/" + channel + "/1699999900-000000.mp4"));
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("READY");
+            assertThat(field("duration_seconds")).isEqualTo("120");
+            assertThat(field("partial")).isEqualTo("1");
+            assertThat(db.queryForObject("SELECT recorded_from FROM video WHERE id=?", Timestamp.class, id())
+                    .toInstant()).isEqualTo(Instant.ofEpochMilli(1700000000123L));
+            assertThat(store.size(field("object_name"))).isPositive();
+        }
+
         @Test
         @DisplayName("should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)")
         void byteLimit() throws Exception {

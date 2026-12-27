@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
@@ -48,6 +48,48 @@ afterEach(() => {
 })
 
 describe('VideoPage', () => {
+  it('should preserve playback at ninety seconds when onlineManager switches offline then online without a media error and the reconnect fetch settles', async () => {
+    vi.mocked(fetchVideo).mockResolvedValueOnce(detail).mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/reconnect' })
+    openPage()
+    await screen.findByText('방송 다시보기')
+    const player = document.querySelector('video')!
+    player.currentTime = 90
+    fireEvent.playing(player)
+    await act(async () => {
+      onlineManager.setOnline(false)
+      onlineManager.setOnline(true)
+    })
+    expect(onlineManager.isOnline()).toBe(true)
+    expect(fetchVideo).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('video')).toBe(player)
+    expect(player.currentTime).toBe(90)
+  })
+
+  it('should renew again at ninety seconds when playback recovers after an expiry at twenty seconds then advances and the second signed link expires after another hour', async () => {
+    vi.mocked(fetchVideo).mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/second', expiresAt: '2026-12-27T03:00:00Z' })
+      .mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/third', expiresAt: '2026-12-27T04:00:00Z' })
+    openPage()
+    await screen.findByText('방송 다시보기')
+    const first = document.querySelector('video')!
+    first.currentTime = 20
+    fireEvent.error(first)
+    await waitFor(() => expect(document.querySelector('video')!.src).toBe('https://example.test/second'))
+    const second = document.querySelector('video')!
+    fireEvent.loadedMetadata(second)
+    expect(second.currentTime).toBe(20)
+    fireEvent.playing(second)
+    second.currentTime = 90
+    fireEvent.timeUpdate(second)
+    fireEvent.pause(second)
+    fireEvent.error(second)
+    await waitFor(() => expect(document.querySelector('video')?.src).toBe('https://example.test/third'))
+    const third = document.querySelector('video')!
+    fireEvent.loadedMetadata(third)
+    expect(third.currentTime).toBe(90)
+    expect(fetchVideo).toHaveBeenCalledTimes(3)
+  })
+
   it('should show title duration tags thumbnail and an anonymous player with seek controls when a two minute AUTO replay becomes ready', async () => {
     openPage()
     await screen.findByText('방송 다시보기')
@@ -103,6 +145,21 @@ describe('VideoPage', () => {
 })
 
 describe('ChannelVideos', () => {
+  it('should show each video once when a new replay is published after the first twenty load and the next offset returns the previous last item again', async () => {
+    const items = Array.from({ length: 21 }, (_, i) => ({ ...detail.video, id: 21 - i, title: '영상' + (21 - i) }))
+    vi.mocked(fetchChannelVideos).mockResolvedValueOnce({ items: items.slice(0, 20), hasMore: true })
+      .mockResolvedValueOnce({ items: items.slice(19), hasMore: false })
+    openPage('/channels/9')
+    await screen.findByText('영상21')
+    fireEvent.click(screen.getByRole('button', { name: '더보기' }))
+    fireEvent.click(screen.getByRole('button', { name: '전체보기' }))
+    fireEvent.click(screen.getByRole('button', { name: '더보기' }))
+    await screen.findByText('영상1')
+    expect(fetchChannelVideos).toHaveBeenLastCalledWith(9, 20)
+    expect(screen.getAllByText('영상2')).toHaveLength(1)
+    expect(screen.getAllByRole('article')).toHaveLength(21)
+  })
+
   it('should expand four to eight then twenty and load the next page in place without sorting controls when an offline channel has twenty one replays', async () => {
     const items = Array.from({ length: 21 }, (_, i) => ({ ...detail.video, id: i + 1, title: '영상' + (i + 1) }))
     vi.mocked(fetchChannelVideos).mockResolvedValueOnce({ items: items.slice(0, 20), hasMore: true })

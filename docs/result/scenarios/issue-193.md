@@ -556,3 +556,17 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 - `rg -n -m1 '멈춤 조건:|트래픽 경로와 장치' docs/result/scenarios -g 'issue-1*.md' | Select-Object -Last 6` — 기존 검토의 멈춤 조건 기재 방식 확인. 승인 범위 대조
 - `rg -n '영상|비디오|녹화|다시보기|동영상' docs/result/issues.md | Select-Object -Last 10` — 후속 이슈 확인. 업로드는 #196
 - `rg -n 'nginx|캐시' docs/result/issues.md | Select-Object -Last 6` — 캐시 적용 시점 확인. #195에서 적용
+
+## 리뷰 후 추가 Red 기록
+
+- 백엔드 VideoIntegrationTest 36개 중 2개 실패. 종료 커밋 후 녹화 조회를 막았을 때 채팅이 BROADCAST_ENDED 대신 SENT였다. 빈 조각이 있으면 READY 대신 PROCESSING이었다.
+- 프런트 VideoPage.test.tsx 8개 중 3개 실패. 재연결 때 요청이 2번, 두 번째 만료 때 세 번째 URL 없음, 중복 카드 2개였다. 총 수집 수 44개 일치.
+
+### 기존 구현으로 통과
+- 44번. 중단 시점별 시각 보존은 원본 제거 전 stamp와 재개 코드로 통과했다.
+
+### 선언했지만 실패 (일반 Red로 처리)
+- 없음
+
+### Red에서 고친 테스트
+- 채팅 반환 타입이 다른 패키지에 비공개라 결과를 Object로 받아 code 필드의 기대값을 검증했다.
