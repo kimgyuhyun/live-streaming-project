@@ -97,11 +97,11 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 
 ### 검증 후 추가
 
-- [ ] [경계] `claim` — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2)
-- [ ] [예외] `started` — should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4)
-- [ ] [경계] `process` — should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)
-- [ ] [경계] `ended` — should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)
-- [ ] [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8)
+- [x] [경계] `claim` — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2)
+- [x] [예외] `started` — should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4)
+- [x] [경계] `process` — should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)
+- [x] [경계] `ended` — should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)
+- [x] [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8)
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -198,6 +198,9 @@ VideoIntegrationTest의 세션 저장소를 실제 빈의 제네릭 타입으로
 - should discard stale results and retain the new final file when the expired worker returns after takeover — VideoMapper.xml:74 job의 claim_token 조건.
 - should keep the claim past five minutes when a running worker renews every minute — VideoMapper.xml:68 만료 갱신.
 - should allow recovery after four crashes and stop at FAILED after five when every attempt dies — VideoMapper.xml:57 attempts 상한.
+
+- should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2) — VideoMapper.xml:57 acquire의 due 조건.
+- should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6) — RecordingService.java:99 잠금 안의 경로 재확인.
 
 ### 인덱스 확인
 
@@ -339,3 +342,9 @@ AC 2·4·5·8은 위 기존 구현 표의 네 건이다. AC 5는 155초 80Mbps �
 
 ### Red에서 고친 테스트
 없음
+
+## 검증 후 추가 Green 기록
+
+- 채널 경로의 생성·교체·삭제를 같은 공유 볼륨 파일 잠금 아래로 모았다. 대기 중 달라진 경로는 지우지 않는다. 앱들이 같은 호스트의 recordings 볼륨을 공유하는 VD1 조건에서만 유효하다. Java FileChannel과 같은 JVM의 ReentrantLock을 함께 사용해 앱 간 잠금과 프로세스 내 중복 잠금을 구분했다. 채널 수만큼 잠금 파일을 만들지 않도록 32개로 나눴다.
+- 같은 실제 DB·MediaMTX 환경에서 종료 1건과 새 시작 1건이 겹쳤을 때 새 녹화 경로 손실 1건(0.154초) → 0건(0.172초). VideoIntegrationTest 33개 통과. 저장 경계 영상은 38.943초에 검증했다. 프론트 변경 없음. check-green-tests 통과. coverage 설정 없음.
+- 추가 AC 대조: 2 → 34, 4 → 35, 5 → 36, 6 → 37, 8 → 38.
