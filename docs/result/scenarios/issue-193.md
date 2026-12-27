@@ -51,49 +51,49 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 
 테스트 1–11
 
-- [ ] [정상] `VideoPage` — should show title duration tags thumbnail and an anonymous player with seek controls when a two minute AUTO replay becomes ready
-- [ ] [정상] `VideoPage` — should show channel follow controls metadata and zero views without live tracking when a replay opens
-- [ ] [정상] `ChannelVideos` — should expand four to eight then twenty and load the next page in place without sorting controls when an offline channel has twenty one replays
-- [ ] [정상] `VideoStore` — should return partial MP4 bytes from the browser host when a signed one hour link is used for a range request
-- [ ] [정상] `reconcile` — should restore the correct recording within one round when start was missed or MediaMTX lost its configuration
-- [ ] [정상] `reconcile` — should begin saving once when the end event was missed
-- [ ] [정상] `runOnce` — should retry after 1 2 4 and 8 minutes and publish once when storage recovers before the fifth attempt
-- [ ] [정상] `ended` — should retain end time title category and tags when channel metadata changes during and after the broadcast
-- [ ] [정상] `detail` — should allow only the owner to play a private READY replay when the broadcast used REVIEW
-- [ ] [정상] `VideoPage` — should renew the link once and resume at the previous position when playback expires
-- [ ] [정상] `process` — should preserve the longest segment start time before source cleanup and mark partial when several recordings exist
+- [x] [정상] `VideoPage` — should show title duration tags thumbnail and an anonymous player with seek controls when a two minute AUTO replay becomes ready
+- [x] [정상] `VideoPage` — should show channel follow controls metadata and zero views without live tracking when a replay opens
+- [x] [정상] `ChannelVideos` — should expand four to eight then twenty and load the next page in place without sorting controls when an offline channel has twenty one replays
+- [x] [정상] `VideoStore` — should return partial MP4 bytes from the browser host when a signed one hour link is used for a range request
+- [x] [정상] `reconcile` — should restore the correct recording within one round when start was missed or MediaMTX lost its configuration
+- [x] [정상] `reconcile` — should begin saving once when the end event was missed
+- [x] [정상] `runOnce` — should retry after 1 2 4 and 8 minutes and publish once when storage recovers before the fifth attempt
+- [x] [정상] `ended` — should retain end time title category and tags when channel metadata changes during and after the broadcast
+- [x] [정상] `detail` — should allow only the owner to play a private READY replay when the broadcast used REVIEW
+- [x] [정상] `VideoPage` — should renew the link once and resume at the previous position when playback expires
+- [x] [정상] `process` — should preserve the longest segment start time before source cleanup and mark partial when several recordings exist
 
 ### 경계
 
 테스트 12–23
 
-- [ ] [경계] `runOnce` — should leave one video row and one object when two end signals race with both workers
-- [ ] [경계] `runOnce` — should reject a second claim at 299 seconds and resume at 300 with one object when the worker dies during remux or after upload
-- [ ] [경계] `runOnce` — should discard stale results and retain the new final file when the expired worker returns after takeover
-- [ ] [경계] `runOnce` — should keep the claim past five minutes when a running worker renews every minute
-- [ ] [경계] `runOnce` — should allow recovery after four crashes and stop at FAILED after five when every attempt dies
-- [ ] [경계] `reconcile` — should keep recording at 1799 seconds and stop only recording at 1800 when size stays below the limit
-- [ ] [경계] `reconcile` — should keep recording at 1499999999 bytes and stop only recording at 1500000000 when time stays below the limit
-- [ ] [경계] `process` — should cap playback at 1800 seconds and 1500000000 bytes and show 방송의 일부만 저장되었습니다 when either limit is crossed between rounds
-- [ ] [경계] `reconcile` — should leave the new path recording and keep distinct broadcast ids when the previous stream stops late after reconnect
-- [ ] [경계] `process` — should remove the row and folder at 59 seconds and publish at 60 when remux duration straddles one minute
-- [ ] [경계] `process` — should wait at nine seconds and start at ten when a broadcast has just ended
-- [ ] [경계] `process` — should keep the full label at a twenty second gap and mark partial at twenty one when recording began late
+- [x] [경계] `runOnce` — should leave one video row and one object when two end signals race with both workers
+- [x] [경계] `runOnce` — should reject a second claim at 299 seconds and resume at 300 with one object when the worker dies during remux or after upload
+- [x] [경계] `runOnce` — should discard stale results and retain the new final file when the expired worker returns after takeover
+- [x] [경계] `runOnce` — should keep the claim past five minutes when a running worker renews every minute
+- [x] [경계] `runOnce` — should allow recovery after four crashes and stop at FAILED after five when every attempt dies
+- [x] [경계] `reconcile` — should keep recording at 1799 seconds and stop only recording at 1800 when size stays below the limit
+- [x] [경계] `reconcile` — should keep recording at 1499999999 bytes and stop only recording at 1500000000 when time stays below the limit
+- [x] [경계] `process` — should cap playback at 1800 seconds and 1500000000 bytes and show 방송의 일부만 저장되었습니다 when either limit is crossed between rounds
+- [x] [경계] `reconcile` — should leave the new path recording and keep distinct broadcast ids when the previous stream stops late after reconnect
+- [x] [경계] `process` — should remove the row and folder at 59 seconds and publish at 60 when remux duration straddles one minute
+- [x] [경계] `process` — should wait at nine seconds and start at ten when a broadcast has just ended
+- [x] [경계] `process` — should keep the full label at a twenty second gap and mark partial at twenty one when recording began late
 
 ### 예외
 
 테스트 24–33
 
-- [ ] [예외] `started` — should create no row or file and preserve live viewing when setting is NONE or null or demo or storage configuration is missing
-- [ ] [예외] `runOnce` — should hide the FAILED video with STORE_FAILED when the fifth upload fails
-- [ ] [예외] `detail` — should return 404 VIDEO_NOT_FOUND and show 볼 수 없는 동영상입니다 when the video is missing private processing recording or failed for a visitor
-- [ ] [예외] `VideoPage` — should show the unavailable message on 404 or the cause and 다시 시도 without looping when renewal or renewed playback fails
-- [ ] [예외] `VideoStore` — should omit signed URLs from both app and nginx logs when playback and storage requests succeed or fail
-- [ ] [예외] `process` — should fail with NO_RECORDING without retry when no source exists
-- [ ] [예외] `process` — should publish with a placeholder when thumbnail extraction fails
-- [ ] [예외] `process` — should withhold READY and preserve retry input when stored length differs from the final file
-- [ ] [예외] `started` — should preserve live viewing chat and donations when recording setup fails
-- [ ] [예외] `channel` — should reject negative offset with 400 and return the first public page at zero when offset is supplied
+- [x] [예외] `started` — should create no row or file and preserve live viewing when setting is NONE or null or demo or storage configuration is missing
+- [x] [예외] `runOnce` — should hide the FAILED video with STORE_FAILED when the fifth upload fails
+- [x] [예외] `detail` — should return 404 VIDEO_NOT_FOUND and show 볼 수 없는 동영상입니다 when the video is missing private processing recording or failed for a visitor
+- [x] [예외] `VideoPage` — should show the unavailable message on 404 or the cause and 다시 시도 without looping when renewal or renewed playback fails
+- [x] [예외] `VideoStore` — should omit signed URLs from both app and nginx logs when playback and storage requests succeed or fail
+- [x] [예외] `process` — should fail with NO_RECORDING without retry when no source exists
+- [x] [예외] `process` — should publish with a placeholder when thumbnail extraction fails
+- [x] [예외] `process` — should withhold READY and preserve retry input when stored length differs from the final file
+- [x] [예외] `started` — should preserve live viewing chat and donations when recording setup fails
+- [x] [예외] `channel` — should reject negative offset with 400 and return the first public page at zero when offset is supplied
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -168,3 +168,30 @@ SeaweedFS 4.59 mini, AWS SDK 2.61.7, 로컬 임시 버킷. PowerShell 옵션 인
 
 ### Red에서 고친 테스트
 VideoIntegrationTest의 세션 저장소를 실제 빈의 제네릭 타입으로 주입하도록 수정했다. 수정 전 28개 모두 UnsatisfiedDependencyException, 수정 뒤 위와 같이 실패했다.
+
+## Green 기록
+
+### 테스트와 확인
+
+- 백엔드 video·broadcast·common 493개 통과(건너뜀 0, VideoIntegrationTest 28개 포함). 프론트 pages·components·api 68개 파일 762개 통과(VideoPage 5개 포함). TypeScript 통과. oxlint 종료 0, 기존 MyPointsPage.tsx:148,159 경고 두 건. coverage 명령은 비어 있어 실행하지 않았다.
+- 1차 컴파일 실패: AWS SDK 2.61.7에 RetryStrategy.none()이 없어 StandardRetryStrategy의 maxAttempts(1)을 썼다. 2차 25/28 통과, 저장 재시도 3개 실패: Oracle ORA-17004로 실패 사유 null에 jdbcType=VARCHAR를 지정했다. 3차 28/28 통과 후 관련 패키지 전체 재검증 통과.
+- Docker compose config, MediaMTX 1.21.4 설정 추가·수정·삭제, 실제 ffmpeg 재포장 및 1800초 자르기, SDK 업로드와 서명 재생은 검증했다. 1.5GB 경계는 희소 파일로 녹화 중단을 확인했다. 실제 1.5GB 송출·여섯 방송 동시 녹화는 확인 안 함.
+- 미디어 변환은 기존 ffmpeg·ffprobe를 이용한다. 저장소는 직접 서명 구현을 피하고 VD4의 AWS SDK를 썼다. 설정 누락 시 녹화하지 않는다. 채팅 조회와 한도는 이 이슈에 포함하지 않는다.
+
+### 장치에 기대는 테스트
+
+- should leave one video row and one object when two end signals race with both workers — V36__create_video.sql:36 uk_video_broadcast 유일 제약, VideoMapper.xml:57 acquire의 due 조건.
+- should reject a second claim at 299 seconds and resume at 300 with one object when the worker dies during remux or after upload — VideoMapper.xml:48 선점 만료 조건.
+- should discard stale results and retain the new final file when the expired worker returns after takeover — VideoMapper.xml:74 job의 claim_token 조건.
+- should keep the claim past five minutes when a running worker renews every minute — VideoMapper.xml:68 만료 갱신.
+- should allow recovery after four crashes and stop at FAILED after five when every attempt dies — VideoMapper.xml:57 attempts 상한.
+
+### 인덱스 확인
+
+별도 Oracle Free 23.26.4, 영상 50,000행(채널 100개, 저장 대기 8행). DBMS_STATS 갱신 후 각 인덱스 전·후로 같은 조건을 6회씩 실행했다. 첫 회 제외 5회 V$SQL elapsed_time 차이 중위값, DBMS_XPLAN.DISPLAY_CURSOR ALLSTATS LAST의 최하위 노드 A-Rows. 실행 계획 원본은 작업 폴더 backend/build/probe/plans2.log다.
+
+| 조건 | 전 → 후 | 시간(μs) | 출력 행 |
+| --- | --- | --- | --- |
+| 채널 3 공개 최신순 21개 | TABLE ACCESS FULL → INDEX RANGE SCAN DESCENDING IX_VIDEO_CHANNEL | 1526 → 184 | 499 → 21 |
+| 공개 최신순 21개 | TABLE ACCESS FULL → INDEX RANGE SCAN DESCENDING IX_VIDEO_PUBLIC | 4328 → 162 | 49992 → 21 |
+| 저장할 첫 행 | TABLE ACCESS FULL → INDEX RANGE SCAN IX_VIDEO_WORK | 2678 → 120 | 8 → 8 |

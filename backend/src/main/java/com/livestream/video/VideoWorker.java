@@ -1,12 +1,63 @@
 package com.livestream.video;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 @Component
 class VideoWorker {
-    void runOnce() { throw new UnsupportedOperationException("not implemented"); }
-    Optional<Claim> claim(Instant now) { throw new UnsupportedOperationException("not implemented"); }
-    void renew(Claim claim) { throw new UnsupportedOperationException("not implemented"); }
+    private static final Logger log = LoggerFactory.getLogger(VideoWorker.class);
+    private static final int LEASE_SECONDS = 300;
+    private final VideoMapper mapper;
+    private final ReplayProcessor processor;
+    private final Clock clock;
+
+    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock) {
+        this.mapper = mapper;
+        this.processor = processor;
+        this.clock = clock;
+    }
+
+    void runOnce() {
+        claim(clock.instant()).ifPresent(claim -> {
+            long start = System.nanoTime();
+            try (var heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
+                var renewal = heartbeat.scheduleAtFixedRate(() -> renew(claim), 1, 1, TimeUnit.MINUTES);
+                try {
+                    processor.process(claim);
+                } catch (RuntimeException failure) {
+                    log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
+                    mapper.job(claim).ifPresent(job -> {
+                        Instant next = job.attempts() >= 5 ? null :
+                                clock.instant().plusSeconds(60L << (job.attempts() - 1));
+                        mapper.fail(claim, next == null ? "STORE_FAILED" : null, next);
+                    });
+                } finally {
+                    renewal.cancel(false);
+                    log.info("영상 작업 종료 id={} elapsedMs={}", claim.videoId(),
+                            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+                }
+            }
+        });
+    }
+
+    Optional<Claim> claim(Instant now) {
+        return mapper.next(now).flatMap(id -> {
+            var claim = new Claim(id, UUID.randomUUID().toString(), now.plusSeconds(LEASE_SECONDS));
+            if (mapper.acquire(claim, now) == 1) return Optional.of(claim);
+            // 작업 중 매번 프로세스가 죽어도 다섯 번째 선점이 만료되면 종료한다.
+            mapper.expire(id, now);
+            return Optional.empty();
+        });
+    }
+
+    void renew(Claim claim) {
+        Instant now = clock.instant();
+        mapper.renew(claim, now, now.plusSeconds(LEASE_SECONDS));
+    }
 }

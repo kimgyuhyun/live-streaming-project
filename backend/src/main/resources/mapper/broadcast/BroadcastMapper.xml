@@ -4,7 +4,9 @@
 
     <!-- 이미 진행 중이면 uk_broadcast_live_channel 위반(DuplicateKeyException). 시작 시각은 DB 기본값 -->
     <insert id="insertLive">
-        INSERT INTO broadcast (channel_id) VALUES (#{channelId})
+        INSERT INTO broadcast (channel_id, replay_setting)
+        VALUES (#{channelId}, (SELECT CASE WHEN demo = 1 THEN 'NONE' ELSE replay_setting END
+                               FROM channel WHERE id = #{channelId}))
     </insert>
 
     <!-- 시청 시간(초)은 반올림하지 않은 평균 동시 시청자 × 방송 길이다(PRD viewer V9). 회차가 없으면 NULL이다.

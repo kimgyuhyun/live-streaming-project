@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -59,6 +60,27 @@ public class BroadcastService {
     private final StringRedisTemplate redis;
     private final ThumbnailFiles thumbnailFiles;
     private final ViewerSnapshot viewerSnapshot;
+    private ApplicationEventPublisher events;
+
+    public record Started(long broadcastId) {}
+    public record Ended(long broadcastId) {}
+
+    @Autowired
+    void setEvents(ApplicationEventPublisher events) {
+        this.events = events;
+    }
+
+    // 녹화 실패는 동영상 회차가 복구한다. 방송과 채팅의 상태 변경은 그대로 둔다.
+    private void publish(Object event) {
+        if (events == null) {
+            return;
+        }
+        try {
+            events.publishEvent(event);
+        } catch (RuntimeException e) {
+            log.warn("녹화 이벤트 처리 실패 event={} cause={}", event, e.getClass().getSimpleName());
+        }
+    }
 
     @Autowired
     BroadcastService(BroadcastMapper broadcastMapper, MediaMtxClient mediaMtxClient, StringRedisTemplate redis,
@@ -154,6 +176,9 @@ public class BroadcastService {
             var broadcastId = broadcastMapper.findLiveIdByChannelId(channelId);
             if (broadcastId.isPresent()) {
                 openChat(channelId, broadcastId.get(), started);
+                if (started) {
+                    publish(new Started(broadcastId.get()));
+                }
             }
         }
     }
@@ -172,6 +197,7 @@ public class BroadcastService {
         if (!ended) {
             return;
         }
+        publish(new Ended(broadcastId));
         deleteWatchNumbers(broadcastId);
         if (chatParticipants == null) {
             closeChatIfOffline(channelId);

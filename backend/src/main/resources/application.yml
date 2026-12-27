@@ -25,7 +25,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 4
+        size: 6
   # RestClient(MediaMTX API 호출). MediaMTX가 응답하지 않아도 키 재발급 요청이 묶이지 않게
   http:
     client:
@@ -53,6 +53,14 @@ mybatis:
     map-underscore-to-camel-case: true
 
 app:
+  video:
+    endpoint: ${VIDEO_ENDPOINT:}
+    browser-endpoint: ${VIDEO_BROWSER_ENDPOINT:}
+    bucket: ${VIDEO_BUCKET:}
+    access-key: ${VIDEO_ACCESS_KEY:}
+    secret-key: ${VIDEO_SECRET_KEY:}
+    recordings: /recordings
+    images: /video-images
   # true일 때만 이메일 가입과 소셜 첫 가입을 받는다(SignUpPolicy, PRD member M5)
   signup:
     enabled: ${APP_SIGNUP_ENABLED:}

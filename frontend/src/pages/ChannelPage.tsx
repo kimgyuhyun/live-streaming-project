@@ -140,7 +140,7 @@ function ChannelPage() {
             </div>
           )}
         </div>
-        <ChannelVideos />
+        <ChannelVideos channelId={channelId} key={channelId} />
       </section>
       {chatOpen && <ChatPanel channelId={channelId} live={channel.data.live} onClose={() => setChatOpen(false)} />}
     </div>

@@ -40,6 +40,10 @@ authHTTPExclude:
   - action: playback
 
 pathDefaults:
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordSegmentDuration: 1h
+  recordDeleteAfter: 0s
   # 같은 채널의 두 번째 송출을 거부한다. 기본값 true면 나중 송출이 기존 송출을 밀어낸다(PRD channel)
   overridePublisher: false
   # 방송 시작·종료를 Spring에 알린다(PRD channel C2). 실패해도 다시 보내지 않는다 — Spring이 1분마다 API로 대조한다.

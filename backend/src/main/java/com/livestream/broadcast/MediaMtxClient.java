@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -17,7 +19,7 @@ import org.springframework.web.client.RestClientException;
 // MediaMTX API(1.21, 내부 :9997). 호스트 포트로 열지 않는다 — 연결 목록의 query에 키가 그대로 있다(PRD channel).
 // 모든 요청에 내부 비밀번호를 Basic 인증으로 싣는다. MediaMTX가 그 값을 키 확인 엔드포인트(action: api)로 물어본다(#26)
 @Component
-class MediaMtxClient implements PublisherDisconnector {
+public class MediaMtxClient implements PublisherDisconnector {
 
     static final Duration PATH_STATS_TIMEOUT = Duration.ofMillis(500);
     // 경로 1,000개까지는 호출 한 번이다. 전체 상한은 5페이지 — 대조는 10초(호출당 2초), 집계는 2.5초(호출당 0.5초).
@@ -132,6 +134,45 @@ class MediaMtxClient implements PublisherDisconnector {
         } while (page < current.pageCount());
         return sessions;
     }
+
+    public void startRecording(long channelId, long broadcastId) {
+        String path = "live/" + channelId;
+        var body = new RecordingConfig(true, "/recordings/" + broadcastId + "/%path/%s-%f");
+        try {
+            restClient.post().uri("/v3/config/paths/add/" + path).body(body).retrieve().toBodilessEntity();
+        } catch (HttpClientErrorException.BadRequest exists) {
+            restClient.patch().uri("/v3/config/paths/patch/" + path).body(body).retrieve().toBodilessEntity();
+        }
+    }
+
+    public void stopRecording(long channelId) {
+        try {
+            restClient.delete().uri("/v3/config/paths/delete/live/" + channelId).retrieve().toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound stopped) {
+            // 다른 앱이 이미 껐다.
+        }
+    }
+
+    public Map<Long, String> recordingPaths() {
+        Map<Long, String> paths = new HashMap<>();
+        for (int page = 0; page < MAX_PATH_PAGES; page++) {
+            var current = restClient.get().uri("/v3/config/paths/list?itemsPerPage={size}&page={page}",
+                    PATHS_PER_PAGE, page).retrieve().body(RecordingPaths.class);
+            for (var entry : current.items()) {
+                if (entry.record() && entry.recordPath() != null) {
+                    LivePath.channelIdOf(entry.name()).ifPresent(id -> paths.put(id, entry.recordPath()));
+                }
+            }
+            if (page + 1 >= current.pageCount()) {
+                return paths;
+            }
+        }
+        throw new RestClientException("녹화 경로 목록 상한 초과");
+    }
+
+    record RecordingConfig(boolean record, String recordPath) {}
+    record RecordingPath(String name, boolean record, String recordPath) {}
+    record RecordingPaths(int pageCount, List<RecordingPath> items) {}
 
     // 필요한 필드만 읽는다. query(키가 들어 있다)는 받지 않는다
     record RtmpConnections(int pageCount, List<RtmpConnection> items) {

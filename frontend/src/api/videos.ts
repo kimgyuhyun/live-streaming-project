@@ -1,3 +1,4 @@
+import { api } from './client.ts'
 import type { Category } from './categories.ts'
 
 export interface VideoItem {
@@ -27,9 +28,9 @@ export interface VideoPage {
 }
 
 export function fetchVideo(id: number): Promise<VideoDetail> {
-  throw new Error('not implemented')
+  return api<VideoDetail>(`/videos/${id}`)
 }
 
 export function fetchChannelVideos(channelId: number, offset: number): Promise<VideoPage> {
-  throw new Error('not implemented')
+  return api<VideoPage>(`/channels/${channelId}/videos?offset=${offset}`)
 }

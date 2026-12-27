@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.video.VideoMapper">
+
+    <sql id="recording">
+        SELECT b.id AS broadcast_id, b.channel_id, b.ended_at, v.recording_started_at, v.recording_stopped_at
+        FROM broadcast b LEFT JOIN video v ON v.broadcast_id=b.id
+        WHERE b.replay_setting IN ('AUTO','REVIEW')
+          AND (v.status='RECORDING' OR (v.id IS NULL AND b.ended_at IS NULL))
+    </sql>
+    <select id="pendingRecordings" resultType="com.livestream.video.VideoMapper$Recording">
+        <include refid="recording"/>
+    </select>
+    <select id="recording" resultType="com.livestream.video.VideoMapper$Recording">
+        <include refid="recording"/> AND b.id=#{broadcastId}
+    </select>
+
+    <insert id="begin" timeout="5">
+        INSERT INTO video(channel_id, broadcast_id, kind, status, title, category_id, object_name, recording_started_at)
+        SELECT c.id,b.id,'REPLAY','RECORDING',NVL(c.title,c.name || '의 방송'),c.category_id,#{objectName},#{now}
+        FROM broadcast b JOIN channel c ON c.id=b.channel_id
+        WHERE b.id=#{broadcastId} AND b.ended_at IS NULL AND b.replay_setting IN ('AUTO','REVIEW')
+    </insert>
+    <update id="stopped" timeout="5">
+        UPDATE video SET recording_stopped_at=#{now},partial=1,updated_at=SYSTIMESTAMP
+        WHERE broadcast_id=#{broadcastId} AND status='RECORDING' AND recording_stopped_at IS NULL
+    </update>
+    <update id="finish" timeout="5">
+        UPDATE video v SET status='PROCESSING',updated_at=SYSTIMESTAMP,
+            (title,category_id,processing_base_at,next_attempt_at,recording_stopped_at) =
+            (SELECT NVL(c.title,c.name || '의 방송'),c.category_id,b.ended_at,
+                    b.ended_at + INTERVAL '10' SECOND,NVL(v.recording_stopped_at,b.ended_at)
+             FROM broadcast b JOIN channel c ON c.id=b.channel_id WHERE b.id=v.broadcast_id)
+        WHERE broadcast_id=#{broadcastId} AND status='RECORDING'
+          AND EXISTS (SELECT 1 FROM broadcast b WHERE b.id=v.broadcast_id AND b.ended_at IS NOT NULL)
+    </update>
+    <delete id="clearTags" timeout="5">
+        DELETE FROM video_tag WHERE video_id=(SELECT id FROM video WHERE broadcast_id=#{broadcastId})
+    </delete>
+    <insert id="copyTags" timeout="5">
+        INSERT INTO video_tag(video_id,sort_order,name)
+        SELECT v.id,t.sort_order,t.name FROM video v JOIN channel_tag t ON t.channel_id=v.channel_id
+        WHERE v.broadcast_id=#{broadcastId}
+    </insert>
+
+    <sql id="due">
+        (CASE WHEN status='PROCESSING' THEN next_attempt_at END) &lt;= #{now}
+        AND (claim_expires_at IS NULL OR claim_expires_at &lt;= #{now})
+    </sql>
+    <select id="next" resultType="long">
+        SELECT id FROM video WHERE <include refid="due"/>
+        ORDER BY next_attempt_at,id FETCH FIRST 1 ROW ONLY
+    </select>
+    <update id="acquire" timeout="5">
+        UPDATE video SET claim_token=#{claim.token},claim_expires_at=#{claim.expiresAt},
+            attempts=attempts+1,updated_at=SYSTIMESTAMP
+        WHERE id=#{claim.videoId} AND attempts &lt; 5 AND <include refid="due"/>
+    </update>
+    <update id="expire" timeout="5">
+        UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',claim_token=NULL,
+            claim_expires_at=NULL,next_attempt_at=NULL,updated_at=SYSTIMESTAMP
+        WHERE id=#{id} AND attempts >= 5 AND <include refid="due"/>
+    </update>
+    <sql id="owned">
+        id=#{claim.videoId} AND status='PROCESSING' AND claim_token=#{claim.token}
+    </sql>
+    <update id="renew" timeout="5">
+        UPDATE video SET claim_expires_at=#{until},updated_at=SYSTIMESTAMP
+        WHERE <include refid="owned"/> AND claim_expires_at > #{now}
+    </update>
+    <select id="job" resultType="com.livestream.video.VideoMapper$Job">
+        SELECT v.id,v.broadcast_id,v.object_name,v.attempts,v.recorded_from,b.started_at,b.ended_at
+        FROM video v JOIN broadcast b ON b.id=v.broadcast_id
+        WHERE v.id=#{videoId} AND v.status='PROCESSING' AND v.claim_token=#{token}
+    </select>
+    <select id="lockOwned" resultType="int">
+        SELECT 1 FROM video WHERE id=#{videoId} AND status='PROCESSING' AND claim_token=#{token}
+        FOR UPDATE WAIT 5
+    </select>
+    <update id="stamp" timeout="5">
+        UPDATE video SET recorded_from=#{recordedFrom},partial=GREATEST(partial,#{clipped}),updated_at=SYSTIMESTAMP WHERE <include refid="owned"/>
+    </update>
+    <update id="ready" timeout="5">
+        UPDATE video SET status='READY',claim_token=NULL,claim_expires_at=NULL,next_attempt_at=NULL,
+            duration_seconds=#{result.durationSeconds},size_bytes=#{result.bytes},
+            image_name=#{result.imageName,jdbcType=VARCHAR},partial=GREATEST(partial,#{result.partial,jdbcType=INTEGER}),
+            (is_public,published_at)=(SELECT CASE WHEN replay_setting='AUTO' THEN 1 ELSE 0 END,
+                CASE WHEN replay_setting='AUTO' THEN #{now} END FROM broadcast WHERE id=video.broadcast_id),
+            updated_at=SYSTIMESTAMP
+        WHERE <include refid="owned"/>
+    </update>
+    <update id="fail" timeout="5">
+        UPDATE video SET status=CASE WHEN #{nextAttemptAt,jdbcType=TIMESTAMP} IS NULL THEN 'FAILED' ELSE 'PROCESSING' END,
+            failure_reason=#{reason,jdbcType=VARCHAR},claim_token=NULL,claim_expires_at=NULL,next_attempt_at=#{nextAttemptAt,jdbcType=TIMESTAMP},
+            updated_at=SYSTIMESTAMP
+        WHERE <include refid="owned"/>
+    </update>
+    <delete id="deleteShort" timeout="5">
+        DELETE FROM video WHERE id=#{videoId} AND status='PROCESSING' AND claim_token=#{token}
+    </delete>
+
+    <sql id="item">
+        SELECT v.id,v.channel_id,c.name AS channel_name,c.profile_image,v.title,v.kind,
+            v.duration_seconds,v.views,v.published_at,
+            (SELECT LISTAGG(t.name, ',') WITHIN GROUP (ORDER BY t.sort_order)
+             FROM video_tag t WHERE t.video_id=v.id) AS tags,
+            v.image_name,v.partial,b.viewers AS live_viewers,v.category_id,cat.name AS category_name,v.object_name
+        FROM video v JOIN channel c ON c.id=v.channel_id
+        LEFT JOIN broadcast b ON b.id=v.broadcast_id
+        LEFT JOIN category cat ON cat.id=v.category_id
+        WHERE v.status='READY'
+    </sql>
+    <select id="channel" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="item"/> AND v.channel_id=#{channelId} AND v.is_public=1
+        ORDER BY v.published_at DESC,v.id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
+    </select>
+    <select id="detail" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="item"/> AND v.id=#{videoId}
+        AND (v.is_public=1 OR c.member_id=#{memberId,jdbcType=NUMERIC})
+    </select>
+</mapper>

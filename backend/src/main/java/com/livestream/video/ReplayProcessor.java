@@ -1,8 +1,175 @@
 package com.livestream.video;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.FileSystemUtils;
 
 @Component
 class ReplayProcessor {
-    void process(Claim claim) { throw new UnsupportedOperationException("not implemented"); }
+    static final int MAX_SECONDS = 1800;
+    static final long MAX_BYTES = 1500000000L;
+    private static final Logger log = LoggerFactory.getLogger(ReplayProcessor.class);
+    private final VideoMapper mapper;
+    private final VideoStore store;
+    private final VideoConfiguration.Settings settings;
+    private final TransactionTemplate tx;
+    private final Clock clock;
+
+    ReplayProcessor(VideoMapper mapper, VideoStore store, VideoConfiguration.Settings settings,
+                    TransactionTemplate tx, Clock clock) {
+        this.mapper = mapper;
+        this.store = store;
+        this.settings = settings;
+        this.tx = tx;
+        this.clock = clock;
+    }
+
+    void process(Claim claim) {
+        var job = mapper.job(claim).orElse(null);
+        if (job == null) return;
+        try {
+            save(claim, job);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    private void save(Claim claim, VideoMapper.Job job) throws IOException {
+        Path folder = settings.recordings().resolve(Long.toString(job.broadcastId()));
+        Path out = folder.resolve("out");
+        Path file = out.resolve("final.mp4");
+        List<Path> sources = sources(folder, out);
+        if (!Files.exists(file) && sources.isEmpty()) {
+            mapper.fail(claim, "NO_RECORDING", null);
+            return;
+        }
+        Path longest = null;
+        double length = 0;
+        for (Path source : sources) {
+            double seconds = duration(source);
+            if (longest == null || seconds > length) {
+                longest = source;
+                length = seconds;
+            }
+        }
+        boolean clipped = sources.size() > 1 || length > MAX_SECONDS;
+        if (!Files.exists(file)) {
+            Files.createDirectories(out);
+            Path part = out.resolve(claim.token() + ".part");
+            clipped |= remux(longest, part);
+
+            // 선점 확인과 이름 변경 사이에 다른 앱이 선점하지 못하게 한다.
+            if (!Boolean.TRUE.equals(tx.execute(status -> {
+                if (mapper.lockOwned(claim) == null) return false;
+                try {
+                    Files.move(part, file, StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+                return true;
+            }))) return;
+        }
+        double seconds = duration(file);
+        long bytes = Files.size(file);
+        if (seconds > MAX_SECONDS || bytes > MAX_BYTES) throw new IOException("다시보기 상한 초과");
+        if (seconds < 60) {
+            if (Boolean.TRUE.equals(tx.execute(status -> {
+                if (mapper.lockOwned(claim) == null) return false;
+                mapper.clearTags(job.broadcastId());
+                return mapper.deleteShort(claim) == 1;
+            }))) FileSystemUtils.deleteRecursively(folder);
+            return;
+        }
+        if (job.recordedFrom() == null) {
+            if (longest == null) throw new IOException("녹화 시작 시각 누락");
+            String[] time = longest.getFileName().toString().split("[-.]");
+            Instant recorded = Instant.ofEpochSecond(Long.parseLong(time[0]), Long.parseLong(time[1]) * 1000)
+                    .truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            if (mapper.stamp(claim, recorded, clipped ? 1 : 0) != 1) return;
+        }
+        for (Path source : sources) Files.deleteIfExists(source);
+
+        String image = thumbnail(file, job.objectName(), seconds);
+        if (mapper.job(claim).isEmpty()) return;
+        store.put(job.objectName(), file);
+        if (store.size(job.objectName()) != bytes) throw new IllegalStateException("저장 길이 불일치");
+        boolean partial = clipped || Duration.between(job.startedAt(), job.endedAt()).toMillis() - seconds * 1000 > 20000;
+        var result = new VideoMapper.Ready((int) seconds, bytes, image, partial ? 1 : 0);
+        if (mapper.ready(claim, result, clock.instant()) == 1) {
+            FileSystemUtils.deleteRecursively(folder);
+        }
+    }
+
+    private List<Path> sources(Path folder, Path out) throws IOException {
+        if (!Files.isDirectory(folder)) return List.of();
+        try (var paths = Files.walk(folder)) {
+            return paths.filter(path -> !path.startsWith(out) && path.toString().endsWith(".mp4"))
+                    .filter(Files::isRegularFile).sorted().toList();
+        }
+    }
+
+    private boolean remux(Path input, Path output) throws IOException {
+        // -fs는 마지막 패킷과 목차만큼 초과할 수 있어 결과 크기로 여유를 다시 잡는다.
+        long limit = MAX_BYTES;
+        double end = MAX_SECONDS;
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(5);
+        for (int i = 0; i < 3; i++) {
+            run(Math.max(1, TimeUnit.NANOSECONDS.toSeconds(deadline - System.nanoTime())),
+                    "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", input.toString(),
+                    "-c", "copy", "-movflags", "+faststart", "-t", Double.toString(end),
+                    "-fs", Long.toString(limit), "-f", "mp4", output.toString());
+            long bytes = Files.size(output);
+            double seconds = duration(output);
+            if (bytes <= MAX_BYTES && seconds <= MAX_SECONDS) return i > 0 || Files.size(input) >= MAX_BYTES;
+            if (bytes > MAX_BYTES) limit -= bytes - MAX_BYTES + 1048576;
+            if (seconds > MAX_SECONDS) end -= seconds - MAX_SECONDS + 0.1;
+        }
+        throw new IOException("다시 담기 한도 초과");
+    }
+
+    private String thumbnail(Path file, String key, double seconds) {
+        String name = key.substring("videos/".length(), key.length() - 4) + ".jpg";
+        try {
+            Path destination = Files.createDirectories(settings.images()).resolve(name);
+            run(30, "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", Double.toString(seconds / 10),
+                    "-i", file.toString(), "-frames:v", "1", "-vf", "scale=640:-1", destination.toString());
+            return Files.isRegularFile(destination) ? name : null;
+        } catch (IOException failure) {
+            log.warn("다시보기 대표 이미지 생성 실패. 기본 그림 사용");
+            return null;
+        }
+    }
+
+    private double duration(Path input) throws IOException {
+        String value = run(30, "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=nw=1:nk=1", input.toString());
+        return Double.parseDouble(value.trim());
+    }
+
+    private String run(long timeoutSeconds, String... command) throws IOException {
+        Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS) || process.exitValue() != 0) {
+                throw new IOException("미디어 처리 실패");
+            }
+            return new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("미디어 처리 중단");
+        } finally {
+            process.destroyForcibly();
+        }
+    }
 }
