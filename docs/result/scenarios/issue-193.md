@@ -103,6 +103,14 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 - [x] [경계] `ended` — should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)
 - [x] [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8)
 
+### 리뷰 후 추가
+
+- [ ] [경계] `onUnavailable` — should reject chat as BROADCAST_ENDED when a latch blocks the recording path lookup after the broadcast end commits and a viewer sends before release
+- [ ] [예외] `process` — should publish the longest valid segment as partial with its own start time when a MediaMTX restart leaves an empty mp4 beside a two minute recording
+- [ ] [경계] `VideoPage` — should preserve playback at ninety seconds when onlineManager switches offline then online without a media error and the reconnect fetch settles
+- [ ] [경계] `VideoPage` — should renew again at ninety seconds when playback recovers after an expiry at twenty seconds then advances and the second signed link expires after another hour
+- [ ] [경계] `ChannelVideos` — should show each video once when a new replay is published after the first twenty load and the next offset returns the previous last item again
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
