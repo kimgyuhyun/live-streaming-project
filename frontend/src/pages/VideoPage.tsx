@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError, errorMessage } from '../api/client.ts'
+import { fetchMe } from '../api/members.ts'
 import { fetchVideo } from '../api/videos.ts'
 import ProfileImage from '../components/ProfileImage.tsx'
 import FollowButton from './FollowButton.tsx'
@@ -17,8 +18,10 @@ function Playback({ id }: { id: number }) {
   const position = useRef(0)
   const renewed = useRef(false)
   const [failed, setFailed] = useState(false)
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
   const query = useQuery({
-    queryKey: ['video', id],
+    queryKey: ['video', id, me.data?.id],
+    enabled: !me.isLoading,
     queryFn: () => fetchVideo(id),
     retry: false,
     gcTime: 0,
