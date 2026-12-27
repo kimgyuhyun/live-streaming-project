@@ -113,6 +113,11 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 
 - [x] [경계] `runOnce` — should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload
 
+### 재리뷰 후 추가
+
+- [ ] [예외] `process` — should preserve both sources and the video for retry when a probe stub exits with code 137 only for the valid 120 second segment alongside a valid 20 second segment
+- [ ] [경계] `VideoPage` — should renew again at thirty seconds when the first expiry occurs at ninety seconds and the paused replacement seeks to twenty before playback resumes to thirty and another expiry is triggered after one hour
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -582,3 +587,111 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 ## 리뷰 후 추가 Green 기록
 
 - 방송·동영상 패키지 백엔드 474개, pages·components 프런트 750개 통과. 시나리오와 신규 테스트 각 44개 일치. Green에서 테스트 변경 없음.
+
+---
+
+## AC 검증 (AC 3 재검증 2026-12-28)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 3 — Given 앱이 다시 담는 중이거나 올린 직후 죽었다, When 선점이 만료된 뒤(5분) 다른 앱이 회차를 돈다, Then 저장을 끝내고 객체는 하나이며, 먼저 하던 앱이 늦게 낸 결과는 버려진다. 어디서 죽었든 `recorded_from`은 고른 녹화 파일 이름의 시각이다. 저장할 때마다 앱이 죽는 영상은 5번에서 `FAILED`로 멈춘다
+
+✅ 충족
+
+- 테스트 — `backend/src/test/java/com/livestream/video/VideoIntegrationTest.java:442–478`의 `should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload`. 60초와 120초 원본 중 긴 파일 `1700000090-789123.mp4`의 시각을 고정값 1700000090789ms로 대조한다. 임시 파일만 있음, 완성본 이름 변경 직후, 원본 삭제 후 업로드 전, 실제 업로드 직후의 네 상태에서 300초 후 READY와 DB의 세 시각을 각각 확인한다. 프로세스 강제 종료 대신 파일 상태와 업로드 전후 예외로 중단을 재현한다.
+- 구현 — `backend/src/main/java/com/livestream/video/ReplayProcessor.java:49–90,102–126`은 원본을 정렬하고 가장 긴 유효 파일을 고른다. 완성본이 있어도 아직 시각을 기록하지 않았으면 남은 원본에서 파일명 시각을 밀리초로 잘라 저장한 뒤 원본을 지운다. 이미 기록했으면 그 값을 유지한다. `backend/src/main/resources/mapper/video/VideoMapper.xml:71–90`에서 시각 조회, 현재 선점자만 기록, READY 전환 시 보존을 확인했다.
+- 기존 조건 — 같은 테스트 파일 574–637행의 takeover, late, heartbeat, crashLimit이 299초 거절과 300초 인계, 동일 객체 키, 옛 작업자 결과 폐기, 갱신, 네 번 만료 후 다섯 번째 선점과 다섯 번째 만료 후 FAILED를 확인한다. 같은 매퍼 46–90행과 처리기 39–44,81–89,112–119행에 조건이 있다. 선점 변이 3–6은 첫 검증 252행의 검출 기록을 유지한다.
+- 추가 변이 — 실행 전 예상 실패는 `RunOnce.recordingTimeOnResume` 한 건. 처리기 102행에서 이미 기록된 시각을 방송 시작 시각으로 덮어쓰자 `AssertionFailedError at VideoIntegrationTest.java:472`, `36 tests completed, 1 failed`로 예상과 일치했다. 원복 후 36건 통과.
+
+### 요약
+
+AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+해당 범위에서 발견하지 못했다.
+
+### 실행한 명령 목록
+
+작업 위치는 `C:/live-streaming-project/.claude/worktrees/video-batch`다. AC는 전달된 이슈 본문을 사용했다.
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인.
+2. `git status -sb`, `git log -1 --oneline`, `rg -n '^## |^### AC 3|^\| 3 |recorded_from' docs/result/scenarios/issue-193.md` → feat/video/issue-193, 7759489, 대조표 147행 확인.
+3. `Get-Content -Encoding UTF8 C:\tdd-harness\skills\test-scenarios\SKILL.md | Select-String '②' -Context 0,6` → 이웃한 경계 기준 확인.
+4. `rg -n … backend/src/*/java/**/ -g '*.java'` → Windows 경로 오류 123. `rg -n … docs/result/scenarios/issue-193.md` → 기존 선점 시나리오와 검증 위치 확인.
+5. `rg -n … backend/src -g '*.java'`, `rg --files backend/src | Select-String 'VideoMapper.xml|ReplayProcessor.java'` → 테스트와 구현 경로 확인.
+6. `Get-Content -Encoding UTF8 …/VideoIntegrationTest.java | Select-Object -Skip 566 -First 151` → 선점·갱신·중단 상한과 파일 선택 단언 확인.
+7. `Get-Content -Encoding UTF8 …/ReplayProcessor.java` → 파일 교체와 시각 저장 순서 확인.
+8. `Get-Content -Encoding UTF8 …/VideoIntegrationTest.java | Select-Object -Skip 435 -First 54` → 중단 지점 네 곳과 시각 단언 확인.
+9. `Get-Content -Encoding UTF8 …/VideoMapper.xml | Select-Object -Skip 45 -First 66`, `Get-Command ffmpeg`, `git diff --stat` → 선점·저장 SQL, 실행 파일, 변경 없음 확인.
+10. `Get-Content -Encoding UTF8 -Raw`와 `[IO.File]::WriteAllText`로 위 변이 적용 후 backend에서 JDK 21로 `./gradlew.bat test --tests 'VideoIntegrationTest*'`, `Get-ChildItem build/test-results/test/TEST-*VideoIntegrationTest*.xml` 및 XML 집계 → 종료 1, 예상한 한 건만 실패.
+11. `[IO.File]::WriteAllText`로 원복 후 `git diff --exit-code -- backend/src/main/java/com/livestream/video/ReplayProcessor.java` → 종료 0.
+12. `./gradlew.bat test --tests 'VideoIntegrationTest*'` 및 같은 XML 집계 → 종료 0, 36건 모두 통과, 건너뜀 없음.
+13. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 251 -First 4`, `git status --short` → 기존 변이 검출 기록, 작업 트리 변경 없음 확인.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-28)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ 방송 종료 시 채팅을 먼저 닫고 녹화 종료 전달 — BroadcastService.java
+- ✅ 이번 이슈에서 추가한 녹화 저장 처리의 조각 선택 — ReplayProcessor.java
+- ✅ 이번 이슈에서 추가한 동영상 화면의 재연결·주소 갱신 — VideoPage.tsx
+- ✅ 채널 동영상의 표시 중복 제거 — ChannelVideos.tsx
+
+`c323eaf..7759489`에는 새 저장 구조, API·응답 변경, 기존 테스트 변경이 없다. conventions의 트래픽 경로와 장치 중 새로 추가한 경로나 장치도 없다.
+
+목록에 있으나 바뀌지 않음:
+- 이번 수정 구간에서 테이블·열·볼륨·Redis 잠금·객체 이름, 두 GET API와 오류 코드, BroadcastMapper.java·xml, MediaMtxClient.java, SecurityConfig.java, ErrorCode.java, application.yml, build.gradle.kts, gradle.lockfile, mediamtx.yml, nginx.conf, compose.yml, .env.example, backend/Dockerfile, TestcontainersConfiguration.java, router.tsx, VideoCard.tsx, ChannelPage.tsx, 관련 테스트는 바뀌지 않았다.
+
+### 🔴 1 — 검사 도구가 강제 종료되면 정상 녹화까지 삭제된다
+- 위치: `backend/src/main/java/com/livestream/video/ReplayProcessor.java:63-67,94-100,176`
+- 상황: 같은 방송에 정상인 20초와 120초 조각이 있다. 메모리 부족으로 120초 조각을 검사하는 ffprobe만 강제 종료되고 앱과 다음 미디어 명령은 정상 동작한다. 20초 조각만 선택되어 1분 미만 정리 대상이 되며 DB 행과 120초 원본까지 모두 사라진다.
+- 근거: 종료 코드가 0이 아니면 모두 MediaCommandFailed로 바뀐다. 137처럼 프로세스가 강제로 종료된 경우도 손상된 조각으로 간주해 건너뛴다. 원본의 손상을 확인하지 못한 검사 실패는 VD2의 재시도 대상으로 남겨야 한다. 파일이 비었거나 형식을 읽지 못하는 조각만 제외한다.
+- 제안 시나리오: - [ ] [예외] `process` — should preserve both sources and the video for retry when a probe stub exits with code 137 only for the valid 120 second segment alongside a valid 20 second segment
+
+### 🔴 2 — 주소 갱신 뒤 앞부분으로 돌려 보면 다음 만료 때 복구할 수 없다
+- 위치: `frontend/src/pages/VideoPage.tsx:52-63`
+- 상황: 90초에서 주소를 갱신한 뒤 자동 재생이 차단된 브라우저에서 20초로 되돌려 30초까지 정상 재생한다. 한 시간 이상 멈춰 뒀다 다음 구간 요청이 만료로 실패하면 곧장 저장소 장애가 표시된다. 다시 시도를 누르면 30초가 아닌 90초로 이동한다.
+- 근거: 새 주소에서 재생한 시간이 이전 오류 위치보다 커져야 renewed가 초기화된다. 앞부분을 정상 재생해도 이전 위치를 넘기 전까지는 두 번째 오류에서 위치 저장과 재조회 모두 건너뛴다. VD4에 따라 새 주소로 실제 재생이 재개되면 앞뒤 이동과 무관하게 다음 오류를 한 번 복구해야 한다.
+- 제안 시나리오: - [ ] [경계] `VideoPage` — should renew again at thirty seconds when the first expiry occurs at ninety seconds and the paused replacement seeks to twenty before playback resumes to thirty and another expiry is triggered after one hour
+
+### 요약
+🔴 2 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+기존 다섯 재현 순서는 코드상 해소됐다. 위 두 건은 조각 제외와 갱신 상태 초기화에 추가된 조건에서 발생한다.
+
+### 판단하지 않은 것
+- 기존 리뷰의 회원별 쿼리 키와 공개일 시간대는 이번 수정 구간 밖이라 재판정하지 않았다.
+- AC 충족 및 보안 검토는 별도 단계다. 테스트와 강제 종료, 브라우저 재현은 실행하지 않았다.
+
+### 실행한 명령 목록
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 대상, 판정 기준, 기록 형식 확인
+- `git status -sb; git rev-parse --short HEAD; git diff c323eaf...HEAD --stat` — 브랜치 feat/video/issue-193, HEAD 7759489, 시나리오 문서에 기존 작업 중 변경 확인. 비교 범위는 운영 코드 네 파일과 시나리오 문서이며 기존 테스트 변경 없음
+- `rg -n '^## ' docs/result/scenarios/issue-193.md` — 시그니처, 위험, 기존 리뷰와 재검증 위치 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 8 -First 31` — 녹화 원본 선택, 시작 시각 보존, 재생 재시도 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 164 -First 12` — 손상·일부 저장·원본 누락 위험 확인
+- `rg -n '^### (🔴|🟡|⚪|구현자)' docs/result/scenarios/issue-193.md` — 기존 지적의 위치 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 453 -First 37` — 기존 결함 다섯 건의 입력과 실패 결과 확인
+- `rg -n '^## |^### VD' docs/result/prd/video.md` — 기술 결정 위치 확인
+- `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 32 -First 61` — VD1·2의 이벤트 처리, 최장 조각, 재시도 조건 확인
+- `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 114 -First 39` — VD4·5의 재생 복구 및 검사 실패 처리 확인
+- `rg -n '^## |^### .*계층' docs/conventions.md` — 관련 규칙 위치 확인
+- `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 104` — 트래픽 경로, 계층, 쿼리 규칙 확인
+- `git diff -U1000 c323eaf...HEAD -- backend/src/main/java/com/livestream/broadcast/BroadcastService.java` — 채팅을 닫은 후 finally에서 녹화 종료 전달 확인
+- `git diff -U1000 c323eaf...HEAD -- backend/src/main/java/com/livestream/video/ReplayProcessor.java` — 검사 도구의 비정상 종료를 건너뛰고 짧은 결과를 삭제하는 경로 확인
+- `git diff -U1000 c323eaf...HEAD -- frontend/src/pages/VideoPage.tsx` — 재연결 자동 조회 중단과 복구 상태 초기화 조건 확인
+- `git diff -U1000 c323eaf...HEAD -- frontend/src/components/ChannelVideos.tsx` — 서버 offset 유지와 카드 ID 중복 제거 확인
+- `rg -n 'partial|recorded_from|stamp|ready|job' backend/src/main/resources/mapper/video/VideoMapper.xml` — 시작 시각과 일부 저장 표시는 stamp, 일부 표시는 ready에서도 보존됨
+- `rg -n 'duration\(source\)|MediaCommandFailed|deleteRecursively|deleteIfExists|mapper.stamp|Files.move|length = seconds|if \(seconds <' backend/src/main/java/com/livestream/video/ReplayProcessor.java` — 비정상 종료 분기 및 행·원본 삭제 위치 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 433 -First 20` — 이슈 전체의 기존 범위 판정과 수정 범위 구분
+- `rg -n 'currentTime|renewed.current|refetchOnReconnect' frontend/src/pages/VideoPage.tsx` — 재생 위치와 재시도 상태가 바뀌는 줄 확인
+- PowerShell의 따옴표로 감싼 here-string과 `[System.IO.File]::AppendAllText` — 기존 문서 끝에 이 절만 추가.
