@@ -326,3 +326,16 @@ AC 11개 중 — ✅ 6 / ⚠️ 4 / ❌ 1
 9. Get-Content S3VideoStore.java, MediaMtxClient.java 138–177 → 미설정 판별과 조회·삭제 분리 확인.
 10. frontend에서 npx.cmd vitest run VideoPage.test.tsx → Tests 5 passed (5).
 11. Get-Content issue-193.md 48–97 → 33개 이름 대조. rg -n 'configured\(|S3VideoStore|app.video.endpoint|next_attempt_at' backend/src/test/java/com/livestream → T:90,224,356,589 네 건. git status -sb → 시나리오만 수정 중.
+
+## 검증 후 추가 Red 기록
+
+Oracle·MediaMTX·SeaweedFS에서 VideoIntegrationTest 33개 중 1개 실패. 추가 5개 중 AC 6은 이전 종료가 녹화 경로를 읽은 뒤 다른 앱이 새 방송 경로를 설치한 것을 확인하고 래치를 풀었다. 2개 실행(종료 1, 새 시작 1)에서 새 경로 손실 1건, 0.154초. 실패 출력은 "33 tests completed, 1 failed", overlappingReconnect, VideoIntegrationTest.java:383 AssertionError였다. 기존 28개는 통과했다. 프론트 변경 없음. check-scenarios 38개 대조, 누락·이름 차이 0.
+
+### 기존 구현으로 통과
+AC 2·4·5·8은 위 기존 구현 표의 네 건이다. AC 5는 155초 80Mbps 영상의 실제 크기가 1,500,000,000바이트를 넘는지 확인하고 저장 뒤 100초 지점 디코딩까지 통과했다.
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음

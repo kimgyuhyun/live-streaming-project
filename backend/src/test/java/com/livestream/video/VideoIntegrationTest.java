@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.UniqueSuffix;
 import com.livestream.broadcast.BroadcastService;
+import com.livestream.broadcast.MediaMtxClient;
 import com.livestream.chat.ChatService;
 import com.livestream.donation.DonationService;
 import com.livestream.member.LoginMember;
@@ -30,6 +31,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +54,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.GenericContainer;
@@ -119,6 +122,10 @@ class VideoIntegrationTest {
     @Autowired BroadcastService broadcasts;
     @Autowired VideoWorker worker;
     @Autowired ReplayProcessor processor;
+    @Autowired VideoMapper mapper;
+    @Autowired MediaMtxClient mediaClient;
+    @Autowired VideoConfiguration.Settings settings;
+    @Autowired TransactionTemplate tx;
     @MockitoSpyBean RecordingService recordings;
     @MockitoSpyBean VideoStore store;
     @MockitoBean Clock clock;
@@ -207,6 +214,26 @@ class VideoIntegrationTest {
 
     @Nested
     class Started {
+        @Test
+        @DisplayName("should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4)")
+        void missingSettings() throws Exception {
+            var empty = new VideoConfiguration.Settings("", "", "", "", "", settings.recordings(), settings.images());
+            var disabled = new S3VideoStore(empty);
+            var service = new RecordingService(mediaClient, disabled, mapper, tx, clock, empty);
+            doAnswer(call -> {
+                service.started(call.getArgument(0));
+                return null;
+            }).when(recordings).started(anyLong());
+            start();
+            checkLive();
+            assertThat(disabled.configured()).isFalse();
+            assertThat(paths()).doesNotContain("/recordings/" + broadcast + "/");
+            broadcasts.onUnavailable("live/" + channel);
+            service.ended(broadcast);
+            assertThat(field("COUNT(*)")).isEqualTo("0");
+            assertThat(folder()).doesNotExist();
+        }
+
         @Test
         @DisplayName("should create no row or file and preserve live viewing when setting is NONE or null or demo or storage configuration is missing")
         void exclusions() throws Exception {
@@ -325,6 +352,39 @@ class VideoIntegrationTest {
     @Nested
     class Ended {
         @Test
+        @DisplayName("should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)")
+        void overlappingReconnect() throws Exception {
+            start();
+            long previous = broadcast;
+            finish(61);
+            var read = new CountDownLatch(1);
+            var replaced = new CountDownLatch(1);
+            var delayed = spy(mediaClient);
+            doAnswer(call -> {
+                var snapshot = mediaClient.recordingPaths();
+                assertThat(snapshot.get(channel)).startsWith("/recordings/" + previous + "/");
+                read.countDown();
+                assertThat(replaced.await(10, TimeUnit.SECONDS)).isTrue();
+                return snapshot;
+            }).doCallRealMethod().when(delayed).recordingPaths();
+            var other = new RecordingService(delayed, store, mapper, tx, clock, settings);
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var ending = pool.submit(() -> other.ended(previous));
+                try {
+                    assertThat(read.await(10, TimeUnit.SECONDS)).isTrue();
+                    start();
+                    assertThat(broadcast).isNotEqualTo(previous);
+                    assertThat(paths()).contains("/recordings/" + broadcast + "/");
+                } finally {
+                    replaced.countDown();
+                }
+                ending.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(paths()).contains("/recordings/" + broadcast + "/");
+            verify(delayed, never()).stopRecording(channel);
+        }
+
+        @Test
         @DisplayName("should retain end time title category and tags when channel metadata changes during and after the broadcast")
         void snapshot() {
             start();
@@ -343,6 +403,48 @@ class VideoIntegrationTest {
 
     @Nested
     class RunOnce {
+        @Test
+        @DisplayName("should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2)")
+        void sameCandidate() throws Exception {
+            prepare(60);
+            long expected = id();
+            var selected = new CyclicBarrier(2);
+            var paused = mock(VideoMapper.class, org.mockito.AdditionalAnswers.delegatesTo(mapper));
+            doAnswer(call -> {
+                var candidate = mapper.next(now);
+                assertThat(candidate).contains(expected);
+                selected.await(10, TimeUnit.SECONDS);
+                return candidate;
+            }).when(paused).next(now);
+            var contender = new VideoWorker(paused, processor, clock);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var first = pool.submit(() -> contender.claim(now));
+                var second = pool.submit(() -> contender.claim(now));
+                var claims = List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+                assertThat(claims.stream().flatMap(java.util.Optional::stream).map(Claim::token))
+                        .containsExactly(field("claim_token"));
+                assertThat(field("attempts")).isEqualTo("1");
+            }
+        }
+
+        @Test
+        @DisplayName("should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8)")
+        void retryDeadlines() throws Exception {
+            prepare(60);
+            doThrow(new IllegalStateException("offline")).when(store).put(any(), any());
+            int attempts = 0;
+            for (int minutes : List.of(1, 2, 4, 8)) {
+                worker.runOnce();
+                now = now.plusSeconds(60L * minutes);
+                assertThat(worker.claim(now.minusSeconds(1))).isEmpty();
+                assertThat(field("attempts")).isEqualTo(Integer.toString(++attempts));
+                assertThat(db.queryForObject("SELECT next_attempt_at FROM video WHERE id=?", Timestamp.class, id())
+                        .toInstant()).isEqualTo(now);
+            }
+            assertThat(worker.claim(now)).isPresent();
+            assertThat(field("attempts")).isEqualTo("5");
+        }
+
         @Test
         @DisplayName("should retry after 1 2 4 and 8 minutes and publish once when storage recovers before the fifth attempt")
         void retry() throws Exception {
@@ -478,6 +580,35 @@ class VideoIntegrationTest {
 
     @Nested
     class ProcessReplay {
+        @Test
+        @DisplayName("should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)")
+        void byteLimit() throws Exception {
+            start();
+            Path source = Files.createDirectories(folder().resolve("live/" + channel)).resolve("1700000000-123456.mp4");
+            // 단색 영상에 H.264 고정 비트레이트 채움 데이터를 넣어 재생 시간이 아닌 바이트 한도에서 자른다.
+            Process encoding = new ProcessBuilder("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=size=64x64:rate=25", "-t", "155", "-c:v", "libx264", "-b:v", "80M",
+                    "-maxrate", "80M", "-bufsize", "80M", "-x264-params", "nal-hrd=cbr",
+                    "-movflags", "frag_keyframe+empty_moov", source.toString()).inheritIO().start();
+            assertThat(encoding.waitFor(90, TimeUnit.SECONDS)).isTrue();
+            assertThat(encoding.exitValue()).isZero();
+            assertThat(Files.size(source)).isGreaterThan(1500000000L);
+            finish(155);
+            recordings.ended(broadcast);
+            now = now.plusSeconds(10);
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("READY");
+            assertThat(field("partial")).isEqualTo("1");
+            assertThat(Integer.parseInt(field("duration_seconds"))).isBetween(60, 154);
+            String key = field("object_name");
+            assertThat(store.size(key)).isBetween(1L, 1500000000L);
+            Process decode = new ProcessBuilder("ffmpeg", "-loglevel", "error", "-nostdin", "-xerror",
+                    "-ss", "100", "-i", store.signGet(key).url(), "-frames:v", "1", "-f", "null", "-")
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            assertThat(decode.waitFor(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(decode.exitValue()).isZero();
+        }
+
         @Test
         @DisplayName("should preserve the longest segment start time before source cleanup and mark partial when several recordings exist")
         void longest() throws Exception {
