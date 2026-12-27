@@ -111,11 +111,14 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 - [ ] [경계] `VideoPage` — should renew again at ninety seconds when playback recovers after an expiry at twenty seconds then advances and the second signed link expires after another hour
 - [ ] [경계] `ChannelVideos` — should show each video once when a new replay is published after the first twenty load and the next offset returns the previous last item again
 
+- [ ] [경계] `runOnce` — should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
 | --- | --- | --- |
-| [경계] `claim` — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2) | VideoMapper.xml:46–57 | #193 |
+| [경계] `runOnce` — should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload | ReplayProcessor.java:95–103, VideoMapper.xml:18–36,79–80 | #193 |
+| [경계] claim — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2) | VideoMapper.xml:46–57 | #193 |
 | [예외] `started` — should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4) | S3VideoStore.java:29–52, RecordingService.java:50–51 | #193 |
 | [경계] `process` — should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5) | ReplayProcessor.java:123–139 | #193 |
 | [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8) | VideoMapper.xml:46–57, VideoWorker.java:33–39 | #193 |
@@ -141,7 +144,7 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 | --- | --- | --- |
 | 1. Given 전체 스택에서 자동 공개인 채널이 2분 방송했다, When 방송을 끝낸다, Then 5분 안에 채널 페이지 "이 채널의 동영상"에 제목·길이·태그·대표 이미지가 보이고, 비로그인으로 눌러 재생하며, 아직 받지 않은 뒷부분으로 바로 옮길 수 있다 | 테스트 + 수동 확인 | 1, 2, 3, 4, 33 · 실제 브라우저 재생은 아래 ‘로컬 재생 확인’ |
 | 2. Given 진행 중 방송, When 종료 신호가 두 번 오고 앱 두 대가 함께 저장 작업을 돈다, Then `video` 행과 저장소 객체는 하나다 | 테스트 | 12 |
-| 3. Given 앱이 다시 담는 중이거나 올린 직후 죽었다, When 선점이 만료된 뒤(5분) 다른 앱이 회차를 돈다, Then 저장을 끝내고 객체는 하나이며, 먼저 하던 앱이 늦게 낸 결과는 버려진다. 저장할 때마다 앱이 죽는 영상은 5번에서 `FAILED`로 멈춘다 | 테스트 | 13, 14, 15, 16 |
+| 3. Given 앱이 다시 담는 중이거나 올린 직후 죽었다, When 선점이 만료된 뒤(5분) 다른 앱이 회차를 돈다, Then 저장을 끝내고 객체는 하나이며, 먼저 하던 앱이 늦게 낸 결과는 버려진다. 어디서 죽었든 `recorded_from`은 고른 녹화 파일 이름의 시각이다. 저장할 때마다 앱이 죽는 영상은 5번에서 `FAILED`로 멈춘다 | 테스트 | 13, 14, 15, 16, 44 |
 | 4. Given 다시보기 설정이 `NONE`인 채널, 데모 채널, 저장소 설정이 비어 있는 앱, When 방송을 시작하고 끝낸다, Then 녹화 파일과 `video` 행이 생기지 않고 방송과 시청은 그대로 된다 | 테스트 | 24 |
 | 5. Given 녹화를 켠 지 30분이 지났거나 파일이 1.5GB에 닿은 방송, When 10초 회차가 돈다, Then 녹화만 꺼지고 송출과 시청은 이어진다. 만든 영상은 30분·1.5GB를 넘지 않고 "방송의 일부만 저장되었습니다"가 보인다 | 테스트 | 17, 18, 19 |
 | 6. Given 시작 이벤트를 놓쳤거나 방송 중에 MediaMTX가 다시 떠 녹화 설정이 사라졌다, When 10초 회차가 돈다, Then 녹화가 켜진다. 종료 이벤트를 놓친 방송도 회차가 저장을 시작한다. 같은 채널이 끝내고 바로 다시 시작했으면 앞 방송의 끄기가 새 방송의 녹화를 끄지 않는다 | 테스트 | 5, 6, 20 |
