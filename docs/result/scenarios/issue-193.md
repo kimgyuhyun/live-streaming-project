@@ -115,8 +115,8 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 
 ### 재리뷰 후 추가
 
-- [ ] [예외] `process` — should preserve both sources and the video for retry when a probe stub exits with code 137 only for the valid 120 second segment alongside a valid 20 second segment
-- [ ] [경계] `VideoPage` — should renew again at thirty seconds when the first expiry occurs at ninety seconds and the paused replacement seeks to twenty before playback resumes to thirty and another expiry is triggered after one hour
+- [x] [예외] `process` — should preserve both sources and the video for retry when a probe stub exits with code 137 only for the valid 120 second segment alongside a valid 20 second segment
+- [x] [경계] `VideoPage` — should renew again at thirty seconds when the first expiry occurs at ninety seconds and the paused replacement seeks to twenty before playback resumes to thirty and another expiry is triggered after one hour
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -700,3 +700,12 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
 
 - 45번. 정상 120초 조각을 검사할 때만 프로세스가 코드 137로 종료되는 대역으로 재현했다. 처리 뒤 원본 경로가 사라져 실패했다.
 - 46번. 90초에서 갱신하고 20초로 돌아가 30초까지 재생한 뒤 오류를 내면 세 번째 주소가 없어 실패했다.
+
+### 결함 처리
+
+- 🔴 1 — 고침: 테스트 실패 확인 후 ffprobe에서 확인한 손상 코드(AVERROR_INVALIDDATA)와 길이 없음만 조각 제외 대상으로 좁혔다. 강제 종료 시 원본 둘 다 남고 다음 회차에 정상 120초 조각이 공개된다.
+- 🔴 2 — 고침: 테스트 실패 확인 후 재생 위치와 상관없이 playing 이벤트로 갱신 성공을 확인한다. 즉시 실패 시에는 반복하지 않는다.
+
+### 재리뷰 후 추가 Green 기록
+
+- VideoIntegrationTest 37개와 VideoPage.test.tsx 9개 통과. 테스트 변경 없음. ffprobe의 빈 MP4 판독 결과는 종료 코드 1, error=code 출력 -1094995529.

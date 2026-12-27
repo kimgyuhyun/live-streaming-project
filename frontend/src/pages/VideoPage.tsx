@@ -50,9 +50,7 @@ function Playback({ id }: { id: number }) {
         src={playbackUrl}
         poster={video.imageName ? `/video-images/${video.imageName}` : undefined}
         onLoadedMetadata={(event) => { event.currentTarget.currentTime = position.current }}
-        onTimeUpdate={(event) => {
-          if (event.currentTarget.currentTime > position.current) renewed.current = false
-        }}
+        onPlaying={() => { renewed.current = false }}
         onError={(event) => {
           if (renewed.current) {
             setFailed(true)

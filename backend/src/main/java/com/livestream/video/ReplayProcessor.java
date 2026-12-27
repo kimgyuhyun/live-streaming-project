@@ -61,7 +61,7 @@ class ReplayProcessor {
             double seconds;
             try {
                 seconds = duration(source);
-            } catch (MediaCommandFailed | NumberFormatException invalid) {
+            } catch (InvalidRecording invalid) {
                 log.warn("재생 길이를 읽을 수 없는 녹화 조각 제외 broadcastId={}", job.broadcastId());
                 continue;
             }
@@ -160,12 +160,13 @@ class ReplayProcessor {
     }
 
     private double duration(Path input) throws IOException {
-        String value = run(30, "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        String value = run(30, "ffprobe", "-v", "error", "-show_entries", "format=duration:error=code",
                 "-of", "default=nw=1:nk=1", input.toString());
+        if (value.trim().equals("N/A")) throw new InvalidRecording();
         return Double.parseDouble(value.trim());
     }
 
-    private static class MediaCommandFailed extends IOException {}
+    private static class InvalidRecording extends IOException {}
 
     private String run(long timeoutSeconds, String... command) throws IOException {
         Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -173,8 +174,13 @@ class ReplayProcessor {
             if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
                 throw new IOException("미디어 처리 시간 초과");
             }
-            if (process.exitValue() != 0) throw new MediaCommandFailed();
-            return new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            int status = process.exitValue();
+            if (status != 0 && status != 1) throw new IOException("미디어 처리 중단: " + status);
+            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            if (status == 0) return output;
+            // ffprobe가 AVERROR_INVALIDDATA를 보고한 경우만 손상된 원본으로 본다.
+            if (command[0].equals("ffprobe") && output.trim().equals("-1094995529")) throw new InvalidRecording();
+            throw new IOException("미디어 처리 실패");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException("미디어 처리 중단");
