@@ -204,7 +204,15 @@ class VideoIntegrationTest {
     }
 
     private String paths() {
-        return mtx.get().uri("/v3/config/paths/list").retrieve().body(String.class);
+        var paths = new StringBuilder();
+        int page = 0;
+        com.fasterxml.jackson.databind.JsonNode response;
+        do {
+            response = mtx.get().uri("/v3/config/paths/list?page={page}", page++)
+                    .retrieve().body(com.fasterxml.jackson.databind.JsonNode.class);
+            paths.append(response.required("items"));
+        } while (page < response.required("pageCount").asInt());
+        return paths.toString();
     }
 
     private void checkLive() throws Exception {

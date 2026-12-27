@@ -61,6 +61,8 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // 통합 테스트 컨텍스트가 기본 32개를 넘는다. 중간에 컨텍스트를 닫으면 공유 Redis도 내려간다.
+    systemProperty("spring.test.context.cache.maxSize", "64")
     // Nginx*Test가 이 파일을 읽는다. 입력으로 알려야 nginx.conf만 바꿔도 테스트가 다시 돈다
     inputs.file("../infra/nginx/nginx.conf")
 }
