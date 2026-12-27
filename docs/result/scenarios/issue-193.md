@@ -95,9 +95,22 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 - [x] [예외] `started` — should preserve live viewing chat and donations when recording setup fails
 - [x] [예외] `channel` — should reject negative offset with 400 and return the first public page at zero when offset is supplied
 
+### 검증 후 추가
+
+- [ ] [경계] `claim` — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2)
+- [ ] [예외] `started` — should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4)
+- [ ] [경계] `process` — should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)
+- [ ] [경계] `ended` — should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)
+- [ ] [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8)
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
-없음
+| 시나리오 | 구현 위치 | 들어온 이슈 |
+| --- | --- | --- |
+| [경계] `claim` — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2) | VideoMapper.xml:46–57 | #193 |
+| [예외] `started` — should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4) | S3VideoStore.java:29–52, RecordingService.java:50–51 | #193 |
+| [경계] `process` — should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5) | ReplayProcessor.java:123–139 | #193 |
+| [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8) | VideoMapper.xml:46–57, VideoWorker.java:33–39 | #193 |
 
 ## 기대값이 바뀌는 기존 테스트
 
@@ -136,7 +149,7 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 화면 단위 테스트는 미디어 이벤트를 대신 발생시키므로 실제 디코딩과 재생 진행은 로컬 전체 스택에서 확인한다. 2분 송출 종료 시각을 기록하고 5분 안에 익명 창에서 채널 카드와 메타데이터를 확인한다. 재생 중 아직 받지 않은 뒷부분으로 이동해 부분 응답(206)과 재생 시각 증가를 확인한다. 영상 ID와 시각, 결과만 남기고 서명 주소는 제외한다.
 
-결과: 미실행
+결과: 통과. 2026-12-27 UTC 18:07:40–18:09:40 격리한 로컬 Compose 환경(앱 2대, SeaweedFS 4.59)에서 ffmpeg로 2분 송출했다. 18:09:54.997에 채널 2의 영상 1이 공개됐다. 송출 종료 직후 검증 스크립트의 유휴 연결이 끊겨 새 연결로 목록과 공개 시각을 확인했다. 익명 채널 카드에서 Video replay 193, 01:57, Replay·Video193을 확인했고 대표 이미지가 200이었다. 카드를 눌러 실제 재생하고 14.12초에서 104.97초로 옮겨 107.16초까지 재생되는 것을 확인했다. 별도 마지막 1024바이트 요청은 206과 1024바이트를 반환했다. 앱 두 대와 nginx 로그에서 서명 매개변수 노출 0건.
 
 ## 놓치기 쉬운 위험
 
@@ -195,3 +208,121 @@ VideoIntegrationTest의 세션 저장소를 실제 빈의 제네릭 타입으로
 | 채널 3 공개 최신순 21개 | TABLE ACCESS FULL → INDEX RANGE SCAN DESCENDING IX_VIDEO_CHANNEL | 1526 → 184 | 499 → 21 |
 | 공개 최신순 21개 | TABLE ACCESS FULL → INDEX RANGE SCAN DESCENDING IX_VIDEO_PUBLIC | 4328 → 162 | 49992 → 21 |
 | 저장할 첫 행 | TABLE ACCESS FULL → INDEX RANGE SCAN IX_VIDEO_WORK | 2678 → 120 | 8 → 8 |
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+아래 T는 `backend/src/test/java/com/livestream/video/VideoIntegrationTest.java`, F는 `frontend/src/pages/VideoPage.test.tsx`다. 테스트 이름은 Java 메서드명 또는 위 시나리오 번호로 표시한다.
+
+### AC 1 — Given 자동 공개 2분 방송, When 종료, Then 5분 내 목록·익명 재생·탐색
+
+✅ 충족
+- 테스트 ✅ 1–4, 33(F:51,64,106, T:636 range, 618 offset). 카드 링크와 상세 화면 정보, 공개 목록, 서명 요청의 206과 해당 바이트를 확인한다.
+- 구현은 VideoMapper.xml:102–119, ChannelVideos.tsx:15,37, VideoCard.tsx:23,38, VideoPage.tsx:45–69, S3VideoStore.java:76–85에서 확인했다.
+- 수동 확인 ✅ 이 문서 137–139행. 종료 14.997초 뒤 공개, 제목·01:57·두 태그·이미지 200, 익명 재생 14.12→104.97→107.16초, 별도 끝부분 206을 기록했다. 브라우저 재실행 없이 기록으로 판정했다.
+
+### AC 2 — Given 방송 중, When 중복 종료와 두 작업자 경합, Then 행과 객체 각 하나
+
+⚠️ 부분 충족
+- 테스트 concurrent(T:365–395)는 행 하나, READY, 같은 키로 PUT 한 번, 양수 크기와 중복 삽입 거절을 검사한다.
+- 구현은 V36__create_video.sql:36과 VideoMapper.xml:46–57. 두 실행은 작업 시작 직전에만 만난다. 같은 행을 둘 다 조회한 뒤 UPDATE하는 순서가 보장되지 않고 두 번 선점해도 후속 소유권 검사로 PUT은 한 번일 수 있다.
+- 아래 변이 1은 실패했지만 2는 BUILD SUCCESSFUL이었다. 잘못된 중복 선점을 검출하지 못했다.
+
+### AC 3 — Given 작업 중 사망, When 5분 경과, Then 인계·늦은 결과 폐기·5회 중단
+
+✅ 충족
+- takeover, late, heartbeat, crashLimit(T:398–461). 업로드 전후 299초 거절과 300초 인계, 같은 키의 객체, 이전 작업자의 파일·토큰 변경 및 업로드 차단, 매분 갱신과 5번째 만료 후 FAILED를 확인한다.
+- VideoWorker.java:26–62, VideoMapper.xml:46–99, ReplayProcessor.java:39–45,70–82,100–111에서 선점·갱신·파일 교체와 완료 전 소유권 검사를 확인했다. 변이 3–6 모두 검출했다.
+
+### AC 4 — Given NONE·데모·저장소 미설정, When 방송 시작과 종료, Then 녹화 없이 시청 유지
+
+⚠️ 부분 충족
+- exclusions(T:211–232)는 실제 NONE과 데모에서 live 응답, 녹화 경로·폴더·행 부재를 검사한다. 미설정 분기는 T:90–94에서 설정을 채우고 T:224에서 configured()만 false로 대체한다.
+- BroadcastMapper.xml:7–8, RecordingService.java:50–51,68–69,89–90은 제외한다. 빈 값 감지는 S3VideoStore.java:29–36,51–52에 있으나 아래 설정 검색에서 실제 빈 값을 전달한 검증은 확인되지 않았다.
+
+### AC 5 — Given 30분 또는 1.5GB, When 회차 실행, Then 녹화만 중단하고 제한된 영상과 안내 표시
+
+⚠️ 부분 충족
+- duration, bytes, verifyStop(T:280–309)는 1799/1800초와 1499999999/1500000000바이트에서 경로 제거와 live 응답을 검사한다. F:61은 안내 문구를 확인한다.
+- RecordingService.java:116–135, ReplayProcessor.java:84–86,123–139, VideoPage.tsx:62에 제한과 표시가 있다. Get-Content로 확인한 cap(T:498–506)의 유일한 입력은 64×64 단색 1801초(T:168–175)다. 크기 테스트의 빈 파일은 저장하지 않는다. 용량 초과 영상을 줄여 공개하는 경로는 검증되지 않았다.
+
+### AC 6 — Given 누락·재기동·재연결, When 회차 또는 이전 종료 실행, Then 복구하고 새 녹화 유지
+
+❌ 미충족
+- recover, recoverEnd, reconnect(T:253–276,312–321)는 복구와 새 방송 시작 후 이전 종료를 순차 실행한다. VideoScheduler.java:34–40 및 RecordingService.java:88–125에서 회차 복구를 확인했다.
+- Get-Content 결과 RecordingService.java:81–85는 경로 조회 후 별도 호출로 삭제한다. 이전 방송 경로를 읽은 직후 새 방송이 같은 채널 경로를 교체하면(MediaMtxClient.java:138–145) 이전 작업은 채널 번호만으로 새 설정을 삭제한다(148–150). 다음 회차 복구까지 새 녹화가 끊길 수 있다. 코드에서 확인한 실행 순서로 실제 경합 재현은 하지 않았다.
+
+### AC 7 — Given 59초와 60초, When 저장, Then 짧은 영상 삭제와 60초 공개
+
+✅ 충족
+- minLength(T:509–519)는 59초의 행·폴더 부재와 60초 READY·길이를 확인한다. offset(T:618–629)은 60초 공개 목록을 확인한다.
+- ReplayProcessor.java:84–94,110–112 및 VideoMapper.xml:83–90,98–100이 실제 길이로 나눈다.
+
+### AC 8 — Given 저장소 장애, When 재시도, Then 1·2·4·8분 대기와 복구 또는 5회 실패 후 비노출
+
+⚠️ 부분 충족
+- retry, exhausted(T:347–363,464–476)는 네 예약 시각, 정시 실행, 복구 후 행 하나, 5회 실패와 목록 제외를 확인한다.
+- VideoWorker.java:33–39와 VideoMapper.xml:46–57,92–96이 예약과 선점을 처리한다. Get-Content 결과 T:353–360은 시계를 매번 정시까지 바로 옮긴다. 예약 직전 선점 거부는 검사하지 않는다. T:522–527의 9/10초는 첫 저장 대기만 다룬다.
+
+### AC 9 — Given 방송 중 메타데이터 변경, When 종료 후 재변경, Then 종료 값 유지
+
+✅ 충족
+- snapshot(T:328–340)은 방송 중과 종료 후 값을 달리하고 중복 종료 후 제목·카테고리·태그가 종료 값인지 검사한다.
+- RecordingService.java:68–78, VideoMapper.xml:28–44는 RECORDING 상태에서 전환된 경우에만 태그를 재복사한다.
+
+### AC 10 — Given 비공개·없는 영상·미완료·실패, When 타인 조회, Then 동일한 404와 소유자 예외
+
+✅ 충족
+- privateVideo, hidden(T:587–611), F:92–102에서 소유자 재생 주소, 타인과 익명의 404 코드, 화면 문구를 확인한다.
+- VideoMapper.xml:111–119, VideoQueryService.java:27–28, VideoPage.tsx:28에서 READY와 소유권 필터 및 오류 표시를 확인했다.
+
+### AC 11 — Given 서명 만료, When 재생 오류, Then 위치 복원·재시도 안내·서명 비기록
+
+✅ 충족
+- F:75–102에서 새 주소로 37초 복원, 반복 오류 시 자동 요청 중단, 원인과 재시도 버튼을 확인한다. redaction(T:656–669)은 앱 로그와 nginx 설정을 확인한다. 이 문서 139행에 실제 로그 노출 0건도 기록됐다.
+- VideoPage.tsx:28–60, S3VideoStore.java:76–85, nginx.conf:7–11,55에서 주소 재발급, 재생 오류 처리 및 로그 형식을 확인했다.
+
+### 요약
+
+AC 11개 중 — ✅ 6 / ⚠️ 4 / ❌ 1
+
+### 추가 시나리오 제안
+
+- [ ] [경계] `claim` — should grant exactly one claim and increment attempts once when both workers select the same due row before either update (AC 2)
+- [ ] [예외] `started` — should preserve live viewing without recording paths or video rows when the real store is built with empty settings (AC 4)
+- [ ] [경계] `process` — should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)
+- [ ] [경계] `ended` — should retain the new recording when the new stream replaces the path between the previous ownership read and stop request (AC 6)
+- [ ] [경계] `claim` — should reject a claim one second before and allow it exactly at each retry deadline of 1, 2, 4 and 8 minutes (AC 8)
+
+### 가짜 테스트 목록
+
+발견하지 않았다. 위 부분 충족 테스트는 일부 조건을 실제로 검증한다.
+
+### 실행한 명령 목록
+
+작업 루트는 C:/live-streaming-project/.claude/worktrees/video-batch. 파일 읽기는 Get-Content -Encoding UTF8을 사용했다.
+
+1. Get-Content -Raw -Encoding UTF8 C:/tdd-harness/agents/ac-verifier.md → 검증 절차 확인.
+2. git status -sb, Get-Date -Format yyyy-MM-dd, rg -n '^## ' 시나리오, rg -n '②|^### 6' test-scenarios/SKILL.md, git diff --name-only main...HEAD → 시나리오만 수정 중, 경계 기준과 파일 파악.
+3. Get-Content 순서대로 issue-193.md 115–140, T 1–315와 316–584, VideoMapper.xml, VideoWorker.java, V36__create_video.sql, TestcontainersConfiguration.java → AC 대조, 변이 위치와 실행별 스키마 확인.
+4. Get-Command ffmpeg, git diff --name-only main...HEAD → 실행 파일과 F 확인.
+5. backend에서 JDK 21로 gradlew.bat processResources → 성공. 공통 SQL 경로를 통과하므로 변이는 개별 실행했다. build/resources/main 복사본만 바꾸고 매번 원복했다. 아래 각 행은 gradlew.bat test -x processResources --tests 'VideoIntegrationTest*' 실행 순서와 사전 예상, 실제 출력이다.
+
+| 변이 | 실패 예상 | 결과 |
+|---|---|---|
+| 1. V36 36행 유일 제약 제거 | concurrent | 28 tests completed, 1 failed (concurrent) |
+| 2. XML 57행 acquire의 due 제거 | concurrent | BUILD SUCCESSFUL, exit=0 |
+| 3. XML 48행 만료 조건 제거 | takeover, heartbeat | 28 tests completed, 2 failed (예상 일치) |
+| 4. XML 74행 job 토큰 제거 | late | 28 tests completed, 1 failed (late) |
+| 5. XML 68행 만료 시각 유지 | heartbeat | 28 tests completed, 1 failed (heartbeat) |
+| 6. XML 57행 attempts 상한 제거 | crashLimit | 28 tests completed, 1 failed (crashLimit) |
+
+6. git diff --stat → 시나리오만 변경. gradlew.bat test --tests 'VideoIntegrationTest*' → 원복 후 BUILD SUCCESSFUL.
+7. Get-Content 순서대로 T 585–끝, ReplayProcessor.java, RecordingService.java, F, VideoPage.tsx → 공개 범위·미디어·재생 단언 및 구현 확인.
+8. rg -n으로 MediaMtxClient, video 패키지, broadcast 매퍼, nginx.conf, ChannelVideos와 VideoCard의 경로·설정·로그·카드 검색 → 채널별 삭제와 10초 회차 확인.
+9. Get-Content S3VideoStore.java, MediaMtxClient.java 138–177 → 미설정 판별과 조회·삭제 분리 확인.
+10. frontend에서 npx.cmd vitest run VideoPage.test.tsx → Tests 5 passed (5).
+11. Get-Content issue-193.md 48–97 → 33개 이름 대조. rg -n 'configured\(|S3VideoStore|app.video.endpoint|next_attempt_at' backend/src/test/java/com/livestream → T:90,224,356,589 네 건. git status -sb → 시나리오만 수정 중.
