@@ -149,3 +149,22 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 | 이미지 실패로 영상 소실 | 시나리오 | [예외] `process` — should publish with a placeholder when thumbnail extraction fails |
 
 위 위험은 AC에 보강할 항목이다. 근거는 PRD와 사양 12절이다.
+
+## 로컬 저장소 선택
+
+SeaweedFS 4.59 mini, AWS SDK 2.61.7, 로컬 임시 버킷. PowerShell 옵션 인용과 준비 대기 후 통과했다. 256MiB 제한에서 요청 후 78.81MiB, 6바이트 PUT·HEAD·목록 1개·삭제 후 0개, 서명 GET bytes=1-2 → 206과 정확한 본문, CORS OPTIONS·서명 PUT 200, 동일 주소 조건부 재전송 412, 비서명 GET 403. RustFS는 시험하지 않았다.
+
+## Red 기록
+
+- 백엔드 Gradle 종료 1. VideoIntegrationTest 28개 모두 실패. 4·5·9는 미구현 예외, 그 외 25개는 방송 시작 때 녹화 이벤트가 전달되지 않아 검증에 실패했다.
+- 프론트 Vitest 종료 1. VideoPage.test.tsx 5개 모두 실패. 1·2·10·27은 미구현 예외, 3은 예시 목록에 실제 영상1이 없다.
+- check-scenarios: 시나리오 33 · 더한 테스트 33 · 시나리오에만 0 · 테스트에만 0 · 개수 불일치 0.
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+VideoIntegrationTest의 세션 저장소를 실제 빈의 제네릭 타입으로 주입하도록 수정했다. 수정 전 28개 모두 UnsatisfiedDependencyException, 수정 뒤 위와 같이 실패했다.

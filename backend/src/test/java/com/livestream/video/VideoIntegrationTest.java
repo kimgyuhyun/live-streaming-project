@@ -1,0 +1,672 @@
+package com.livestream.video;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
+import com.livestream.broadcast.BroadcastService;
+import com.livestream.chat.ChatService;
+import com.livestream.donation.DonationService;
+import com.livestream.member.LoginMember;
+import com.livestream.member.MemberService;
+import com.livestream.member.Role;
+import com.livestream.member.SignUpRequest;
+import java.io.RandomAccessFile;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.FileSystemUtils;
+import org.springframework.web.client.RestClient;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.Transferable;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Testcontainers
+class VideoIntegrationTest {
+    @TempDir static Path root;
+    @Container static final GenericContainer<?> media = new GenericContainer<>("bluenviron/mediamtx:1.21.4-ffmpeg")
+            .withCopyToContainer(Transferable.of("""
+                    api: true
+                    authInternalUsers:
+                      - user: any
+                        permissions:
+                          - action: api
+                    paths:
+                      all_others:
+                    """), "/mediamtx.yml")
+            .withExposedPorts(9997);
+    @Container static final GenericContainer<?> storage = new GenericContainer<>("chrislusf/seaweedfs:4.59")
+            .withEnv("AWS_ACCESS_KEY_ID", "check193")
+            .withEnv("AWS_SECRET_ACCESS_KEY", "check193-pass")
+            .withCommand("mini", "-dir=/data", "-bucket=videos", "-master.telemetry=false")
+            .withExposedPorts(8333)
+            .waitingFor(Wait.forHttp("/").forStatusCode(403));
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry properties) {
+        properties.add("app.mediamtx.api-url", VideoIntegrationTest::mediaUrl);
+        properties.add("app.video.endpoint", VideoIntegrationTest::storageUrl);
+        properties.add("app.video.browser-endpoint", () -> storageUrl().replace("localhost", "127.0.0.1"));
+        properties.add("app.video.bucket", () -> "videos");
+        properties.add("app.video.access-key", () -> "check193");
+        properties.add("app.video.secret-key", () -> "check193-pass");
+        properties.add("app.video.recordings", () -> root.resolve("recordings"));
+        properties.add("app.video.images", () -> root.resolve("images"));
+    }
+
+    private static String mediaUrl() {
+        return "http://" + media.getHost() + ":" + media.getMappedPort(9997);
+    }
+
+    private static String storageUrl() {
+        return "http://" + storage.getHost() + ":" + storage.getMappedPort(8333);
+    }
+
+    @Autowired JdbcTemplate db;
+    @Autowired MockMvc mvc;
+    @Autowired MemberService members;
+    @Autowired DonationService donations;
+    @Autowired ChatService chat;
+    @Autowired SessionRepository<? extends Session> sessions;
+
+    private static <S extends Session> S open(SessionRepository<S> sessions) {
+        S session = sessions.createSession();
+        sessions.save(session);
+        return session;
+    }
+    @Autowired BroadcastService broadcasts;
+    @Autowired VideoWorker worker;
+    @Autowired ReplayProcessor processor;
+    @MockitoSpyBean RecordingService recordings;
+    @MockitoSpyBean VideoStore store;
+    @MockitoBean Clock clock;
+
+    private long owner;
+    private long channel;
+    private long broadcast;
+    private Instant now;
+    private RestClient mtx;
+
+    @BeforeEach
+    void setup() {
+        now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        when(clock.instant()).thenAnswer(call -> now);
+        mtx = RestClient.create(mediaUrl());
+        owner = signUp();
+        db.update("INSERT INTO channel(member_id,name,title) VALUES(?,?,'첫방송')", owner, "영상" + UniqueSuffix.next());
+        channel = db.queryForObject("SELECT id FROM channel WHERE member_id=?", Long.class, owner);
+    }
+
+    @AfterEach
+    void cleanup() throws Exception {
+        db.update("UPDATE broadcast SET ended_at=SYSTIMESTAMP WHERE channel_id=? AND ended_at IS NULL", channel);
+        if (db.queryForObject("SELECT COUNT(*) FROM user_tables WHERE table_name='VIDEO'", Integer.class) > 0) {
+            db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", channel);
+            db.update("DELETE FROM video WHERE channel_id=?", channel);
+        }
+        FileSystemUtils.deleteRecursively(root.resolve("recordings"));
+    }
+
+    private long signUp() {
+        return members.signUp(new SignUpRequest("v" + UniqueSuffix.next() + "@example.com",
+                "abcd1234", "영상" + UniqueSuffix.next())).id();
+    }
+
+    private void start() {
+        broadcasts.onAvailable("live/" + channel);
+        broadcast = db.queryForObject("SELECT id FROM broadcast WHERE channel_id=? AND ended_at IS NULL",
+                Long.class, channel);
+        verify(recordings).started(broadcast);
+    }
+
+    private Path folder() {
+        return root.resolve("recordings/" + broadcast);
+    }
+
+    private Path clip(int seconds, String fileName) throws Exception {
+        Path file = Files.createDirectories(folder().resolve("live/" + channel)).resolve(fileName);
+        Process process = new ProcessBuilder("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                "color=size=64x64:rate=1", "-t", String.valueOf(seconds), "-c:v", "libx264",
+                "-movflags", "frag_keyframe+empty_moov", file.toString()).inheritIO().start();
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).isZero();
+        return file;
+    }
+
+    private void finish(int seconds) {
+        db.update("UPDATE broadcast SET started_at=?,ended_at=? WHERE id=?",
+                Timestamp.from(now.minusSeconds(seconds)), Timestamp.from(now), broadcast);
+    }
+
+    private void prepare(int seconds) throws Exception {
+        start();
+        clip(seconds, "1700000000-123456.mp4");
+        finish(seconds);
+        recordings.ended(broadcast);
+        now = now.plusSeconds(10);
+    }
+
+    private String field(String column) {
+        return db.queryForObject("SELECT " + column + " FROM video WHERE broadcast_id=?", String.class, broadcast);
+    }
+
+    private long id() {
+        return Long.parseLong(field("id"));
+    }
+
+    private String paths() {
+        return mtx.get().uri("/v3/config/paths/list").retrieve().body(String.class);
+    }
+
+    private void checkLive() throws Exception {
+        mvc.perform(get("/api/channels/" + channel)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.live").value(true));
+    }
+
+    @Nested
+    class Started {
+        @Test
+        @DisplayName("should create no row or file and preserve live viewing when setting is NONE or null or demo or storage configuration is missing")
+        void exclusions() throws Exception {
+            start();
+            broadcasts.onUnavailable("live/" + channel);
+            for (String setting : List.of("NONE", "demo", "null", "disabled")) {
+                db.update("UPDATE channel SET replay_setting=?,demo=? WHERE id=?",
+                        setting.equals("NONE") ? "NONE" : "AUTO", setting.equals("demo") ? 1 : 0, channel);
+                if (setting.equals("null")) {
+                    db.update("INSERT INTO broadcast(channel_id) VALUES (?)", channel);
+                    broadcast = db.queryForObject("SELECT id FROM broadcast WHERE channel_id=? AND ended_at IS NULL",
+                            Long.class, channel);
+                    recordings.started(broadcast);
+                } else {
+                    doReturn(!setting.equals("disabled")).when(store).configured();
+                    start();
+                }
+                checkLive();
+                assertThat(paths()).doesNotContain("/recordings/" + broadcast + "/");
+                broadcasts.onUnavailable("live/" + channel);
+                assertThat(folder()).doesNotExist();
+                assertThat(field("COUNT(*)")).isEqualTo("0");
+            }
+        }
+
+        @Test
+        @DisplayName("should preserve live viewing chat and donations when recording setup fails")
+        void unavailableRecorder() throws Exception {
+            doThrow(new IllegalStateException("recording unavailable")).when(recordings).started(anyLong());
+            start();
+            checkLive();
+            long donor = signUp();
+            Session session = open(sessions);
+            Object result = chat.send(channel, donor, session.getId(), "메시지", false);
+            assertThat(result.toString()).isEqualTo("SENT");
+            db.update("INSERT INTO point_account(member_id,type,balance) VALUES(?,'HOLD',100)", donor);
+            assertThat(donations.donate(donor, channel, 100, "후원").balance()).isZero();
+        }
+    }
+
+    @Nested
+    class Reconcile {
+        @Test
+        @DisplayName("should restore the correct recording within one round when start was missed or MediaMTX lost its configuration")
+        void recover() {
+            db.update("INSERT INTO broadcast(channel_id) VALUES(?)", channel);
+            broadcast = db.queryForObject("SELECT id FROM broadcast WHERE channel_id=?", Long.class, channel);
+            recordings.reconcile();
+            db.update("UPDATE broadcast SET replay_setting='AUTO' WHERE id=?", broadcast);
+            recordings.reconcile();
+            String path = "/recordings/" + broadcast + "/%path/%s-%f";
+            assertThat(paths()).contains(path);
+            mtx.delete().uri("/v3/config/paths/delete/live/" + channel).retrieve().toBodilessEntity();
+            recordings.reconcile();
+            assertThat(paths()).contains(path);
+            assertThat(field("COUNT(*)")).isEqualTo("1");
+        }
+
+        @Test
+        @DisplayName("should begin saving once when the end event was missed")
+        void recoverEnd() {
+            start();
+            finish(60);
+            recordings.reconcile();
+            recordings.reconcile();
+            assertThat(field("status")).isEqualTo("PROCESSING");
+            assertThat(field("COUNT(*)")).isEqualTo("1");
+        }
+
+        @Test
+        @DisplayName("should keep recording at 1799 seconds and stop only recording at 1800 when size stays below the limit")
+        void duration() throws Exception {
+            start();
+            now = now.plusSeconds(1799);
+            recordings.reconcile();
+            assertThat(paths()).contains("/recordings/" + broadcast + "/");
+            now = now.plusSeconds(1);
+            verifyStop();
+        }
+
+        @Test
+        @DisplayName("should keep recording at 1499999999 bytes and stop only recording at 1500000000 when time stays below the limit")
+        void bytes() throws Exception {
+            start();
+            try (var f = new RandomAccessFile(Files.createDirectories(folder()).resolve("file.mp4").toFile(), "rw")) {
+                f.setLength(1499999999L);
+                recordings.reconcile();
+                assertThat(paths()).contains("/recordings/" + broadcast + "/");
+                f.setLength(1500000000L);
+                verifyStop();
+            }
+        }
+
+        private void verifyStop() throws Exception {
+            recordings.reconcile();
+            recordings.reconcile();
+            assertThat(paths()).doesNotContain("/recordings/" + broadcast + "/");
+            assertThat(field("partial")).isEqualTo("1");
+            checkLive();
+        }
+
+        @Test
+        @DisplayName("should leave the new path recording and keep distinct broadcast ids when the previous stream stops late after reconnect")
+        void reconnect() {
+            start();
+            long previous = broadcast;
+            finish(61);
+            start();
+            recordings.ended(previous);
+            assertThat(paths()).contains("/recordings/" + broadcast + "/");
+            assertThat(broadcast).isNotEqualTo(previous);
+            assertThat(field("status")).isEqualTo("RECORDING");
+        }
+    }
+
+    @Nested
+    class Ended {
+        @Test
+        @DisplayName("should retain end time title category and tags when channel metadata changes during and after the broadcast")
+        void snapshot() {
+            start();
+            db.update("UPDATE channel SET title='종료제목',category_id=2 WHERE id=?", channel);
+            db.update("INSERT INTO channel_tag(channel_id,sort_order,name) VALUES(?,1,'종료태그')", channel);
+            broadcasts.onUnavailable("live/" + channel);
+            db.update("UPDATE channel SET title='나중',category_id=3 WHERE id=?", channel);
+            db.update("UPDATE channel_tag SET name='다른태그' WHERE channel_id=?", channel);
+            recordings.ended(broadcast);
+            assertThat(field("title")).isEqualTo("종료제목");
+            assertThat(field("category_id")).isEqualTo("2");
+            assertThat(db.queryForObject("SELECT name FROM video_tag WHERE video_id=?", String.class, id()))
+                    .isEqualTo("종료태그");
+        }
+    }
+
+    @Nested
+    class RunOnce {
+        @Test
+        @DisplayName("should retry after 1 2 4 and 8 minutes and publish once when storage recovers before the fifth attempt")
+        void retry() throws Exception {
+            prepare(60);
+            doThrow(new IllegalStateException("offline")).doThrow(new IllegalStateException("offline"))
+                    .doThrow(new IllegalStateException("offline")).doThrow(new IllegalStateException("offline"))
+                    .doCallRealMethod().when(store).put(any(), any());
+            for (int minutes : List.of(1, 2, 4, 8)) {
+                worker.runOnce();
+                now = now.plusSeconds(60L * minutes);
+                assertThat(db.queryForObject("SELECT next_attempt_at FROM video WHERE id=?", Timestamp.class, id())
+                        .toInstant()).isEqualTo(now);
+                assertThat(field("status")).isEqualTo("PROCESSING");
+            }
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("READY");
+            assertThat(field("COUNT(*)")).isEqualTo("1");
+        }
+
+        private void race(Runnable task) throws Exception {
+            var rendezvous = new CyclicBarrier(2);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var futures = List.of(1,2).stream().map(index -> pool.submit(() -> {
+                    rendezvous.await(5, TimeUnit.SECONDS);
+                    task.run();
+                    return null;
+                })).toList();
+                for (var future : futures) future.get(60, TimeUnit.SECONDS);
+            }
+        }
+
+        @Test
+        @DisplayName("should leave one video row and one object when two end signals race with both workers")
+        void concurrent() throws Exception {
+            start();
+            clip(60, "1700000000-000000.mp4");
+            finish(60);
+            race(() -> recordings.ended(broadcast));
+            now = now.plusSeconds(10);
+            race(worker::runOnce);
+            assertThat(field("COUNT(*)")).isEqualTo("1");
+            assertThat(field("status")).isEqualTo("READY");
+            String key = field("object_name");
+            verify(store, times(1)).put(eq(key), any());
+            assertThat(store.size(key)).isPositive();
+            assertThatThrownBy(() -> db.update("""
+                    INSERT INTO video(channel_id,broadcast_id,kind,status,title,object_name)
+                    VALUES (?,?,'REPLAY','RECORDING','중복','videos/repeated.mp4')""", channel, broadcast))
+                    .isInstanceOf(DuplicateKeyException.class).hasMessageContaining("UK_VIDEO_BROADCAST");
+        }
+
+        @Test
+        @DisplayName("should reject a second claim at 299 seconds and resume at 300 with one object when the worker dies during remux or after upload")
+        void takeover() throws Exception {
+            for (boolean uploaded : List.of(false, true)) {
+                prepare(60);
+                Claim first = worker.claim(now).orElseThrow();
+                String key = field("object_name");
+                if (uploaded) {
+                    Path output = Files.createDirectories(folder().resolve("out")).resolve("final.mp4");
+                    Files.copy(folder().resolve("live/" + channel + "/1700000000-123456.mp4"), output);
+                    store.put(key, output);
+                }
+                assertThat(first.expiresAt()).isEqualTo(now.plusSeconds(300));
+                assertThat(worker.claim(now.plusSeconds(299))).isEmpty();
+                now = now.plusSeconds(300);
+                worker.runOnce();
+                assertThat(field("status")).isEqualTo("READY");
+                assertThat(field("object_name")).isEqualTo(key);
+                assertThat(store.size(key)).isPositive();
+                assertThat(field("COUNT(*)")).isEqualTo("1");
+            }
+        }
+
+        @Test
+        @DisplayName("should discard stale results and retain the new final file when the expired worker returns after takeover")
+        void late() throws Exception {
+            prepare(60);
+            Claim old = worker.claim(now).orElseThrow();
+            now = now.plusSeconds(300);
+            Claim newer = worker.claim(now).orElseThrow();
+            Path output = Files.createDirectories(folder().resolve("out")).resolve("final.mp4");
+            Files.writeString(output, "new owner");
+            processor.process(old);
+            assertThat(Files.readString(output)).isEqualTo("new owner");
+            assertThat(field("claim_token")).isEqualTo(newer.token());
+            assertThat(field("status")).isEqualTo("PROCESSING");
+            verify(store, never()).put(any(), any());
+        }
+
+        @Test
+        @DisplayName("should keep the claim past five minutes when a running worker renews every minute")
+        void heartbeat() throws Exception {
+            prepare(60);
+            Claim active = worker.claim(now).orElseThrow();
+            for (int i = 0; i < 6; i++) {
+                now = now.plusSeconds(60);
+                worker.renew(active);
+                assertThat(worker.claim(now)).isEmpty();
+            }
+            assertThat(field("claim_token")).isEqualTo(active.token());
+            assertThat(worker.claim(now.plusSeconds(300))).isPresent();
+        }
+
+        @Test
+        @DisplayName("should allow recovery after four crashes and stop at FAILED after five when every attempt dies")
+        void crashLimit() throws Exception {
+            prepare(60);
+            for (int i = 0; i < 5; i++) {
+                assertThat(worker.claim(now)).isPresent();
+                now = now.plusSeconds(300);
+            }
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("FAILED");
+            assertThat(field("attempts")).isEqualTo("5");
+        }
+
+        @Test
+        @DisplayName("should hide the FAILED video with STORE_FAILED when the fifth upload fails")
+        void exhausted() throws Exception {
+            prepare(60);
+            doThrow(new IllegalStateException("offline")).when(store).put(any(), any());
+            for (int i = 0; i < 5; i++) {
+                worker.runOnce();
+                now = now.plusSeconds(480);
+            }
+            assertThat(field("status")).isEqualTo("FAILED");
+            assertThat(field("failure_reason")).isEqualTo("STORE_FAILED");
+            mvc.perform(get("/api/channels/" + channel + "/videos")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items").isEmpty());
+        }
+    }
+
+    @Nested
+    class ProcessReplay {
+        @Test
+        @DisplayName("should preserve the longest segment start time before source cleanup and mark partial when several recordings exist")
+        void longest() throws Exception {
+            prepare(60);
+            clip(80, "1700000090-789123.mp4");
+            doAnswer(call -> {
+                assertThat(db.queryForObject("SELECT recorded_from FROM video WHERE id=?", Timestamp.class, id())
+                        .toInstant()).isEqualTo(Instant.ofEpochMilli(1700000090789L));
+                return call.callRealMethod();
+            }).when(store).put(any(), any());
+            worker.runOnce();
+            assertThat(field("duration_seconds")).isEqualTo("80");
+            assertThat(field("partial")).isEqualTo("1");
+            assertThat(folder()).doesNotExist();
+        }
+
+        @Test
+        @DisplayName("should cap playback at 1800 seconds and 1500000000 bytes and show 방송의 일부만 저장되었습니다 when either limit is crossed between rounds")
+        void cap() throws Exception {
+            prepare(1801);
+            worker.runOnce();
+            assertThat(field("duration_seconds")).isEqualTo("1800");
+            assertThat(store.size(field("object_name"))).isBetween(1L, 1500000000L);
+            mvc.perform(get("/api/videos/" + id())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.video.partial").value(true));
+        }
+
+        @Test
+        @DisplayName("should remove the row and folder at 59 seconds and publish at 60 when remux duration straddles one minute")
+        void minLength() throws Exception {
+            prepare(59);
+            worker.runOnce();
+            assertThat(field("COUNT(*)")).isEqualTo("0");
+            assertThat(folder()).doesNotExist();
+            prepare(60);
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("READY");
+            assertThat(field("duration_seconds")).isEqualTo("60");
+        }
+
+        @Test
+        @DisplayName("should wait at nine seconds and start at ten when a broadcast has just ended")
+        void gracePeriod() throws Exception {
+            prepare(60);
+            assertThat(worker.claim(now.minusSeconds(1))).isEmpty();
+            assertThat(worker.claim(now)).isPresent();
+        }
+
+        @Test
+        @DisplayName("should keep the full label at a twenty second gap and mark partial at twenty one when recording began late")
+        void missingStart() throws Exception {
+            for (int gap : List.of(20,21)) {
+                start();
+                clip(60, "1700000000-123456.mp4");
+                finish(60 + gap);
+                recordings.ended(broadcast);
+                now = now.plusSeconds(10);
+                worker.runOnce();
+                assertThat(field("partial")).isEqualTo(gap == 20 ? "0" : "1");
+            }
+        }
+
+        @Test
+        @DisplayName("should fail with NO_RECORDING without retry when no source exists")
+        void noRecording() {
+            start();
+            finish(60);
+            recordings.ended(broadcast);
+            now = now.plusSeconds(10);
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("FAILED");
+            assertThat(field("failure_reason")).isEqualTo("NO_RECORDING");
+            assertThat(worker.claim(now.plusSeconds(3600))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should publish with a placeholder when thumbnail extraction fails")
+        void placeholder() throws Exception {
+            prepare(60);
+            Path images = root.resolve("images");
+            FileSystemUtils.deleteRecursively(images);
+            Files.createFile(images);
+            try {
+                worker.runOnce();
+                assertThat(field("status")).isEqualTo("READY");
+                assertThat(field("image_name")).isNull();
+            } finally {
+                Files.delete(images);
+            }
+        }
+
+        @Test
+        @DisplayName("should withhold READY and preserve retry input when stored length differs from the final file")
+        void damaged() throws Exception {
+            prepare(60);
+            doReturn(1L).when(store).size(any());
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("PROCESSING");
+            assertThat(folder().resolve("out/final.mp4")).isRegularFile();
+            assertThat(field("attempts")).isEqualTo("1");
+        }
+    }
+
+    @Nested
+    class Detail {
+        @Test
+        @DisplayName("should allow only the owner to play a private READY replay when the broadcast used REVIEW")
+        void privateVideo() throws Exception {
+            assertThat(store.configured()).isTrue();
+            db.update("UPDATE channel SET replay_setting='REVIEW' WHERE id=?", channel);
+            prepare(60);
+            worker.runOnce();
+            mvc.perform(get("/api/videos/" + id()).with(authentication(
+                    UsernamePasswordAuthenticationToken.authenticated(new LoginMember(owner, Role.STREAMER), null, List.of()))))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.playbackUrl").isString());
+            mvc.perform(get("/api/videos/" + id()).with(authentication(
+                    UsernamePasswordAuthenticationToken.authenticated(new LoginMember(signUp(), Role.MEMBER), null, List.of()))))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("VIDEO_NOT_FOUND"));
+        }
+
+        @Test
+        @DisplayName("should return 404 VIDEO_NOT_FOUND and show 볼 수 없는 동영상입니다 when the video is missing private processing recording or failed for a visitor")
+        void hidden() throws Exception {
+            start();
+            for (String state : List.of("RECORDING","PROCESSING","FAILED","READY")) {
+                db.update("UPDATE video SET status=?,is_public=0 WHERE id=?", state, id());
+                mvc.perform(get("/api/videos/" + id())).andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.code").value("VIDEO_NOT_FOUND"));
+            }
+            mvc.perform(get("/api/videos/999999999")).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("VIDEO_NOT_FOUND"));
+        }
+    }
+
+    @Nested
+    class Channel {
+        @Test
+        @DisplayName("should reject negative offset with 400 and return the first public page at zero when offset is supplied")
+        void offset() throws Exception {
+            prepare(60);
+            worker.runOnce();
+            mvc.perform(get("/api/channels/" + channel + "/videos?offset=-1"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            mvc.perform(get("/api/channels/" + channel + "/videos?offset=0")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].id").value(id()))
+                    .andExpect(jsonPath("$.items[0].title").value("첫방송"))
+                    .andExpect(jsonPath("$.items[0].durationSeconds").value(60))
+                    .andExpect(jsonPath("$.items[0].imageName").isString())
+                    .andExpect(jsonPath("$.hasMore").value(false));
+        }
+    }
+
+    @Nested
+    class Storage {
+        @Test
+        @DisplayName("should return partial MP4 bytes from the browser host when a signed one hour link is used for a range request")
+        void range() throws Exception {
+            var file = Files.writeString(root.resolve("range.mp4"), "abcdef");
+            String key = "videos/range.mp4";
+            store.put(key, file);
+            Instant start = Instant.now();
+            SignedUrl signed = store.signGet(key);
+            assertThat(signed.expiresAt()).isBetween(start.plusSeconds(3599), Instant.now().plusSeconds(3601));
+            assertThat(signed.url()).startsWith(storageUrl().replace("localhost", "127.0.0.1"))
+                    .contains("X-Amz-Expires=3600");
+            try (var client = HttpClient.newHttpClient()) {
+                var response = client.send(HttpRequest.newBuilder(URI.create(signed.url()))
+                        .header("Range","bytes=1-2").build(), HttpResponse.BodyHandlers.ofString());
+                assertThat(response.statusCode()).isEqualTo(206);
+                assertThat(response.body()).isEqualTo("bc");
+                assertThat(response.headers().firstValue("Content-Type")).contains("video/mp4");
+            }
+        }
+
+        @Test
+        @DisplayName("should omit signed URLs from both app and nginx logs when playback and storage requests succeed or fail")
+        @ExtendWith(OutputCaptureExtension.class)
+        void redaction(CapturedOutput logs) throws Exception {
+            prepare(60);
+            worker.runOnce();
+            var detail = mvc.perform(get("/api/videos/" + id())).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+            assertThat(detail).contains("X-Amz-Signature");
+            assertThatThrownBy(() -> store.size("videos/missing.mp4")).isInstanceOf(IllegalStateException.class)
+                    .hasMessageNotContaining("http");
+            assertThat(logs.getAll()).doesNotContain("X-Amz-Signature", "check193-pass");
+            String nginx = Files.readString(Path.of("../infra/nginx/nginx.conf"));
+            assertThat(nginx).doesNotContain("$sent_http_location", "$upstream_http_location",
+                    "$response_body", "$http_referer", "$upstream_response_body");
+        }
+    }
+}
