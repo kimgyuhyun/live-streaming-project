@@ -15,7 +15,8 @@ function ChannelVideos({ channelId }: { channelId: number }) {
     queryFn: ({ pageParam }) => fetchChannelVideos(channelId, pageParam),
     getNextPageParam: (last, pages) => last.hasMore ? pages.length * 20 : undefined,
   })
-  const videos = query.data?.pages.flatMap((page) => page.items) ?? []
+  const items = query.data?.pages.flatMap((page) => page.items) ?? []
+  const videos = [...new Map(items.map((video) => [video.id, video])).values()]
   const more = () => {
     if (limit === 4) setLimit(8)
     else if (limit === 8) setLimit(Infinity)

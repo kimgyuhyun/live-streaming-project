@@ -23,6 +23,7 @@ function Playback({ id }: { id: number }) {
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   if (query.isPending) return <p>불러오는 중입니다</p>
   if (query.error instanceof ApiError && query.error.status === 404) return <p>볼 수 없는 동영상입니다</p>
@@ -49,6 +50,9 @@ function Playback({ id }: { id: number }) {
         src={playbackUrl}
         poster={video.imageName ? `/video-images/${video.imageName}` : undefined}
         onLoadedMetadata={(event) => { event.currentTarget.currentTime = position.current }}
+        onTimeUpdate={(event) => {
+          if (event.currentTarget.currentTime > position.current) renewed.current = false
+        }}
         onError={(event) => {
           if (renewed.current) {
             setFailed(true)

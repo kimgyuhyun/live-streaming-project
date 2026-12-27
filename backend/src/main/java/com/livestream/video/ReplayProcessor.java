@@ -58,7 +58,13 @@ class ReplayProcessor {
         Path longest = null;
         double length = 0;
         for (Path source : sources) {
-            double seconds = duration(source);
+            double seconds;
+            try {
+                seconds = duration(source);
+            } catch (MediaCommandFailed | NumberFormatException invalid) {
+                log.warn("재생 길이를 읽을 수 없는 녹화 조각 제외 broadcastId={}", job.broadcastId());
+                continue;
+            }
             if (longest == null || seconds > length) {
                 longest = source;
                 length = seconds;
@@ -66,6 +72,7 @@ class ReplayProcessor {
         }
         boolean clipped = sources.size() > 1 || length > MAX_SECONDS;
         if (!Files.exists(file)) {
+            if (longest == null) throw new IOException("사용 가능한 녹화 조각 없음");
             Files.createDirectories(out);
             Path part = out.resolve(claim.token() + ".part");
             clipped |= remux(longest, part);
@@ -158,12 +165,15 @@ class ReplayProcessor {
         return Double.parseDouble(value.trim());
     }
 
+    private static class MediaCommandFailed extends IOException {}
+
     private String run(long timeoutSeconds, String... command) throws IOException {
         Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         try {
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS) || process.exitValue() != 0) {
-                throw new IOException("미디어 처리 실패");
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                throw new IOException("미디어 처리 시간 초과");
             }
+            if (process.exitValue() != 0) throw new MediaCommandFailed();
             return new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

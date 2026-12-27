@@ -197,12 +197,15 @@ public class BroadcastService {
         if (!ended) {
             return;
         }
-        publish(new Ended(broadcastId));
-        deleteWatchNumbers(broadcastId);
-        if (chatParticipants == null) {
-            closeChatIfOffline(channelId);
-        } else {
-            closeChat(channelId, Long.toString(broadcastId));
+        try {
+            deleteWatchNumbers(broadcastId);
+            if (chatParticipants == null) {
+                closeChatIfOffline(channelId);
+            } else {
+                closeChat(channelId, Long.toString(broadcastId));
+            }
+        } finally {
+            publish(new Ended(broadcastId));
         }
     }
 

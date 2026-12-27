@@ -105,13 +105,13 @@ VD1·2는 방송별로 한 행에 진행 상태와 다음 작업을 보관한다
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `onUnavailable` — should reject chat as BROADCAST_ENDED when a latch blocks the recording path lookup after the broadcast end commits and a viewer sends before release
-- [ ] [예외] `process` — should publish the longest valid segment as partial with its own start time when a MediaMTX restart leaves an empty mp4 beside a two minute recording
-- [ ] [경계] `VideoPage` — should preserve playback at ninety seconds when onlineManager switches offline then online without a media error and the reconnect fetch settles
-- [ ] [경계] `VideoPage` — should renew again at ninety seconds when playback recovers after an expiry at twenty seconds then advances and the second signed link expires after another hour
-- [ ] [경계] `ChannelVideos` — should show each video once when a new replay is published after the first twenty load and the next offset returns the previous last item again
+- [x] [경계] `onUnavailable` — should reject chat as BROADCAST_ENDED when a latch blocks the recording path lookup after the broadcast end commits and a viewer sends before release
+- [x] [예외] `process` — should publish the longest valid segment as partial with its own start time when a MediaMTX restart leaves an empty mp4 beside a two minute recording
+- [x] [경계] `VideoPage` — should preserve playback at ninety seconds when onlineManager switches offline then online without a media error and the reconnect fetch settles
+- [x] [경계] `VideoPage` — should renew again at ninety seconds when playback recovers after an expiry at twenty seconds then advances and the second signed link expires after another hour
+- [x] [경계] `ChannelVideos` — should show each video once when a new replay is published after the first twenty load and the next offset returns the previous last item again
 
-- [ ] [경계] `runOnce` — should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload
+- [x] [경계] `runOnce` — should retain the chosen filename time and separate recording start and stop times when resuming during remux after rename after source removal or after upload
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -557,6 +557,14 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 - `rg -n '영상|비디오|녹화|다시보기|동영상' docs/result/issues.md | Select-Object -Last 10` — 후속 이슈 확인. 업로드는 #196
 - `rg -n 'nginx|캐시' docs/result/issues.md | Select-Object -Last 6` — 캐시 적용 시점 확인. #195에서 적용
 
+### 결함 처리
+
+- 🔴 1 — 고침: 테스트 실패 확인 후 채팅을 닫은 다음 녹화 종료를 요청한다. 채팅 정리 예외에도 종료를 전달한다.
+- 🔴 2 — 고침: 테스트 실패 확인 후 길이 판독 실패 조각을 건너뛴다. 사용 가능한 원본이 없거나 명령이 시간 초과하면 재시도한다.
+- 🔴 3 — 고침: 테스트 실패 확인 후 네트워크 재연결 시 자동 재조회를 끈다.
+- 🔴 4 — 고침: 테스트 실패 확인 후 영상이 복구 위치를 지나 재생되면 다음 오류 때 주소를 갱신할 수 있게 한다.
+- 🔴 5 — 고침: 테스트 실패 확인 후 목록에서 동영상 ID가 같은 카드를 하나로 합친다.
+
 ## 리뷰 후 추가 Red 기록
 
 - 백엔드 VideoIntegrationTest 36개 중 2개 실패. 종료 커밋 후 녹화 조회를 막았을 때 채팅이 BROADCAST_ENDED 대신 SENT였다. 빈 조각이 있으면 READY 대신 PROCESSING이었다.
@@ -570,3 +578,7 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 
 ### Red에서 고친 테스트
 - 채팅 반환 타입이 다른 패키지에 비공개라 결과를 Object로 받아 code 필드의 기대값을 검증했다.
+
+## 리뷰 후 추가 Green 기록
+
+- 방송·동영상 패키지 백엔드 474개, pages·components 프런트 750개 통과. 시나리오와 신규 테스트 각 44개 일치. Green에서 테스트 변경 없음.
