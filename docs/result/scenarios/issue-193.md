@@ -348,3 +348,200 @@ AC 2·4·5·8은 위 기존 구현 표의 네 건이다. AC 5는 155초 80Mbps �
 - 채널 경로의 생성·교체·삭제를 같은 공유 볼륨 파일 잠금 아래로 모았다. 대기 중 달라진 경로는 지우지 않는다. 앱들이 같은 호스트의 recordings 볼륨을 공유하는 VD1 조건에서만 유효하다. Java FileChannel과 같은 JVM의 ReentrantLock을 함께 사용해 앱 간 잠금과 프로세스 내 중복 잠금을 구분했다. 채널 수만큼 잠금 파일을 만들지 않도록 32개로 나눴다.
 - 같은 실제 DB·MediaMTX 환경에서 종료 1건과 새 시작 1건이 겹쳤을 때 새 녹화 경로 손실 1건(0.154초) → 0건(0.172초). VideoIntegrationTest 33개 통과. 저장 경계 영상은 38.943초에 검증했다. 프론트 변경 없음. check-green-tests 통과. coverage 설정 없음.
 - 추가 AC 대조: 2 → 34, 4 → 35, 5 → 36, 6 → 37, 8 → 38.
+
+---
+
+## AC 검증 (재검증 2026-12-28)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+0480c40 기준. T는 backend/src/test/java/com/livestream/video/VideoIntegrationTest.java다. 추가 대조는 이 문서 350행을 따른다.
+
+### AC 2 — 진행 중 방송에 종료 신호 두 번과 저장 작업 두 개가 겹쳐도 행과 객체는 하나다
+
+✅ 충족
+- 테스트: T:479–497 concurrent, T:405–428 sameCandidate (#34).
+- 구현: V36__create_video.sql:36, VideoMapper.xml:28–35,46–57, VideoWorker.java:49–56, ReplayProcessor.java:105–110.
+- 종료와 작업을 각각 두 번 경합시킨 뒤 READY 한 행, 같은 키로 업로드 한 번, 실제 객체 크기 양수와 중복 삽입 거절을 확인한다. 두 조회가 같은 ID를 반환할 때까지 갱신을 막은 뒤 DB와 일치하는 토큰 하나와 시도 횟수 1을 단언한다. 첫 검증 319행에서 유일 제약 제거를 검출했다. 당시 놓친 선점 조건 제거를 이번에 #34가 검출했다.
+
+### AC 4 — NONE·데모·저장소 미설정 상태로 방송을 시작하고 끝내면 녹화 없이 시청할 수 있다
+
+✅ 충족
+- 테스트: T:210–259 exclusions, missingSettings (#35).
+- 구현: BroadcastMapper.xml:7–8, VideoMapper.xml:5–9,18–23, S3VideoStore.java:29–36,51–53, RecordingService.java:58–59,75–76,122–123.
+- 데모는 NONE으로 저장되고 녹화 대상에서 제외된다. 빈 설정으로 실제 저장소와 녹화 서비스를 구성해 시작을 위임하고 종료 처리도 호출한다. 채널 조회 200과 live=true, MediaMTX 녹화 경로 없음, 종료 후 폴더 없음과 0행을 확인한다. 시청 확인 범위는 라이브 상태 API다.
+
+### AC 5 — 30분 또는 1.5GB에 도달한 뒤 회차가 녹화만 끄고 제한 이내의 영상과 부분 저장 안내를 제공한다
+
+✅ 충족
+- 테스트: T:306–336 duration·bytes, T:583–610 byteLimit (#36), T:628–637 cap, VideoPage.test.tsx:50–62.
+- 구현: VideoScheduler.java:34–36, RecordingService.java:147–165, ReplayProcessor.java:21–22,84–86,105–110,123–139, VideoPage.tsx:62.
+- 1799/1800초와 1499999999/1500000000바이트에서 경로 유지와 제거를 구분하며 live=true가 남는다. 1801초 입력과 별개로 155초짜리 실제 한도 초과 MP4를 저장해 READY, 부분 저장 표시, 60–154초, 저장 객체 1–1500000000바이트와 100초 지점 ffmpeg 실행 성공을 본다. 화면에서 “방송의 일부만 저장되었습니다”를 확인한다.
+
+### AC 6 — 시작·종료 유실과 설정 소실은 회차가 복구하고 직전 방송의 종료는 새 녹화를 보존한다
+
+✅ 충족
+- 테스트: T:279–304 recover·recoverEnd, T:338–349 reconnect, T:354–385 overlappingReconnect (#37).
+- 구현: VideoScheduler.java:34–36, RecordingService.java:75–118,121–155.
+- 시작 누락과 실제 경로 삭제 후 녹화 경로 복구, 종료 누락 후 두 회차에도 PROCESSING 한 행을 확인한다. 이전 경로 조회를 멈추고 다른 서비스에서 새 방송 경로를 설치한 뒤 종료를 재개한다. 경로 변경을 같은 잠금 아래 재확인하여 삭제 요청이 없고 새 경로가 남는다. 잠금 안 재확인을 제거하면 #37이 실패했다.
+
+### AC 8 — 저장소 장애 시 1·2·4·8분 뒤 재시도하고 복구 시 하나를 공개하며 다섯 번 실패하면 숨긴다
+
+✅ 충족
+- 테스트: T:430–465 retryDeadlines (#38)·retry, T:565–578 exhausted.
+- 구현: VideoWorker.java:26–39,49–56, VideoMapper.xml:46–57,83–97,111–119.
+- 각 기한 1초 전 선점 거절과 시도 횟수 불변, 정확한 기한에 다음 시도를 확인한다. 네 번 실패 후 실제 저장은 READY 한 행, 다섯 번째도 실패하면 FAILED와 STORE_FAILED, 공개 목록은 빈 배열이다.
+
+### 요약
+
+AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음.
+
+### 실행한 명령 목록
+
+1. Get-Content ac-verifier.md, git status -sb, git show --stat -1, Get-Date, rg -n issue-193.md → 작업 트리와 0480c40, 이전 결과 위치 확인.
+2. Get-Content test-scenarios/SKILL.md | Select-String '②', Get-Content issue-193.md 128–147,315–350 → 인접 경계 규칙, 대조표와 이전 변이 및 33건 Green 기록 확인.
+3. git ls-files와 Get-Content로 RecordingService.java, VideoMapper.xml, T 85–390 및 405–711 확인 → 보호 조건과 실제 테스트 단언 대조.
+4. Get-ChildItem backend/build, rg -n backend/build.gradle.kts, git status -sb → 복사본 실행 경로 확인.
+5. backend에서 Copy-Item src/main build/tmp/ac193recheck -Recurse -Force 후 복사본의 acquire due 제거 → sameCandidate 실패 예상, 종료 시 잠금 안 경로 재확인 제거 → overlappingReconnect 실패 예상. 두 테스트의 변이 지점이 겹치지 않아 묶었다.
+6. JDK 21로 gradlew.bat -I build/tmp/ac193recheck/change.gradle test --tests '*VideoIntegrationTest$RunOnce.sameCandidate' --tests '*VideoIntegrationTest$Ended.overlappingReconnect' → 2 tests completed, 2 failed. T:425와 T:383에서 각각 예상대로 실패했다.
+7. Copy-Item으로 복사본 원복, git diff --stat → 출력 없음. 같은 두 테스트를 gradlew.bat test로 원본에서 실행 → BUILD SUCCESSFUL. Get-ChildItem 및 Get-Content 결과 XML 두 건 모두 failures=0. 다른 테스트는 이번에 다시 실행하지 않았다.
+8. Get-Content ReplayProcessor.java 25–175, VideoWorker.java, rg -n backend/src/main 및 frontend/src, git status -sb → 상한과 재시도, 10초 회차와 안내 문구 확인. 추적 파일 변경 없음.
+9. Get-Content S3VideoStore.java 20–56, VideoPage.test.tsx 35–63 → 빈 설정과 화면 문구 단언 확인.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ video·video_tag, channel·broadcast 설정, 승인된 recorded_from·processing_base_at — backend/src/main/resources/db/migration/V36__create_video.sql
+- ✅ 채널별 목록 GET /api/channels/{channelId}/videos?offset=, 상세 GET /api/videos/{videoId} — VideoController.java, VideoPage.java, VideoItem.java, VideoDetail.java
+- ✅ 비로그인 조회와 VIDEO_NOT_FOUND — SecurityConfig.java, ErrorCode.java
+- ✅ 방송 시작·종료 알림, 설정 복사, 녹화 경로 제어와 승인된 %s-%f — BroadcastService.java, BroadcastMapper.xml, MediaMtxClient.java
+- ✅ 10초 대조의 Redis 잠금과 해제, 채널 경로 교체 시 recordings 볼륨의 파일 잠금 — VideoScheduler.java, RecordingService.java
+- ✅ 설정과 videos/{22자}.mp4 저장 — application.yml, S3VideoStore.java
+- ✅ 채널 목록·카드·동영상 화면 경로 — ChannelPage.tsx, ChannelVideos.tsx, VideoCard.tsx, router.tsx
+- ✅ 저장소·볼륨·이미지 경로·의존성 관련 파일 변경 여부 — compose.yml, .env.example, backend/Dockerfile, infra/mediamtx/mediamtx.yml, infra/nginx/nginx.conf, backend/build.gradle.kts, backend/gradle.lockfile
+- ✅ 기존 테스트 수정 없음, 두 테스트 파일은 신규 — VideoIntegrationTest.java, VideoPage.test.tsx
+
+멈춤 조건은 별도 절이 없어 conventions의 트래픽 경로와 장치에 대조했다. 채널 페이지의 추가 조회와 녹화 잠금은 이슈에서 정한 기능이다. 기존 채팅 전송 경로의 코드는 바뀌지 않았으나 방송 종료 순서가 미친 영향은 🔴 1에 적었다.
+
+목록에 있으나 바뀌지 않음:
+- BroadcastMapper.java, TestcontainersConfiguration.java
+
+### 🔴 1 — 방송 종료 후 녹화 서버의 응답을 기다리는 동안에도 채팅이 전송된다
+- 위치: `backend/src/main/java/com/livestream/broadcast/BroadcastService.java:195-205`, `video/RecordingService.java:53-55,75-85,94-101`
+- 상황: 방송 종료가 DB에 반영되고 녹화 설정 조회가 지연된다. 아직 연결된 시청자가 이때 보낸 채팅은 종료 안내 대신 다른 시청자에게 전달된다. 이미 집계가 끝난 뒤의 채팅이다.
+- 근거: 새 동기 이벤트는 chat:live 삭제보다 먼저 실행되고 조회 두 번과 삭제까지 기다릴 수 있다. ChatService.java:36-38,100-102는 이 키가 있으면 방송 종료로 거절하지 않고 참여자를 추가하고 발행한다. Redis가 정상이어도 발생한다. 녹화 쪽 외부 호출을 기다리기 전에 기존 방송 종료 처리를 마쳐야 한다.
+- 제안 시나리오: - [ ] [경계] `onUnavailable` — should reject chat as BROADCAST_ENDED when a latch blocks the recording path lookup after the broadcast end commits and a viewer sends before release
+
+### 🔴 2 — 재기동 때 손상된 조각 하나가 정상 녹화까지 저장 실패로 만든다
+- 위치: `backend/src/main/java/com/livestream/video/ReplayProcessor.java:53-68,155-165`, `VideoWorker.java:33-39`
+- 상황: MediaMTX가 파일을 막 생성한 채 중단되어 빈 mp4가 남고, 재기동 후 같은 방송의 정상 녹화가 2분 더 쌓인다. 정상 구간을 일부 저장할 수 있는데도 다섯 번 모두 실패한다.
+- 근거: 모든 원본을 차례로 읽으며 하나라도 ffprobe가 실패하면 최장 구간 선택 전체가 중단된다. 다음 회차도 같은 파일을 다시 읽는다. VD2의 최장 구간 선택은 읽을 수 있는 원본들로 해야 하며, 손상된 조각을 건너뛴 경우도 일부 저장 표시가 필요하다.
+- 제안 시나리오: - [ ] [예외] `process` — should publish the longest valid segment as partial with its own start time when a MediaMTX restart leaves an empty mp4 beside a two minute recording
+
+### 🔴 3 — 네트워크만 재연결돼도 재생 중인 영상이 처음으로 돌아간다
+- 위치: `frontend/src/pages/VideoPage.tsx:17-26,45-59`
+- 상황: 90초까지 보고 영상 버퍼가 남은 상태에서 잠깐 오프라인이 됐다가 복구된다. 영상 오류가 없었는데도 상세 조회가 다시 끝나면 영상이 0초에서 재생된다.
+- 근거: main.tsx:9의 기본 QueryClient는 재연결 시 오래된 쿼리를 다시 요청한다. 이 화면은 창 포커스 재조회만 껐다. dataUpdatedAt이 바뀌면 video를 새로 만들고, 새 video는 오류 때만 저장하는 position의 초깃값 0으로 이동한다. 자동 재조회가 정상 플레이어를 교체하지 않도록 해야 한다.
+- 제안 시나리오: - [ ] [경계] `VideoPage` — should preserve playback at ninety seconds when onlineManager switches offline then online without a media error and the reconnect fetch settles
+
+### 🔴 4 — 한 번 복구한 뒤 다시 주소가 만료되면 갱신하지 않고 이전 위치로 되감는다
+- 위치: `frontend/src/pages/VideoPage.tsx:33-36,51-59`
+- 상황: 20초에서 첫 주소가 만료되어 갱신 후 정상 재생한다. 90초에서 오래 일시정지한 뒤 새 주소까지 만료되면 곧바로 저장소 장애가 표시된다. 다시 시도를 누르면 20초로 돌아간다.
+- 근거: renewed는 수동 재시도에서만 초기화된다. 두 번째 오류에서는 현재 위치를 저장하기 전에 반환한다. 새 주소로 실제 재생이 진행된 경우에는 다음 장애에 다시 한 번 갱신할 수 있어야 한다. 새 주소도 즉시 실패하는 경우의 무한 재시도 차단은 유지해야 한다.
+- 제안 시나리오: - [ ] [경계] `VideoPage` — should renew again at ninety seconds when playback recovers after an expiry at twenty seconds then advances and the second signed link expires after another hour
+
+### 🔴 5 — 목록을 펼치는 사이 새 다시보기가 공개되면 같은 카드가 두 번 보인다
+- 위치: `frontend/src/components/ChannelVideos.tsx:13-17,32-35`, `backend/src/main/resources/mapper/video/VideoMapper.xml:113-115`
+- 상황: 최신순 21개 중 21번부터 2번까지 첫 묶음을 받고, 22번이 공개된 후 다음 묶음을 불러온다. offset 20의 결과는 2번과 1번이다. 화면에는 2번 카드가 연달아 두 번 나타난다.
+- 근거: 묶음 사이에 순위가 변해도 pages를 그대로 flatMap하고 같은 id의 항목을 모두 그린다. 서버 offset은 받은 건수 기준으로 유지하면서 표시할 카드의 중복을 제거할 수 있다.
+- 제안 시나리오: - [ ] [경계] `ChannelVideos` — should show each video once when a new replay is published after the first twenty load and the next offset returns the previous last item again
+
+### 🟡 1 — 회원에 따라 달라지는 동영상 상세 조회 키에 회원 번호가 없다
+- 위치: `frontend/src/pages/VideoPage.tsx:20-26`. conventions의 프론트 컨벤션은 회원별 조회 키에 회원 ID를 요구한다. 비공개 동영상 상세는 주인 여부에 따라 200과 404가 갈린다. 다른 탭에서 계정이 바뀌었음을 이 탭이 확인하면 조회도 해당 회원 기준으로 전환되도록 키를 구분한다. VD4가 허용한 기존 주소의 유효 시간 자체는 결함으로 보지 않았다.
+
+### ⚪ 1 — 공개일의 시간대 기준이 분명하지 않다
+- `frontend/src/components/VideoCard.tsx:21`, `frontend/src/pages/VideoPage.tsx:67`은 시각 문자열에서 앞 열 자리만 쓴다. 2026-12-27T16:00:00Z는 한국 시간 28일이지만 27일로 표시한다. 사양에 동영상 공개일의 시간대를 명시하지 않아 기록으로 남긴다.
+
+### 요약
+🔴 5 / 🟡 1 / ⚪ 1 · 범위 ❌ 0
+
+### 판단하지 않은 것
+- #194의 저장 한도·정리 회차와 #195의 nginx 목록 캐시·조회수·이어 보기는 후속 이슈다.
+- srcGlobs 밖 인프라·의존성 파일은 변경 범위만 대조했다. 비밀값·취약점·로그 점검은 보안 리뷰에 맡긴다.
+- 테스트 실행과 AC 판정은 앞 단계 소관이다. 제안한 재현 순서는 코드로 검토했으며 실행 검증하지 않았다.
+
+### 실행한 명령 목록
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 범위·기록 절차 확인
+- `Get-Date -Format yyyy-MM-dd; git status --short --branch; git diff main...HEAD --stat` — 브랜치와 날짜, 변경 범위 확인. #193, 시나리오만 미커밋, 42개 파일
+- `rg -n '^## ' docs/result/scenarios/issue-193.md` — 시나리오 절과 기존 리뷰 유무 확인. 첫 리뷰
+- `rg -n '^##' docs/result/prd/video.md` — PRD 결정 위치 확인. VD1·2·4·5와 작은 결정
+- `rg -n '^##' docs/conventions.md` — 컨벤션 절 위치 확인. 트래픽·백엔드·프론트·미디어
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 0 -First 47` — 승인 범위와 시그니처 확인. 녹화·저장·조회 흐름
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 114 -First 13` — 기존 기대값 확인. 변경 없음
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 153 -First 12` — 위험 확인. 조각 처리·방송 보호 포함
+- `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 32 -First 61` — 녹화·작업 재개 기준 확인. 방송별 한 행과 최장 원본
+- `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 114 -First 39` — 재생·파일 기준 확인. 한 번 갱신, 60초와 상한
+- `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 196 -First 43` — API와 작은 결정 확인. 목록 20개와 서명 상세
+- `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 41` — 멈춤 조건과 계층 확인. 트래픽 경로·서비스·매퍼
+- `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 77 -First 53` — 프론트 규칙 확인. 회원별 키 구분
+- `git diff --diff-filter=M main...HEAD -- 'backend/src/test' 'frontend/src/**/*.test.*' 'frontend/e2e' ; git diff --diff-filter=M main...HEAD -- backend/src/main` — 기존 테스트와 백엔드 수정 대조. 기존 테스트 변경 없음, 종료 이벤트 순서 확인
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/RecordingService.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 녹화 동기 처리와 경로 교체 보호 확인. 파일 잠금 안에서 재확인
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/video/VideoMapper.xml | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 권한·선점·상태 전이·정렬 확인. 공개 또는 주인 조회, offset 사용
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ReplayProcessor.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 최장 원본·완성본 확인. 조각 하나의 탐색 오류로 처리 중단
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoWorker.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 선점 갱신과 실패 확인. 다섯 번에서 종료
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoScheduler.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 예약 작업 확인. 대조 잠금과 앱별 저장
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/S3VideoStore.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 클라이언트 확인. 설정 누락 판별과 한 시간 서명
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V36__create_video.sql | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 저장 구조와 제약 확인. 방송 유일 제약과 태그 표
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoMapper.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — SQL 연결 확인. 작업·결과·조회 매핑
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/Claim.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 선점 값 확인. id·토큰·만료
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/SignedUrl.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 주소 응답 확인. 만료 포함
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoChannel.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 채널 정보 확인. 프로필 포함
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoConfiguration.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 설정 바인딩 확인. UTC 시계
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoController.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 경로·캐시 확인. 상세 no-store
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoDetail.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 상세 응답 확인. 분류와 재생 주소
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoItem.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 항목 변환 확인. 태그 분리
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoKind.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 종류 확인. REPLAY·UPLOAD
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoPage.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 목록 응답 확인. items·hasMore
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoQueryService.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 조회 처리 확인. offset 음수 거절과 공개 범위
+- `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoStore.java | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 저장소 경계 확인. 업로드·크기·서명
+- `git diff --diff-filter=M main...HEAD -- frontend/src` — 기존 화면 변경 확인. 목록 합치기·카드·이동
+- `$i=0; Get-Content -Encoding UTF8 frontend/src/pages/VideoPage.tsx | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 재생 복구 확인. 재연결과 두 번째 만료 문제
+- `$i=0; Get-Content -Encoding UTF8 frontend/src/api/videos.ts | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 조회 요청 확인. offset과 상세 주소
+- `$i=0; Get-Content -Encoding UTF8 frontend/src/pages/VideoPage.module.css | ForEach-Object {'{0,4} {1}' -f (++$i), $_}` — 화면 스타일 확인. 플레이어·실패 상태
+- `rg -n 'new QueryClient|refetchOnReconnect|queryClient\.(clear|removeQueries|invalidateQueries)|useMe\(' frontend/src -g '!*.test.*' | Select-Object -First 90` — 기본값과 캐시 갱신 확인. 기본 QueryClient
+- `rg -n "queryClient|useQuery|member|logout|signOut" frontend/src/layouts/RootLayout.tsx` — 레이아웃 회원 처리 검색. 일치 없음
+- `rg -n "logout|signOut|\['me'\]|\.clear\(\)" frontend/src -g '!*.test.*' | Select-Object -First 65` — 계정 전환 검색. Header의 회원 조회와 로그아웃
+- `Get-Content -Encoding UTF8 frontend/src/components/Header.tsx | Select-Object -Skip 24 -First 34` — 로그아웃 확인. 현재 탭에서 조회 초기화
+- `rg -n "Pattern|TAG|tag\.|tags\." backend/src/main/java/com/livestream/channel -g '*.java' | Select-Object -First 45` — 태그 입력 확인. 특수문자 검증
+- `git diff --name-status --diff-filter=M main...HEAD; rg -n '동영상|video|channel' docs/result/build-order.md | Select-Object -Last 12` — 기존 수정 파일 및 후속 순서 확인. 기존 테스트 변경 없음, 승인 루프
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 47 -First 58` — 승인 시나리오 확인. 갱신 직후 재실패와 이후 만료 구분
+- `rg -n 'Asia/Seoul|toLocaleDateString|publishedAt\.slice|dateTime=.*slice\(0, 10' frontend/src --glob '!*.test.*' | Select-Object -First 35; rg -n 'shouldFetchOnReconnect|shouldFetchOn\(|refetchOnReconnect' frontend/node_modules/@tanstack/query-core/src/queryObserver.ts` — 날짜 처리와 재연결 설정 확인. 날짜 문자열 절단
+- `rg -n -C 3 'refetchOnReconnect ===|onOnline\(\)|shouldFetchOnReconnect\(|value !== false && isStale' frontend/node_modules/@tanstack/query-core/src -g 'query*.ts'` — 설치된 쿼리의 재연결 동작 확인. 기본 자동 재조회
+- `rg -n '시간대|한국 시간|한국 시각|KST|UTC|공개일|공개한 날짜|동영상 카드' docs/result/spec-fixed.md | Select-Object -First 20` — 사양의 공개일 확인. 영상 날짜의 시간대 미지정
+- `rg -n 'tag|channel.*title|name\s+VARCHAR2|started_at|ended_at' backend/src/main/resources/db/migration -g '*channel*.sql' -g '*broadcast*.sql' | Select-Object -First 45` — 기존 열과 비교. 제목·태그 길이 일치
+- `Get-Content -Encoding UTF8 docs/result/spec-fixed.md | Select-Object -Skip 669 -First 26` — 시청 권한과 실패 안내 확인. 기존 주소 한 시간 허용
+- `rg -n 'Live|reconcile|Available|Unavailable|publish\(|closeChat|chatParticipants|onEnd|stop' backend/src/main/java/com/livestream/broadcast/BroadcastService.java` — 방송 종료 호출 순서 확인. publish 이후 채팅 정리
+- `rg -n 'chat:live|liveKey\(|CHAT_LIVE|broadcastMapper|findLive' backend/src/main/java/com/livestream/chat | Select-Object -First 38` — 채팅 상태 검사 위치 확인. ChatService
+- `rg -n 'LIVE_CHANNEL_KEY_PREFIX|live|send\(|publish|broadcastId|script' backend/src/main/java/com/livestream/chat/ChatService.java` — 전송 스크립트 확인. Redis 키 전달
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java | Select-Object -Skip 41 -First 64` — 발행 결과 확인. 참여자 등록과 발행
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java | Select-Object -Skip 28 -First 13` — 방송 종료 거절 확인. 두 번째 키 검사
+- `rg -n '종료|chat:live' docs/result/prd/chat.md | Select-Object -First 12` — 채팅 PRD 확인. 종료 시 키 삭제
+- `rg -n '멈춤 조건|트래픽 경로|기존 테스트|목록 밖' C:/tdd-harness/skills/tdd-auto-loop/SKILL.md` — 자율 루프의 범위 문구 검색. 일치 없음
+- `rg -n '멈춤 조건|트래픽 경로|기존 테스트|목록 밖|범위 ❌' C:/tdd-harness/skills/tdd-loop/SKILL.md` — 승인 루프의 범위 문구 검색. 일치 없음
+- `rg -n -m1 '멈춤 조건:|트래픽 경로와 장치' docs/result/scenarios -g 'issue-1*.md' | Select-Object -Last 6` — 기존 검토의 멈춤 조건 기재 방식 확인. 승인 범위 대조
+- `rg -n '영상|비디오|녹화|다시보기|동영상' docs/result/issues.md | Select-Object -Last 10` — 후속 이슈 확인. 업로드는 #196
+- `rg -n 'nginx|캐시' docs/result/issues.md | Select-Object -Last 6` — 캐시 적용 시점 확인. #195에서 적용
