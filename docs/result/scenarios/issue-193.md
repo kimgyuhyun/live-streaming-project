@@ -695,3 +695,8 @@ AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
 - `Get-Content -Encoding UTF8 docs/result/scenarios/issue-193.md | Select-Object -Skip 433 -First 20` — 이슈 전체의 기존 범위 판정과 수정 범위 구분
 - `rg -n 'currentTime|renewed.current|refetchOnReconnect' frontend/src/pages/VideoPage.tsx` — 재생 위치와 재시도 상태가 바뀌는 줄 확인
 - PowerShell의 따옴표로 감싼 here-string과 `[System.IO.File]::AppendAllText` — 기존 문서 끝에 이 절만 추가.
+
+### 재리뷰 후 추가 Red 기록
+
+- 45번. 정상 120초 조각을 검사할 때만 프로세스가 코드 137로 종료되는 대역으로 재현했다. 처리 뒤 원본 경로가 사라져 실패했다.
+- 46번. 90초에서 갱신하고 20초로 돌아가 30초까지 재생한 뒤 오류를 내면 세 번째 주소가 없어 실패했다.

@@ -48,6 +48,33 @@ afterEach(() => {
 })
 
 describe('VideoPage', () => {
+  it('should renew again at thirty seconds when the first expiry occurs at ninety seconds and the paused replacement seeks to twenty before playback resumes to thirty and another expiry is triggered after one hour', async () => {
+    vi.mocked(fetchVideo).mockResolvedValueOnce(detail)
+      .mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/second', expiresAt: '2026-12-27T03:00:00Z' })
+      .mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/third', expiresAt: '2026-12-27T04:00:00Z' })
+    openPage()
+    await screen.findByText('방송 다시보기')
+    const first = document.querySelector('video')!
+    first.currentTime = 90
+    fireEvent.error(first)
+    await waitFor(() => expect(document.querySelector('video')!.src).toBe('https://example.test/second'))
+    const second = document.querySelector('video')!
+    fireEvent.loadedMetadata(second)
+    expect(second.currentTime).toBe(90)
+    second.currentTime = 20
+    fireEvent.seeked(second)
+    fireEvent.playing(second)
+    second.currentTime = 30
+    fireEvent.timeUpdate(second)
+    fireEvent.pause(second)
+    fireEvent.error(second)
+    await waitFor(() => expect(document.querySelector('video')?.src).toBe('https://example.test/third'))
+    const third = document.querySelector('video')!
+    fireEvent.loadedMetadata(third)
+    expect(third.currentTime).toBe(30)
+    expect(fetchVideo).toHaveBeenCalledTimes(3)
+  })
+
   it('should preserve playback at ninety seconds when onlineManager switches offline then online without a media error and the reconnect fetch settles', async () => {
     vi.mocked(fetchVideo).mockResolvedValueOnce(detail).mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/reconnect' })
     openPage()

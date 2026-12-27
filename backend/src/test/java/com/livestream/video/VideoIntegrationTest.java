@@ -655,6 +655,38 @@ class VideoIntegrationTest {
     @Nested
     class ProcessReplay {
         @Test
+        @DisplayName("should preserve both sources and the video for retry when a probe stub exits with code 137 only for the valid 120 second segment alongside a valid 20 second segment")
+        void killedProbe() throws Exception {
+            start();
+            Path shortClip = clip(20, "1699999900-000000.mp4");
+            Path longClip = clip(120, "1700000000-123456.mp4");
+            finish(140);
+            recordings.ended(broadcast);
+            now = now.plusSeconds(10);
+            Process killed = mock(Process.class);
+            when(killed.waitFor(anyLong(), any())).thenReturn(true);
+            when(killed.exitValue()).thenReturn(137);
+            var real = new ProcessBuilder().redirectError(ProcessBuilder.Redirect.DISCARD);
+            try (var commands = mockConstruction(ProcessBuilder.class, (builder, context) -> {
+                var args = (String[]) context.arguments().getFirst();
+                when(builder.redirectError(ProcessBuilder.Redirect.DISCARD)).thenReturn(builder);
+                when(builder.start()).thenAnswer(call ->
+                        args[0].equals("ffprobe") && args[args.length - 1].equals(longClip.toString())
+                                ? killed : real.command(args).start());
+            })) {
+                worker.runOnce();
+                verify(killed).exitValue();
+            }
+            assertThat(shortClip).exists();
+            assertThat(longClip).exists();
+            assertThat(field("status")).isEqualTo("PROCESSING");
+            now = now.plusSeconds(60);
+            worker.runOnce();
+            assertThat(field("status")).isEqualTo("READY");
+            assertThat(field("duration_seconds")).isEqualTo("120");
+        }
+
+        @Test
         @DisplayName("should publish the longest valid segment as partial with its own start time when a MediaMTX restart leaves an empty mp4 beside a two minute recording")
         void emptySegment() throws Exception {
             prepare(120);
