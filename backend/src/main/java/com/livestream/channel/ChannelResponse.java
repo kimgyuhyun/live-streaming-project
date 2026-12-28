@@ -10,5 +10,10 @@ import java.util.List;
 // viewerCount는 지금 시청자 수(#39). 방송 중이 아니거나 판이 없으면 0
 public record ChannelResponse(long id, String name, String description, boolean live, String title, boolean demo,
                               long followerCount, long viewerCount, Category category, List<String> tags,
-                              List<String> links, ChannelImages images) {
+                              List<String> links, ChannelImages images, ReplaySetting replaySetting) {
+    public ChannelResponse(long id, String name, String description, boolean live, String title, boolean demo,
+                           long followerCount, long viewerCount, Category category, List<String> tags,
+                           List<String> links, ChannelImages images) {
+        this(id, name, description, live, title, demo, followerCount, viewerCount, category, tags, links, images, null);
+    }
 }

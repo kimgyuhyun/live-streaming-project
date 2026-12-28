@@ -25,6 +25,9 @@ public class ChannelService {
         this.categoryMapper = categoryMapper;
     }
 
+    public ChannelResponse updateReplaySetting(long memberId, ReplaySetting setting) {
+        throw new UnsupportedOperationException("not implemented");
+    }
     public ChannelResponse find(long channelId) {
         return toResponse(findChannel(channelId));
     }
@@ -135,3 +138,4 @@ public class ChannelService {
         return liveBroadcastId == null ? 0 : viewerCountReader.viewerCount(liveBroadcastId);
     }
 }
+

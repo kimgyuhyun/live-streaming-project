@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 interface VideoMapper {
+    record RetainedFile(Long broadcastId, String objectName, String imageName) {}
+    List<RetainedFile> retainedFiles();
     record Recording(long broadcastId, long channelId, Instant endedAt, Instant recordingStartedAt,
                      Instant recordingStoppedAt) {}
     List<Recording> pendingRecordings();

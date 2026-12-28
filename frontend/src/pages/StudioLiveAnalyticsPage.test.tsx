@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchLiveAnalytics, type LiveAnalyticsResponse } from '../api/liveAnalytics.ts'
 import StudioLiveAnalyticsPage from './StudioLiveAnalyticsPage.tsx'
-import StudioVideoAnalyticsPage from './StudioVideoAnalyticsPage.tsx'
+import { matchRoutes } from 'react-router'
+import { router } from '../router.tsx'
 
 vi.mock('../api/liveAnalytics.ts', () => ({ fetchLiveAnalytics: vi.fn() }))
 
@@ -571,14 +572,10 @@ describe('StudioLiveAnalyticsPage', () => {
   })
 })
 
-describe('StudioVideoAnalyticsPage', () => {
-  it('should not fetch live analytics when querying video analytics', async () => {
-    render(<StudioVideoAnalyticsPage />)
-
-    expect(screen.getByRole('heading', { name: '동영상 분석' })).toBeDefined()
-    await act(async () => { fireEvent.click(queryButton()) })
-
+describe('StudioLiveAnalyticsPage', () => {
+  it('should keep video analytics unreachable and make no analytics request when the removed route opens', () => {
+    expect(matchRoutes(router.routes, '/studio/analytics/live')).not.toBeNull()
+    expect(matchRoutes(router.routes, '/studio/analytics/video')).toBeNull()
     expect(request).not.toHaveBeenCalled()
-    expect(screen.getByText('동영상이 없습니다.')).toBeDefined()
   })
 })

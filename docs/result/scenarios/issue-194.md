@@ -142,3 +142,20 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 | 제거한 분석 화면 잔존 | 시나리오 | [정상] `StudioSidebar` — should show only live analytics under 분석 when the menu opens<br>[정상] `StudioLiveAnalyticsPage` — should keep video analytics unreachable and make no analytics request when the removed route opens |
 
 위 위험은 AC에 보강할 항목이다. 근거는 PRD와 사양 12절이다.
+
+## Red 기록
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- `should leave every older replay intact when remux fails or the result is unreadable` — 실패 파일만 검사하면 기존 코드도 통과했다. ffprobe는 실제로 실행하고 ffmpeg만 실패시킨 뒤 정상 파일을 다시 넣어 그때만 삭제가 시작되는지 확인했다. 기존 코드에서 객체 합계 103222바이트가 100000바이트를 초과했다.
+- 스튜디오 API 테스트 — 요청에 역할 권한과 Origin이 없어 403이었다. 실제 역할과 허용 출처를 넣은 뒤 미구현 경로의 404 또는 응답 코드 누락으로 실패했다.
+
+### 실행 결과
+- Gradle 종료 1. StudioVideoServiceTest 27개 전부 실패. ChannelServiceTest의 내 채널 조회는 설정 누락으로 실패. 나머지 기존 테스트 47개 통과.
+- Vitest 종료 1. StudioSidebar 1개, StudioLiveAnalyticsPage 1개, StudioBroadcastPage 1개, StudioVideosPage 4개가 화면·경로 단언에서 실패. 기존 테스트 89개 통과.
+- 시나리오 34개, 테스트 34개, 불일치 0개.
