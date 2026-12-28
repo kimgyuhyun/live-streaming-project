@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchHistory, fetchVideo, recordView, savePosition } from '../api/videos.ts'
+import { ApiError } from '../api/client.ts'
 import VideoPage from './VideoPage.tsx'
 import WatchHistoryPage from './WatchHistoryPage.tsx'
 
@@ -62,6 +63,21 @@ afterEach(() => {
 })
 
 describe('WatchHistoryPage', () => {
+  it('should hide all previous titles and progress when both member and history refetches return 401 after the initial history has loaded', async () => {
+    const client = open()
+    await screen.findByText('시청한 영상')
+    const unauthorized = new ApiError(401, null)
+    vi.mocked(fetchHistory).mockRejectedValue(unauthorized)
+    await act(async () => { await client.refetchQueries({ queryKey: ['watchHistory'] }) })
+    expect(screen.queryByText('시청한 영상')).toBeNull()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    await act(async () => {
+      await client.fetchQuery({ queryKey: ['me'], queryFn: async () => { throw unauthorized } }).catch(() => {})
+    })
+    expect(await screen.findByRole('link', { name: '로그인' })).toBeDefined()
+    expect(screen.queryByText('시청한 영상')).toBeNull()
+  })
+
   it('should show thirty percent and resume at 180 seconds on a second device when a member watched three minutes of a ten minute video', async () => {
     open()
     const title = await screen.findByText('시청한 영상')
@@ -102,6 +118,25 @@ describe('WatchHistoryPage', () => {
 })
 
 describe('VideoPage', () => {
+  it('should keep the final seek position when the pause save is held until after the seek and exit saves can finish', async () => {
+    open('/videos/12')
+    const element = await player()
+    await act(async () => { fireEvent.playing(element) })
+    let stored = 0
+    let release!: () => void
+    const paused = new Promise<void>((resolve) => { release = resolve })
+    vi.mocked(savePosition).mockImplementation(async (_, seconds) => {
+      if (seconds === 180) await paused
+      stored = seconds
+    })
+    fireEvent.pause(element)
+    element.currentTime = 300
+    fireEvent.seeked(element)
+    cleanup()
+    await act(async () => { release() })
+    expect(stored).toBe(300)
+  })
+
   it('should send one view and save on start at thirty seconds but not twenty nine on pause seek and exit when a member plays a video', async () => {
     open('/videos/12')
     const element = await player()

@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchChannelVideos, fetchFollowingVideos, fetchVideos, type VideoItem } from '../api/videos.ts'
+import { fetchMyChannel } from '../api/channels.ts'
+import { ApiError } from '../api/client.ts'
 import ChannelVideos from '../components/ChannelVideos.tsx'
 import FollowingPage from './FollowingPage.tsx'
 import LivesPage from './LivesPage.tsx'
@@ -20,9 +22,9 @@ vi.mock('../api/members.ts', () => ({
   fetchMe: async () => ({ id: 1, nickname: '하늘', role: 'STREAMER' }),
 }))
 vi.mock('../api/channels.ts', () => ({
-  fetchMyChannel: async () => ({
+  fetchMyChannel: vi.fn(async () => ({
     id: 7, name: '하늘', title: '방송', tags: [], links: [], images: {}, followerCount: 0,
-  }),
+  })),
 }))
 vi.mock('../api/follows.ts', () => ({
   fetchFollowing: async () => ({
@@ -64,6 +66,18 @@ async function openVideos(name: string) {
 
 beforeEach(() => {
   for (const fetcher of fetchers) vi.mocked(fetcher).mockResolvedValue(page([]))
+})
+
+describe('MyChannelPage', () => {
+  it('should retry the channel lookup and show its videos when the first channel request fails with 503 before a video list can load', async () => {
+    vi.mocked(fetchMyChannel).mockRejectedValueOnce(new ApiError(503, null))
+    vi.mocked(fetchChannelVideos).mockResolvedValueOnce(page([1]))
+    open(<MyChannelPage />)
+    await openVideos('동영상')
+    fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }))
+    expect(await screen.findByText('영상1')).toBeDefined()
+    expect(fetchMyChannel).toHaveBeenCalledTimes(2)
+  })
 })
 
 afterEach(() => {

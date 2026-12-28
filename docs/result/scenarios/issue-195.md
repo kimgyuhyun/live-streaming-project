@@ -609,3 +609,10 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 - `rg -n "history|member|position|me\.data|useQuery" frontend/src/pages/WatchHistoryPage.tsx` — 기록 조회 키 확인
 - `rg -n "member|setQueryData|resetQueries|logout" frontend/src/api/enterAsMember.ts frontend/src/api/auth.ts` — 로그인·로그아웃 처리 확인
 - `rg -n "device|시청 기록|세션|쿠키" docs/result/prd/member.md -m 6` — 세션 교체 규칙 확인
+
+### 리뷰 후 추가 Red
+
+- 44번. 탐색 후 300초가 남아야 하나 지연된 일시정지 요청으로 180초가 남았다.
+- 45번. 회원이 바뀐 요청에 403을 기대했으나 204가 반환됐다. Gradle 28개 중 1개 실패.
+- 46번. 재조회가 401인데 이전 제목이 노출됐다.
+- 47번. 채널 요청 503 이후 다시 시도 버튼을 찾지 못했다. 화면 16개 중 3개 실패. 시나리오 47개와 테스트 47개 일치.

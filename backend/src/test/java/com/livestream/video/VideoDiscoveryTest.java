@@ -347,6 +347,16 @@ class VideoDiscoveryTest {
     @Nested
     class Save {
         @Test
+        @DisplayName("should preserve the second members position when the session switches in another tab before the first players timer fires with its original member still cached")
+        void switchedSession() throws Exception {
+            history.save(owner, id, 60);
+            mvc.perform(as(position(210).header("X-Member-Id", viewer), owner))
+                    .andExpect(status().isForbidden());
+            assertThat(resume(owner)).isEqualTo(60);
+            assertThat(stored()).isEmpty();
+        }
+
+        @Test
         @DisplayName("should block a second save for a distinct video until the first transaction releases the member row at the history limit")
         void locksMember() throws Exception {
             fill(99);
