@@ -73,6 +73,8 @@ interface VideoMapper {
     record Row(long id, long channelId, String channelName, String profileImage, String title, VideoKind kind,
                Integer durationSeconds, long views, Instant publishedAt, String tags, String imageName,
                boolean partial, Long liveViewers, Long categoryId, String categoryName, String objectName) {}
-    List<Row> channel(long channelId, int offset);
+    List<Row> all(VideoFilter filter);
+    List<Row> channel(long channelId, VideoSort sort, int offset);
+    List<Row> following(long memberId, int offset);
     Optional<Row> detail(long videoId, @Param("memberId") Long memberId);
 }

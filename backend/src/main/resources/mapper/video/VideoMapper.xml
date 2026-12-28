@@ -246,8 +246,22 @@
     <update id="addViews" timeout="5">
         UPDATE video SET views=views+#{delta},updated_at=SYSTIMESTAMP WHERE id=#{videoId} AND status='READY'
     </update>
+    <sql id="publicOrder">
+        ORDER BY <if test="sort == @com.livestream.video.VideoSort@popular">v.views DESC,</if>
+            v.published_at DESC,v.id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
+    </sql>
+    <select id="all" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="item"/> AND v.is_public=1
+        <if test="categoryId != null">AND v.category_id=#{categoryId}</if>
+        <include refid="publicOrder"/>
+    </select>
     <select id="channel" resultType="com.livestream.video.VideoMapper$Row">
         <include refid="item"/> AND v.channel_id=#{channelId} AND v.is_public=1
+        <include refid="publicOrder"/>
+    </select>
+    <select id="following" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="item"/> AND v.is_public=1
+        AND EXISTS (SELECT 1 FROM follow f WHERE f.member_id=#{memberId} AND f.channel_id=v.channel_id)
         ORDER BY v.published_at DESC,v.id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
     </select>
     <select id="detail" resultType="com.livestream.video.VideoMapper$Row">

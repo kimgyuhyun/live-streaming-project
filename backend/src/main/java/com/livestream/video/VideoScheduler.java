@@ -25,7 +25,6 @@ class VideoScheduler {
     private final VideoWorker worker;
     private final StringRedisTemplate redis;
     private final VideoStore store;
-
     private final VideoViewService views;
 
     VideoScheduler(VideoViewService views, RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,

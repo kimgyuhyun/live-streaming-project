@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { VideoList } from '../components/ChannelVideos.tsx'
+import { fetchChannelVideos } from '../api/videos.ts'
 import { fetchMyChannel } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
@@ -101,11 +103,20 @@ function MyChannelPage() {
         ))}
       </div>
 
-      <div className={styles.empty}>
-        <BroadcastIcon className={styles.emptyIcon} />
-        <p className={styles.emptyTitle}>등록된 콘텐츠가 없습니다.</p>
-        <p className={styles.emptyText}>언젠간 {me.data.nickname}님을 만날 수 있겠죠?</p>
-      </div>
+      {tab === '동영상' && channel.data ? (
+        <VideoList queryKey={['myVideos', channel.data.id]}
+          fetchPage={(offset) => fetchChannelVideos(channel.data!.id, offset, 'latest')} />
+      ) : tab === '동영상' && channel.isPending && canStream ? (
+        <p>불러오는 중입니다</p>
+      ) : tab === '동영상' ? (
+        <p>아직 동영상이 없습니다</p>
+      ) : (
+        <div className={styles.empty}>
+          <BroadcastIcon className={styles.emptyIcon} />
+          <p className={styles.emptyTitle}>등록된 콘텐츠가 없습니다.</p>
+          <p className={styles.emptyText}>언젠간 {me.data.nickname}님을 만날 수 있겠죠?</p>
+        </div>
+      )}
 
       {tab === '홈' && banner && (
         <div className={styles.bannerImage}>

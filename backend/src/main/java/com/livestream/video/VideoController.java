@@ -19,7 +19,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class VideoController {
     private final VideoQueryService videos;
-
     private final VideoViewService views;
 
     VideoController(VideoQueryService videos, VideoViewService views) {
@@ -36,9 +35,22 @@ class VideoController {
         views.record(videoId, member == null ? null : member.id(), request.browserId());
     }
 
+    @GetMapping("/api/videos")
+    VideoPage all(@RequestParam(required = false) Long categoryId,
+                  @RequestParam(defaultValue = "latest") VideoSort sort,
+                  @RequestParam(defaultValue = "0") int offset) {
+        return videos.all(new VideoFilter(categoryId, sort, offset));
+    }
+
+    @GetMapping("/api/me/following/videos")
+    VideoPage following(@AuthenticationPrincipal LoginMember member, @RequestParam(defaultValue = "0") int offset) {
+        return videos.following(member.id(), offset);
+    }
+
     @GetMapping("/api/channels/{channelId}/videos")
-    VideoPage channel(@PathVariable long channelId, @RequestParam(defaultValue = "0") int offset) {
-        return videos.channel(channelId, offset);
+    VideoPage channel(@PathVariable long channelId, @RequestParam(defaultValue = "latest") VideoSort sort,
+                      @RequestParam(defaultValue = "0") int offset) {
+        return videos.channel(channelId, sort, offset);
     }
 
     @GetMapping("/api/videos/{videoId}")

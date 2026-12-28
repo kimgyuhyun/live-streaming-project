@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate } from 'react-router'
 import { ApiError } from '../api/client.ts'
@@ -6,9 +6,11 @@ import { fetchFollowing, type FollowingChannel } from '../api/follows.ts'
 import { ChatIcon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, ImageIcon, UserIcon } from '../components/icons.tsx'
 import LiveCard from '../components/LiveCard.tsx'
 import ProfileImage from '../components/ProfileImage.tsx'
-import VideoCard from '../components/VideoCard.tsx'
 import { SAMPLE_POSTS, type PostSummary } from './samplePosts.ts'
-import { formatDate, SAMPLE_VIDEOS } from './sampleVideos.ts'
+import { formatDate } from './videoFormat.ts'
+import { fetchFollowingVideos } from '../api/videos.ts'
+import { fetchMe } from '../api/members.ts'
+import { VideoList } from '../components/ChannelVideos.tsx'
 import styles from './FollowingPage.module.css'
 
 type Tab = 'all' | 'live' | 'videos' | 'channels'
@@ -23,17 +25,16 @@ const TABS: { id: Tab | 'categories'; label: string }[] = [
 
 // 전체 탭에서 최근 동영상은 한 줄(넓은 화면에서 5개)만 보인다. 나머지는 최근 동영상 탭에서 본다
 const VIDEOS_IN_ALL = 5
-// 다시보기는 아직 예시 데이터라 채널 이름도 예시 채널 하나로 그린다
-const SAMPLE_VIDEO_CHANNEL = '데모채널'
 
 // 팔로잉(사이드바 "팔로잉" → /following, 내 계정 > 팔로잉 채널 → /me/following).
 // 탭: 전체(라이브 → 최근 동영상 → 최근 소식 → 오프라인) / 라이브 / 최근 동영상 / 채널 / 카테고리(모양만 있다).
 // 채널은 서버가 방송 중 먼저, 각 묶음은 최근 팔로우 순으로 20개씩 준다(#38). "더 보기"는 받은 개수를 offset으로
-// 다음 묶음을 이어 붙인다. 최근 동영상·최근 소식은 API가 아직 없어 예시 데이터다. 비로그인(401)이면 로그인 화면으로 보낸다
+// 다음 묶음을 이어 붙인다. 최근 소식은 예시 데이터다. 비로그인(401)이면 로그인 화면으로 보낸다
 function FollowingPage() {
   const [tab, setTab] = useState<Tab>('all')
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
   const following = useInfiniteQuery({
-    queryKey: ['following'],
+    queryKey: ['following', me.data?.id],
     queryFn: ({ pageParam }) => fetchFollowing(pageParam),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => (last.hasMore ? pages.reduce((sum, page) => sum + page.items.length, 0) : undefined),
@@ -90,7 +91,7 @@ function FollowingPage() {
       </div>
 
       {following.isSuccess &&
-        (channels.length === 0 ? (
+        (channels.length === 0 && tab !== 'videos' ? (
           <p className={styles.empty}>팔로우한 채널이 없습니다.</p>
         ) : (
           <>
@@ -130,13 +131,11 @@ function FollowingPage() {
 
             {(tab === 'all' || tab === 'videos') && (
               <Section label="최근 동영상" title="최근 동영상" more={tab === 'all' && seeAll('videos')}>
-                <ul className={`${styles.grid} ${tab === 'all' ? styles.oneRow : ''}`}>
-                  {(tab === 'all' ? SAMPLE_VIDEOS.slice(0, VIDEOS_IN_ALL) : SAMPLE_VIDEOS).map((video) => (
-                    <li key={video.id}>
-                      <VideoCard video={video} channelName={SAMPLE_VIDEO_CHANNEL} />
-                    </li>
-                  ))}
-                </ul>
+                <VideoList
+                  queryKey={['followingVideos', me.data?.id]}
+                  fetchPage={fetchFollowingVideos}
+                  preview={tab === 'all' ? VIDEOS_IN_ALL : undefined}
+                />
               </Section>
             )}
 
@@ -161,6 +160,11 @@ function FollowingPage() {
             )}
           </>
         ))}
+      {following.isSuccess && channels.length === 0 && tab === 'all' && (
+        <Section label="최근 동영상" title="최근 동영상">
+          <p className={styles.empty}>아직 동영상이 없습니다</p>
+        </Section>
+      )}
     </div>
   )
 }

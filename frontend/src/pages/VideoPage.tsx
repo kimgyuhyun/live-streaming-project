@@ -7,7 +7,7 @@ import { fetchVideo, recordView } from '../api/videos.ts'
 import { viewerNumber } from './watchUrl.ts'
 import ProfileImage from '../components/ProfileImage.tsx'
 import FollowButton from './FollowButton.tsx'
-import { formatDuration } from './sampleVideos.ts'
+import { formatDuration } from './videoFormat.ts'
 import styles from './VideoPage.module.css'
 
 export default function VideoPage() {

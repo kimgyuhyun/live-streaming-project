@@ -1,6 +1,6 @@
 import { BroadcastIcon } from '../components/icons.tsx'
 import { SAMPLE_WATCHED, formatPublished } from './sampleAccount.ts'
-import { formatDuration } from './sampleVideos.ts'
+import { formatDuration } from './videoFormat.ts'
 import styles from './AccountPages.module.css'
 
 // 내 계정 > 최근 시청 영상. 시청 기록 API가 아직 없어 예시 데이터를 보인다(sampleAccount.ts). 카드는 눌러도 이동하지 않는다

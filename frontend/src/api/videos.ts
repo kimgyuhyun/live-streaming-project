@@ -35,8 +35,26 @@ export function fetchVideo(id: number): Promise<VideoDetail> {
   return api<VideoDetail>(`/videos/${id}`)
 }
 
-export function fetchChannelVideos(channelId: number, offset: number): Promise<VideoPage> {
-  return api<VideoPage>(`/channels/${channelId}/videos?offset=${offset}`)
+export type VideoSort = 'latest' | 'popular'
+
+export interface VideoFilter {
+  categoryId?: number
+  sort: VideoSort
+  offset: number
+}
+
+export function fetchVideos({ categoryId, sort, offset }: VideoFilter): Promise<VideoPage> {
+  const params = new URLSearchParams({ sort, offset: String(offset) })
+  if (categoryId !== undefined) params.set('categoryId', String(categoryId))
+  return api<VideoPage>(`/videos?${params}`)
+}
+
+export function fetchChannelVideos(channelId: number, offset: number, sort: VideoSort): Promise<VideoPage> {
+  return api<VideoPage>(`/channels/${channelId}/videos?sort=${sort}&offset=${offset}`)
+}
+
+export function fetchFollowingVideos(offset: number): Promise<VideoPage> {
+  return api<VideoPage>(`/me/following/videos?offset=${offset}`)
 }
 
 export interface StudioVideo extends VideoItem {

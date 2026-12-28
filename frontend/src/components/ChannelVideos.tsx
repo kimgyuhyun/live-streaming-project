@@ -1,19 +1,41 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { fetchChannelVideos } from '../api/videos.ts'
+import { fetchChannelVideos, type VideoPage, type VideoSort } from '../api/videos.ts'
 import { errorMessage } from '../api/client.ts'
 import styles from './ChannelVideos.module.css'
 import { ChevronDownIcon, RefreshIcon } from './icons.tsx'
 import VideoCard from './VideoCard.tsx'
 
-function ChannelVideos({ channelId }: { channelId: number }) {
-  const [limit, setLimit] = useState(4)
+export function VideoOrder({ sort, onChange }: { sort: VideoSort; onChange: (sort: VideoSort) => void }) {
+  return (
+    <div className={styles.sort}>
+      {(['latest', 'popular'] as const).map((value) => (
+        <button key={value} type="button" aria-pressed={sort === value}
+          className={`${styles.sortButton} ${sort === value ? styles.sortActive : ''}`}
+          onClick={() => onChange(value)}>
+          {value === 'latest' ? '최신순' : '인기순'}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+interface VideoListProps {
+  queryKey: readonly unknown[]
+  fetchPage: (offset: number) => Promise<VideoPage>
+  preview?: number
+  compact?: boolean
+}
+
+export function VideoList({ queryKey, fetchPage, preview, compact }: VideoListProps) {
+  const [limit, setLimit] = useState(compact ? 4 : Infinity)
   const query = useInfiniteQuery({
-    queryKey: ['channelVideos', channelId],
+    queryKey,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => fetchChannelVideos(channelId, pageParam),
+    queryFn: ({ pageParam }) => fetchPage(pageParam),
     getNextPageParam: (last, pages) => last.hasMore ? pages.length * 20 : undefined,
+    retry: false,
   })
   const items = query.data?.pages.flatMap((page) => page.items) ?? []
   const videos = [...new Map(items.map((video) => [video.id, video])).values()]
@@ -23,19 +45,15 @@ function ChannelVideos({ channelId }: { channelId: number }) {
     else void query.fetchNextPage()
   }
   return (
-    <section className={styles.section}>
-      <div className={styles.head}>
-        <h2 className={styles.title}>이 채널의 동영상</h2>
-        <button className={styles.refresh} type="button" aria-label="새로고침" onClick={() => void query.refetch()}>
-          <RefreshIcon className={styles.refreshIcon} />
-        </button>
-      </div>
+    <div className={styles.list}>
       {query.isPending && <p>불러오는 중입니다</p>}
       {query.isSuccess && !videos.length && <p>아직 동영상이 없습니다</p>}
       <ul className={styles.grid}>
-        {videos.slice(0, limit).map((video) => (
+        {videos.slice(0, preview ?? limit).map((video) => (
           <li key={video.id}>
-            <Link to={`/videos/${video.id}`}><VideoCard video={video} /></Link>
+            <Link to={`/videos/${video.id}`}>
+              <VideoCard video={video} channelName={compact ? undefined : video.channel.name} />
+            </Link>
           </li>
         ))}
       </ul>
@@ -47,7 +65,7 @@ function ChannelVideos({ channelId }: { channelId: number }) {
             다시 시도
           </button>
         </div>
-      ) : (videos.length > limit || query.hasNextPage) && (
+      ) : !preview && (videos.length > limit || query.hasNextPage) && (
         <div className={styles.more}>
           <button className={styles.moreButton} type="button" disabled={query.isFetching} onClick={more}>
             {limit === 8 ? '전체보기' : '더보기'}
@@ -55,6 +73,26 @@ function ChannelVideos({ channelId }: { channelId: number }) {
           </button>
         </div>
       )}
+    </div>
+  )
+}
+
+function ChannelVideos({ channelId }: { channelId: number }) {
+  const [sort, setSort] = useState<VideoSort>('latest')
+  const queryKey = ['channelVideos', channelId, sort]
+  const client = useQueryClient()
+  return (
+    <section className={styles.section}>
+      <div className={styles.head}>
+        <h2 className={styles.title}>이 채널의 동영상</h2>
+        <button className={styles.refresh} type="button" aria-label="새로고침"
+          onClick={() => void client.invalidateQueries({ queryKey })}>
+          <RefreshIcon className={styles.refreshIcon} />
+        </button>
+        <VideoOrder sort={sort} onChange={setSort} />
+      </div>
+      <VideoList key={channelId + sort} compact queryKey={queryKey}
+        fetchPage={(offset) => fetchChannelVideos(channelId, offset, sort)} />
     </section>
   )
 }
