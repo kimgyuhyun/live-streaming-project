@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
 import { completeUpload, putVideo, startUpload } from '../api/videoUpload.ts'
-import { deleteVideo, type VideoItem } from '../api/videos.ts'
+import type { VideoItem } from '../api/videos.ts'
 import VideoCard from '../components/VideoCard.tsx'
 import VideoUploadDialog from './VideoUploadDialog.tsx'
 
@@ -48,10 +48,11 @@ function submit() {
 describe('VideoUploadDialog', () => {
   it('should show progress and publish a playable channel video without replay badges only after verification when a titled two minute H264 AAC MP4 is uploaded', async () => {
     const { onComplete, file, screenView } = choose('영상.mp4')
-    const sent = Promise.withResolvers<void>()
+    let resolve!: () => void
+    const sent = new Promise<void>(done => { resolve = done })
     vi.mocked(putVideo).mockImplementation((_ticket, _file, progress) => {
       progress(50)
-      return sent.promise
+      return sent
     })
     fireEvent.change(screen.getByLabelText('제목'), { target: { value: '저녁' } })
     submit()
@@ -60,7 +61,7 @@ describe('VideoUploadDialog', () => {
     expect(putVideo).toHaveBeenCalledWith(ticket, file, expect.any(Function))
     expect(completeUpload).not.toHaveBeenCalled()
     expect(onComplete).not.toHaveBeenCalled()
-    await act(() => sent.resolve())
+    await act(() => resolve())
     expect(completeUpload).toHaveBeenCalledWith(42)
     expect(onComplete).toHaveBeenCalledWith(42)
     screenView.unmount()
