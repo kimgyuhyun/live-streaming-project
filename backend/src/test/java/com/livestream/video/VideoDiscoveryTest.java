@@ -1,7 +1,9 @@
 package com.livestream.video;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -13,6 +15,7 @@ import com.livestream.member.LoginMember;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
 import com.livestream.member.SignUpRequest;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +28,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -34,6 +40,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -49,6 +56,8 @@ class VideoDiscoveryTest {
     @Autowired WatchHistoryService history;
     @Autowired VideoCleanup cleanup;
     @Autowired VideoMapper mapper;
+    @Autowired TransactionTemplate tx;
+    @MockitoSpyBean Clock clock;
     @MockitoSpyBean StringRedisTemplate redis;
     @MockitoBean VideoStore store;
     private long owner;
@@ -225,12 +234,56 @@ class VideoDiscoveryTest {
     @Nested
     class Flush {
         @Test
+        @DisplayName("should drain the next minute when the previous lock was acquired late and both apps enter the next minute on time")
+        void nextMinute() throws Exception {
+            doReturn(Instant.parse("2026-01-01T00:00:59Z")).when(clock).instant();
+            views.record(id, viewer, BROWSER);
+            views.flush();
+            assertThat(count()).isEqualTo(1);
+            views.record(id, null, OTHER);
+            doReturn(Instant.parse("2026-01-01T00:01:00Z")).when(clock).instant();
+            together(views::flush, views::flush);
+            assertThat(count()).isEqualTo(2);
+        }
+
+        @Test
+        @DisplayName("should leave the next batch pending when a second drain runs in the same minute and apply each batch exactly once")
+        void sameMinute() {
+            doReturn(Instant.parse("2026-01-01T00:00:00Z")).when(clock).instant();
+            views.record(id, viewer, BROWSER);
+            views.flush();
+            views.record(id, null, OTHER);
+            doReturn(Instant.parse("2026-01-01T00:00:59Z")).when(clock).instant();
+            views.flush();
+            assertThat(count()).isEqualTo(1);
+            redis.delete(redis.keys("video:view:flush*"));
+            doReturn(Instant.parse("2026-01-01T00:01:00Z")).when(clock).instant();
+            views.flush();
+            assertThat(count()).isEqualTo(2);
+        }
+
+        @Test
         @DisplayName("should apply the accumulated delta only once when both apps drain the same minute concurrently")
         void onlyOnce() throws Exception {
             views.record(id, viewer, BROWSER);
             views.record(id, null, OTHER);
             together(views::flush, views::flush);
             assertThat(count()).isEqualTo(2);
+        }
+    }
+
+    @Nested
+    class Channel {
+        @Test
+        @DisplayName("should return the most viewed first then the most recently published on ties when publication dates run opposite to ids")
+        void popular() throws Exception {
+            long older = video(channel, 1, 2, 5);
+            long mostViewed = video(channel, 1, 2, 6);
+            db.update("UPDATE video SET views=5, published_at=TIMESTAMP '2026-01-02 00:00:00' WHERE id=?", id);
+            mvc.perform(get("/api/channels/" + channel + "/videos?sort=popular"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[*].id").value(contains(
+                            Math.toIntExact(mostViewed), Math.toIntExact(id), Math.toIntExact(older))));
         }
     }
 
@@ -293,6 +346,34 @@ class VideoDiscoveryTest {
 
     @Nested
     class Save {
+        @Test
+        @DisplayName("should block a second save for a distinct video until the first transaction releases the member row at the history limit")
+        void locksMember() throws Exception {
+            fill(99);
+            long second = video(channel, 1, 2, 0);
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                tx.executeWithoutResult(status -> {
+                    history.save(viewer, id, 10);
+                    var blocked = pool.submit(() -> assertThatThrownBy(() -> history.save(viewer, second, 20))
+                            .isInstanceOf(CannotAcquireLockException.class)
+                            .hasMessageContaining("ORA-00054"));
+                    assertDoesNotThrow(() -> { blocked.get(10, TimeUnit.SECONDS); });
+                });
+            }
+            history.save(viewer, second, 20);
+            assertThat(stored()).hasSize(100).contains(id, second);
+        }
+
+        @Test
+        @DisplayName("should reject a duplicate member and video pair on direct insert with pk_watch_history")
+        void duplicatePair() {
+            history.save(viewer, id, 10);
+            assertThatThrownBy(() -> db.update(
+                    "INSERT INTO watch_history(member_id,video_id,position_seconds) VALUES(?,?,20)", viewer, id))
+                    .isInstanceOf(DuplicateKeyException.class)
+                    .hasMessageContaining("PK_WATCH_HISTORY");
+        }
+
         @Test
         @DisplayName("should move the existing video to the front without duplicates when two devices save the same video in sequence")
         void movesToFront() throws Exception {
@@ -409,6 +490,19 @@ class VideoDiscoveryTest {
 
     @Nested
     class Delete {
+        @Test
+        @DisplayName("should reject direct video deletion with fk_watch_history_video while either members history remains")
+        void protectedByHistory() {
+            history.save(viewer, id, 10);
+            history.save(owner, id, 20);
+            for (long member : List.of(viewer, owner)) {
+                assertThatThrownBy(() -> db.update("DELETE FROM video WHERE id=?", id))
+                        .isInstanceOf(DataIntegrityViolationException.class)
+                        .hasMessageContaining("FK_WATCH_HISTORY_VIDEO");
+                history.remove(member, id);
+            }
+        }
+
         @Test
         @DisplayName("should erase all related history before removing the video when deletion finishes")
         void removesHistory() throws Exception {

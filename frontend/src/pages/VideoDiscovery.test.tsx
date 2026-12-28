@@ -99,6 +99,17 @@ describe('ChannelVideos', () => {
 })
 
 describe('LivesPage', () => {
+  it('should retain all twenty titles and append only the twenty first when the next page arrives', async () => {
+    vi.mocked(fetchVideos).mockResolvedValueOnce(page(twenty, true)).mockResolvedValueOnce(page([1]))
+    open(<LivesPage />)
+    await openVideos('동영상')
+    await screen.findByText('영상21')
+    expect(titles()).toEqual(twenty.map((id) => `영상${id}`))
+    fireEvent.click(screen.getByRole('button', { name: '더보기' }))
+    await screen.findByText('영상1')
+    expect(titles()).toEqual([...twenty.map((id) => `영상${id}`), '영상1'])
+  })
+
   it('should reset pagination and show only matching videos in popularity order when category and sort change', async () => {
     vi.mocked(fetchVideos).mockResolvedValueOnce(page(twenty, true)).mockResolvedValueOnce(page([1]))
       .mockResolvedValueOnce(page([5, 9])).mockResolvedValueOnce(page([9, 5]))

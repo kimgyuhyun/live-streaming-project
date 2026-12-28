@@ -368,3 +368,9 @@ AC 13개 중 — ✅ 8 / ⚠️ 5 / ❌ 0
 10. `Get-Content -Encoding UTF8`으로 VideoDiscovery.test.tsx, `rg -n`으로 영상 통합 테스트, 재생·기록 화면, API, 보안 설정과 목록 코드 확인. 화면 경로의 중괄호를 PowerShell이 해석해 검색이 실패해 파일명을 각각 지정해 다시 확인했다.
 11. `Get-Content -Encoding UTF8`으로 video.md:179–199, NginxChannelCacheTest.java:181–257, StudioVideoServiceTest.java:355–383, WatchHistoryPage.tsx 확인. `rg -n`으로 캐시, 스케줄러, 페이지 크기, 기록·재생 단언 확인. `git status -sb`, `git diff --check`, `git rev-parse --short HEAD` → 744e1c3, 변이 잔여 없음.
 12. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-195.md | Select-Object -Last 6` → 지정 장치 대조. `Resolve-Path`로 임시 복사본 경로 확인 후 `Remove-Item -LiteralPath $dir -Recurse -Force` → 해당 복사본만 정리. 시나리오 48–93행과 AC 115–127행을 추출해 이름·번호 대조.
+
+### 검증 후 추가 Red
+
+- 37번. 00:00:59에 첫 집계 후 00:01:00에 앱 두 개가 같이 실행했다. 기대 조회수 2, 실제 1, 누락 1회. Gradle 27개 중 이 테스트만 실패했다.
+- 38~43번은 기존 동작으로 통과했다. 화면 7개 통과. 시나리오 43개와 테스트 43개 일치.
+- 준비 코드에서 누락된 assertDoesNotThrow import를 추가했다. Oracle Free의 회원 행 잠금 대기 초과는 예상한 ORA-30006 대신 ORA-00054로 돌아와 실제 오류 코드와 CannotAcquireLockException을 함께 확인한다.
