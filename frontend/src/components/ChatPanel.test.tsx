@@ -60,7 +60,7 @@ class FakeWebSocket {
     }
   }
 
-  receive(message: ChatMessage | ChatDonationMessage) {
+  receive(message: ChatMessage | ChatDonationMessage | { type: 'RECENT'; messages: object[] }) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -425,5 +425,25 @@ describe('ChatPanel', () => {
 
     expect(screen.getByText('철수')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '철수' })).toBeNull()
+  })
+})
+describe('ChatPanel recent messages', () => {
+  it('should show the last fifty mixed messages followed by live chat when a guest opens the channel', async () => {
+    fetchMeMock.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))
+    renderPanel()
+    const socket = FakeWebSocket.instances[0]!
+    expect(socket.url).toContain('recent=true')
+    const messages = Array.from({ length: 50 }, (_, i) => ({
+      type: i % 2 ? 'DONATION' : 'CHAT', amount: 1000, memberId: 31,
+      nickname: '하늘', text: `글-${i + 11}`, badge: null, id: `100-${i}`,
+    }))
+    act(() => {
+      socket.receive({ type: 'RECENT', messages })
+      socket.receive({ type: 'CHAT', nickname: '별이', text: '새 글', badge: null, id: '101-0' } as ChatMessage)
+    })
+    const log = screen.getByLabelText('채팅').querySelector('[aria-live="polite"]')!
+    expect(Array.from(log.children, row => row.textContent?.match(/글-\d+|새 글/)?.[0]))
+      .toEqual([...messages.map(item => item.text), '새 글'])
+    expect(log.children[1]?.textContent).toContain('1,000')
   })
 })

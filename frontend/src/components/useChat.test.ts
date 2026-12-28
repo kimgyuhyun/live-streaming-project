@@ -43,7 +43,7 @@ class FakeWebSocket {
     }
   }
 
-  receive(message: ChatMessage | ChatDonationMessage | ChatHide) {
+  receive(message: ChatMessage | ChatDonationMessage | ChatHide | { type: 'RECENT'; messages: object[] }) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -197,5 +197,65 @@ describe('useChat', () => {
     }))
 
     expect(texts()).toEqual(['풀린 뒤 채팅', '풀린 뒤 후원'])
+  })
+})
+describe('useChat recent messages', () => {
+  function chat(id: string, text: string) {
+    return { type: 'CHAT' as const, id, text, memberId: 31, nickname: '철수', badge: null }
+  }
+
+  it('should fill ten missing messages without duplicates when the socket reconnects', () => {
+    mockReconnectTimers().mockReturnValue(0)
+    const { result } = renderHook(() => useChat(7))
+    const first = FakeWebSocket.instances[0]!
+    const messages = Array.from({ length: 12 }, (_, i) => chat(`100-${i}`, String(i)))
+    act(() => {
+      first.receive(messages[0]!)
+      first.receive(messages[1]!)
+      first.disconnect()
+    })
+    advanceTimers(1000)
+    const next = FakeWebSocket.instances[1]!
+    act(() => {
+      next.open()
+      next.receive({ type: 'RECENT', messages })
+    })
+    expect(result.current.messages.map(item => item.text)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'])
+  })
+
+  it('should merge by numeric stream id and keep notices beside their preceding chat when live events arrive first', () => {
+    mockReconnectTimers()
+    const { result } = renderHook(() => useChat(7))
+    const socket = FakeWebSocket.instances[0]!
+    const last = chat('100-10', '열')
+    act(() => {
+      socket.receive(last)
+      socket.receive({ type: 'ERROR', message: '오류', badge: null })
+      socket.receive(chat('101-0', '다음'))
+      socket.receive({ type: 'RECENT', messages: [chat('99-9', '처음'), chat('100-2', '둘'), last] })
+    })
+    expect(result.current.messages.map(item => item.text ?? ('message' in item && item.message)))
+      .toEqual(['처음', '둘', '열', '오류', '다음'])
+  })
+
+  it('should keep only newer messages by a hidden member when a stale snapshot arrives after HIDE', () => {
+    mockReconnectTimers()
+    const { result } = renderHook(() => useChat(7))
+    const socket = FakeWebSocket.instances[0]!
+    const old = chat('100-1', '이전')
+    const donation = { ...old, type: 'DONATION', amount: 1000, id: '100-2' }
+    const fresh = chat('100-4', '새 글')
+    act(() => {
+      socket.receive(fresh)
+      socket.receive({ type: 'HIDE', memberId: 31, id: '100-3' } as ChatHide)
+      socket.receive({ type: 'RECENT', messages: [old, donation, { ...old, id: '100-0', memberId: 32, text: '다른 회원' }, fresh] })
+    })
+    expect(result.current.messages.map(item => item.text)).toEqual(['다른 회원', '새 글'])
+  })
+
+  it('should request only live events when the three OBS screens use the default connection', () => {
+    mockReconnectTimers()
+    renderHook(() => useChat(7))
+    expect(FakeWebSocket.instances[0]!.url).toMatch(/\/ws\/chat\?channelId=7$/)
   })
 })

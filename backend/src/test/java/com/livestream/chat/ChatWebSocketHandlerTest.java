@@ -241,6 +241,52 @@ class ChatWebSocketHandlerTest {
         }
     }
 
+    @Nested
+    @DisplayName("ChatWebSocketHandler.afterConnectionEstablished recent")
+    class Recent {
+        @Test
+        @DisplayName("should share two reads across two hundred connections when the first read is still running")
+        void batchesConnections() throws Exception {
+            var service = mock(ChatService.class);
+            var container = mock(RedisMessageListenerContainer.class);
+            var handler = new ChatWebSocketHandler(service, container, new ObjectMapper());
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var delivered = new CountDownLatch(200);
+            var sessions = new java.util.ArrayList<WebSocketSession>();
+            when(service.recent(7L)).thenAnswer(call -> {
+                started.countDown();
+                assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+                return java.util.Optional.of("first");
+            }).thenReturn(java.util.Optional.of("second"));
+
+            try {
+                for (int i = 0; i < 200; i++) {
+                    var socket = chatSession("viewer-" + i, Map.of("channelId", 7L, "recent", true));
+                    sessions.add(socket);
+                    doAnswer(call -> {
+                        delivered.countDown();
+                        return null;
+                    }).when(socket).sendMessage(any());
+                    handler.afterConnectionEstablished(socket);
+                    if (i == 0) {
+                        assertThat(started.await(2, TimeUnit.SECONDS)).isTrue();
+                    }
+                }
+            } finally {
+                release.countDown();
+            }
+
+            assertThat(delivered.await(5, TimeUnit.SECONDS)).isTrue();
+            verify(service, times(2)).recent(7L);
+            verify(container).addMessageListener(handler, new ChannelTopic("chat:7"));
+            for (int i = 0; i < sessions.size(); i++) {
+                String expected = i == 0 ? "first" : "second";
+                verify(sessions.get(i)).sendMessage(argThat(frame -> frame.getPayload().equals(expected)));
+            }
+        }
+    }
+
     private static WebSocketSession chatSession(String id, Map<String, Object> attributes) {
         var session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn(id);

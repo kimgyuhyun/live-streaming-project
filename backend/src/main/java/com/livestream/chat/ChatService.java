@@ -248,6 +248,14 @@ public class ChatService {
         }
     }
 
+    java.util.Optional<String> recent(long channelId) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
+    public void publishDonation(long channelId, long broadcastId, long memberId, String nickname, long amount, String text) {
+        throw new UnsupportedOperationException("not implemented");
+    }
+
     public void publishDonation(long channelId, long memberId, String nickname, long amount, String text) {
         DonationMessage message = new DonationMessage("DONATION", memberId, nickname, amount, text, null,
                 System.currentTimeMillis());

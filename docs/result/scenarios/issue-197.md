@@ -106,3 +106,21 @@ ChatWebSocketIntegrationTest.java:490, ChatRestrictionIntegrationTest.java:1851~
 | 오류 안내가 재정렬로 다른 글 옆에 붙는다 | 시나리오 | [정상] `useChat` — should merge by numeric stream id and keep notices beside their preceding chat when live events arrive first |
 | 끊긴 동안 받은 가리기는 기존 화면에 남을 수 있다 | 범위 밖 | C8의 한계. 새 조회에서 가린 글을 제외한다 |
 
+
+## Red 기록
+
+- 백엔드 종료 1. 201개 중 신규 15개와 HIDE 기대값 변경 3개 실패. 방송 정리·읽기 시작·HIDE 단언 실패 및 `not implemented` 예외를 확인했다.
+- 프런트 종료 1. 92개 중 최근 채팅 주소·누락·순서·가리기 5개 실패. 기존 OBS 연결 1개 통과.
+- stub은 ChatService의 recent와 publishDonation 새 시그니처다. 시나리오 21개, 추가 테스트 21개, 불일치 0개.
+
+### 기존 구현으로 통과
+
+- `should request only live events when the three OBS screens use the default connection` — useChat.ts:51
+
+### 선언했지만 실패 (일반 Red로 처리)
+
+없음
+
+### Red에서 고친 테스트
+
+없음

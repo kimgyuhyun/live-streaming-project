@@ -77,7 +77,7 @@ class ChatSocket extends EventTarget {
   static roomConnections: ChatSocket[] = []
   readyState = ChatSocket.OPEN
   studio = false
-  private readonly url: string
+  readonly url: string
 
   constructor(url: string) {
     super()
@@ -1118,5 +1118,23 @@ describe('StudioBroadcastPage', () => {
       expect((await screen.findByRole('radio', { name: label }) as HTMLInputElement).checked).toBe(true)
       expect(screen.queryByText(/2일간 보관/)).toBeNull()
     }
+  })
+})
+describe('StudioBroadcastPage recent messages', () => {
+  it('should show recent chat and append live chat when the studio opens', async () => {
+    fetchMyChannelMock.mockResolvedValue({ ...CHANNEL, live: true })
+    renderPage()
+    const chat = await screen.findByRole('region', { name: '채팅' })
+    const socket = ChatSocket.roomConnections[0]!
+    expect(socket.url).toContain('recent=true')
+    const messages = Array.from({ length: 50 }, (_, i) => ({
+      type: i % 2 ? 'DONATION' : 'CHAT', amount: 1000, memberId: 31,
+      nickname: '하늘', text: `글-${i + 11}`, badge: null, id: `100-${i}`,
+    }))
+    act(() => {
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'RECENT', messages }) }))
+      socket.send(JSON.stringify({ text: '새 글' }))
+    })
+    expect(chat.textContent?.match(/글-\d+|새 글/g)).toEqual([...messages.map(item => item.text), '새 글'])
   })
 })

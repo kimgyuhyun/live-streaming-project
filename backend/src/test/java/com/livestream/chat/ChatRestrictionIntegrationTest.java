@@ -269,7 +269,11 @@ class ChatRestrictionIntegrationTest {
     }
 
     private JsonNode hide(long memberId) throws Exception {
-        return json.readTree("{\"type\":\"HIDE\",\"memberId\":" + memberId + "}");
+        var latest = redis.opsForStream().reverseRange("chat:log:1",
+                org.springframework.data.domain.Range.unbounded(), org.springframework.data.redis.connection.Limit.limit().count(1));
+        assertThat(latest).hasSize(1);
+        String id = latest.getFirst().getId().getValue();
+        return json.readTree("{\"type\":\"HIDE\",\"memberId\":" + memberId + ",\"id\":\"" + id + "\"}");
     }
 
     // 결과 코드 이름(SENT·RESTRICTED·CHECK_FAILED·BROADCAST_ENDED)
