@@ -1,9 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError, errorMessage } from '../api/client.ts'
-import { fetchMe } from '../api/members.ts'
-import { fetchVideo, recordView } from '../api/videos.ts'
+import { fetchMe, type MyInfoResponse } from '../api/members.ts'
+import { fetchVideo, recordView, savePosition } from '../api/videos.ts'
 import { viewerNumber } from './watchUrl.ts'
 import ProfileImage from '../components/ProfileImage.tsx'
 import FollowButton from './FollowButton.tsx'
@@ -12,24 +12,49 @@ import styles from './VideoPage.module.css'
 
 export default function VideoPage() {
   const id = Number(useParams().videoId)
-  return <Playback key={id} id={id} />
+  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
+  if (me.isLoading) return <p>불러오는 중입니다</p>
+  return <Playback key={`${id}:${me.data?.id}`} id={id} memberId={me.data?.id} />
 }
 
-function Playback({ id }: { id: number }) {
-  const position = useRef(0)
+function Playback({ id, memberId }: { id: number; memberId?: number }) {
+  const client = useQueryClient()
+  const position = useRef<number | null>(null)
+  const player = useRef<HTMLVideoElement | null>(null)
+  const timer = useRef<number | undefined>(undefined)
   const renewed = useRef(false)
   const counted = useRef(false)
   const [failed, setFailed] = useState(false)
-  const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
   const query = useQuery({
-    queryKey: ['video', id, me.data?.id],
-    enabled: !me.isLoading,
+    queryKey: ['video', id, memberId],
     queryFn: () => fetchVideo(id),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
+  const save = useCallback(() => {
+    if (!memberId || !counted.current || !player.current) return
+    if (client.getQueryData<MyInfoResponse>(['me'])?.id !== memberId) return
+    // 시청 기록 저장 실패는 재생을 막지 않는다.
+    void savePosition(id, Math.floor(player.current.currentTime)).catch(() => {})
+  }, [client, id, memberId])
+
+  function stop() {
+    window.clearInterval(timer.current)
+    timer.current = undefined
+  }
+
+  useEffect(() => {
+    if (!memberId) return
+    window.addEventListener('pagehide', save)
+    return () => {
+      stop()
+      window.removeEventListener('pagehide', save)
+      save()
+    }
+  }, [memberId, save])
+
   if (query.isPending) return <p>불러오는 중입니다</p>
   if (query.error instanceof ApiError && query.error.status === 404) return <p>볼 수 없는 동영상입니다</p>
   if (query.isError || failed) {
@@ -44,7 +69,7 @@ function Playback({ id }: { id: number }) {
       </div>
     )
   }
-  const { video, playbackUrl, category } = query.data
+  const { video, playbackUrl, category, resumeSeconds } = query.data
   const channel = video.channel
   return (
     <article className={styles.page}>
@@ -54,16 +79,27 @@ function Playback({ id }: { id: number }) {
         controls autoPlay playsInline
         src={playbackUrl}
         poster={video.imageName ? `/video-images/${video.imageName}` : undefined}
-        onLoadedMetadata={(event) => { event.currentTarget.currentTime = position.current }}
-        onPlaying={() => {
+        onLoadedMetadata={(event) => {
+          event.currentTarget.currentTime = position.current ?? resumeSeconds
+        }}
+        onPause={() => {
+          stop()
+          save()
+        }}
+        onSeeked={save}
+        onPlaying={(event) => {
+          player.current = event.currentTarget
           renewed.current = false
           if (!counted.current) {
             counted.current = true
             // 조회수 전송 실패와 관계없이 재생을 계속한다.
             void recordView(id, viewerNumber()).catch(() => {})
+            save()
           }
-        }
+          if (memberId && timer.current === undefined) timer.current = window.setInterval(save, 30000)
+        }}
         onError={(event) => {
+          stop()
           if (renewed.current) {
             setFailed(true)
             return

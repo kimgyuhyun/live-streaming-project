@@ -6,7 +6,7 @@
   min-width: 0;
 }
 
-/* 썸네일 자리. 예시 데이터라 그림 대신 색 바탕 + 아이콘 */
+/* 대표 이미지가 없으면 색 바탕과 아이콘을 보인다. */
 .thumb {
   position: relative;
   display: flex;
@@ -32,6 +32,14 @@
 
 .thumb3 {
   background: linear-gradient(135deg, var(--color-border), var(--color-surface-raised));
+}
+
+.progress {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: var(--space-1);
+  accent-color: var(--color-link);
 }
 
 .thumbIcon {

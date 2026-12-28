@@ -45,52 +45,52 @@ VD7은 조회수 쓰기를 1분 단위로 모으고 회원별 시청 위치는 �
 
 테스트 1–15
 
-- [ ] [정상] `record` — should add exactly three views within one minute when one member starts three times across devices and two guests each start once
-- [ ] [정상] `record` — should return 204 without counting when the owner plays a public or private video
-- [ ] [정상] `ChannelVideos` — should show four then eight then nine in place sorted by views with newest first on ties when popular is selected for nine public videos
-- [ ] [정상] `LivesPage` — should reset pagination and show only matching videos in popularity order when category and sort change
-- [ ] [정상] `FollowingPage` — should show the newest five on 전체 and all six on 최근 동영상 excluding unfollowed channels when six followed videos exist
-- [ ] [정상] `MyChannelPage` — should show only my public videos in pages of twenty when my channel has twenty one public and one private video
-- [ ] [정상] `ChannelVideos` — should show 아직 동영상이 없습니다 in each video section when channel following lives and my channel have no public videos
-- [ ] [정상] `all` — should separate results by channel category and sort when the cache is warm
-- [ ] [정상] `WatchHistoryPage` — should show thirty percent and resume at 180 seconds on a second device when a member watched three minutes of a ten minute video
-- [ ] [정상] `save` — should move the existing video to the front without duplicates when two devices save the same video in sequence
-- [ ] [정상] `list` — should hide a private video then restore its position when visibility toggles off and on
-- [ ] [정상] `delete` — should erase all related history before removing the video when deletion finishes
-- [ ] [정상] `remove` — should erase only the callers one position then all remaining positions and restart playback when two members share the same videos
-- [ ] [정상] `VideoPage` — should send one view and save on start at thirty seconds but not twenty nine on pause seek and exit when a member plays a video
-- [ ] [정상] `save` — should keep owner playback in history without counting a view when the channel owner watches
+- [x] [정상] `record` — should add exactly three views within one minute when one member starts three times across devices and two guests each start once
+- [x] [정상] `record` — should return 204 without counting when the owner plays a public or private video
+- [x] [정상] `ChannelVideos` — should show four then eight then nine in place sorted by views with newest first on ties when popular is selected for nine public videos
+- [x] [정상] `LivesPage` — should reset pagination and show only matching videos in popularity order when category and sort change
+- [x] [정상] `FollowingPage` — should show the newest five on 전체 and all six on 최근 동영상 excluding unfollowed channels when six followed videos exist
+- [x] [정상] `MyChannelPage` — should show only my public videos in pages of twenty when my channel has twenty one public and one private video
+- [x] [정상] `ChannelVideos` — should show 아직 동영상이 없습니다 in each video section when channel following lives and my channel have no public videos
+- [x] [정상] `all` — should separate results by channel category and sort when the cache is warm
+- [x] [정상] `WatchHistoryPage` — should show thirty percent and resume at 180 seconds on a second device when a member watched three minutes of a ten minute video
+- [x] [정상] `save` — should move the existing video to the front without duplicates when two devices save the same video in sequence
+- [x] [정상] `list` — should hide a private video then restore its position when visibility toggles off and on
+- [x] [정상] `delete` — should erase all related history before removing the video when deletion finishes
+- [x] [정상] `remove` — should erase only the callers one position then all remaining positions and restart playback when two members share the same videos
+- [x] [정상] `VideoPage` — should send one view and save on start at thirty seconds but not twenty nine on pause seek and exit when a member plays a video
+- [x] [정상] `save` — should keep owner playback in history without counting a view when the channel owner watches
 
 ### 경계
 
 테스트 16–26
 
-- [ ] [경계] `flush` — should apply the accumulated delta only once when both apps drain the same minute concurrently
-- [ ] [경계] `record` — should retain only video specific digests through second 86399 then expire and count again at 86400 when a member or guest replays
-- [ ] [경계] `record` — should accept a valid twenty two character browser number when a guest starts playback
-- [ ] [경계] `all` — should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp
-- [ ] [경계] `all` — should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes
-- [ ] [경계] `detail` — should resume at 589 seconds but restart at 590 and keep the actual progress bar when a 600 second video has eleven or ten seconds left
-- [ ] [경계] `save` — should keep all one hundred then evict only the oldest including hidden records when item one hundred and one arrives
-- [ ] [경계] `clear` — should return 204 for both deletes when the record or entire history is already absent
-- [ ] [경계] `save` — should accept zero and 600 and clamp 601 and 700 to 600 when duration is 600 seconds
-- [ ] [경계] `save` — should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit
-- [ ] [경계] `list` — should return only visible items in pages of twenty when twenty one visible records surround a private record
+- [x] [경계] `flush` — should apply the accumulated delta only once when both apps drain the same minute concurrently
+- [x] [경계] `record` — should retain only video specific digests through second 86399 then expire and count again at 86400 when a member or guest replays
+- [x] [경계] `record` — should accept a valid twenty two character browser number when a guest starts playback
+- [x] [경계] `all` — should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp
+- [x] [경계] `all` — should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes
+- [x] [경계] `detail` — should resume at 589 seconds but restart at 590 and keep the actual progress bar when a 600 second video has eleven or ten seconds left
+- [x] [경계] `save` — should keep all one hundred then evict only the oldest including hidden records when item one hundred and one arrives
+- [x] [경계] `clear` — should return 204 for both deletes when the record or entire history is already absent
+- [x] [경계] `save` — should accept zero and 600 and clamp 601 and 700 to 600 when duration is 600 seconds
+- [x] [경계] `save` — should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit
+- [x] [경계] `list` — should return only visible items in pages of twenty when twenty one visible records surround a private record
 
 ### 예외
 
 테스트 27–36
 
-- [ ] [예외] `record` — should return 404 VIDEO_NOT_FOUND when the caller cannot watch the video
-- [ ] [예외] `record` — should return 400 when the browser number is missing or has 21 or 23 characters or illegal symbols
-- [ ] [예외] `record` — should return 204 without stopping playback when Redis is unavailable
-- [ ] [예외] `VideoPage` — should keep playback running when a history save fails
-- [ ] [예외] `following` — should return 401 when a guest requests followed videos
-- [ ] [예외] `LivesPage` — should isolate the error and reload only the failed section when each of the four video lists fails in turn
-- [ ] [예외] `all` — should bypass the cache when invalid unknown duplicate or later page parameters are sent
-- [ ] [예외] `VideoPage` — should send no guest history and return 401 on direct list save or delete requests when playback is anonymous
-- [ ] [예외] `save` — should reject minus one with 400 and inaccessible videos with 404 when a member submits a position
-- [ ] [예외] `WatchHistoryPage` — should hide the previous account history and resume position when the active member changes
+- [x] [예외] `record` — should return 404 VIDEO_NOT_FOUND when the caller cannot watch the video
+- [x] [예외] `record` — should return 400 when the browser number is missing or has 21 or 23 characters or illegal symbols
+- [x] [예외] `record` — should return 204 without stopping playback when Redis is unavailable
+- [x] [예외] `VideoPage` — should keep playback running when a history save fails
+- [x] [예외] `following` — should return 401 when a guest requests followed videos
+- [x] [예외] `LivesPage` — should isolate the error and reload only the failed section when each of the four video lists fails in turn
+- [x] [예외] `all` — should bypass the cache when invalid unknown duplicate or later page parameters are sent
+- [x] [예외] `VideoPage` — should send no guest history and return 401 on direct list save or delete requests when playback is anonymous
+- [x] [예외] `save` — should reject minus one with 400 and inaccessible videos with 404 when a member submits a position
+- [x] [예외] `WatchHistoryPage` — should hide the previous account history and resume position when the active member changes
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -193,3 +193,29 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 - 기존 채널 테스트 2개는 최신순 인자와 정렬 버튼이 없어 실패했다.
 
 `check-scenarios.mjs 195 main`에서 시나리오 36개, 추가 테스트 36개, 불일치 0개를 확인했다.
+
+## Green 기록
+
+- 동영상·nginx·보안 설정 Gradle 115개, 화면 Vitest 136개 통과. 실패·건너뜀 0개. 시나리오 36개, 수집 36개, 불일치 0개. Green 테스트 변경 검사 종료 0. 커버리지 명령은 설정이 비어 있어 실행하지 않았다.
+- API 두 대와 nginx를 다시 빌드했다. 앱 시작 전 502였고 기동 후 공개 목록 두 경로는 200 MISS → HIT, 다음 페이지 200 BYPASS, 잘못된 정렬 400 BYPASS, 비로그인 팔로잉·시청 기록 401, 없는 영상 상세와 조회수 알림 404였다. Flyway V38·V39 적용을 확인했다.
+- Oracle Free 23.26.4 격리 스키마에서 영상 50,000행(공개 37,500행), 회원별 기록 100행씩 총 100,000행을 넣고 통계를 갱신했다. 첫 21개 ID를 읽는 쿼리로 한 번 예열하고 SQL*Plus 5회 중앙값을 비교했다. 시간 해상도는 10ms다. 원본은 `backend/build/video195-plan.log`에 있다.
+
+| 쿼리 | 이전 계획 | 이후 계획 | 이전 시간 | 이후 시간 | 실제 행 수 |
+| --- | --- | --- | --- | --- | --- |
+| 공개 인기순 | TABLE ACCESS FULL | INDEX RANGE SCAN DESCENDING IX_VIDEO_POPULAR | 10ms | 10ms 미만 | 37,500 → 21 |
+| 회원 42의 공개 기록 | PK_WATCH_HISTORY 범위 조회와 IX_VIDEO_POPULAR 전체 조회 | INDEX RANGE SCAN DESCENDING IX_WATCH_HISTORY_RECENT | 10ms 미만 | 10ms 미만 | 기록 100 → 28 |
+
+### 준비 코드 수정
+
+- `VideoDiscoveryTest.java:68` 시청 기록을 영상보다 먼저 정리해 외래 키 오류를 해결했다. 240줄의 ID 준비는 JSONPath와 같은 정수 타입을 쓴다. 실제 ID가 모두 일치해도 목록 타입 변환으로 null이 나와 기존 저장소의 `contains`로 순서와 개수를 그대로 비교한다.
+- `VideoPage.test.tsx:41` 조회 알림의 모의 응답을 추가했다. `WatchHistoryPage.test.tsx:12,38` 팔로우 상태 응답을 넣고 계정 전환 뒤 재생기를 기다린다. `VideoDiscovery.test.tsx:92,121`에 화면별 React 키를 지정했다.
+- `sampleAccount.test.ts`의 날짜 검증을 `videoFormat.test.ts`로 옮겼다.
+
+### 장치에 기대는 테스트
+
+- should add exactly three views within one minute when one member starts three times across devices and two guests each start once — `VideoViewService.java:22`의 NX.
+- should retain only video specific digests through second 86399 then expire and count again at 86400 when a member or guest replays — `VideoViewService.java:22`의 86400초 만료.
+- should apply the accumulated delta only once when both apps drain the same minute concurrently — `VideoViewService.java:28–30`의 회차 잠금과 원자적 읽기·삭제.
+- should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit — `WatchHistoryService.java:21`의 회원 행 잠금과 `V39__watch_history.sql`의 기본 키.
+- should erase all related history before removing the video when deletion finishes — `VideoCleanup.java`의 기록 삭제와 `V39__watch_history.sql`의 영상 외래 키.
+- should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes — `infra/nginx/nginx.conf`의 공개 목록 캐시.

@@ -9,7 +9,11 @@ const THUMBS = [styles.thumb0, styles.thumb1, styles.thumb2, styles.thumb3]
 
 // 다시보기 카드(썸네일 · 다시보기·시청된 라이브 · 길이 · 제목 · 조회수·날짜 · 태그).
 // channelName이 있으면 제목 왼쪽에 프로필, 제목 아래에 채널 이름을 그린다(팔로잉 화면)
-function VideoCard({ video, channelName }: { video: VideoItem; channelName?: string }) {
+function VideoCard({ video, channelName, positionSeconds }: {
+  video: VideoItem
+  channelName?: string
+  positionSeconds?: number
+}) {
   const body = (
     <>
       {/* 두 줄을 넘는 제목은 잘리므로 마우스를 올리면 전체 제목을 보인다 */}
@@ -44,6 +48,10 @@ function VideoCard({ video, channelName }: { video: VideoItem; channelName?: str
             <span className={styles.badge}>{formatCount(video.liveViewers)} 시청된 라이브</span>
           )}
         </div>
+        {positionSeconds !== undefined && video.durationSeconds && (
+          <progress className={styles.progress} aria-label="시청 진행률" max={100}
+            value={positionSeconds * 100 / video.durationSeconds} />
+        )}
         <span className={styles.duration}>{video.durationSeconds !== null && formatDuration(video.durationSeconds)}</span>
       </div>
       {channelName ? (

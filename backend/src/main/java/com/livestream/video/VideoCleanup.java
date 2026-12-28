@@ -37,6 +37,7 @@ class VideoCleanup {
             removeFiles(row);
             tx.executeWithoutResult(status -> {
                 if (mapper.lockDeleting(claim) == null) return;
+                mapper.deleteHistory(claim.videoId());
                 mapper.clearVideoTags(claim.videoId());
                 mapper.remove(claim);
             });

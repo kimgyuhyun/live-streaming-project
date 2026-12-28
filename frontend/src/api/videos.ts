@@ -16,6 +16,7 @@ export interface VideoItem {
 }
 
 export interface VideoDetail {
+  resumeSeconds: number
   video: VideoItem
   category: Category | null
   playbackUrl: string
@@ -55,6 +56,34 @@ export function fetchChannelVideos(channelId: number, offset: number, sort: Vide
 
 export function fetchFollowingVideos(offset: number): Promise<VideoPage> {
   return api<VideoPage>(`/me/following/videos?offset=${offset}`)
+}
+
+export interface HistoryItem extends VideoItem {
+  watchedAt: string
+  positionSeconds: number
+}
+
+export interface HistoryPage {
+  items: HistoryItem[]
+  hasMore: boolean
+}
+
+export function fetchHistory(offset: number): Promise<HistoryPage> {
+  return api<HistoryPage>(`/me/watch-history?offset=${offset}`)
+}
+
+export function savePosition(id: number, seconds: number): Promise<void> {
+  return api<void>(`/me/watch-history/${id}`, {
+    method: 'PUT', body: JSON.stringify({ positionSeconds: seconds }), keepalive: true,
+  })
+}
+
+export function removeHistory(id: number): Promise<void> {
+  return api<void>(`/me/watch-history/${id}`, { method: 'DELETE' })
+}
+
+export function clearHistory(): Promise<void> {
+  return api<void>('/me/watch-history', { method: 'DELETE' })
 }
 
 export interface StudioVideo extends VideoItem {

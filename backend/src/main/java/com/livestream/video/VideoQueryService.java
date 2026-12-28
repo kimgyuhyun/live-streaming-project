@@ -46,6 +46,8 @@ class VideoQueryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.VIDEO_NOT_FOUND));
         var link = store.signGet(row.objectName());
         Category category = row.categoryId() == null ? null : new Category(row.categoryId(), row.categoryName());
-        return new VideoDetail(VideoItem.from(row), category, link.url(), link.expiresAt());
+        int resume = row.positionSeconds() != null && row.durationSeconds() - row.positionSeconds() > 10
+                ? row.positionSeconds() : 0;
+        return new VideoDetail(VideoItem.from(row), category, link.url(), link.expiresAt(), resume);
     }
 }
