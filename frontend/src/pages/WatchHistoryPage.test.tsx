@@ -1,14 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchHistory, fetchVideo, recordView, savePosition } from '../api/videos.ts'
+import { clearHistory, fetchHistory, fetchVideo, recordView, removeHistory, savePosition } from '../api/videos.ts'
 import { ApiError } from '../api/client.ts'
 import VideoPage from './VideoPage.tsx'
 import WatchHistoryPage from './WatchHistoryPage.tsx'
 
 vi.mock('../api/videos.ts', () => ({
   fetchHistory: vi.fn(), fetchVideo: vi.fn(), recordView: vi.fn(), savePosition: vi.fn(),
+  clearHistory: vi.fn(), removeHistory: vi.fn(),
 }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: async () => ({ following: false, notifying: false }) }))
 vi.mock('../api/members.ts', () => ({ fetchMe: async () => ({ id: 1 }) }))
@@ -27,6 +28,7 @@ function open(path = '/me/history', memberId: number | null = 1) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
+        <Link to="/me/history">최근 기록</Link>
         <Routes>
           <Route path="/me/history" element={<WatchHistoryPage />} />
           <Route path="/videos/:videoId" element={<VideoPage />} />
@@ -64,6 +66,38 @@ afterEach(() => {
 })
 
 describe('WatchHistoryPage', () => {
+  it('should keep the video deleted when the pause save commits but its response is held through a seek and navigation to history and released after the delete request starts', async () => {
+    for (const action of ['시청한 영상 기록 지우기', '모두 지우기']) {
+      let stored: number | undefined
+      let release!: () => void
+      const response = new Promise<void>((resolve) => { release = resolve })
+      vi.mocked(savePosition).mockImplementation(async (_, seconds) => {
+        stored = seconds
+        if (seconds === 180) await response
+      })
+      const remove = async () => {
+        stored = undefined
+        vi.mocked(fetchHistory).mockResolvedValue({ items: [], hasMore: false })
+      }
+      vi.mocked(removeHistory).mockImplementation(remove)
+      vi.mocked(clearHistory).mockImplementation(remove)
+      vi.mocked(fetchHistory).mockResolvedValue(history)
+      open('/videos/12')
+      const element = await player()
+      await act(async () => { fireEvent.playing(element) })
+      fireEvent.pause(element)
+      element.currentTime = 300
+      fireEvent.seeked(element)
+      fireEvent.click(screen.getByRole('link', { name: '최근 기록' }))
+      const button = await screen.findByRole('button', { name: action })
+      await act(async () => { fireEvent.click(button) })
+      await act(async () => { release() })
+      await screen.findByText('최근 시청 영상이 없습니다')
+      expect(stored).toBeUndefined()
+      cleanup()
+    }
+  })
+
   it('should hide all previous titles and progress when both member and history refetches return 401 after the initial history has loaded', async () => {
     const client = open()
     await screen.findByText('시청한 영상')

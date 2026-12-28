@@ -699,3 +699,7 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 - `rg -n "watchHistory|me/history|최근 시청" frontend/src -g "!*.test.tsx"`, `rg -n "watch_history|lockMember" backend/src/main/resources/mapper/video/VideoMapper.xml -C 3`, `rg -n "FORBIDDEN\(" backend/src/main/java/com/livestream/common/error/ErrorCode.java`, `git diff 00ce435...HEAD --name-only` — 메뉴 이동, 삭제 후 MERGE, 403, 변경 파일 확인.
 - `(Get-Content -Encoding UTF8 docs/result/spec-fixed.md)[694..702]` — 지우면 보던 곳도 사라지는 규칙 확인.
 - `git diff --check 00ce435...HEAD` — 공백 오류 없음.
+
+### 재리뷰 후 추가 Red
+
+- 48번. 정지 저장 응답을 지연시키고 300초로 옮긴 뒤 목록에서 삭제했다. 기록이 없어야 하는데 300초가 다시 저장됐다. 화면 17개 중 1개 실패.
