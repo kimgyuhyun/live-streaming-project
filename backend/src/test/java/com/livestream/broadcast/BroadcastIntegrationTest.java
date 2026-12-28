@@ -291,6 +291,44 @@ class BroadcastIntegrationTest {
     }
 
     @Nested
+    @DisplayName("recent chat lifecycle")
+    class RecentChat {
+        @Test
+        @DisplayName("should remove the old stream and keep the new one when a replacement opens before the old close")
+        void replacesStream() throws Exception {
+            long channel = newChannel();
+            long current = startBroadcast(channel);
+            String previous = "chat:log:" + (current - 1);
+            String active = "chat:log:" + current;
+            redis.opsForValue().set("chat:live:" + channel, Long.toString(current - 1));
+            redis.opsForStream().add(previous, java.util.Map.of("text", "old"));
+
+            broadcastService.onAvailable("live/" + channel);
+
+            assertThat(redis.hasKey(previous)).isFalse();
+            assertThat(redis.opsForValue().get("chat:live:" + channel)).isEqualTo(Long.toString(current));
+            redis.opsForStream().add(active, java.util.Map.of("text", "new"));
+            broadcastService.onAvailable("live/" + channel);
+            assertThat(redis.opsForStream().size(active)).isEqualTo(1L);
+        }
+
+        @Test
+        @DisplayName("should delete the stream and serve no history when a broadcast ends and restarts")
+        void closesStream() throws Exception {
+            long channel = newChannel();
+            long oldId = startBroadcast(channel);
+            String previous = "chat:log:" + oldId;
+            redis.opsForStream().add(previous, java.util.Map.of("text", "old"));
+            endBroadcast(channel);
+            assertThat(redis.hasKey(previous)).isFalse();
+            assertThat(redis.hasKey("chat:live:" + channel)).isFalse();
+            long next = startBroadcast(channel);
+            assertThat(next).isNotEqualTo(oldId);
+            assertThat(redis.hasKey("chat:log:" + next)).isFalse();
+        }
+    }
+
+    @Nested
     @DisplayName("chat participant lifecycle")
     class ChatParticipants {
 

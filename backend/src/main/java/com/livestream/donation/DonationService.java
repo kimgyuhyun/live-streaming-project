@@ -87,7 +87,7 @@ public class DonationService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                chatService.publishDonation(channelId, memberId, nickname, amount, text);
+                chatService.publishDonation(channelId, broadcastId, memberId, nickname, amount, text);
             }
         });
         return new DonationResponse(donation.getId(), amount, hold.getAvailableBalance());

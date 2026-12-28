@@ -6,6 +6,7 @@ const RETRY_JITTER_MS = 1000
 
 export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
+  id?: string
   memberId?: number
   nickname?: string
   text?: string
@@ -17,6 +18,7 @@ export interface ChatMessage {
 
 export interface ChatDonationMessage {
   type: 'DONATION'
+  id?: string
   memberId?: number
   nickname: string
   amount: number
@@ -25,14 +27,61 @@ export interface ChatDonationMessage {
   sentAt?: number
 }
 
-// 활동을 제한한 회원의 지난 글을 지우라는 사건. 받기 전에 온 글에만 적용한다.
-// 제한이 풀린 뒤에 온 글까지 가리지 않도록 회원 번호를 기억해 두고 거르지 않는다
 export interface ChatHide {
   type: 'HIDE'
   memberId: number
+  id?: string
 }
 
-export function useChat(channelId: number): {
+type Message = ChatMessage | ChatDonationMessage
+type Frame = Message | ChatHide | { type: 'RECENT'; messages: Message[] }
+
+function compareIds(left: string, right: string) {
+  const [leftTime, leftSequence] = left.split('-').map(Number)
+  const [rightTime, rightSequence] = right.split('-').map(Number)
+  return leftTime! - rightTime! || leftSequence! - rightSequence!
+}
+
+function normalizeMessage(received: Message): Message | undefined {
+  const id = received.id && /^\d+-\d+$/.test(received.id) ? received.id : undefined
+  if (received.type === 'CHAT') {
+    return {
+      type: 'CHAT', id, memberId: received.memberId, nickname: received.nickname, text: received.text,
+      badge: received.badge === 'STREAMER' ? received.badge : null, sentAt: received.sentAt,
+    }
+  }
+  if (received.type === 'DONATION' && typeof received.nickname === 'string' && Number.isSafeInteger(received.amount)) {
+    return {
+      type: 'DONATION', id, memberId: received.memberId, nickname: received.nickname, amount: received.amount,
+      text: typeof received.text === 'string' ? received.text : undefined, badge: null, sentAt: received.sentAt,
+    }
+  }
+  if (received.type === 'ERROR') {
+    return { type: 'ERROR', code: received.code, message: received.message, badge: null }
+  }
+}
+
+function mergeMessages(current: Message[], incoming: Message[], hiddenBefore: Map<number, string>) {
+  const merged = [...current]
+  const ids = new Set(current.map(item => item.id))
+  for (const message of incoming) {
+    const id = message.id
+    if (!id) {
+      merged.push(message)
+      continue
+    }
+    const cutoff = message.memberId === undefined ? undefined : hiddenBefore.get(message.memberId)
+    if (ids.has(id) || (cutoff && compareIds(id, cutoff) < 0)) continue
+    ids.add(id)
+    // 번호 없는 안내는 바로 앞 메시지 뒤에 둔다.
+    const index = merged.findIndex(item => item.id && compareIds(item.id, id) > 0)
+    if (index < 0) merged.push(message)
+    else merged.splice(index, 0, message)
+  }
+  return merged.slice(-200)
+}
+
+export function useChat(channelId: number, recent = false): {
   messages: (ChatMessage | ChatDonationMessage)[]
   // 받은 순서대로 최근 200개. messages에는 이미 적용돼 있고, 따로 대기열을 둔 오버레이가 쓴다
   hides: ChatHide[]
@@ -48,7 +97,8 @@ export function useChat(channelId: number): {
 
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const url = protocol + '//' + window.location.host + '/ws/chat?channelId=' + channelId
+    const url = protocol + '//' + window.location.host + '/ws/chat?channelId=' + channelId + (recent ? '&recent=true' : '')
+    const hiddenBefore = new Map<number, string>()
     let retryDelay = INITIAL_RETRY_DELAY_MS
     let retryTimer: number | undefined
 
@@ -73,42 +123,25 @@ export function useChat(channelId: number): {
       socket.addEventListener('message', (event) => {
         if (socketRef.current !== socket) return
         try {
-          const received = JSON.parse(event.data as string) as ChatMessage | ChatDonationMessage | ChatHide
+          const received = JSON.parse(event.data as string) as Frame
           if (received.type === 'HIDE') {
             if (!Number.isSafeInteger(received.memberId)) return
             const hide: ChatHide = { type: 'HIDE', memberId: received.memberId }
-            setMessages((current) => current.filter((item) => item.memberId !== hide.memberId))
-            setHides((current) => [...current, hide].slice(-200))
+            const id = received.id
+            if (id && /^\d+-\d+$/.test(id)) {
+              hide.id = id
+              const previous = hiddenBefore.get(hide.memberId)
+              if (!previous || compareIds(id, previous) > 0) hiddenBefore.set(hide.memberId, id)
+            }
+            setMessages(current => current.filter(item =>
+              item.memberId !== hide.memberId || (item.id && hide.id && compareIds(item.id, hide.id) > 0)))
+            setHides(current => [...current, hide].slice(-200))
             return
           }
-          let message: ChatMessage | ChatDonationMessage
-          if (received.type === 'CHAT') {
-            message = {
-              type: 'CHAT',
-              memberId: received.memberId,
-              nickname: received.nickname,
-              text: received.text,
-              badge: received.badge === 'STREAMER' ? received.badge : null,
-              sentAt: received.sentAt,
-            }
-          } else if (received.type === 'DONATION') {
-            if (typeof received.nickname !== 'string' || !Number.isSafeInteger(received.amount)) return
-            message = {
-              type: 'DONATION',
-              memberId: received.memberId,
-              nickname: received.nickname,
-              amount: received.amount,
-              text: typeof received.text === 'string' ? received.text : undefined,
-              badge: null,
-              sentAt: received.sentAt,
-            }
-          } else if (received.type === 'ERROR') {
-            if (received.code === 'LOGIN_REQUIRED') setLoginRequired(true)
-            message = { type: 'ERROR', code: received.code, message: received.message, badge: null }
-          } else {
-            return
-          }
-          setMessages((current) => [...current, message].slice(-200))
+          if (received.type === 'ERROR' && received.code === 'LOGIN_REQUIRED') setLoginRequired(true)
+          const incoming = received.type === 'RECENT' ? received.messages : [received]
+          const messages = incoming.map(normalizeMessage).filter(item => item !== undefined)
+          setMessages(current => mergeMessages(current, messages, hiddenBefore))
         } catch {
           // Ignore malformed server frames.
         }
@@ -123,7 +156,7 @@ export function useChat(channelId: number): {
       socket?.close()
       setReconnecting(false)
     }
-  }, [channelId])
+  }, [channelId, recent])
 
   const send = useCallback((text: string) => {
     const socket = socketRef.current

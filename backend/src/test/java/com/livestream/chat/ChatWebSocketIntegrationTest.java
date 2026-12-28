@@ -5,7 +5,6 @@ import com.livestream.follow.FollowMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -65,6 +64,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
@@ -254,7 +254,7 @@ class ChatWebSocketIntegrationTest {
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, long memberId, String sessionId)
             throws Exception {
-        redis.opsForValue().set("chat:live:" + channelId, "true");
+        redis.opsForValue().setIfAbsent("chat:live:" + channelId, Long.toString(channelId));
         WebSocketSession session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn(UUID.randomUUID().toString());
         when(session.getAttributes()).thenReturn(Map.of(
@@ -273,7 +273,7 @@ class ChatWebSocketIntegrationTest {
     }
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
-        redis.opsForValue().set("chat:live:" + channelId, "true");
+        redis.opsForValue().setIfAbsent("chat:live:" + channelId, Long.toString(channelId));
         SessionCapture capture = session(handler, channelId, memberId);
         handler.afterConnectionEstablished(capture.session());
         openedSessions.add(capture);
@@ -367,6 +367,261 @@ class ChatWebSocketIntegrationTest {
 
     private record SessionCapture(ChatWebSocketHandler handler, WebSocketSession session,
                                   BlockingQueue<String> received) {
+    }
+
+    @Nested
+    @DisplayName("recent chat")
+    class RecentChat {
+        private final long member = newMemberId();
+        private final long channel = newChannelIdFor(member);
+        private final long broadcast = newChannelId();
+        private final String live = "chat:live:" + channel;
+        private final String stream = "chat:log:" + broadcast;
+        private final String login = createActiveSession();
+
+        @org.junit.jupiter.api.BeforeEach
+        void markLive() {
+            redis.opsForValue().set(live, Long.toString(broadcast));
+        }
+
+        @AfterEach
+        void clearHistory() {
+            redis.delete(List.of(live, stream, "chat:log:" + (broadcast - 1)));
+        }
+
+        private SessionCapture join(ChatWebSocketHandler handler) throws Exception {
+            var handshake = handler == firstHandler ? firstHandshake : secondContext.getBean(ChatHandshakeInterceptor.class);
+            var request = new MockHttpServletRequest("GET", "/ws/chat");
+            request.setQueryString("channelId=" + channel + "&recent=true");
+            request.addHeader("Origin", "http://localhost:8000");
+            var attributes = new HashMap<String, Object>();
+            assertThat(handshake.beforeHandshake(new ServletServerHttpRequest(request),
+                    new ServletServerHttpResponse(new MockHttpServletResponse()), handler, attributes)).isTrue();
+            var capture = session(handler, channel, null);
+            when(capture.session().getAttributes()).thenReturn(attributes);
+            handler.afterConnectionEstablished(capture.session());
+            openedSessions.add(capture);
+            return capture;
+        }
+
+        private void chat(ChatService service, String text) {
+            assertThat(service.send(channel, member, login, text, true)).isEqualTo(ChatSendResult.SENT);
+        }
+
+        private void donate(long donor, String text) {
+            firstChatService.publishDonation(channel, broadcast, donor, "하늘", 1000L, text);
+        }
+
+        private JsonNode messages(String payload) throws Exception {
+            var frame = objectMapper.readTree(payload);
+            assertThat(frame.path("type").asText()).isEqualTo("RECENT");
+            return frame.path("messages");
+        }
+
+        private List<String> texts(JsonNode messages) {
+            var texts = new ArrayList<String>();
+            messages.forEach(item -> texts.add(item.path("text").asText()));
+            return texts;
+        }
+
+        private String history() {
+            return firstChatService.recent(channel).orElseThrow();
+        }
+
+        @Test
+        @DisplayName("should send the last fifty chats and donations in order when a guest joins after sixty messages")
+        void mixedHistory() throws Exception {
+            for (int i = 1; i <= 60; i++) {
+                if (i % 15 == 0) chat(secondChatService, "글" + i);
+                else donate(member, "글" + i);
+            }
+            var viewer = join(firstHandler);
+            var history = messages(viewer.received().poll(5, TimeUnit.SECONDS));
+            assertThat(texts(history)).containsExactlyElementsOf(java.util.stream.IntStream.rangeClosed(11, 60)
+                    .mapToObj(i -> "글" + i).toList());
+            assertThat(history.get(4).path("type").asText()).isEqualTo("CHAT");
+            assertThat(history.get(4).path("badge").asText()).isEqualTo("STREAMER");
+            assertThat(history.get(0).path("amount").asLong()).isEqualTo(1000L);
+            for (var entry : history) {
+                String id = entry.path("id").asText();
+                assertThat(id).matches("[0-9]+-[0-9]+");
+                assertThat(entry.path("sentAt").asLong()).isEqualTo(Long.parseLong(id.split("-")[0]));
+            }
+            chat(secondChatService, "새 글");
+            assertThat(takeMessage(viewer).path("text").asText()).isEqualTo("새 글");
+        }
+
+        @Test
+        @DisplayName("should send all three messages when only three were published")
+        void shortHistory() throws Exception {
+            chat(firstChatService, "하나");
+            donate(member, "둘");
+            chat(secondChatService, "셋");
+            var viewer = join(secondHandler);
+            assertThat(texts(messages(viewer.received().poll(5, TimeUnit.SECONDS)))).containsExactly("하나", "둘", "셋");
+        }
+
+        @Test
+        @DisplayName("should deliver every live chat once alongside the snapshot when two servers publish during entry")
+        void joinsDuringPublishing() throws Exception {
+            chat(firstChatService, "첫 글");
+            var readStarted = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            doAnswer(call -> {
+                readStarted.countDown();
+                assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+                return call.callRealMethod();
+            }).when(redis).execute(any(org.springframework.data.redis.core.script.RedisScript.class), eq(List.of(live)),
+                    any(Object[].class));
+
+            var viewer = join(firstHandler);
+            try {
+                assertThat(readStarted.await(3, TimeUnit.SECONDS)).isTrue();
+                chat(secondChatService, "둘");
+                chat(firstChatService, "셋");
+                chat(secondChatService, "넷");
+                assertThat(subscriberCount(channel)).isEqualTo(1);
+            } finally {
+                release.countDown();
+            }
+            var liveEvents = new ArrayList<JsonNode>();
+            JsonNode snapshot = null;
+            for (int i = 0; i < 4; i++) {
+                var frame = takeMessage(viewer);
+                if (frame.path("type").asText().equals("RECENT")) snapshot = frame.path("messages");
+                else liveEvents.add(frame);
+            }
+            assertThat(texts(snapshot)).containsExactly("첫 글", "둘", "셋", "넷");
+            assertThat(liveEvents).containsExactlyInAnyOrder(snapshot.get(1), snapshot.get(2), snapshot.get(3));
+        }
+
+        @Test
+        @DisplayName("should fill fifty visible slots from older messages when a hide precedes a new chat by the same member")
+        void hidesOnlyEarlierEntries() throws Exception {
+            for (int i = 1; i <= 49; i++) donate(member + 1, "글" + i);
+            chat(firstChatService, "가릴 채팅");
+            donate(member, "가릴 후원");
+            firstChatService.publishHide(channel, member);
+            chat(secondChatService, "다시 쓴 글");
+            var visible = texts(messages(history()));
+            assertThat(visible).hasSize(50).startsWith("글1", "글2").endsWith("글49", "다시 쓴 글")
+                    .doesNotContain("가릴 채팅", "가릴 후원");
+        }
+
+        @Test
+        @DisplayName("should publish without adding to the new broadcast when an earlier donation commits late")
+        void lateDonation() throws Exception {
+            var viewer = join(firstHandler);
+            firstChatService.publishDonation(channel, broadcast - 1, member, "하늘", 1000L, "이전");
+            var event = takeMessage(viewer);
+            assertThat(event.path("type").asText()).isEqualTo("DONATION");
+            assertThat(event.has("id")).isFalse();
+            assertThat(redis.hasKey(stream)).isFalse();
+            assertThat(redis.hasKey("chat:log:" + (broadcast - 1))).isFalse();
+        }
+
+        @Test
+        @DisplayName("should return the newest fifty when the stream has fifty and then fifty one messages")
+        void fiftyAndFiftyOne() throws Exception {
+            for (int i = 1; i <= 50; i++) donate(member, "글" + i);
+            assertThat(texts(messages(history()))).hasSize(50).startsWith("글1").endsWith("글50");
+            donate(member, "글51");
+            assertThat(texts(messages(history()))).hasSize(50).startsWith("글2").endsWith("글51");
+        }
+
+        @Test
+        @DisplayName("should retain exactly the latest hundred records when the hundredth and hundred first messages arrive")
+        void trimsStream() throws Exception {
+            for (int i = 1; i <= 99; i++) donate(member, "글" + i);
+            chat(firstChatService, "글100");
+            assertThat(redis.opsForStream().size(stream)).isEqualTo(100L);
+            chat(secondChatService, "글101");
+            var rows = redis.opsForStream().range(stream, org.springframework.data.domain.Range.unbounded());
+            assertThat(rows).hasSize(100);
+            assertThat(rows.getFirst().getValue().get("text")).isEqualTo("글2");
+            assertThat(rows.getLast().getValue().get("text")).isEqualTo("글101");
+        }
+
+        @Test
+        @DisplayName("should keep the newest messages within sixty four KiB when messages approach four KiB")
+        void trimsByBytes() throws Exception {
+            for (int i = 1; i <= 50; i++) donate(member, "한".repeat(1310) + i);
+            var viewer = join(secondHandler);
+            String payload = viewer.received().poll(5, TimeUnit.SECONDS);
+            assertThat(payload.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(65536);
+            assertThat(texts(messages(payload))).hasSize(16).startsWith("한".repeat(1310) + "35")
+                    .endsWith("한".repeat(1310) + "50");
+            chat(firstChatService, "새 글");
+            assertThat(takeMessage(viewer).path("text").asText()).isEqualTo("새 글");
+            org.mockito.Mockito.verify(viewer.session(), org.mockito.Mockito.never()).close(any());
+        }
+
+        @Test
+        @DisplayName("should keep the full frame at sixty four KiB and drop the oldest at one byte over when text uses UTF-8")
+        void exactFrameLimit() throws Exception {
+            for (int i = 1; i <= 16; i++) donate(member, "한".repeat(1300));
+            donate(member, "a");
+            int padding = 65536 - history().getBytes(StandardCharsets.UTF_8).length;
+            assertThat(padding).isBetween(1, 4096);
+            var latest = redis.opsForStream().reverseRange(stream, org.springframework.data.domain.Range.unbounded(),
+                    org.springframework.data.redis.connection.Limit.limit().count(1)).getFirst();
+            redis.opsForStream().delete(stream, latest.getId());
+            donate(member, "a".repeat(padding + 1));
+            String full = history();
+            assertThat(full.getBytes(StandardCharsets.UTF_8).length).isEqualTo(65536);
+            assertThat(messages(full)).hasSize(17);
+            var last = redis.opsForStream().reverseRange(stream, org.springframework.data.domain.Range.unbounded(),
+                    org.springframework.data.redis.connection.Limit.limit().count(1)).getFirst();
+            redis.opsForStream().delete(stream, last.getId());
+            donate(member, "a".repeat(padding + 2));
+            assertThat(messages(history())).hasSize(16);
+        }
+
+        @Test
+        @DisplayName("should send only live events when the channel is offline or has no messages")
+        void emptyAndOffline() throws Exception {
+            assertThat(firstChatService.recent(channel)).isEmpty();
+            donate(member, "지난 글");
+            redis.delete(live);
+            assertThat(firstChatService.recent(channel)).isEmpty();
+            var viewer = join(firstHandler);
+            firstChatService.publishHide(channel, member);
+            assertThat(takeMessage(viewer).path("type").asText()).isEqualTo("HIDE");
+            assertThat(viewer.received()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should deliver chat without an id when the stream rejects writes")
+        void writeFailure() throws Exception {
+            redis.opsForValue().set(stream, "wrong type");
+            var viewer = session(firstHandler, channel, null);
+            firstHandler.afterConnectionEstablished(viewer.session());
+            openedSessions.add(viewer);
+            chat(secondChatService, "실시간");
+            var event = takeMessage(viewer);
+            assertThat(event.path("text").asText()).isEqualTo("실시간");
+            assertThat(event.has("id")).isFalse();
+            assertThat(redis.opsForValue().get(stream)).isEqualTo("wrong type");
+            assertThat(firstChatService.recent(channel)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should keep receiving live chat without a retry when reading history fails")
+        void readFailure() throws Exception {
+            var attempted = new CountDownLatch(1);
+            doAnswer(call -> {
+                attempted.countDown();
+                throw new RedisConnectionFailureException("test read failure");
+            }).when(redis).execute(any(org.springframework.data.redis.core.script.RedisScript.class), eq(List.of(live)),
+                    any(Object[].class));
+            var viewer = join(firstHandler);
+            assertThat(attempted.await(3, TimeUnit.SECONDS)).isTrue();
+            chat(secondChatService, "실시간");
+            assertThat(takeMessage(viewer).path("text").asText()).isEqualTo("실시간");
+            org.mockito.Mockito.verify(viewer.session(), org.mockito.Mockito.never()).close(any());
+            org.mockito.Mockito.verify(redis).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                    eq(List.of(live)), any(Object[].class));
+        }
     }
 
     @Nested
@@ -487,7 +742,7 @@ class ChatWebSocketIntegrationTest {
             long channelId = liveChannel();
             Donor donor = donorWithPoints(1000);
             doThrow(new RedisConnectionFailureException("test publish failure"))
-                    .when(redis).convertAndSend(eq("chat:" + channelId), anyString());
+                    .when(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)), any(Object[].class));
 
             donate(channelId, donor, UUID.randomUUID().toString()).andExpect(status().isCreated());
 

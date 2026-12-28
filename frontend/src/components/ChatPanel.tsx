@@ -29,7 +29,7 @@ export interface ChatPanelProps {
 function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const chatFormId = useId()
   const [message, setMessage] = useState('')
-  const chat = useChat(channelId)
+  const chat = useChat(channelId, true)
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const isAnonymous = member.data === undefined
   // 내 채널이면 400이다. 후원 버튼과 같은 쿼리라 요청이 늘지 않는다

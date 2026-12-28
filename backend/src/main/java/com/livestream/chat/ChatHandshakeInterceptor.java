@@ -45,6 +45,10 @@ class ChatHandshakeInterceptor implements HandshakeInterceptor {
         Channel room = channel.get();
         attributes.put("channelId", room.getId());
         attributes.put("channelOwnerId", room.getMemberId());
+        String query = request.getURI().getRawQuery();
+        if (java.util.Arrays.asList(query.split("&")).contains("recent=true")) {
+            attributes.put("recent", true);
+        }
         Principal principal = request.getPrincipal();
         if (principal != null) {
             attributes.put("memberId", Long.parseLong(principal.getName()));

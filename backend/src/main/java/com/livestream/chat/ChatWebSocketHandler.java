@@ -7,6 +7,8 @@ import com.livestream.common.text.MessageText;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,6 +45,8 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
     private final ConcurrentMap<Long, ConcurrentMap<String, ChatConnection>> rooms =
             new ConcurrentHashMap<>();
 
+    private final ConcurrentMap<Long, List<ChatConnection>> waitingForRecent = new ConcurrentHashMap<>();
+
     ChatWebSocketHandler(ChatService chatService,
                          @Qualifier("chatRedisMessageListenerContainer") RedisMessageListenerContainer chatRedisMessageListenerContainer,
                          ObjectMapper objectMapper) {
@@ -60,14 +64,49 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                     .put(Constants.BLOCKING_SEND_TIMEOUT_PROPERTY, (long) SEND_TIME_LIMIT_MS);
         }
         long channelId = channelIdOf(session);
+        var connection = new ChatConnection(session);
         rooms.compute(channelId, (id, connections) -> {
             if (connections == null) {
                 connections = new ConcurrentHashMap<>();
                 listenerContainer.addMessageListener(this, new ChannelTopic(CHAT_CHANNEL_PREFIX + id));
             }
-            connections.put(session.getId(), new ChatConnection(session));
+            connections.put(session.getId(), connection);
             return connections;
         });
+        if (Boolean.TRUE.equals(session.getAttributes().get("recent"))) {
+            requestRecent(channelId, connection);
+        }
+    }
+
+    private void requestRecent(long channelId, ChatConnection connection) {
+        waitingForRecent.compute(channelId, (id, waiting) -> {
+            if (waiting == null) {
+                Thread.startVirtualThread(() -> sendRecent(channelId, connection));
+                return new ArrayList<>();
+            }
+            // 이미 읽기 시작한 결과에는 이 연결의 구독 전에 온 글이 빠질 수 있다.
+            waiting.add(connection);
+            return waiting;
+        });
+    }
+
+    private void sendRecent(long channelId, ChatConnection first) {
+        List<ChatConnection> batch = List.of(first);
+        while (!batch.isEmpty()) {
+            var recent = chatService.recent(channelId);
+            if (recent.isPresent()) {
+                var frame = new TextMessage(recent.get());
+                for (ChatConnection connection : batch) {
+                    connection.send(frame, true);
+                }
+            }
+            var next = new ArrayList<ChatConnection>();
+            waitingForRecent.compute(channelId, (id, waiting) -> {
+                next.addAll(waiting);
+                return next.isEmpty() ? null : new ArrayList<>();
+            });
+            batch = next;
+        }
     }
 
     @Override
