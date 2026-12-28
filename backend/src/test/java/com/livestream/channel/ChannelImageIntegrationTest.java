@@ -190,7 +190,13 @@ class ChannelImageIntegrationTest {
             assertThat(replaced.images().banner()).isNotNull().isEqualTo(banner);
             assertThat(replaced.name()).isEqualTo(channel.getName());
             assertThat(replaced.description()).isEqualTo("안녕하세요");
-            assertThat(channelService.find(channel.getId())).isEqualTo(replaced);
+            assertThat(replaced.replaySetting()).isEqualTo(ReplaySetting.AUTO);
+            assertThat(channelService.findMine(channel.getMemberId())).isEqualTo(replaced);
+            ChannelResponse publicResponse = channelService.find(channel.getId());
+            assertThat(publicResponse.replaySetting()).isNull();
+            assertThat(publicResponse).isEqualTo(new ChannelResponse(replaced.id(), replaced.name(),
+                    replaced.description(), replaced.live(), replaced.title(), replaced.demo(), replaced.followerCount(),
+                    replaced.viewerCount(), replaced.category(), replaced.tags(), replaced.links(), replaced.images(), null));
         }
 
         @Test

@@ -5,6 +5,7 @@ import { fetchLiveAnalytics, type LiveAnalyticsResponse } from '../api/liveAnaly
 import StudioLiveAnalyticsPage from './StudioLiveAnalyticsPage.tsx'
 import { matchRoutes } from 'react-router'
 import { router } from '../router.tsx'
+import NotFoundPage from './NotFoundPage.tsx'
 
 vi.mock('../api/liveAnalytics.ts', () => ({ fetchLiveAnalytics: vi.fn() }))
 
@@ -575,7 +576,10 @@ describe('StudioLiveAnalyticsPage', () => {
 describe('StudioLiveAnalyticsPage', () => {
   it('should keep video analytics unreachable and make no analytics request when the removed route opens', () => {
     expect(matchRoutes(router.routes, '/studio/analytics/live')).not.toBeNull()
-    expect(matchRoutes(router.routes, '/studio/analytics/video')).toBeNull()
+    const removed = matchRoutes(router.routes, '/studio/analytics/video')
+    expect(removed?.at(-1)?.route.path).toBe('*')
+    expect(removed?.at(-1)?.route.element).toEqual(<NotFoundPage />)
+    expect(removed?.some(match => match.route.path === 'studio')).toBe(false)
     expect(request).not.toHaveBeenCalled()
   })
 })

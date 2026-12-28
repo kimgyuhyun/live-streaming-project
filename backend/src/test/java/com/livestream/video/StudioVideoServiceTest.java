@@ -86,6 +86,7 @@ class StudioVideoServiceTest {
         when(clock.instant()).thenAnswer(call -> now);
         when(terms.hasAgreed(anyLong())).thenReturn(true);
         when(store.configured()).thenReturn(true);
+        when(store.signGet(any())).thenReturn(new SignedUrl("https://example.com/test.mp4", now.plusSeconds(3600)));
         when(store.size(any())).thenAnswer(call -> objects.getOrDefault(call.getArgument(0), 0L));
         doAnswer(call -> {
             objects.remove(call.getArgument(0));
@@ -332,10 +333,10 @@ class StudioVideoServiceTest {
                     """);
             mvc.perform(mine(get(LIST))).andExpect(jsonPath("$.items[0].title").value("새 제목"))
                     .andExpect(jsonPath("$.items[0].category.name").value("리그 오브 레전드"))
-                    .andExpect(jsonPath("$.items[0].tags").value(List.of("소통","게임","노래")));
+                    .andExpect(jsonPath("$.items[0].tags").value(org.hamcrest.Matchers.contains("소통", "게임", "노래")));
             mvc.perform(get("/api/videos/" + id)).andExpect(jsonPath("$.video.title").value("새 제목"))
                     .andExpect(jsonPath("$.category.id").value(1))
-                    .andExpect(jsonPath("$.video.tags").value(List.of("소통","게임","노래")));
+                    .andExpect(jsonPath("$.video.tags").value(org.hamcrest.Matchers.contains("소통", "게임", "노래")));
             mvc.perform(mine(get("/api/studio/channel"))).andExpect(jsonPath("$.title").value("원본"))
                     .andExpect(jsonPath("$.category").isEmpty()).andExpect(jsonPath("$.tags").isEmpty());
         }
@@ -711,8 +712,12 @@ class StudioVideoServiceTest {
             broadcasts.onAvailable("live/" + next);
             assertThat(studio.list(other, 0).items().getFirst().failureReason()).isEqualTo("RECORDING_LIMIT");
             db.update("DELETE FROM video WHERE channel_id=?", channel);
+            // 같은 테스트 DB에서 다른 클래스가 시작한 방송도 대조 대상이다.
             recordings.reconcile();
-            verify(media, never()).startRecording(anyLong(), anyLong());
+            verify(media, never()).startRecording(eq(next), anyLong());
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM video WHERE channel_id=?", Integer.class, next)).isOne();
+            assertThat(db.queryForObject("SELECT status FROM video WHERE channel_id=?", String.class, next))
+                    .isEqualTo("FAILED");
             assertThat(studio.list(other, 0).items().getFirst().failureReason()).isEqualTo("RECORDING_LIMIT");
         }
     }
