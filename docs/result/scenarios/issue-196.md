@@ -108,6 +108,9 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 - [x] [예외] `process` — should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds
 - [x] [예외] `VideoUploadDialog` — should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries
 
+- [ ] [예외] `VideoUploadDialog` — should allow a fresh upload instead of repeating completion when the first completion fails offline and the retry returns VIDEO_NOT_FOUND after automatic cancellation
+- [ ] [예외] `process` — should keep TOO_LARGE without retry and release the reservation when four size checks fail and the fifth worker stops after deleting a 1801 second MP4 before rejectUpload and another worker runs after 301 seconds
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 - [정상] `start` — should start a replacement and delete the previous object when both reservations fit
@@ -541,3 +544,53 @@ AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
 - 🔴 2 고침 / 0바이트 업로드 실패 행의 뒤늦은 객체를 정리한다.
 - 🔴 3 고침 / 선점 조건으로 거절 이유를 먼저 기록하고 삭제 재개 시 같은 사유를 유지한다.
 - 🔴 4 고침 / 완료 응답을 못 받으면 같은 영상의 완료만 다시 요청한다.
+
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-29)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ 분할 MP4의 외부 참조 검사와 범위 읽기 — Mp4References.java
+- ✅ 업로드 거절 사유 기록·선점 재개, 0바이트 실패 행의 뒤늦은 객체 정리 — UploadProcessor.java, VideoMapper.java, VideoMapper.xml
+- ✅ 완료 응답 유실 시 같은 영상의 완료 재전송 — VideoUploadDialog.tsx
+- ✅ 기존 테스트 변경 없음. 지정된 준비 커밋에서 작업자 주입, CORS 출처, 앞선 공개 영상의 완료 시각, 대기 Promise와 목 타입을 대조했다. 호출 목록의 기대값은 [[42], [42]] 그대로다 — VideoIntegrationTest.java:127,507, VideoUploadServiceTest.java:72,488, VideoUploadDialog.test.tsx:51,66
+
+목록에 있으나 바뀌지 않음:
+- 재리뷰 기준 2e6b7e1 이후 마이그레이션, Redis, CORS, API와 응답, 오류 코드, 설정, 데모, 기존 화면 진입점·카드, 테스트 변경 없음.
+
+### 🔴 1 — 만료된 업로드에 다시 시도를 눌러도 같은 404만 반복한다
+- 위치: `frontend/src/pages/VideoUploadDialog.tsx:56–84,107–143`, `backend/src/main/java/com/livestream/video/VideoUploadService.java:69–78`, `backend/src/main/resources/mapper/video/VideoMapper.xml:39–50`
+- 상황: PUT은 끝나고 완료 요청이 서버에 닿기 전에 연결이 끊긴다. 창을 둔 채 시작 후 70분이 지나 만료 회차가 취소한 다음 다시 시도를 누르면 서버가 404 VIDEO_NOT_FOUND를 보낸다. 화면은 계속 완료 확인을 다시 시도하라고 안내하며 파일과 제목을 잠근다. 창을 닫아 다시 열어야 새로 올릴 수 있다.
+- 근거: 완료 전 취소된 행에는 processing_base_at이 없다. 완료 UPDATE와 완료 이력 조회가 모두 실패한다. client.ts:36은 404를 ApiError로 전달하지만 새 sent 분기는 오류 종류와 관계없이 active를 유지한다. 다음 제출은 같은 ID의 완료만 보낸다. 확정된 VIDEO_NOT_FOUND에서는 해당 ID를 버리고 새 시작을 허용한다. 응답이 유실된 경우에는 같은 ID를 유지한다.
+- 제안 시나리오: - [ ] [예외] `VideoUploadDialog` — should allow a fresh upload instead of repeating completion when the first completion fails offline and the retry returns VIDEO_NOT_FOUND after automatic cancellation
+
+### 🔴 2 — 다섯 번째 선점에서 거절 파일을 지운 뒤 앱이 멈추면 저장 실패로 바뀐다
+- 위치: `backend/src/main/java/com/livestream/video/UploadProcessor.java:43–45,94–102`, `VideoWorker.java:56–63`, `backend/src/main/resources/mapper/video/VideoMapper.xml:52–59,154–164,267–269,299–301`
+- 상황: 저장소가 첫 네 번의 크기 조회에 실패하고 다섯 번째에 1801초 영상을 확인한다. TOO_LARGE를 기록하고 객체를 지운 직후 앱을 종료한다. 301초 뒤 다른 앱이 이어받으면 이미 지운 영상이 STORE_FAILED로 바뀌고 스튜디오에 다시 시도가 나온다. 예약도 남는다. 다시 시도하면 없는 객체를 검사해 UPLOAD_MISSING으로 바뀐다.
+- 근거: 새 markRejected가 거절 사유를 저장해도 attempts가 5이면 acquire가 막혀 deleteRejected에 도달하지 않는다. expire는 기록한 사유를 덮고 size_bytes를 유지한다. 일반 실패 처리도 다섯 번째에는 COALESCE의 첫 값이 STORE_FAILED다. VD2의 검사 횟수 제한과 VD6의 거절 파일 정리를 구분해 기록된 거절은 삭제 및 예약 해제만 이어가도록 한다.
+- 제안 시나리오: - [ ] [예외] `process` — should keep TOO_LARGE without retry and release the reservation when four size checks fail and the fifth worker stops after deleting a 1801 second MP4 before rejectUpload and another worker runs after 301 seconds
+
+### 요약
+🔴 2 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+- 기준 커밋 이전의 목록 CSS, 한도 잠금, 장기 작업 중 취소 지연은 이번 수정 범위 밖이다. 기존 리뷰와 범위 판단에 남겼다.
+- 테스트 실행, 브라우저·저장소 실동작과 전체 검증은 재리뷰에서 제외했다. 위 두 시나리오는 코드 경로를 따라 확인한 결과다.
+
+### 실행한 명령 목록
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` → 리뷰 기준 확인.
+- `git diff 2e6b7e1...HEAD --stat`, `git status --short --branch` → feat/video/issue-196에서 운영 파일 5개와 시나리오 문서 1개 확인.
+- `rg -n '^## '`로 시나리오, video PRD, conventions의 절을 찾고 `rg -n '준비 코드만 고칠 때'`로 Green 기준을 찾았다.
+- `Get-Content -Encoding UTF8`와 `Select-Object -Skip/-First`로 시나리오 9–42, 120–127, 158–169행, PRD 33–243행, conventions 5–98행, Green 114–128행을 읽었다. PRD에서 출력이 잘린 95–174행을 다시 확인했다.
+- `git diff 2e6b7e1...HEAD -- backend/src/main frontend/src`, `git diff --diff-filter=M 2e6b7e1...HEAD`에 테스트 파일 패턴 지정 → 운영 코드 5개와 테스트 변경 없음 확인. `rg -n`으로 준비 기록과 이전 리뷰 위치를 찾고 `Get-Content -Encoding UTF8`로 시나리오 452–507행을 읽었다.
+- `Get-Content -Encoding UTF8` 및 `ForEach-Object`로 Mp4References, UploadProcessor, VideoWorker, VideoCleanup, VideoMapper.xml, VideoMapper.java, VideoUploadDialog.tsx의 행 번호와 처리 흐름을 확인했다.
+- `rg -n`으로 마이그레이션 제약과 StudioVideosPage의 실패 표시를 찾고 같은 행 번호 명령으로 Mp4Inspection과 videoUpload.ts를 읽었다. 화면 호출부 검색은 경로 와일드카드 오류로 실패했다. `rg -n -C 6 -F 'id="ready"'`로 잘린 SQL을 확인하고 `git log --format='%h %s' 2e6b7e1..HEAD`로 수정 커밋 1건을 확인했다.
+- `rg -n 'VideoUploadDialog|onComplete=' frontend/src/pages -g 'Studio*Page.tsx'`로 호출부 확인. `Get-Content -Encoding UTF8`로 client.ts의 오류 처리, `rg -n`으로 VideoUploadService의 완료 조건과 시나리오의 재시도 규칙을 확인했다. 테스트 3개를 직접 지정한 `git diff --diff-filter=M 2e6b7e1...HEAD`도 비어 있었다.
+- `Get-Content -Encoding UTF8`로 시나리오 191–216행, `git log -n 20 --format='%h %s' 2e6b7e1`과 `git show --stat --oneline 2e6b7e1`로 준비 커밋을 확인했다. `rg -n`으로 StudioVideoService와 spec-fixed.md의 실패 처리 위치를 찾았다.
+- `git show --format=oneline`에 1cbb009, e432a31, d17007d, 1f3ff7e, 2e6b7e1을 각각 지정해 세 테스트의 준비 변경을 대조했다. `Get-Content -Encoding UTF8`로 spec-fixed.md 639–677행을 확인했다.
+- `rg -n`으로 VIDEO_NOT_FOUND와 두 업로드 테스트의 조건을 확인했다. `git diff 2e6b7e1...HEAD --check -- backend/src/main frontend/src` → 공백 오류 없음.
+- `Get-Content -Encoding UTF8`로 시나리오 문서의 끝, `git rev-parse --short HEAD`로 12b3363 확인. `rg -n`으로 VideoScheduler와 VideoUploadService의 만료 시각, UploadProcessor와 VideoMapper.xml의 거절 사유, StudioVideosPage의 완료 처리를 확인했다.
+- `rg -n`으로 S3VideoStore의 삭제와 시나리오 기록을 확인했다. StudioVideo*.java 경로 검색은 실패해 `-g 'StudioVideo*.java'`로 재검색했다. `rg -n`으로 다섯 번째 시도와 만료 테스트, `git status --short --branch`로 기록 전 작업 상태를 확인했다.
