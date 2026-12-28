@@ -33,6 +33,10 @@
 
 ## Green 기록
 
+### AC 검증 후 추가
+
+첫 대조를 기동 직후로 옮기고 이후 1분 간격을 유지했다. 방송 패키지와 ReplayChatTest 463개 통과. 시나리오와 테스트 33개 일치, Green에서 테스트 파일 변경 없음. C9의 제한 해제 직후 10초까지 가리는 규칙을 적용했다. 저장 장애는 저장 호출에서, 용량 경계는 Redis가 돌려주는 바이트 수를 바꿔 재현했다.
+
 백엔드 관련 87개와 프런트 31개 통과. 종료 직전 새 글 보존과 탐색 시작 시 취소를 보완한 뒤 ReplayChatTest 16개와 프런트 31개를 재실행해 통과했다. 시나리오 26개와 테스트 26개 일치. 커버리지 명령은 설정에 없다.
 
 ### 준비 코드 수정
@@ -145,13 +149,13 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 
 ### 검증 후 추가
 
-- [ ] [예외] `move` — should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred
-- [ ] [경계] `reconcile` — should process an existing broadcast within the first minute without another start notification
-- [ ] [경계] `move` — should trim only above eight and forty MiB and warn once for one lost entry after normal cleanup while login and chat work
-- [ ] [경계] `restrict` — should hide chat and donations through the cutoff after immediate release and show both one millisecond later
-- [ ] [경계] `delete` — should skip a pending batch after deletion is marked and reject direct inserts after the video is gone
-- [ ] [경계] `chat` — should advance to the end at one thousand tied messages and by one millisecond at one thousand and one
-- [ ] [정상] `handleTextMessage` — should deliver two hundred Korean characters and replay the original nickname after a change
+- [x] [예외] `move` — should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred
+- [x] [경계] `reconcile` — should process an existing broadcast within the first minute without another start notification
+- [x] [경계] `move` — should trim only above eight and forty MiB and warn once for one lost entry after normal cleanup while login and chat work
+- [x] [경계] `restrict` — should hide chat and donations through the cutoff after immediate release and show both one millisecond later
+- [x] [경계] `delete` — should skip a pending batch after deletion is marked and reject direct inserts after the video is gone
+- [x] [경계] `chat` — should advance to the end at one thousand tied messages and by one millisecond at one thousand and one
+- [x] [정상] `handleTextMessage` — should deliver two hundred Korean characters and replay the original nickname after a change
 
 ## 기존 구현으로 이미 동작하는 시나리오
 

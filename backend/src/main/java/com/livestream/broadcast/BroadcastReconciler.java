@@ -24,7 +24,8 @@ class BroadcastReconciler {
     }
 
     // 실패는 남기고 다음 회차를 기다린다. 예외 메시지는 남기지 않는다(MediaMTX 응답 조각이 섞일 수 있다)
-    @Scheduled(fixedDelay = 1, initialDelay = 1, timeUnit = TimeUnit.MINUTES)
+    // 배포 전에 열린 방송도 첫 채팅 저장 회차에 들어갈 수 있게 기동 직후 대조한다.
+    @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
     void run() {
         try {
             broadcastService.reconcile();
