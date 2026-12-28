@@ -1,0 +1,128 @@
+# 이슈 #198 — 다시보기에서 방송 때의 채팅이 영상에 맞춰 흐른다
+
+> GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/198
+> PRD: `docs/result/prd/chat.md`
+> 담당: 미지정 · 선행: #197, #193, #194
+> 상태: 시나리오 승인
+> 승인 범위: PR 생성까지
+
+## 시그니처
+
+### 관련 ADR
+
+C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(순서가 매겨진 기록)에서 마지막 번호를 먼저 읽고 저장한 다음에만 처리한 범위를 줄인다. 영상별 저장은 기본 키로 중복을 막고, 가리기는 조회 때 채널별 기준 시각을 적용해 늦게 옮긴 글도 뺀다. 영상 저장과 조회에 같은 영상 권한을 적용한다.
+
+### 타입
+
+- `ChatLogRound.move(): void` 10초마다 독립 실행. `chat:logs`의 채널:방송 단위로 500개씩 읽는다. `ChatReplayMapper`는 방송별 저장 대상, 마지막 번호, 구간별 글을 읽고 `ChatArchive.save(long videoId, List<StoredChat> messages): void`로 저장한다. `StoredChat(long sentMs, long seq, long memberId, String nickname, String text, boolean streamer)`. `ChatArchive.delete(long videoId): void`는 1,000개씩 지운다.
+- `ChatRestrictionMapper.hide(long channelId, long memberId): void`는 제한 저장과 같은 트랜잭션에서 DB 시각 +10초로 갱신한다. 해제는 그대로다.
+- `GET /api/videos/{id}/chat` → `ReplayChatService.chat(long videoId, Long viewerId, long fromMs, boolean withBefore): ReplayChatPage`. 기본값은 0·false. `ReplayChatPage(List<ReplayChatItem> items, long untilMs, boolean hasAny)`, `ReplayChatItem(String id, long atMs, String type, String nickname, String text, String badge, Long amount)`. CHAT·DONATION, badge·amount·text는 값이 없으면 null. 위치는 녹화 시작부터의 밀리초에서 설정값 3초를 뺀 값이다.
+- `fetchReplayChat(videoId: number, fromMs: number, withBefore: boolean, signal: AbortSignal): Promise<ReplayChatPage>`. 응답은 위와 같은 필드와 타입이다. 이동하면 이전 요청을 취소한다.
+
+### 에러 케이스
+
+| 상황 | 코드 | HTTP |
+| --- | --- | --- |
+| 음수 위치 | INVALID_INPUT | 400 |
+| 볼 수 없는 영상 | VIDEO_NOT_FOUND | 404 |
+| 본문 4,000바이트 초과 | INVALID_MESSAGE | WebSocket 오류 |
+| 조회 실패 | 채팅을 불러오지 못했습니다 · 다시 시도 | 화면 |
+
+### 컴포넌트 Props
+
+`ReplayChat({videoId, player}: {videoId: number, player: HTMLVideoElement})`는 재생 위치를 구독한다. 영상별로 다시 시작한다.
+
+### 이 이슈에서 만들지 않는 것
+
+다시보기에서 쓰기·후원·제한, 검색, 부하 측정.
+
+## 범위 확인
+
+- V41에 chat_message(영상·시각·순번 기본 키, 영상 외래 키)와 chat_hidden(채널·회원 기본 키, 기존 제한 이관)을 추가한다. C7의 9만 행 크기와 실행 계획 비교로 저장 방식을 고른다.
+- 기존 방송 열기·닫기, ChatService, ChatWebSocketHandler, ChatRestrictionService·Mapper·XML, ReplayProcessor, VideoCleanup, SecurityConfig, application.yml, VideoPage와 스타일, 두 제한 화면과 관련 테스트를 수정한다. 신규 조회·저장 코드는 video 패키지에 둔다.
+- chat:logs, chat:logs:lock, chat:log:stats:{방송ID}, 기존 chat:log:{방송ID} 한도 변경과 조회 API가 이슈 범위에 맞는다.
+
+## 테스트 시나리오
+
+### 정상
+
+- [ ] [정상] `chat` — should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay
+- [ ] [정상] `chat` — should return only donations for old replays and no chat for uploads or missing recording times
+- [ ] [정상] `VideoPage` — should show chat and donations at playback time and freeze them while paused
+- [ ] [정상] `RestrictMemberModal` — should warn about irreversible replay hiding before restricting a viewer
+- [ ] [정상] `StudioRestrictionsPage` — should warn about irreversible replay hiding before restricting a viewer in studio
+
+### 경계
+
+- [ ] [경계] `chat` — should clamp early messages to zero and exclude both outside edges when playback starts and ends
+- [ ] [경계] `chat` — should return all 2500 items once with a full tied boundary on the next page when following untilMs
+- [ ] [경계] `chat` — should advance one millisecond when over a thousand items share one position
+- [ ] [경계] `chat` — should prepend the last fifty mixed items before the cursor when seeking and omit them on continuation
+- [ ] [경계] `restrict` — should hide prior chats and donations across replays even after release including a pending batch but preserve later and other channel items
+- [ ] [경계] `move` — should store each of 1200 messages once and retain the latest hundred when two workers overlap after lock expiry
+- [ ] [경계] `move` — should keep recent chat without saving unrecorded messages and stop at the ten second grace boundary
+- [ ] [경계] `move` — should clear closed streams only after processing all messages and keep a replacement live
+- [ ] [경계] `move` — should avoid orphan rows when deletion overtakes a pending batch and when a failed replay expires
+- [ ] [경계] `delete` — should remove chat in batches for owner deletion quota eviction and short replays but keep the full minute
+- [ ] [경계] `move` — should discard the oldest entries and log only counts and broadcast ids when one stream exceeds eight MiB or all exceed forty MiB
+- [ ] [경계] `move` — should recover pending entries when one stream fails and preserve newer messages written during a round
+- [ ] [경계] `send` — should retain the newest ten thousand records when the ten thousandth and next messages arrive
+- [ ] [경계] `openChat` — should register existing broadcasts and preserve the previous stream when a replacement opens before the old close
+- [ ] [경계] `closeChat` — should retain the stream for processing and serve no history when a broadcast ends and restarts
+- [ ] [경계] `handleTextMessage` — should accept four thousand bytes and two hundred Korean characters but reject one extra byte without publishing
+- [ ] [경계] `VideoPage` — should replace history on forward and backward seeks and ignore stale responses
+- [ ] [경계] `VideoPage` — should show an empty state for empty replays and omit chat for uploads
+
+### 예외
+
+- [ ] [예외] `chat` — should reject negative positions and hide private processing and missing videos from outsiders while allowing the owner
+- [ ] [예외] `move` — should resume after a committed batch and a database outage without duplicating messages or stopping delivery
+- [ ] [예외] `VideoPage` — should keep visible chat on failure and retry from the current position with history
+
+## 기존 구현으로 이미 동작하는 시나리오
+
+없음
+
+## 기대값이 바뀌는 기존 테스트
+
+| 테스트 | 지금 기대값 | 새 기대값 | 이유 |
+| --- | --- | --- | --- |
+| ChatWebSocketIntegrationTest.java:533 | 100개 | 10,000개 | 저장 전 한도 변경 |
+| BroadcastIntegrationTest.java:297,316 | 교체·종료 시 즉시 삭제 | 다음 회차까지 보존, 새 방송에는 이전 글 없음 | 저장 후 삭제 |
+
+## 준비 코드만 바뀌는 기존 테스트
+
+| 테스트 | 바꿀 것 |
+| --- | --- |
+| VideoPage.test.tsx:41 | 채팅 조회의 빈 응답 준비 |
+| VideoIntegrationTest.java:774, StudioVideoServiceTest.java:598,847 | 삭제 전 채팅을 넣고 삭제 여부 확인 |
+
+## AC 대조
+
+| AC | 확인 방법 | 커버하는 시나리오 · 근거 |
+| --- | --- | --- |
+| 영상 동기화·일시정지·탐색·늦은 응답 | 테스트 + 수동 확인 | [정상] `chat` — should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay<br>[경계] `chat` — should clamp early messages to zero and exclude both outside edges when playback starts and ends<br>[경계] `chat` — should prepend the last fifty mixed items before the cursor when seeking and omit them on continuation<br>[정상] `VideoPage` — should show chat and donations at playback time and freeze them while paused<br>[경계] `VideoPage` — should replace history on forward and backward seeks and ignore stale responses<br>실제 송출 시계와 3초 오차는 수동 확인 절 |
+| 두 대·중단·DB 복구·전달·최근 100개 | 테스트 | [경계] `move` — should store each of 1200 messages once and retain the latest hundred when two workers overlap after lock expiry<br>[예외] `move` — should resume after a committed batch and a database outage without duplicating messages or stopping delivery<br>[경계] `move` — should recover pending entries when one stream fails and preserve newer messages written during a round (1,200은 예시값) |
+| 비녹화·10초·종료·기존 방송 | 테스트 | [경계] `move` — should keep recent chat without saving unrecorded messages and stop at the ten second grace boundary<br>[경계] `move` — should clear closed streams only after processing all messages and keep a replacement live<br>[경계] `openChat` — should register existing broadcasts and preserve the previous stream when a replacement opens before the old close<br>[경계] `closeChat` — should retain the stream for processing and serve no history when a broadcast ends and restarts |
+| 개수·용량·경고·로그인 | 테스트 | [경계] `move` — should discard the oldest entries and log only counts and broadcast ids when one stream exceeds eight MiB or all exceed forty MiB<br>[경계] `send` — should retain the newest ten thousand records when the ten thousandth and next messages arrive (로그인 세션 보존 확인) |
+| 가리기·해제·다른 채널·경고 | 테스트 | [경계] `restrict` — should hide prior chats and donations across replays even after release including a pending batch but preserve later and other channel items<br>[정상] `RestrictMemberModal` — should warn about irreversible replay hiding before restricting a viewer<br>[정상] `StudioRestrictionsPage` — should warn about irreversible replay hiding before restricting a viewer in studio |
+| 삭제·한도·1분·24시간·경합 | 테스트 | [경계] `move` — should avoid orphan rows when deletion overtakes a pending batch and when a failed replay expires<br>[경계] `delete` — should remove chat in batches for owner deletion quota eviction and short replays but keep the full minute |
+| 비공개·저장 중·없는 영상·회원 번호 | 테스트 | [정상] `chat` — should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay<br>[예외] `chat` — should reject negative positions and hide private processing and missing videos from outsiders while allowing the owner |
+| 2,500개·동점·음수 | 테스트 | [경계] `chat` — should return all 2500 items once with a full tied boundary on the next page when following untilMs<br>[경계] `chat` — should advance one millisecond when over a thousand items share one position<br>[예외] `chat` — should reject negative positions and hide private processing and missing videos from outsiders while allowing the owner |
+| 빈 영상·이전 영상·업로드·끝 이후·재시도 | 테스트 | [경계] `chat` — should clamp early messages to zero and exclude both outside edges when playback starts and ends<br>[정상] `chat` — should return only donations for old replays and no chat for uploads or missing recording times<br>[예외] `VideoPage` — should keep visible chat on failure and retry from the current position with history<br>[경계] `VideoPage` — should show an empty state for empty replays and omit chat for uploads |
+| 4,000바이트·한글·닉네임 | 테스트 | [정상] `chat` — should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay<br>[경계] `handleTextMessage` — should accept four thousand bytes and two hundred Korean characters but reject one extra byte without publishing |
+
+**커버리지:** AC 10개 / 시나리오 26개 / 미커버 0개 / 테스트 아닌 확인 1개
+
+## 놓치기 쉬운 위험
+
+| 위험 | 처리 | 근거 |
+| --- | --- | --- |
+| 처리 중 들어온 글을 함께 지움 | 시나리오 | [경계] `move` — should recover pending entries when one stream fails and preserve newer messages written during a round |
+| 같은 위치에서 무한 조회 | 시나리오 | [경계] `chat` — should advance one millisecond when over a thousand items share one position |
+| 녹화 시작 시각 누락 | 시나리오 | [정상] `chat` — should return only donations for old replays and no chat for uploads or missing recording times |
+
+## 수동 확인
+
+전체 스택에서 시계가 보이는 영상을 1분 이상 송출하고 채팅과 후원 시각을 기록한다. 종료 뒤 공개 다시보기를 비로그인으로 재생하며 두 항목이 작성 시각에서 3초를 뺀 화면과 3초 이내에 나오는지 확인한다. 일시정지와 앞뒤 이동도 확인한다. 실제 영상과 시계 비교는 미확인이다.
+
