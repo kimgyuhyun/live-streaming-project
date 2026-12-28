@@ -70,6 +70,7 @@ interface VideoMapper {
     record Job(long id, Long broadcastId, String objectName, long sizeBytes, String copyName, boolean sourceReleased, int attempts, Instant recordedFrom,
                Instant startedAt, Instant endedAt, String failureReason) {}
     Optional<Long> next(Instant now);
+    Optional<Long> nextCancelledUpload(Instant now);
     int acquire(Claim claim, Instant now, Instant cutoff);
     int expire(long id, Instant now, Instant cutoff);
     int renew(Claim claim, Instant now, Instant until);

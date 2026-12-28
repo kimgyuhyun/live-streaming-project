@@ -57,8 +57,18 @@ class VideoWorker {
         });
     }
 
+    void deleteCancelledUpload() {
+        Instant now = clock.instant();
+        claim(now, mapper.nextCancelledUpload(now)).ifPresent(claim ->
+                mapper.deletion(claim).ifPresent(row -> cleanup.delete(claim, row)));
+    }
+
     Optional<Claim> claim(Instant now) {
-        return mapper.next(now).flatMap(id -> {
+        return claim(now, mapper.next(now));
+    }
+
+    private Optional<Claim> claim(Instant now, Optional<Long> candidate) {
+        return candidate.flatMap(id -> {
             var claim = new Claim(id, UUID.randomUUID().toString(), now.plusSeconds(LEASE_SECONDS));
             Instant cutoff = StudioVideoService.cutoff(now);
             if (mapper.acquire(claim, now, cutoff) == 1) return Optional.of(claim);

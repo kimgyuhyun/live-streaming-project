@@ -45,9 +45,10 @@ class VideoScheduler {
         views.flush();
     }
 
-    @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
+    @Scheduled(fixedRate = 10, timeUnit = TimeUnit.SECONDS)
     void reclaimUploads() {
         uploads.expireUploads(clock.instant());
+        if (store.configured()) worker.deleteCancelledUpload();
     }
 
     @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
