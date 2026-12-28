@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import { errorMessage } from '../api/client.ts'
 import type { MemberResponse } from '../api/members.ts'
@@ -37,7 +37,19 @@ function VideoList({ memberId }: { memberId: number }) {
       page.items.some(video => video.status === 'PROCESSING'),
     ) ? 10000 : false,
   })
-  const videos = list.data?.pages.flatMap(page => page.items) ?? []
+  const [now, setNow] = useState(Date.now)
+  const retrying = useRef(false)
+  const videos = list.data?.pages.flatMap(page => page.items).map(video =>
+    video.retryUntil && Date.parse(video.retryUntil) <= now ? { ...video, retryable: false } : video,
+  ) ?? []
+  const nextExpiry = Math.min(...videos.filter(video => video.retryable && video.retryUntil)
+    .map(video => Date.parse(video.retryUntil!)))
+
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return
+    const timer = setTimeout(() => setNow(Date.now()), nextExpiry - Date.now())
+    return () => clearTimeout(timer)
+  }, [nextExpiry])
 
   function refresh(video: StudioVideo) {
     void client.invalidateQueries({ queryKey })
@@ -60,8 +72,20 @@ function VideoList({ memberId }: { memberId: number }) {
   })
   const retry = useMutation({
     mutationFn: (video: StudioVideo) => retryVideo(video.id),
-    onSettled: () => client.invalidateQueries({ queryKey }),
+    onSettled: async () => {
+      try {
+        await client.invalidateQueries({ queryKey })
+      } finally {
+        retrying.current = false
+      }
+    },
   })
+
+  function restart(video: StudioVideo) {
+    if (retrying.current) return
+    retrying.current = true
+    retry.mutate(video)
+  }
   const failure = list.error ?? remove.error ?? retry.error
 
   return (
@@ -111,7 +135,7 @@ function VideoList({ memberId }: { memberId: number }) {
                   <td>
                     {video.status === 'READY' && <button type="button" onClick={() => setEditing(video)}>수정</button>}
                     {video.retryable && <button type="button" disabled={retry.isPending}
-                      onClick={() => retry.mutate(video)}>다시 시도</button>}
+                      onClick={() => restart(video)}>다시 시도</button>}
                     {video.status !== 'PROCESSING' && <button type="button" disabled={remove.isPending}
                       onClick={() => setDeleting(video)}>삭제</button>}
                   </td>

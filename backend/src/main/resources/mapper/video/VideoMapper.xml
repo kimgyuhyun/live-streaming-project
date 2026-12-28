@@ -197,7 +197,7 @@
     <select id="studio" resultType="com.livestream.video.VideoMapper$StudioRow">
         <include refid="itemColumns"/>,v.status,v.is_public,v.failure_reason,
             CASE WHEN v.status='FAILED' AND v.failure_reason='STORE_FAILED' AND v.processing_base_at > #{cutoff}
-                 THEN 1 ELSE 0 END AS retryable,v.created_at
+                 THEN 1 ELSE 0 END AS retryable,v.created_at,v.processing_base_at
         <include refid="itemTables"/>
         WHERE c.member_id=#{memberId} AND v.status IN ('READY','PROCESSING','FAILED')
         ORDER BY v.created_at DESC,v.id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY

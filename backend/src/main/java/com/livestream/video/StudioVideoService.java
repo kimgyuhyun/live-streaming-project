@@ -5,8 +5,8 @@ import com.livestream.channel.ChannelTagRules;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.Locale;
 import org.springframework.stereotype.Service;
@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class StudioVideoService {
     private static final int PAGE_SIZE = 20;
+    static final Duration RETRY_WINDOW = Duration.ofHours(24);
     private final VideoMapper mapper;
     private final CategoryMapper categories;
     private final Clock clock;
@@ -33,7 +34,7 @@ class StudioVideoService {
     }
 
     static Instant cutoff(Instant now) {
-        return now.minus(24, ChronoUnit.HOURS);
+        return now.minus(RETRY_WINDOW);
     }
 
     @Transactional

@@ -40,6 +40,7 @@ export interface StudioVideo extends VideoItem {
   isPublic: boolean
   failureReason: string | null
   retryable: boolean
+  retryUntil?: string | null
   createdAt: string
   category: Category | null
 }

@@ -100,14 +100,14 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 
 ### 검증 후 추가
 
-- [ ] [경계] `list` — should order by creation time before id and show public and retryable failure labels when newer videos have smaller ids
-- [ ] [정상] `delete` — should send one delete request and immediately hide the row when the owner confirms and the list refetch is pending
-- [ ] [경계] `retry` — should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry
-- [ ] [예외] `retry` — should reject a nonfailed row with a retained STORE_FAILED reason when the status predicate alone distinguishes it from a failed row
-- [ ] [경계] `reserveReplay` — should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id
-- [ ] [경계] `reserveRecording` — should block the second quota read until the first commits when five slots are occupied and show the limit message for each rejected broadcast at six slots
-- [ ] [정상] `list` — should show public retryable failure and both recording limit messages when the studio opens
-- [ ] [경계] `list` — should return the broadcast end plus twenty four hours only for a retryable failure when the studio opens
+- [x] [경계] `list` — should order by creation time before id and show public and retryable failure labels when newer videos have smaller ids
+- [x] [정상] `delete` — should send one delete request and immediately hide the row when the owner confirms and the list refetch is pending
+- [x] [경계] `retry` — should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry
+- [x] [예외] `retry` — should reject a nonfailed row with a retained STORE_FAILED reason when the status predicate alone distinguishes it from a failed row
+- [x] [경계] `reserveReplay` — should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id
+- [x] [경계] `reserveRecording` — should block the second quota read until the first commits when five slots are occupied and show the limit message for each rejected broadcast at six slots
+- [x] [정상] `list` — should show public retryable failure and both recording limit messages when the studio opens
+- [x] [경계] `list` — should return the broadcast end plus twenty four hours only for a retryable failure when the studio opens
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -313,3 +313,9 @@ AC 10개 중 — ✅ 5 / ⚠️ 5 / ❌ 0
 14. 8번과 같은 임시 복사 및 Gradle 명령으로 경계 변이를 각각 실행했다. 예상대로 만료 비교 변경은 `expired` 1건, 용량 비교 변경은 `fit/pending` 2건, 자리 비교 변경은 `last/full/skipped` 3건 실패로 각각 종료 1이었다. `git diff --`로 매퍼와 VideoQuotaService의 변경이 없음을 확인했다. 원본 종료 0, 27개 통과. 두 임시 복사본은 실행 후 정리했다.
 15. frontend에서 `.\node_modules\.bin\vitest.cmd run StudioVideosPage.test.tsx StudioBroadcastPage.test.tsx` → 종료 0, 2개 파일 57개 통과.
 16. `rg -n`으로 StudioVideosPage.test.tsx·StudioVideo.java·T의 단언과 경합 조건 검색, `git status -sb`, `git diff --stat` → 기록 전 추적 파일 변경 없음. 미추적 #195·196 문서는 제외했다.
+
+### 검증 후 보강 기록
+
+- Red에서 Gradle 32개 중 만료 시각 누락으로 1개, Vitest 7개 중 연속 클릭이 두 번 요청을 보내 1개 실패했다. 처음에는 Mockito가 추상 매퍼의 직접 호출을 거부해 경합 테스트 2건의 준비 코드를 SqlSessionTemplate의 실제 매퍼로 교체했다. 나머지 6개 시나리오는 구현된 동작을 확인했다.
+- Green에서 동영상 패키지 Gradle 종료 0, 화면 테스트 60개 통과. 시나리오 42개와 테스트 42개 일치, Green 테스트 변경 검사 종료 0.
+- 2개 트랜잭션이 같은 한도 행에서 경쟁하도록 맞춘 뒤 합계 조회를 제어한다. 한도 행 잠금의 효과는 두 예약 및 다섯 자리 경합으로 검증한다. 순차·가득 찬 자리 사례는 각각 삭제 순서·반복 회차·거절과 재개 방지 검증이다. 재시도 상태 조건은 실패 사유를 보존한 삭제 대기 행으로 구별한다.

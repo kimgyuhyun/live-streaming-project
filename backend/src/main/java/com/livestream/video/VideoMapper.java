@@ -11,7 +11,7 @@ interface VideoMapper {
     record StudioRow(long id, long channelId, String channelName, String profileImage, String title, VideoKind kind,
                      Integer durationSeconds, long views, Instant publishedAt, String tags, String imageName, boolean partial,
                      Long liveViewers, Long categoryId, String categoryName, String status, boolean isPublic,
-                     String failureReason, boolean retryable, Instant createdAt) {}
+                     String failureReason, boolean retryable, Instant createdAt, Instant processingBaseAt) {}
     List<StudioRow> studio(long memberId, int offset, Instant cutoff);
     record OwnedVideo(String status, boolean live) {}
     Optional<OwnedVideo> lockVideo(long memberId, long id);
