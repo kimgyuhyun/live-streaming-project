@@ -50,7 +50,9 @@ class VideoCleanup {
     }
 
     private void removeFiles(VideoMapper.Removal row) throws IOException {
-        VideoObjectLock.run(settings.recordings(), row.id(), () -> store.delete(row.objectName()));
+        if (!VideoObjectLock.tryRun(settings.recordings(), row.id(), () -> store.delete(row.objectName()))) {
+            throw new IOException("영상 저장소 작업 진행 중");
+        }
         if (row.imageName() != null) Files.deleteIfExists(settings.images().resolve(row.imageName()));
         if (row.broadcastId() != null) {
             FileSystemUtils.deleteRecursively(settings.recordings().resolve(row.broadcastId().toString()));

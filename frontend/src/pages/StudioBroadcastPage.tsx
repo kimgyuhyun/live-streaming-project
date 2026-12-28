@@ -268,6 +268,7 @@ function BroadcastInfo({ channel, channelKey }: { channel: ChannelResponse; chan
       ]),
   })
   const replay = useMutation({
+    mutationKey: ['replaySetting', ...channelKey],
     mutationFn: (setting: NonNullable<ChannelResponse['replaySetting']>) => saveReplaySetting(setting),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: channelKey, exact: true }),
   })
@@ -355,10 +356,12 @@ function BroadcastTags({ tags = [], channelKey }: { tags: string[]; channelKey: 
   const mutation = useMutation({
     mutationFn: (nextTags: string[]) => updateTags(nextTags),
     onSuccess: async (channel) => {
+      const refreshReplay = queryClient.isMutating({ mutationKey: ['replaySetting', ...channelKey] })
       await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
       queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
         current?.id === channel.id ? { ...current, tags: channel.tags } : current,
       )
+      if (refreshReplay) void queryClient.invalidateQueries({ queryKey: channelKey, exact: true })
       void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })
     },
   })
@@ -441,10 +444,12 @@ function BroadcastCategory({ category, channelKey }: { category: Category | null
   const mutation = useMutation({
     mutationFn: (categoryId: number | null) => updateCategory(categoryId),
     onSuccess: async (channel) => {
+      const refreshReplay = queryClient.isMutating({ mutationKey: ['replaySetting', ...channelKey] })
       await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
       queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
         current?.id === channel.id ? { ...current, category: channel.category } : current,
       )
+      if (refreshReplay) void queryClient.invalidateQueries({ queryKey: channelKey, exact: true })
       setSearch('')
       setOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })

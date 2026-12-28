@@ -15,16 +15,17 @@ final class VideoObjectLock {
 
     private VideoObjectLock() {}
 
-    static void run(Path root, long videoId, Runnable action) throws IOException {
+    static boolean tryRun(Path root, long videoId, Runnable action) throws IOException {
         int slot = Math.floorMod(videoId, LOCKS.length);
         ReentrantLock local = LOCKS[slot];
-        if (!local.tryLock()) throw new IOException("영상 저장소 작업 진행 중");
+        if (!local.tryLock()) return false;
         try {
             Path file = Files.createDirectories(root).resolve(".object-" + slot + ".lock");
             try (var channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  var lock = channel.tryLock()) {
-                if (lock == null) throw new IOException("영상 저장소 작업 진행 중");
+                if (lock == null) return false;
                 action.run();
+                return true;
             }
         } finally {
             local.unlock();

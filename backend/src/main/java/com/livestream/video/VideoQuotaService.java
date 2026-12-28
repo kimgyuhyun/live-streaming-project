@@ -40,6 +40,7 @@ class VideoQuotaService {
         if (bytes <= 0 || bytes > replayBytes) throw new IllegalStateException("다시보기 크기 초과");
         lock("REPLAY");
         if (mapper.lockOwned(claim) == null) return false;
+        if (mapper.failExpiredClaim(claim, StudioVideoService.cutoff(clock.instant())) == 1) return false;
         var usage = mapper.usage(claim.videoId());
         if (usage.reserved() != 0 && usage.reserved() != bytes) {
             throw new IllegalStateException("예약한 영상 크기 불일치");

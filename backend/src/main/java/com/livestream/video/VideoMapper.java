@@ -39,6 +39,7 @@ interface VideoMapper {
     int remove(@Param("claim") Claim claim);
     int postponeDeletion(Claim claim, Instant nextAttemptAt);
     int failExpired(Instant cutoff);
+    int failExpiredClaim(Claim claim, Instant cutoff);
     List<Removal> expiredFiles(Instant cutoff, Instant now);
     int releaseExpired(long id);
     record RetainedFile(Long broadcastId, String objectName, String imageName, Long readyId) {}

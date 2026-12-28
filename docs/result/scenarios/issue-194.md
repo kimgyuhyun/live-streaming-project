@@ -121,10 +121,10 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 
 ### 재리뷰 후 추가
 
-- [ ] [경계] `runOnce` — should save both replays without consuming the fifth attempt on lock contention when a latch holds the first PUT and the second worker claims a video thirty two ids apart before release
-- [ ] [경계] `runOnce` — should mark the replay failed and retain its reservation before lease expiry when a latch pauses the size check until the clock reaches twenty four hours after a claim ten seconds earlier
-- [ ] [경계] `reserveReplay` — should keep the oldest replay ready when a latch pauses a claimed job before reservation and the clock crosses twenty four hours with the quota full before release
-- [ ] [경계] `StudioBroadcastPage` — should show NONE after both saves settle when a deferred tag response cancels the channel refetch started by saving NONE before the next polling tick
+- [x] [경계] `runOnce` — should save both replays without consuming the fifth attempt on lock contention when a latch holds the first PUT and the second worker claims a video thirty two ids apart before release
+- [x] [경계] `runOnce` — should mark the replay failed and retain its reservation before lease expiry when a latch pauses the size check until the clock reaches twenty four hours after a claim ten seconds earlier
+- [x] [경계] `reserveReplay` — should keep the oldest replay ready when a latch pauses a claimed job before reservation and the clock crosses twenty four hours with the quota full before release
+- [x] [경계] `StudioBroadcastPage` — should show NONE after both saves settle when a deferred tag response cancels the channel refetch started by saving NONE before the next polling tick
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -611,3 +611,11 @@ AC 1은 승인된 PRD의 저장 중 표시와 시나리오 13에 따라 10초 �
 10. `rg -n`으로 VideoObjectLock.java, VideoCleanup.java, VideoWorker.java, issue-194.md, ReplaySettingRequest.java, VideoEditDialog.tsx, application.yml의 관련 줄을 확인했다. `git diff --name-only 917c1a6..9b626c4 -- backend/src/main frontend/src`로 운영 파일 10개를 확인했다.
 11. `git diff -U0 --diff-filter=M main...9b626c4 -- '*VideoIntegrationTest.java'`로 생성자와 의존성만 변경됐음을 확인했다. `rg -n`으로 VideoScheduler.java의 회차 간격과 StudioBroadcastPage.tsx의 태그·카테고리 갱신을 확인했다.
 12. `Add-Content -Encoding UTF8`로 재리뷰를 덧붙이고 `rg -n`으로 제목과 판정 수를 확인했다.
+
+### 결함 처리
+
+- 🔴 1 고침. 같은 슬롯에서 두 번째 영상의 다섯 번째 시도가 PUT 없이 실패했다. 충돌 시 횟수를 돌리고 10초 뒤 다시 시도해 두 영상이 모두 READY가 됐다.
+- 🔴 2 고침. 24시간에 결과를 쓰지 못해 PROCESSING에 남은 작업은 자기 선점이면 즉시 FAILED로 전환한다. 정리 전까지 예약 크기와 객체는 유지한다.
+- 🔴 3 고침. 기한이 지난 작업이 오래된 영상을 삭제 대상으로 잡았다. 기준 행과 작업을 잠근 뒤 만료를 확인하고 대상 선택을 중단한다.
+- 🔴 4 고침. 태그·카테고리 저장이 설정 조회와 겹치면 취소 뒤 해당 회원의 채널을 다시 조회한다. 태그 반영과 NONE 선택을 함께 확인했다.
+- Red에서 Gradle 39개 중 3개와 Vitest 대상 1개가 실패했다. Green에서 동영상 패키지 Gradle 종료 0, Vitest 64개 통과, 시나리오·테스트 53개 일치, Green 테스트 변경 검사 종료 0.

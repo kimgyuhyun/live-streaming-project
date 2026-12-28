@@ -161,6 +161,11 @@
         UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',next_attempt_at=NULL,updated_at=SYSTIMESTAMP
         WHERE status='PROCESSING' AND processing_base_at &lt;= #{cutoff}
     </update>
+    <update id="failExpiredClaim" timeout="5">
+        UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',claim_token=NULL,claim_expires_at=NULL,
+            next_attempt_at=NULL,updated_at=SYSTIMESTAMP
+        WHERE <include refid="owned"/> AND processing_base_at &lt;= #{cutoff}
+    </update>
     <select id="expiredFiles" resultType="com.livestream.video.VideoMapper$Removal">
         SELECT id,broadcast_id,object_name,image_name,attempts FROM video
         WHERE status='FAILED' AND failure_reason='STORE_FAILED' AND processing_base_at &lt;= #{cutoff}
