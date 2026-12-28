@@ -40,7 +40,7 @@ public class ChatService {
     private static final String RECENT_PREFIX = "{\"type\":\"RECENT\",\"messages\":[";
     private static final String RECENT_SUFFIX = "]}";
 
-    // 최근 기록은 유실을 허용한다. 남기지 못해도 실시간 전달을 이어간다.
+    // 기록을 남기지 못해도 실시간 전달을 이어간다.
     private static final String PUBLISH_LUA = """
             local function publish(topic, broadcast, message)
                 if broadcast and string.match(broadcast, '^%d+$') then
@@ -57,7 +57,7 @@ public class ChatService {
                         table.insert(fields, 'amount')
                         table.insert(fields, tostring(message.amount))
                     end
-                    local id = redis.pcall('XADD', 'chat:log:' .. broadcast, 'MAXLEN', 100, '*', unpack(fields))
+                    local id = redis.pcall('XADD', 'chat:log:' .. broadcast, 'MAXLEN', 10000, '*', unpack(fields))
                     if type(id) == 'string' then
                         message.id = id
                         if message.type ~= 'HIDE' then

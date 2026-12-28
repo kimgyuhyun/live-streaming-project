@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 export interface ReplayChatItem {
   id: string
   atMs: number
@@ -15,5 +17,5 @@ export interface ReplayChatPage {
 }
 
 export function fetchReplayChat(videoId: number, fromMs: number, withBefore: boolean, signal: AbortSignal): Promise<ReplayChatPage> {
-  throw new Error('not implemented')
+  return api(`/videos/${videoId}/chat?fromMs=${fromMs}&withBefore=${withBefore}`, { signal, cache: 'no-store' })
 }

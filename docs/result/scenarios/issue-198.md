@@ -17,6 +17,35 @@
 
 세션 저장소의 제네릭 타입과 스트림 ID 생성, 패키지 전용 반환값 대신 저장 결과 확인으로 컴파일·주입을 바로잡았다. 한도 테스트와 경고 테스트의 위치를 대상 메서드 그룹 안으로 옮겼다.
 
+## Green 기록
+
+백엔드 관련 87개와 프런트 31개 통과. 종료 직전 새 글 보존과 탐색 시작 시 취소를 보완한 뒤 ReplayChatTest 16개와 프런트 31개를 재실행해 통과했다. 시나리오 26개와 테스트 26개 일치. 커버리지 명령은 설정에 없다.
+
+### 준비 코드 수정
+
+- VideoUploadServiceTest.java:498 회차 생성자에 채팅 작업을 추가했다. VideoIntegrationTest.java:775와 StudioVideoServiceTest.java:850에는 짧은 영상과 저장 한도 삭제 전후의 채팅 확인을 추가했다.
+- ReplayChatTest.java:65,114,123,329,362 저장 시각에 UTC를 명시하고 중단을 실제 커밋 뒤에 발생시켰다. 실시간 전송 시험은 진행 중인 방송으로 준비했다. 제한 요청의 준비 확인은 기존 컨트롤러가 주는 200과 회원 번호를 확인한다. 최초 201 기대는 잘못된 값이었다.
+- 1차 실패 9건. 녹화 시각에 9시간 차이, 제한 요청의 잘못된 상태 기대, 커밋 전 중단, 업로드에 방송 번호가 있는 경우를 확인했다. 2차는 종료 시각 뒤에 보낸 글을 저장할 수 없어 1건 실패했다. 진행 중인 방송으로 바꾼 뒤 통과했다.
+
+### 동시성 재현
+
+테스트용 Oracle의 별도 스키마에 보호 없는 임시 표를 만들어 두 스레드를 동시에 출발시키고, 두 번째 실행이 먼저 끝나는 순서는 래치로 맞췄다. 이후 실제 저장 회차를 Oracle과 Redis에서 시험했다. 앱 중단과 DB 장애는 커밋 직후 및 다음 저장 때 예외를 발생시켰다.
+
+| 순서 | 방어 전 | 방어 후 |
+| --- | --- | --- |
+| 두 실행이 같은 1,200건 저장 | 2,400행, 중복 1,200건 | 1,200행, 중복 0, 마지막 100개 |
+| 500건 커밋 직후 중단 후 재시작 | 1,700행, 중복 500건 | 1,200건과 장애 중 새 글 1건, 중복 0 |
+| 삭제 뒤 늦은 저장 | 남은 행 1 | 0 |
+| 제한 뒤 늦은 저장 | 글 1개 노출 | 0, 다른 채널과 이후 글은 보임 |
+
+### 장치에 기대는 테스트
+
+- competing, recover — V41__replay_chat.sql:9 기본 키와 ChatLogRound.java의 마지막 저장 번호 조회.
+- deletion — ChatReplayMapper.xml:15 영상 잠금과 V41__replay_chat.sql:10 외래 키.
+- hide — ChatRestrictionMapper.xml:4의 기준 시각 기록과 ChatReplayMapper.xml의 두 NOT EXISTS.
+- snapshot, memory — ChatLogRound.java:50 이후 처리 범위와 삭제 개수 기록 스크립트.
+- trimsStream — ChatService.java:60 MAXLEN 10000.
+
 > GitHub: https://github.com/kimgyuhyun/live-streaming-project/issues/198
 > PRD: `docs/result/prd/chat.md`
 > 담당: 미지정 · 선행: #197, #193, #194
@@ -63,38 +92,38 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 
 ### 정상
 
-- [ ] [정상] `chat` — should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay
-- [ ] [정상] `chat` — should return only donations for old replays and no chat for uploads or missing recording times
-- [ ] [정상] `VideoPage` — should show chat and donations at playback time and freeze them while paused
-- [ ] [정상] `RestrictMemberModal` — should warn about irreversible replay hiding before restricting a viewer
-- [ ] [정상] `StudioRestrictionsPage` — should warn about irreversible replay hiding before restricting a viewer in studio
+- [x] [정상] `chat` — should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay
+- [x] [정상] `chat` — should return only donations for old replays and no chat for uploads or missing recording times
+- [x] [정상] `VideoPage` — should show chat and donations at playback time and freeze them while paused
+- [x] [정상] `RestrictMemberModal` — should warn about irreversible replay hiding before restricting a viewer
+- [x] [정상] `StudioRestrictionsPage` — should warn about irreversible replay hiding before restricting a viewer in studio
 
 ### 경계
 
-- [ ] [경계] `chat` — should clamp early messages to zero and exclude both outside edges when playback starts and ends
-- [ ] [경계] `chat` — should return all 2500 items once with a full tied boundary on the next page when following untilMs
-- [ ] [경계] `chat` — should advance one millisecond when over a thousand items share one position
-- [ ] [경계] `chat` — should prepend the last fifty mixed items before the cursor when seeking and omit them on continuation
-- [ ] [경계] `restrict` — should hide prior chats and donations across replays even after release including a pending batch but preserve later and other channel items
-- [ ] [경계] `move` — should store each of 1200 messages once and retain the latest hundred when two workers overlap after lock expiry
-- [ ] [경계] `move` — should keep recent chat without saving unrecorded messages and stop at the ten second grace boundary
-- [ ] [경계] `move` — should clear closed streams only after processing all messages and keep a replacement live
-- [ ] [경계] `move` — should avoid orphan rows when deletion overtakes a pending batch and when a failed replay expires
-- [ ] [경계] `delete` — should remove chat in batches for owner deletion quota eviction and short replays but keep the full minute
-- [ ] [경계] `move` — should discard the oldest entries and log only counts and broadcast ids when one stream exceeds eight MiB or all exceed forty MiB
-- [ ] [경계] `move` — should recover pending entries when one stream fails and preserve newer messages written during a round
-- [ ] [경계] `send` — should retain the newest ten thousand records when the ten thousandth and next messages arrive
-- [ ] [경계] `openChat` — should register existing broadcasts and preserve the previous stream when a replacement opens before the old close
-- [ ] [경계] `closeChat` — should retain the stream for processing and serve no history when a broadcast ends and restarts
-- [ ] [경계] `handleTextMessage` — should accept four thousand bytes and two hundred Korean characters but reject one extra byte without publishing
-- [ ] [경계] `VideoPage` — should replace history on forward and backward seeks and ignore stale responses
-- [ ] [경계] `VideoPage` — should show an empty state for empty replays and omit chat for uploads
+- [x] [경계] `chat` — should clamp early messages to zero and exclude both outside edges when playback starts and ends
+- [x] [경계] `chat` — should return all 2500 items once with a full tied boundary on the next page when following untilMs
+- [x] [경계] `chat` — should advance one millisecond when over a thousand items share one position
+- [x] [경계] `chat` — should prepend the last fifty mixed items before the cursor when seeking and omit them on continuation
+- [x] [경계] `restrict` — should hide prior chats and donations across replays even after release including a pending batch but preserve later and other channel items
+- [x] [경계] `move` — should store each of 1200 messages once and retain the latest hundred when two workers overlap after lock expiry
+- [x] [경계] `move` — should keep recent chat without saving unrecorded messages and stop at the ten second grace boundary
+- [x] [경계] `move` — should clear closed streams only after processing all messages and keep a replacement live
+- [x] [경계] `move` — should avoid orphan rows when deletion overtakes a pending batch and when a failed replay expires
+- [x] [경계] `delete` — should remove chat in batches for owner deletion quota eviction and short replays but keep the full minute
+- [x] [경계] `move` — should discard the oldest entries and log only counts and broadcast ids when one stream exceeds eight MiB or all exceed forty MiB
+- [x] [경계] `move` — should recover pending entries when one stream fails and preserve newer messages written during a round
+- [x] [경계] `send` — should retain the newest ten thousand records when the ten thousandth and next messages arrive
+- [x] [경계] `openChat` — should register existing broadcasts and preserve the previous stream when a replacement opens before the old close
+- [x] [경계] `closeChat` — should retain the stream for processing and serve no history when a broadcast ends and restarts
+- [x] [경계] `handleTextMessage` — should accept four thousand bytes and two hundred Korean characters but reject one extra byte without publishing
+- [x] [경계] `VideoPage` — should replace history on forward and backward seeks and ignore stale responses
+- [x] [경계] `VideoPage` — should show an empty state for empty replays and omit chat for uploads
 
 ### 예외
 
-- [ ] [예외] `chat` — should reject negative positions and hide private processing and missing videos from outsiders while allowing the owner
-- [ ] [예외] `move` — should resume after a committed batch and a database outage without duplicating messages or stopping delivery
-- [ ] [예외] `VideoPage` — should keep visible chat on failure and retry from the current position with history
+- [x] [예외] `chat` — should reject negative positions and hide private processing and missing videos from outsiders while allowing the owner
+- [x] [예외] `move` — should resume after a committed batch and a database outage without duplicating messages or stopping delivery
+- [x] [예외] `VideoPage` — should keep visible chat on failure and retry from the current position with history
 
 ## 기존 구현으로 이미 동작하는 시나리오
 

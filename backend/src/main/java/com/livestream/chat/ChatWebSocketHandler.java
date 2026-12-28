@@ -141,6 +141,10 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
                 return;
             }
+            if (text.getBytes(StandardCharsets.UTF_8).length > 4000) {
+                sendError(session, "INVALID_MESSAGE", "메시지가 너무 깁니다. 이모지를 줄여 주세요");
+                return;
+            }
             long channelId = channelIdOf(session);
             boolean streamer = memberId.equals(session.getAttributes().get("channelOwnerId"));
             ChatSendResult result = chatService.send(channelId, memberId, sessionId, text, streamer);

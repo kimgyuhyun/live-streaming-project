@@ -161,6 +161,7 @@ function AddRestriction({ onAdded }: { onAdded: () => void }) {
           />
           <ul className={styles.notes}>
             <li>등록된 사용자는 내 채널 활동이 제한됩니다.</li>
+            <li>지난 다시보기의 글도 가려지며 되돌릴 수 없습니다</li>
           </ul>
         </div>
       </div>

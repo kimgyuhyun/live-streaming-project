@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.livestream.chat.ChatRestrictionMapper">
+    <insert id="hide">
+        MERGE INTO chat_hidden h
+        USING (SELECT #{channelId} AS channel_id, #{memberId} AS member_id,
+                      SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '10' SECOND AS hidden_until FROM dual) s
+        ON (h.channel_id=s.channel_id AND h.member_id=s.member_id)
+        WHEN MATCHED THEN UPDATE SET h.hidden_until=GREATEST(h.hidden_until,s.hidden_until)
+        WHEN NOT MATCHED THEN INSERT (channel_id,member_id,hidden_until)
+             VALUES (s.channel_id,s.member_id,s.hidden_until)
+    </insert>
 
     <!-- 끝이 지금과 같거나 앞이면 풀린 것이다. NULL이면 영구다 -->
     <sql id="active">

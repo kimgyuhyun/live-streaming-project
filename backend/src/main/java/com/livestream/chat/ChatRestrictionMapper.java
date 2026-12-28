@@ -13,6 +13,8 @@ interface ChatRestrictionMapper {
     int merge(@Param("channelId") long channelId, @Param("memberId") long memberId,
               @Param("duration") RestrictionDuration duration, @Param("reason") String reason);
 
+    int hide(long channelId, long memberId);
+
     // 지운 행 수(1 또는 0)
     int delete(@Param("channelId") long channelId, @Param("memberId") long memberId);
 

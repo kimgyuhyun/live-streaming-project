@@ -27,9 +27,11 @@ class ReplayProcessor {
     private final VideoConfiguration.Settings settings;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ChatArchive archive;
 
     ReplayProcessor(VideoMapper mapper, VideoStore store, VideoConfiguration.Settings settings,
-                    TransactionTemplate tx, Clock clock, VideoQuotaService quota) {
+                    TransactionTemplate tx, Clock clock, VideoQuotaService quota, ChatArchive archive) {
+        this.archive = archive;
         this.quota = quota;
         this.mapper = mapper;
         this.store = store;
@@ -96,6 +98,7 @@ class ReplayProcessor {
         if (seconds < 60) {
             if (Boolean.TRUE.equals(tx.execute(status -> {
                 if (mapper.lockOwned(claim) == null) return false;
+                archive.delete(claim.videoId());
                 mapper.clearTags(job.broadcastId());
                 return mapper.deleteShort(claim) == 1;
             }))) FileSystemUtils.deleteRecursively(folder);

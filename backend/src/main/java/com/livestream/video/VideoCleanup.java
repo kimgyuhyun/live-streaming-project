@@ -22,9 +22,11 @@ class VideoCleanup {
     private final VideoConfiguration.Settings settings;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ChatArchive archive;
 
     VideoCleanup(VideoMapper mapper, VideoStore store, VideoConfiguration.Settings settings,
-                 TransactionTemplate tx, Clock clock) {
+                 TransactionTemplate tx, Clock clock, ChatArchive archive) {
+        this.archive = archive;
         this.mapper = mapper;
         this.store = store;
         this.settings = settings;
@@ -37,6 +39,7 @@ class VideoCleanup {
             removeFiles(row);
             tx.executeWithoutResult(status -> {
                 if (mapper.lockDeleting(claim) == null) return;
+                archive.delete(claim.videoId());
                 mapper.deleteHistory(claim.videoId());
                 mapper.clearVideoTags(claim.videoId());
                 mapper.remove(claim);
@@ -77,6 +80,7 @@ class VideoCleanup {
             for (var row : expired) {
                 try {
                     removeFiles(row);
+                    archive.delete(row.id());
                     mapper.releaseExpired(row.id());
                 } catch (RuntimeException | IOException failure) {
                     log.warn("만료 영상 정리 실패 id={} cause={}", row.id(), failure.getClass().getSimpleName());
