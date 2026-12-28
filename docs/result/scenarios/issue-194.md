@@ -98,9 +98,19 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 - [x] [예외] `edit` — should reject unknown category duplicate tags six tags and sixteen character tags but accept five distinct fifteen character tags when metadata changes
 - [x] [예외] `reserveRecording` — should keep the skipped broadcast unrecorded when another slot opens later
 
+### 검증 후 추가
+
+- [ ] [경계] `list` — should order by creation time before id and show public and retryable failure labels when newer videos have smaller ids
+- [ ] [정상] `delete` — should send one delete request and immediately hide the row when the owner confirms and the list refetch is pending
+- [ ] [경계] `retry` — should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry
+- [ ] [예외] `retry` — should reject a nonfailed row with a retained STORE_FAILED reason when the status predicate alone distinguishes it from a failed row
+- [ ] [경계] `reserveReplay` — should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id
+- [ ] [경계] `reserveRecording` — should block the second quota read until the first commits when five slots are occupied and show the limit message for each rejected broadcast at six slots
+- [ ] [정상] `list` — should show public retryable failure and both recording limit messages when the studio opens
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
-없음
+검증 후 추가 중 목록 정렬·문구, 삭제 확인, 실패 사유가 남은 비실패 행 거절, 두 예약의 직렬화, 녹화 자리 경합은 Green에서 이미 구현됐다. 장치 의존 검사는 잠금과 상태 조건을 뺀 변이로 실패를 확인한다. 재시도 만료는 목록 응답의 추가 필드 `retryUntil`(재시도 가능 시 종료 시각 + 24시간, 그 외 null)을 사용한다. 처리 중에만 10초마다 조회하는 규칙을 지키며 목록을 열린 채로 둬도 만료를 반영한다. 목록·녹화 시나리오의 문구는 별도 화면 테스트로 확인한다.
 
 ## 기대값이 바뀌는 기존 테스트
 
@@ -183,3 +193,122 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 - `should start one recording only when two broadcasts compete with five occupied slots including pending saves and retryable failures` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
 - `should preserve both live streams and show 동시에 녹화할 수 있는 방송 수를 넘어 저장하지 못했습니다 twice when both arrive with six slots taken` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
 - `should keep the skipped broadcast unrecorded when another slot opens later` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+기준 커밋은 `7619ecd1`이다. 아래에서 B는 `backend/src/main/java/com/livestream/video/`, T는 `backend/src/test/java/com/livestream/video/StudioVideoServiceTest.java`, M은 `backend/src/main/resources/mapper/video/VideoMapper.xml`, F는 `frontend/src/pages/`다. 테스트 이름은 시나리오 대조표의 번호와 실제 메서드 이름을 함께 적었다.
+
+### AC 1 — 저장 중·공개·비공개·저장 실패인 다시보기가 있는 채널에서 스튜디오 목록을 열면 자기 영상만 최신순 20개씩 보이고 10초 안에 저장 완료가 반영된다
+
+⚠️ 부분 충족
+- 테스트: 1 `own` (T:229), 12 `paging` (T:258), 2·13 `should show the oldest replay deletion warning…`와 `should retain saving at 9999 ms…` (F/StudioVideosPage.test.tsx:41,50). 30번도 실패 문구 확인에 사용했다.
+- 구현: `StudioVideoService.list` (B/StudioVideoService.java:26), `studio` (M:197–203), `statusText`와 `VideoList` (F/StudioVideosPage.tsx:13–18,31–40,110,128).
+- 근거: 소유자와 상태를 걸러 생성 시각·id 내림차순으로 21개를 읽고 20개와 다음 페이지 여부를 반환한다. 다른 채널과 녹화 중인 행이 빠지고 21개가 20개와 1개로 갈리는 것을 확인했다. 화면은 9999ms까지 저장 중이고 10000ms에 재조회한다. 테스트는 1ms를 더 진행한 뒤 비공개 전환을 확인한다.
+- 갭: T:140–148,229–270의 생성 시각은 전부 같다. id만 정렬해도 통과한다. 화면의 공개 문구와 재시도 가능한 실패 문구도 단언하지 않는다. `rg -n "retryable|retryVideo|삭제|확인|공개|저장 중|저장하지" frontend/src/pages/StudioVideosPage.test.tsx` 결과에는 비공개와 재시도 불가 문구만 있었다. 원본 Gradle 27개와 Vitest 57개 통과.
+
+### AC 2 — 확인 후 공개로 방송을 마치면 비공개로 저장되고 공개로 바꾸면 채널에 보인다. 방송 중 바꾼 설정은 다음 방송부터 적용된다
+
+✅ 충족
+- 테스트: 3 `review` (T:290), 14 `next` (T:311), 4 `should persist all three settings…` (F/StudioBroadcastPage.test.tsx:1061).
+- 구현: `saveReplaySetting` 호출과 라디오 (F/StudioBroadcastPage.tsx:271,336), `ChannelController` (backend/src/main/java/com/livestream/channel/ChannelController.java:39), `ChannelMapper.xml` (backend/src/main/resources/mapper/channel/ChannelMapper.xml:92–96), `BroadcastMapper.xml` (backend/src/main/resources/mapper/broadcast/BroadcastMapper.xml:7–8), `ready`와 `channel` (M:125–129,234–236).
+- 근거: 화면은 세 설정을 각각 전송하고 다시 열었을 때 선택값을 확인한다. 실제 방송 시작 때 설정을 복사한다. REVIEW로 종료한 영상을 작업자가 저장한 뒤 공개 전에는 채널 응답이 비어 있고 공개 후에는 같은 id가 나온다. 진행 중 NONE으로 바꾸면 두 방송은 AUTO, NONE 순이며 영상은 첫 방송 한 건이다.
+
+### AC 3 — 저장한 다시보기의 제목·카테고리·태그를 고치면 영상에만 반영된다. 빈 제목과 50자 초과는 400이고 재공개해도 처음 공개한 순서를 지킨다
+
+✅ 충족
+- 테스트: 5 `metadata` (T:328), 6 `published` (T:345), 15 `length` (T:361), 26 `invalidTitle` (T:388).
+- 구현: `VideoEditDialog` (F/VideoEditDialog.tsx:22–29,45–67), `VideoPatch` (B/VideoPatch.java:18–30), `StudioVideoService.edit/validate` (B/StudioVideoService.java:38–65), `edit`과 `channel` (M:210–225,234–236).
+- 근거: 실제 PATCH 뒤 스튜디오와 영상 상세의 제목, 카테고리, 태그 순서 및 채널 원본을 대조한다. 1·50자는 저장하고 빈 문자열·공백·51자는 400과 원래 제목을 확인한다. 재공개 시 기존 공개일을 유지하고 두 영상의 순서를 비교한다.
+
+### AC 4 — 확인 창에서 삭제하면 즉시 목록에서 사라지고 객체·대표 이미지·행이 지워진다. 장애 복구 후에도 삭제되고 반복은 204, 저장 중이나 방송 중이면 409 VIDEO_BUSY다
+
+⚠️ 부분 충족
+- 테스트: 7 `remove` (T:436), 8 `outage` (T:458), 27 `busy` (T:479), 11 `should retain the video when the owner dismisses confirmation` (F/StudioVideosPage.test.tsx:69).
+- 구현: `VideoList.remove`와 확인 창 (F/StudioVideosPage.tsx:48–60,133–137), `StudioVideoService.delete` (B/StudioVideoService.java:67–74), `deleteVideo` (M:226–229), `VideoCleanup.delete/removeFiles` (B/VideoCleanup.java:35–57).
+- 근거: 삭제 요청 직후 스튜디오·채널·상세에서 사라지고 작업자 실행 뒤 객체·이미지·폴더·태그·행이 없음을 확인한다. 저장소 오류 후 59초에는 객체가 남고 60초에 사라진다. 삭제 중과 삭제 후에도 204다. 녹화 중·저장 중·방송 중 실패 행은 409다.
+- 갭: 화면에서 취소만 누른다. 확인을 눌러 삭제 요청이 나가고 성공 직후 목록에서 빠지는 동작은 검증하지 않았다. 위 AC 1의 `rg` 결과는 F/StudioVideosPage.test.tsx:71–77의 삭제 창 열기와 취소, 호출 0건이다. 원본 Vitest 57개 통과.
+
+### AC 5 — 남의 영상 수정·재시도는 404, 삭제는 204이고 원본이 남는다. 비로그인은 401, 일반 회원은 403이다
+
+✅ 충족
+- 테스트: 28 `other` (T:398), 29 `auth` (T:273).
+- 구현: `SecurityConfig` (backend/src/main/java/com/livestream/common/security/SecurityConfig.java:73), `StudioVideoController` (B/StudioVideoController.java:9–37), `StudioVideoService` (B/StudioVideoService.java:38–84), `lockVideo` (M:205–208).
+- 근거: 실제 인증 경로에서 목록·수정·삭제·재시도·설정의 401과 403을 검사한다. 다른 스트리머의 요청은 소유자 조건에 걸려 수정·재시도 404, 삭제 204다. 원래 제목·실패 상태·시도 횟수와 객체가 남는지 확인한다.
+
+### AC 6 — 24시간 안에 재시도를 두 번 눌러도 영상 하나만 생기고 만료되면 폴더가 지워지고 버튼이 사라지며 API는 409 VIDEO_NOT_RETRYABLE이다
+
+⚠️ 부분 충족
+- 테스트: 16 `restart` (T:500), 17 `expired` (T:526), 30 `should show the correct failure message without retry…` (F/StudioVideosPage.test.tsx:82).
+- 구현: `StudioVideoService.retry` (B/StudioVideoService.java:76–84), `studio/lockVideo/retry` (M:197–208,230–232), `VideoCleanup.sweep` (B/VideoCleanup.java:60–76), `VideoList` (F/StudioVideosPage.tsx:36–38,61–64,113–114).
+- 근거: PRD VD2의 기준인 방송 종료 후 86399초에 재시도 두 건 중 하나만 성공하고 횟수가 0으로 돌아가며 READY 한 행과 객체 하나가 남는다. 86400초에는 재시도 불가, API 409, 정리 후 폴더 삭제를 확인한다. 만료 비교를 `>=`로 바꾸자 `expired`가 409 대신 204를 받아 실패했다.
+- 갭: 실패 항목만 있는 목록을 열어 둔 채 기한이 지나면 재조회가 멈춰 버튼이 남는다. 화면 테스트는 처음부터 재시도 불가인 항목만 사용한다. 위 AC 1의 `rg` 결과에서 재시도 클릭은 0건이다. 상태 조건만 제거한 변이도 27개 모두 통과했다. 첫 요청에서 실패 사유도 NULL로 바뀌어 다음 요청이 `STORE_FAILED` 조건에 걸린다. 중복 요청 차단은 확인했지만 상태 조건 단독의 효과는 검증하지 못했다.
+
+### AC 7 — 두 작업자가 한도 근처에서 함께 저장해도 행과 객체 합계가 한도를 넘지 않고 오래된 영상부터 필요한 만큼만 지운 뒤 둘 다 저장한다
+
+⚠️ 부분 충족
+- 테스트: 18 `concurrent` (T:543), 19 `fit` (T:574), 20 `pending` (T:594), 보강 25 `expiredReservation` (T:614).
+- 구현: `VideoQuotaService.reserveReplay` (B/VideoQuotaService.java:39–62), `lockQuota/usage/oldest/evict/waitForSpace` (M:18–48), `ReplayProcessor.save` (B/ReplayProcessor.java:112–123), `VideoCleanup.delete` (B/VideoCleanup.java:35–48).
+- 근거: 기준 행을 잠그고 삭제 중인 크기까지 합산한다. 부족하면 생성 순서로 필요한 만큼만 삭제 예정으로 바꾸고 시도 횟수를 돌린다. 예약 성공 뒤 업로드한다. 100000바이트에 정확히 맞으면 유지하고 1바이트 초과면 가장 오래된 비공개 영상만 삭제 대상으로 삼는다. 6회 대기 후 두 영상 모두 READY다. 정확히 맞을 때도 거절하는 변이에서 `fit`과 `pending`이 실패했다.
+- 갭: T:202–211은 작업 시작만 맞춘다. T:543–570은 두 작업이 같은 사용량을 읽을 상황을 보장하지 않는다. T:96–104,214–218은 객체 저장과 회차 종료 때 합계를 확인한다. 두 예약이 커밋된 직후의 행 합계는 별도로 확인하지 않는다. 잠금 제거 시 `concurrent`, `fit`, `pending` 모두 통과했다. 특히 T:575–611은 순차 호출이다. 생성 시각도 모두 같아 id 순서와 구별할 수 없다.
+
+### AC 8 — 다시 담기 실패 시 오래된 다시보기를 하나도 지우지 않는다
+
+✅ 충족
+- 테스트: 31 `broken` (T:633).
+- 구현: `ReplayProcessor.save` (B/ReplayProcessor.java:76–95,112–117), `VideoQuotaService.reserveReplay` (B/VideoQuotaService.java:47–57).
+- 근거: 실제 입력 길이 검사 뒤 ffmpeg 실행을 실패시키고 읽을 수 없는 결과 파일도 넣는다. 두 번 모두 기존 영상이 READY이고 객체가 남는다. 깨진 파일을 지운 뒤 정상 처리할 때만 삭제 예정으로 바뀐다. 최종 파일 길이와 크기를 읽은 뒤에만 한도 검사를 부른다.
+
+### AC 9 — 녹화 자리 6개가 차면 동시에 시작한 두 방송은 계속 송출되고 둘 다 녹화 없이 지정 문구를 보인다. 한 자리만 남으면 하나만 녹화한다
+
+⚠️ 부분 충족
+- 테스트: 21 `last` (T:670), 22 `full` (T:686), 34 `skipped` (T:707), 화면 문구 30 (F/StudioVideosPage.test.tsx:82).
+- 구현: `RecordingService` (B/RecordingService.java:58–61), `VideoQuotaService.reserveRecording` (B/VideoQuotaService.java:27–35), `occupiedSlots/begin` (M:18–24,54–60), `statusText` (F/StudioVideosPage.tsx:17).
+- 근거: 5자리 사용 시 녹화 시작 호출은 한 번이다. 6자리 사용 시 두 채널 모두 live이고 녹화 호출은 0회다. 각 소유자의 실패 사유는 RECORDING_LIMIT이며 재시도가 불가능하다. 한도 비교를 `<=`로 바꾸자 세 테스트 모두 실패했다. 잠금을 빼면 `last`에서 두 방송 모두 RECORDING이 되어 실패했다.
+- 갭: `full`과 `skipped`는 잠금을 빼도 통과했다. 가득 찬 상태와 이후 자리 해제만으로는 동시 점유를 구별할 수 없다. `last`도 T:202–211의 시작 장벽만 사용한다. 화면 문구는 F/StudioVideosPage.test.tsx:86–90의 한 항목에서만 확인한다. 잠금 변이에서 27개 중 `last`만 실패했다.
+
+### AC 10 — 정리 회차가 고아 폴더와 2시간 지난 미사용 객체·대표 이미지만 지운다. DB 조회 실패 시 모두 남긴다
+
+✅ 충족
+- 테스트: 23 `orphan` (T:728), 32 `dbFailure` (T:756).
+- 구현: `VideoScheduler.sweep` (B/VideoScheduler.java:54–58), `VideoCleanup.sweep/purgeOrphans` (B/VideoCleanup.java:60–83,93–114), `retainedFiles` (M:172–177).
+- 근거: 7199초와 7200초의 객체·이미지를 비교하고 사용 중인 파일과 폴더의 보존을 확인한다. 객체 목록을 읽은 뒤 DB 조회에 실패하도록 하고 호출 순서와 세 종류의 파일이 남았는지 검사한다. 파일 목록과 DB 조회가 모두 끝난 뒤 삭제를 시작한다.
+
+### 요약
+
+AC 10개 중 — ✅ 5 / ⚠️ 5 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `list` — should order by creation time before id and show public and retryable failure labels when newer videos have smaller ids
+- [ ] [정상] `delete` — should send one delete request and immediately hide the row when the owner confirms and the list refetch is pending
+- [ ] [경계] `retry` — should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry
+- [ ] [예외] `retry` — should reject a nonfailed row with a retained STORE_FAILED reason when the status predicate alone distinguishes it from a failed row
+- [ ] [경계] `reserveReplay` — should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id
+- [ ] [경계] `reserveRecording` — should block the second quota read until the first commits when five slots are occupied and show the limit message for each rejected broadcast at six slots
+
+### 가짜 테스트 목록
+
+지정된 테스트에서 가짜 테스트는 발견하지 않았다. 변이에서 살아남은 테스트의 단언 범위는 AC 6·7·9에 적었다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인.
+2. `rg -n '^## |^### AC' docs/result/scenarios/issue-194.md`, `rg -n '②|6\. GitHub' C:/tdd-harness/skills/test-scenarios/SKILL.md`, `git status -sb`, `git diff --name-only main...HEAD`, `Get-Date -Format yyyy-MM-dd` → 경계 규칙, 브랜치, 변경 파일, 날짜 확인. 기존 AC 검증 절 없음.
+3. `Get-Content -Encoding UTF8`로 시나리오 115–180행 조회, `rg -n`으로 VideoIntegrationTest의 테스트명, M의 잠금·재시도, PRD 절 검색, `Get-Command bash` → AC 10개와 장치 확인.
+4. `rg -n`으로 T의 메서드와 Gradle·개발 설정 검색, `Get-Content -Encoding UTF8`로 StudioVideoService와 VideoQuotaService 조회 → 테스트 27개와 소유권·용량 조건 확인.
+5. `Get-Content -Encoding UTF8`로 T:498–725와 PRD:37–114 조회, `rg -n`으로 테스트 Oracle 설정과 매퍼 경로 검색, `Get-Command git,java,gradle -ErrorAction SilentlyContinue` → VD1–3과 테스트 실행 경로 확인.
+6. `Get-Content -Encoding UTF8`로 build.gradle.kts, T:51–226, docs/dev-setup.md 첫 10행 조회, `rg -n`으로 화면 테스트 검색, `Get-ChildItem backend/gradle/wrapper`, `git ls-files backend/gradle/wrapper` → 테스트 구성과 래퍼 확인.
+7. `rg -n`으로 화면 테스트 및 테스트 설정 검색, `git rev-parse HEAD`, `git ls-files backend/gradlew.bat`, `Get-Command ffmpeg`, `Get-Content -Encoding UTF8`로 M:230–234 조회 → 기준 커밋과 변이 대상 확인.
+8. `git archive --format=tar --output=$archive 7619ecd1d1b4d4a707bf4ffff31c62d82ae4b058 backend infra/nginx/nginx.conf`, `tar -xf $archive -C $root` → 임시 복사본에서 각 변이를 따로 적용하고 매번 복원했다. JDK 21로 `.\gradlew.bat --offline test --tests 'StudioVideoServiceTest*' --console=plain` 실행 후 `Get-ChildItem`과 `Get-Content -Raw -Encoding UTF8`로 테스트 XML 확인. 예상 실패는 상태 조건 제거 시 `restart`, 잠금 제거 시 `concurrent/fit/pending/last/full/skipped`였다. 실제 결과는 각각 종료 0, 27개 통과와 종료 1, `last`만 실패였다. `git diff -- backend/src/main/resources/mapper/video/VideoMapper.xml` 출력 없음. 원본 종료 0, 27개 통과.
+9. `Get-Content -Encoding UTF8`로 T:229–366,388–497,728–790 조회 → 목록·설정·수정·삭제·권한·정리 단언 확인.
+10. `Get-Content -Encoding UTF8`로 M:1–60,130–242와 VideoCleanup 조회, `rg -n`으로 VideoWorker·ReplayProcessor·RecordingService의 작업 경로와 설정 복사·한도 검색 → 삭제·재시도·녹화 경로 확인.
+11. `Get-Content -Encoding UTF8`로 StudioVideosPage, 해당 테스트, VideoEditDialog, StudioBroadcastPage.test.tsx:1060–1100 조회, `rg -n`으로 VideoPatch·VideoScheduler 검색 → 화면 문구·버튼·시간 조건 확인.
+12. `Get-Content -Encoding UTF8`로 시나리오:50–100, M:61–129, ReplayProcessor:51–125 조회, `rg -n`으로 화면 API·StudioVideoController·PRD 검색 → 시나리오 이름과 실제 호출 대조.
+13. `rg -n`으로 VideoQuotaService·VideoScheduler·SecurityConfig·S3VideoStore·videos.ts·V36__create_video.sql 검색 → 한도 경계와 보안·저장 경로 확인.
+14. 8번과 같은 임시 복사 및 Gradle 명령으로 경계 변이를 각각 실행했다. 예상대로 만료 비교 변경은 `expired` 1건, 용량 비교 변경은 `fit/pending` 2건, 자리 비교 변경은 `last/full/skipped` 3건 실패로 각각 종료 1이었다. `git diff --`로 매퍼와 VideoQuotaService의 변경이 없음을 확인했다. 원본 종료 0, 27개 통과. 두 임시 복사본은 실행 후 정리했다.
+15. frontend에서 `.\node_modules\.bin\vitest.cmd run StudioVideosPage.test.tsx StudioBroadcastPage.test.tsx` → 종료 0, 2개 파일 57개 통과.
+16. `rg -n`으로 StudioVideosPage.test.tsx·StudioVideo.java·T의 단언과 경합 조건 검색, `git status -sb`, `git diff --stat` → 기록 전 추적 파일 변경 없음. 미추적 #195·196 문서는 제외했다.
