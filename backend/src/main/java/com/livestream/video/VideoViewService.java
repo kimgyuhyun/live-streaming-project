@@ -5,6 +5,7 @@ import com.livestream.common.error.ErrorCode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.util.HexFormat;
 import java.util.List;
 import org.slf4j.Logger;
@@ -33,10 +34,12 @@ class VideoViewService {
 
     private final VideoMapper mapper;
     private final StringRedisTemplate redis;
+    private final Clock clock;
 
-    VideoViewService(VideoMapper mapper, StringRedisTemplate redis) {
+    VideoViewService(VideoMapper mapper, StringRedisTemplate redis, Clock clock) {
         this.mapper = mapper;
         this.redis = redis;
+        this.clock = clock;
     }
 
     void record(long videoId, Long memberId, String browserId) {
@@ -63,7 +66,8 @@ class VideoViewService {
     }
 
     void flush() {
-        List<?> counts = redis.execute(DRAIN, List.of("video:view:flush", COUNTS));
+        long minute = clock.instant().getEpochSecond() / 60;
+        List<?> counts = redis.execute(DRAIN, List.of("video:view:flush:" + minute, COUNTS));
         for (int i = 0; i < counts.size(); i += 2) {
             long id = Long.parseLong((String) counts.get(i));
             long delta = Long.parseLong((String) counts.get(i + 1));
