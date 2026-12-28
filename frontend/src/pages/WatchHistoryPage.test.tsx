@@ -11,6 +11,7 @@ vi.mock('../api/videos.ts', () => ({
   fetchHistory: vi.fn(), fetchVideo: vi.fn(), recordView: vi.fn(), savePosition: vi.fn(),
 }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: async () => ({ following: false, notifying: false }) }))
+vi.mock('../api/members.ts', () => ({ fetchMe: async () => ({ id: 1 }) }))
 
 const video = {
   id: 12, channel: { id: 9, name: '하늘', profileImage: null }, title: '시청한 영상',
@@ -69,8 +70,12 @@ describe('WatchHistoryPage', () => {
     const unauthorized = new ApiError(401, null)
     vi.mocked(fetchHistory).mockRejectedValue(unauthorized)
     await act(async () => { await client.refetchQueries({ queryKey: ['watchHistory'] }) })
+    await screen.findByRole('link', { name: '로그인' })
     expect(screen.queryByText('시청한 영상')).toBeNull()
     expect(screen.queryByRole('progressbar')).toBeNull()
+    vi.mocked(fetchHistory).mockResolvedValue(history)
+    await act(async () => { await client.refetchQueries({ queryKey: ['watchHistory'] }) })
+    await screen.findByText('시청한 영상')
     await act(async () => {
       await client.fetchQuery({ queryKey: ['me'], queryFn: async () => { throw unauthorized } }).catch(() => {})
     })
@@ -141,24 +146,24 @@ describe('VideoPage', () => {
     open('/videos/12')
     const element = await player()
     vi.useFakeTimers()
-    fireEvent.playing(element)
-    expect(savePosition).toHaveBeenCalledWith(12, 180)
+    await act(async () => { fireEvent.playing(element) })
+    expect(savePosition).toHaveBeenCalledWith(12, 180, 1)
     element.currentTime = 209
     await act(() => vi.advanceTimersByTimeAsync(29000))
     expect(savePosition).toHaveBeenCalledTimes(1)
     element.currentTime = 210
     await act(() => vi.advanceTimersByTimeAsync(1000))
-    expect(savePosition).toHaveBeenLastCalledWith(12, 210)
+    expect(savePosition).toHaveBeenLastCalledWith(12, 210, 1)
     element.currentTime = 215
-    fireEvent.pause(element)
-    expect(savePosition).toHaveBeenLastCalledWith(12, 215)
+    await act(async () => { fireEvent.pause(element) })
+    expect(savePosition).toHaveBeenLastCalledWith(12, 215, 1)
     element.currentTime = 300
-    fireEvent.seeked(element)
-    expect(savePosition).toHaveBeenLastCalledWith(12, 300)
+    await act(async () => { fireEvent.seeked(element) })
+    expect(savePosition).toHaveBeenLastCalledWith(12, 300, 1)
     fireEvent.playing(element)
     element.currentTime = 317
-    cleanup()
-    expect(savePosition).toHaveBeenLastCalledWith(12, 317)
+    await act(async () => { cleanup() })
+    expect(savePosition).toHaveBeenLastCalledWith(12, 317, 1)
     expect(recordView).toHaveBeenCalledTimes(1)
     expect(recordView).toHaveBeenCalledWith(12, 'abcdefghijklmnopqrstuv')
   })
@@ -168,12 +173,12 @@ describe('VideoPage', () => {
     open('/videos/12')
     const element = await player()
     await act(async () => { fireEvent.playing(element) })
-    expect(savePosition).toHaveBeenCalledWith(12, 180)
+    expect(savePosition).toHaveBeenCalledWith(12, 180, 1)
     expect(document.querySelector('video')).toBe(element)
     expect(screen.queryByRole('alert')).toBeNull()
     element.currentTime = 195
-    fireEvent.pause(element)
-    expect(savePosition).toHaveBeenLastCalledWith(12, 195)
+    await act(async () => { fireEvent.pause(element) })
+    expect(savePosition).toHaveBeenLastCalledWith(12, 195, 1)
   })
 
   it('should send no guest history and return 401 on direct list save or delete requests when playback is anonymous', async () => {
