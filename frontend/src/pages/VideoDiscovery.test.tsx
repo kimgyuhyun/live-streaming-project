@@ -89,7 +89,7 @@ describe('ChannelVideos', () => {
   })
 
   it('should show 아직 동영상이 없습니다 in each video section when channel following lives and my channel have no public videos', async () => {
-    for (const element of [<ChannelVideos channelId={7} />, <FollowingPage />, <LivesPage />, <MyChannelPage />]) {
+    for (const element of [<ChannelVideos key="channel" channelId={7} />, <FollowingPage key="following" />, <LivesPage key="all" />, <MyChannelPage key="mine" />]) {
       open(element)
       if (element.type === LivesPage || element.type === MyChannelPage) await openVideos('동영상')
       expect(await screen.findByText('아직 동영상이 없습니다')).toBeDefined()
@@ -118,10 +118,10 @@ describe('LivesPage', () => {
 
   it('should isolate the error and reload only the failed section when each of the four video lists fails in turn', async () => {
     for (const [element, fetcher] of [
-      [<ChannelVideos channelId={7} />, fetchChannelVideos],
-      [<FollowingPage />, fetchFollowingVideos],
-      [<LivesPage />, fetchVideos],
-      [<MyChannelPage />, fetchChannelVideos],
+      [<ChannelVideos key="channel" channelId={7} />, fetchChannelVideos],
+      [<FollowingPage key="following" />, fetchFollowingVideos],
+      [<LivesPage key="all" />, fetchVideos],
+      [<MyChannelPage key="mine" />, fetchChannelVideos],
     ] as const) {
       vi.mocked(fetcher).mockReset().mockRejectedValueOnce(new Error('조회 실패')).mockResolvedValueOnce(page([9]))
       open(element)
