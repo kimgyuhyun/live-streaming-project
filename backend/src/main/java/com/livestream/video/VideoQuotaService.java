@@ -1,7 +1,10 @@
 package com.livestream.video;
 
+import com.livestream.common.error.BusinessException;
+import com.livestream.common.error.ErrorCode;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Base64;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -14,22 +17,23 @@ class VideoQuotaService {
     private final Clock clock;
     private final long replayBytes;
     private final int recordingSlots;
+    private final long uploadBytes;
 
     VideoQuotaService(VideoMapper mapper, Clock clock, @Value("${app.video.replay-bytes}") long replayBytes,
-                      @Value("${app.video.recording-slots}") int recordingSlots) {
+                      @Value("${app.video.recording-slots}") int recordingSlots,
+                      @Value("${app.video.upload-bytes}") long uploadBytes) {
         this.mapper = mapper;
         this.clock = clock;
         this.replayBytes = replayBytes;
         this.recordingSlots = recordingSlots;
+        this.uploadBytes = uploadBytes;
     }
 
     @Transactional
     boolean reserveRecording(long broadcastId) {
         lock("RECORDING");
         boolean available = mapper.occupiedSlots() < recordingSlots;
-        byte[] bytes = new byte[16];
-        RANDOM.nextBytes(bytes);
-        String key = "videos/" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) + ".mp4";
+        String key = newKey();
         if (mapper.begin(broadcastId, key, clock.instant(), available) != 1) return false;
         mapper.copyTags(broadcastId);
         return available;
@@ -57,6 +61,35 @@ class VideoQuotaService {
         }
         mapper.waitForSpace(claim, now.plusSeconds(10));
         return false;
+    }
+
+    static String newKey() {
+        byte[] bytes = new byte[16];
+        RANDOM.nextBytes(bytes);
+        return "videos/" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) + ".mp4";
+    }
+
+    @Transactional
+    void reserveUpload(long channelId, UploadRequest request, Instant now) {
+        lock("UPLOAD");
+        if (request.replacePrevious()) mapper.replaceUpload(channelId, now);
+        if (mapper.activeUpload(channelId) != null) {
+            throw new BusinessException(ErrorCode.VIDEO_UPLOAD_IN_PROGRESS);
+        }
+        if (mapper.uploadBytes() > uploadBytes - request.sizeBytes()) {
+            throw new BusinessException(ErrorCode.VIDEO_STORAGE_FULL);
+        }
+    }
+
+    @Transactional
+    boolean reserveCopy(Claim claim, long bytes, String copyName) {
+        lock("UPLOAD");
+        if (mapper.lockOwned(claim) == null) return false;
+        if (mapper.uploadBytes() > uploadBytes - bytes) {
+            mapper.waitForSpace(claim, clock.instant().plusSeconds(10));
+            return false;
+        }
+        return mapper.reserveCopy(claim, bytes * 2, copyName) == 1;
     }
 
     private void lock(String kind) {

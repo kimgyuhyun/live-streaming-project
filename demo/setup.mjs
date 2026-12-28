@@ -9,6 +9,7 @@
 
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { prepareVideo } from './prepareVideo.mjs'
 
 const BASE_URL = process.env.DEMO_BASE_URL ?? 'http://localhost:8000'
 const STREAMS_FILE = fileURLToPath(new URL('./streams.txt', import.meta.url))
@@ -117,6 +118,8 @@ async function prepare(i, operator, demoPassword, categoryId) {
   const keyRes = await call('POST', '/studio/stream-key', { cookie: demo.cookie })
   await expectStatus(keyRes, [200], `${label} 키 발급`)
   const { streamKey } = await keyRes.json()
+
+  await prepareVideo(demo.cookie, categoryId, call)
 
   console.log(`${label}: 채널 ${channelId} 준비됨`)
   return `${channelId} ${streamKey}`

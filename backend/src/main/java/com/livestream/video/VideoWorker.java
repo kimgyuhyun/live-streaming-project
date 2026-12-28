@@ -15,10 +15,12 @@ class VideoWorker {
     private static final int LEASE_SECONDS = 300;
     private final VideoMapper mapper;
     private final ReplayProcessor processor;
+    private final UploadProcessor uploads;
     private final Clock clock;
     private final VideoCleanup cleanup;
 
-    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock, VideoCleanup cleanup) {
+    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock, VideoCleanup cleanup, UploadProcessor uploads) {
+        this.uploads = uploads;
         this.cleanup = cleanup;
         this.mapper = mapper;
         this.processor = processor;
@@ -33,10 +35,15 @@ class VideoWorker {
                 try {
                     var deletion = mapper.deletion(claim);
                     if (deletion.isPresent()) cleanup.delete(claim, deletion.get());
+                    else if (mapper.job(claim).filter(job -> job.broadcastId() == null).isPresent()) uploads.process(claim);
                     else processor.process(claim);
                 } catch (RuntimeException failure) {
                     log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
                     mapper.job(claim).ifPresent(job -> {
+                        if (job.failureReason() != null) {
+                            mapper.fail(claim, job.failureReason(), clock.instant().plusSeconds(600));
+                            return;
+                        }
                         Instant next = job.attempts() >= 5 ? null :
                                 clock.instant().plusSeconds(60L << (job.attempts() - 1));
                         mapper.fail(claim, next == null ? "STORE_FAILED" : null, next);
@@ -50,8 +57,18 @@ class VideoWorker {
         });
     }
 
+    void deleteCancelledUpload() {
+        Instant now = clock.instant();
+        claim(now, mapper.nextCancelledUpload(now)).ifPresent(claim ->
+                mapper.deletion(claim).ifPresent(row -> cleanup.delete(claim, row)));
+    }
+
     Optional<Claim> claim(Instant now) {
-        return mapper.next(now).flatMap(id -> {
+        return claim(now, mapper.next(now));
+    }
+
+    private Optional<Claim> claim(Instant now, Optional<Long> candidate) {
+        return candidate.flatMap(id -> {
             var claim = new Claim(id, UUID.randomUUID().toString(), now.plusSeconds(LEASE_SECONDS));
             Instant cutoff = StudioVideoService.cutoff(now);
             if (mapper.acquire(claim, now, cutoff) == 1) return Optional.of(claim);

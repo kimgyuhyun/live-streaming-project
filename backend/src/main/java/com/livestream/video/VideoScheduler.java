@@ -26,9 +26,11 @@ class VideoScheduler {
     private final StringRedisTemplate redis;
     private final VideoStore store;
     private final VideoViewService views;
+    private final VideoUploadService uploads;
 
     VideoScheduler(VideoViewService views, RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,
-                   VideoCleanup cleanup, java.time.Clock clock) {
+                   VideoCleanup cleanup, java.time.Clock clock, VideoUploadService uploads) {
+        this.uploads = uploads;
         this.views = views;
         this.cleanup = cleanup;
         this.clock = clock;
@@ -41,6 +43,12 @@ class VideoScheduler {
     @Scheduled(cron = "0 * * * * *")
     void flushViews() {
         views.flush();
+    }
+
+    @Scheduled(fixedRate = 10, timeUnit = TimeUnit.SECONDS)
+    void reclaimUploads() {
+        uploads.expireUploads(clock.instant());
+        if (store.configured()) worker.deleteCancelledUpload();
     }
 
     @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)

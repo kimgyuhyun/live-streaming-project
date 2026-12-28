@@ -15,6 +15,10 @@
   gap: var(--space-3);
 }
 
+.header button {
+  min-height: var(--filter-control-height);
+}
+
 /* 지금 화면 이름. 탭처럼 밑줄을 둔다 */
 .title {
   padding-bottom: var(--space-1);

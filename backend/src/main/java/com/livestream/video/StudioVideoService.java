@@ -40,29 +40,33 @@ class StudioVideoService {
     @Transactional
     void edit(long memberId, long id, VideoPatch patch) {
         if (!owned(memberId, id).status().equals("READY")) throw new BusinessException(ErrorCode.VIDEO_BUSY);
-        validate(patch);
+        validate(patch.title(), patch.categoryId(), patch.tags());
         if (mapper.edit(id, patch, clock.instant()) != 1) throw new BusinessException(ErrorCode.VIDEO_BUSY);
         if (patch.tags() != null) {
             mapper.clearVideoTags(id);
-            for (int i = 0; i < patch.tags().size(); i++) {
-                mapper.insertVideoTag(id, i + 1, patch.tags().get(i));
-            }
+            insertTags(id, patch.tags());
         }
     }
 
-    private void validate(VideoPatch patch) {
-        String title = patch.title();
+    void insertTags(long id, java.util.List<String> tags) {
+        if (tags == null) return;
+        for (int i = 0; i < tags.size(); i++) {
+            mapper.insertVideoTag(id, i + 1, tags.get(i));
+        }
+    }
+
+    void validate(String title, Long categoryId, java.util.List<String> tags) {
         if (title != null && (title.isBlank() || title.codePointCount(0, title.length()) > 50)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-        if (patch.categoryId() != null && categories.findById(patch.categoryId()).isEmpty()) {
+        if (categoryId != null && categories.findById(categoryId).isEmpty()) {
             throw new BusinessException(ErrorCode.CATEGORY_NOT_FOUND);
         }
-        if (patch.tags() == null) return;
-        if (patch.tags().size() > 5) throw new BusinessException(ErrorCode.INVALID_INPUT);
+        if (tags == null) return;
+        if (tags.size() > 5) throw new BusinessException(ErrorCode.INVALID_INPUT);
         var names = new HashSet<String>();
-        for (String tag : patch.tags()) {
-            if (!tag.matches(ChannelTagRules.NAME_PATTERN)) throw new BusinessException(ErrorCode.INVALID_INPUT);
+        for (String tag : tags) {
+            if (tag == null || !tag.matches(ChannelTagRules.NAME_PATTERN)) throw new BusinessException(ErrorCode.INVALID_INPUT);
             if (!names.add(tag.toLowerCase(Locale.ROOT))) throw new BusinessException(ErrorCode.TAG_DUPLICATED);
         }
     }

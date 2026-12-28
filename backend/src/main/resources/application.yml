@@ -63,6 +63,8 @@ app:
     images: /video-images
     replay-bytes: 4000000000
     recording-slots: 6
+    upload-bytes: 1000000000
+    local-cors-origin: ${VIDEO_LOCAL_CORS_ORIGIN:}
   # true일 때만 이메일 가입과 소셜 첫 가입을 받는다(SignUpPolicy, PRD member M5)
   signup:
     enabled: ${APP_SIGNUP_ENABLED:}

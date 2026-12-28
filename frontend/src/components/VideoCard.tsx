@@ -44,7 +44,7 @@ function VideoCard({ video, channelName, positionSeconds }: {
         )}
         <div className={styles.badges}>
           {video.kind === 'REPLAY' && <span className={`${styles.badge} ${styles.replay}`}>다시보기</span>}
-          {video.liveViewers !== null && (
+          {video.kind === 'REPLAY' && video.liveViewers !== null && (
             <span className={styles.badge}>{formatCount(video.liveViewers)} 시청된 라이브</span>
           )}
         </div>
@@ -52,7 +52,11 @@ function VideoCard({ video, channelName, positionSeconds }: {
           <progress className={styles.progress} aria-label="시청 진행률" max={100}
             value={positionSeconds * 100 / video.durationSeconds} />
         )}
-        <span className={styles.duration}>{video.durationSeconds !== null && formatDuration(video.durationSeconds)}</span>
+        <span className={styles.duration}>
+          {video.durationSeconds !== null && (video.kind === 'UPLOAD'
+            ? formatDuration(video.durationSeconds).replace(/^0/, '')
+            : formatDuration(video.durationSeconds))}
+        </span>
       </div>
       {channelName ? (
         <div className={styles.info}>

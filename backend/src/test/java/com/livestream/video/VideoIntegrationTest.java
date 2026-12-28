@@ -124,6 +124,7 @@ class VideoIntegrationTest {
     @Autowired VideoQuotaService quota;
     @Autowired VideoCleanup cleanup;
     @Autowired ReplayProcessor processor;
+    @Autowired UploadProcessor uploads;
     @Autowired VideoMapper mapper;
     @Autowired MediaMtxClient mediaClient;
     @Autowired VideoConfiguration.Settings settings;
@@ -503,7 +504,7 @@ class VideoIntegrationTest {
                 selected.await(10, TimeUnit.SECONDS);
                 return candidate;
             }).when(paused).next(now);
-            var contender = new VideoWorker(paused, processor, clock, cleanup);
+            var contender = new VideoWorker(paused, processor, clock, cleanup, uploads);
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var first = pool.submit(() -> contender.claim(now));
                 var second = pool.submit(() -> contender.claim(now));

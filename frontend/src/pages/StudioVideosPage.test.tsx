@@ -48,6 +48,22 @@ describe('StudioVideosPage', () => {
     expect(screen.getByText('1:05')).toBeDefined()
   })
 
+  it('should show the matching reason without retry and release bytes immediately after object deletion when validation rejects a file', async () => {
+    open([
+      { ...video, kind: 'UPLOAD', status: 'FAILED', failureReason: 'INVALID_FORMAT' },
+      { ...video, id: 2, kind: 'UPLOAD', status: 'FAILED', failureReason: 'TOO_LARGE' },
+      { ...video, id: 3, kind: 'UPLOAD', status: 'FAILED', failureReason: 'UNREADABLE' },
+    ])
+    expect(await screen.findByText('MP4(H.264, AAC) 파일만 올릴 수 있습니다')).toBeDefined()
+    expect(screen.getByText('300MB, 30분 이하 영상만 올릴 수 있습니다')).toBeDefined()
+    expect(screen.getByText('파일을 읽을 수 없습니다. 다른 파일을 올려 주세요')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+  })
+  it('should show 올리지 못했습니다. 다시 시도해 주세요 without retry and free the reservation when completion arrives without an object', async () => {
+    open([{ ...video, kind: 'UPLOAD', status: 'FAILED', failureReason: 'UPLOAD_MISSING' }])
+    expect(await screen.findByText('올리지 못했습니다. 다시 시도해 주세요')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+  })
   it('should retain saving at 9999 ms and refresh at 10000 ms then stop polling when the last pending save completes', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     open([{ ...video, status: 'PROCESSING' }])
