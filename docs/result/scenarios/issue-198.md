@@ -1,6 +1,10 @@
 # 이슈 #198 — 다시보기에서 방송 때의 채팅이 영상에 맞춰 흐른다
 ## Red 기록
 
+### AC 검증 후 추가
+
+관련 63개 중 최초 4건 실패. 수신용 소켓을 열린 상태로 준비하고 9,900개를 실제 채팅으로 넣었다. 다시 실행해 기존 구현 6건 통과. `firstReconcile`은 최초 대조와 다음 저장까지 최대 70초로 60초 제한을 넘었다. 시나리오와 테스트 33개 일치.
+
 
 ### 검증 후 추가
 
@@ -49,6 +53,10 @@
 | 제한 뒤 늦은 저장 | 글 1개 노출 | 0, 다른 채널과 이후 글은 보임 |
 
 ### 장치에 기대는 테스트
+
+- markedForDeletion — ChatReplayMapper.xml의 삭제 상태 확인과 V41__replay_chat.sql의 외래 키를 각각 확인한다.
+- lossAfterCleanup — ChatLogRound.java의 정상 삭제 건수 기록과 유실 계산의 차감을 각각 확인한다.
+- cutoff — ChatReplayMapper.xml의 채팅·후원 숨김 기준을 각각 확인한다.
 
 - competing, recover — V41__replay_chat.sql:9 기본 키와 ChatLogRound.java의 마지막 저장 번호 조회.
 - deletion — ChatReplayMapper.xml:15 영상 잠금과 V41__replay_chat.sql:10 외래 키.

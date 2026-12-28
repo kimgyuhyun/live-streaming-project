@@ -1,6 +1,7 @@
 package com.livestream.video;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.UniqueSuffix;
 import com.livestream.chat.ChatService;
+import com.livestream.member.ChangeNicknameRequest;
 import com.livestream.member.LoginMember;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
@@ -34,6 +36,10 @@ import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketHandler;
+import org.springframework.web.socket.WebSocketSession;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -46,6 +52,9 @@ class ReplayChatTest {
     @Autowired SessionRepository<? extends Session> sessions;
     @Autowired ReplayChatService service;
     @Autowired ChatService chat;
+    @Autowired @org.springframework.beans.factory.annotation.Qualifier("chatWebSocketHandler")
+    WebSocketHandler handler;
+    @Autowired com.fasterxml.jackson.databind.ObjectMapper json;
     @Autowired ChatReplayMapper mapper;
     private ChatLogRound round;
     @Autowired StudioVideoService studio;
@@ -177,8 +186,86 @@ class ReplayChatTest {
                 new LoginMember(owner, Role.STREAMER), null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_STREAMER")))));
     }
 
+    private String viewerLogin() throws Exception {
+        String email = db.queryForObject("SELECT email FROM member WHERE id=?", String.class, viewer);
+        var result = mvc.perform(post("/api/auth/login").header("Origin", "http://localhost:8000")
+                .contentType("application/json").content(json.writeValueAsString(Map.of("email", email, "password", "abcd1234"))))
+                .andExpect(status().isOk()).andReturn();
+        String cookie = result.getResponse().getCookie("SESSION").getValue();
+        return new String(Base64.getDecoder().decode(cookie), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private void startRecording() {
+        db.update("UPDATE broadcast SET ended_at=NULL WHERE id=?", broadcast);
+        db.update("UPDATE video SET status='RECORDING' WHERE id=?", video);
+    }
+
+    private class Receiver implements AutoCloseable {
+        private final WebSocketSession socket = mock(WebSocketSession.class);
+        private final BlockingQueue<TextMessage> messages = new LinkedBlockingQueue<>();
+
+        Receiver() throws Exception {
+            when(socket.getId()).thenReturn(UUID.randomUUID().toString());
+            when(socket.isOpen()).thenReturn(true);
+            when(socket.getAttributes()).thenReturn(Map.of("channelId", channel));
+            doAnswer(call -> messages.add(call.getArgument(0))).when(socket).sendMessage(any(TextMessage.class));
+            handler.afterConnectionEstablished(socket);
+        }
+
+        void expect(String text) throws Exception {
+            var message = messages.poll(5, TimeUnit.SECONDS);
+            assertThat(message).isNotNull();
+            assertThat(json.readTree(message.getPayload()).path("text").asText()).isEqualTo(text);
+        }
+
+        @Override
+        public void close() throws Exception {
+            handler.afterConnectionClosed(socket, CloseStatus.NORMAL);
+        }
+    }
+
+    @Nested
+    class HandleTextMessage {
+        @Test
+        @DisplayName("should deliver two hundred Korean characters and replay the original nickname after a change")
+        void originalNickname() throws Exception {
+            startRecording();
+            String nickname = db.queryForObject("SELECT nickname FROM member WHERE id=?", String.class, viewer);
+            String text = "한".repeat(200);
+            var sender = mock(WebSocketSession.class);
+            when(sender.getAttributes()).thenReturn(Map.of("channelId", channel, "memberId", viewer, "sessionId", viewerLogin()));
+            try (var receiver = new Receiver()) {
+                handler.handleMessage(sender, new TextMessage(json.writeValueAsString(Map.of("text", text))));
+                receiver.expect(text);
+            }
+            String changed = "변경" + UniqueSuffix.next();
+            assertThat(members.changeNickname(viewer, new ChangeNicknameRequest(changed)).nickname()).isEqualTo(changed);
+            round.move();
+            db.update("UPDATE video SET status='READY', recorded_from=SYSTIMESTAMP-INTERVAL '10' SECOND WHERE id=?", video);
+            assertThat(service.chat(video, null, 0, false).items()).singleElement().satisfies(item -> {
+                assertThat(item.nickname()).isEqualTo(nickname);
+                assertThat(item.text()).isEqualTo(text);
+            });
+        }
+    }
+
     @Nested
     class Chat {
+        @Test
+        @DisplayName("should advance to the end at one thousand tied messages and by one millisecond at one thousand and one")
+        void tiedBoundary() {
+            seed(1000);
+            round.move();
+            var first = service.chat(video, null, 0, false);
+            assertThat(first.items()).hasSize(1000);
+            assertThat(first.untilMs()).isEqualTo(60000);
+            add(5000, 1001);
+            round.move();
+            var next = service.chat(video, null, 0, false);
+            assertThat(next.items()).hasSize(1000);
+            assertThat(next.untilMs()).isEqualTo(2001);
+        }
+
         @Test
         @DisplayName("should combine chats and donations in sent order with chat first at ties and original names when a guest opens a replay")
         void mixed() throws Exception {
@@ -295,6 +382,27 @@ class ReplayChatTest {
     @Nested
     class Restrict {
         @Test
+        @DisplayName("should hide chat and donations through the cutoff after immediate release and show both one millisecond later")
+        void cutoff() throws Exception {
+            String path = "/api/studio/chat-restrictions";
+            mvc.perform(asOwner(post(path).header("Origin", "http://localhost:8000").contentType("application/json")
+                    .content("{\"memberId\":" + viewer + ",\"duration\":\"TEN_MINUTES\"}")))
+                    .andExpect(status().isOk());
+            mvc.perform(asOwner(delete(path + "/" + viewer).header("Origin", "http://localhost:8000")))
+                    .andExpect(status().isNoContent());
+            var cutoff = db.queryForObject("SELECT hidden_until FROM chat_hidden WHERE member_id=?", java.time.LocalDateTime.class, viewer)
+                    .toInstant(java.time.ZoneOffset.UTC);
+            db.update("UPDATE video SET recorded_from=? WHERE id=?", cutoff.minusSeconds(5).atOffset(java.time.ZoneOffset.UTC), video);
+            long boundary = cutoff.toEpochMilli();
+            archive.save(video, List.of(new StoredChat(boundary, 1, viewer, "그때", "숨김", false),
+                    new StoredChat(boundary + 1, 2, viewer, "그때", "공개", false)));
+            donate(boundary - base);
+            assertThat(service.chat(video, null, 0, false).items()).extracting(ReplayChatItem::text).containsExactly("공개");
+            db.update("UPDATE donation SET created_at=created_at+INTERVAL '0.001' SECOND WHERE donor_member_id=?", viewer);
+            assertThat(service.chat(video, null, 0, false).items()).extracting(ReplayChatItem::text).containsExactly("공개", "응원");
+        }
+
+        @Test
         @DisplayName("should hide prior chats and donations across replays even after release including a pending batch but preserve later and other channel items")
         void hide() throws Exception {
             long older = replay(channel);
@@ -323,6 +431,50 @@ class ReplayChatTest {
 
     @Nested
     class Move {
+        @Test
+        @DisplayName("should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred")
+        void deliveryDuringOutage() throws Exception {
+            startRecording();
+            seed(1200);
+            String session = viewerLogin();
+            doThrow(new DataAccessResourceFailureException("offline")).doAnswer(delegatesTo(saved))
+                    .when(archive).save(eq(video), anyList());
+            try (var existing = new Receiver()) {
+                round.move();
+                assertThat(count()).isZero();
+                try (var newcomer = new Receiver()) {
+                    chat.send(channel, viewer, session, "장애 중", false);
+                    existing.expect("장애 중");
+                    newcomer.expect("장애 중");
+                }
+            }
+            round.move();
+            assertThat(count()).isEqualTo(1201);
+            assertThat(db.queryForList("SELECT seq FROM chat_message WHERE video_id=? AND sent_ms=? ORDER BY seq",
+                    Long.class, video, base + 5000)).containsExactlyElementsOf(
+                    java.util.stream.LongStream.rangeClosed(1, 1200).boxed().toList());
+            assertThat(redis.opsForStream().range(stream, org.springframework.data.domain.Range.unbounded()))
+                    .hasSize(100).extracting(row -> row.getValue().get("text")).startsWith("글1102").endsWith("장애 중");
+        }
+
+        @Test
+        @DisplayName("should skip a pending batch after deletion is marked and reject direct inserts after the video is gone")
+        void markedForDeletion() throws Exception {
+            seed(1);
+            redis.delete(live);
+            overlap(() -> studio.delete(owner, video));
+            assertThat(db.queryForObject("SELECT status FROM video WHERE id=?", String.class, video)).isEqualTo("DELETING");
+            assertThat(count()).isZero();
+            worker.runOnce();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM video WHERE id=?", Integer.class, video)).isZero();
+            assertThatThrownBy(() -> db.update("""
+                    INSERT INTO chat_message(video_id,sent_ms,seq,member_id,nickname,text,streamer)
+                    VALUES(?,?,1,?,'그때','글',0)
+                    """, video, base, viewer))
+                    .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class)
+                    .hasMessageContaining("FK_CHAT_MESSAGE_VIDEO");
+        }
+
         private void overlap(Runnable second) throws Exception {
             var entered = new CountDownLatch(1);
             var resume = new CountDownLatch(1);
@@ -485,6 +637,82 @@ class ReplayChatTest {
                     redis.opsForSet().remove("chat:logs", channel + ":" + number);
                     redis.delete("chat:log:stats:" + number);
                 }
+            }
+        }
+
+        @Test
+        @DisplayName("should trim only above eight and forty MiB and warn once for one lost entry after normal cleanup while login and chat work")
+        void lossAfterCleanup() throws Exception {
+            startRecording();
+            seed(1200);
+            round.move();
+            verifySaved(1200);
+            String stats = "chat:log:stats:" + broadcast;
+            assertThat(redis.opsForHash().get(stats, "removed")).isEqualTo("1100");
+            var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(ChatLogRound.class);
+            var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+            logs.start();
+            logger.addAppender(logs);
+            try {
+                redis.execute(org.springframework.data.redis.core.script.RedisScript.of("""
+                        for i=1,9900 do
+                            redis.call('XADD',KEYS[1],'*','type','CHAT','memberId',ARGV[1],'nickname','그때','text','글')
+                        end
+                        return 1
+                        """, Long.class), List.of(stream), String.valueOf(viewer));
+                doThrow(new DataAccessResourceFailureException("offline")).when(archive).save(eq(video), anyList());
+                round.move();
+                assertThat(redis.opsForStream().size(stream)).isEqualTo(10000L);
+                String session = viewerLogin();
+                try (var receiver = new Receiver()) {
+                    chat.send(channel, viewer, session, "연결", false);
+                    receiver.expect("연결");
+                }
+                assertThat(redis.opsForStream().size(stream)).isEqualTo(10000L);
+                round.move();
+                round.move();
+                assertThat(logs.list).extracting(event -> event.getFormattedMessage())
+                        .filteredOn(text -> text.contains("유실 broadcastId=" + broadcast + " "))
+                        .containsExactly("채팅 기록 유실 broadcastId=" + broadcast + " count=1");
+            } finally {
+                logger.detachAppender(logs);
+            }
+            checkMemoryLimits();
+        }
+
+        private void checkMemoryLimits() {
+            var sizes = new HashMap<String, Long>();
+            var limited = mock(StringRedisTemplate.class, delegatesTo(redis));
+            doAnswer(call -> {
+                var script = (org.springframework.data.redis.core.script.RedisScript<?>) call.getArgument(0);
+                if (!script.getScriptAsString().contains("MEMORY")) return delegatesTo(redis).answer(call);
+                String key = call.<List<String>>getArgument(1).get(1);
+                if ("trim".equals(call.getArgument(3))) sizes.computeIfPresent(key, (k, bytes) -> bytes / 2);
+                return sizes.getOrDefault(key, 0L);
+            }).when(limited).execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any(Object[].class));
+            var measured = new ChatLogRound(limited, mapper, archive);
+            long eightMiB = 8388608;
+            sizes.put(stream, eightMiB);
+            measured.move();
+            assertThat(sizes.get(stream)).isEqualTo(eightMiB);
+            sizes.put(stream, eightMiB + 1);
+            measured.move();
+            assertThat(sizes.get(stream)).isEqualTo(4194304L);
+            List<String> entries = new ArrayList<>();
+            try {
+                for (int i = 0; i < 5; i++) {
+                    long id = broadcast + 10000000 + i;
+                    entries.add(channel + ":" + id);
+                    sizes.put("chat:log:" + id, i == 0 ? 4194304L : eightMiB);
+                }
+                redis.opsForSet().add("chat:logs", entries.toArray(String[]::new));
+                measured.move();
+                assertThat(sizes.values().stream().mapToLong(Long::longValue).sum()).isEqualTo(41943040L);
+                sizes.put(stream, 4194305L);
+                measured.move();
+                assertThat(sizes.values().stream().mapToLong(Long::longValue).sum()).isEqualTo(37748737L);
+            } finally {
+                redis.opsForSet().remove("chat:logs", entries.toArray());
             }
         }
 

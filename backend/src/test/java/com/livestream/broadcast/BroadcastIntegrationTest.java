@@ -294,6 +294,28 @@ class BroadcastIntegrationTest {
     @DisplayName("recent chat lifecycle")
     class RecentChat {
         @Test
+        @DisplayName("should process an existing broadcast within the first minute without another start notification")
+        void firstReconcile() throws Exception {
+            long channel = newChannel();
+            long current = startBroadcast(channel);
+            String entry = channel + ":" + current;
+            redis.opsForSet().remove("chat:logs", entry);
+            try {
+                var schedule = BroadcastReconciler.class.getDeclaredMethod("run")
+                        .getAnnotation(org.springframework.scheduling.annotation.Scheduled.class);
+                var delay = schedule.timeUnit().toSeconds(Math.max(0, schedule.initialDelay()));
+                var chatSchedule = Class.forName("com.livestream.video.VideoScheduler").getDeclaredMethod("saveChat")
+                        .getAnnotation(org.springframework.scheduling.annotation.Scheduled.class);
+                assertThat(delay + chatSchedule.timeUnit().toSeconds(chatSchedule.fixedDelay())).isLessThan(60L);
+                reconcileWith(availablePath("live/" + channel));
+                assertThat(redis.opsForSet().isMember("chat:logs", entry)).isTrue();
+            } finally {
+                endBroadcast(channel);
+                redis.opsForSet().remove("chat:logs", entry);
+            }
+        }
+
+        @Test
         @DisplayName("should register existing broadcasts and preserve the previous stream when a replacement opens before the old close")
         void replacesStream() throws Exception {
             long channel = newChannel();
