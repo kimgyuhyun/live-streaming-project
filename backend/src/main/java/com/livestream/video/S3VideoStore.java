@@ -64,6 +64,27 @@ class S3VideoStore implements VideoStore {
     }
 
     @Override
+    public void delete(String key) {
+        try {
+            client.deleteObject(request -> request.bucket(bucket).key(key));
+        } catch (SdkException failure) {
+            throw new IllegalStateException("동영상 삭제 실패");
+        }
+    }
+
+    @Override
+    public java.util.Map<String, java.time.Instant> list() {
+        var objects = new java.util.HashMap<String, java.time.Instant>();
+        try {
+            client.listObjectsV2Paginator(request -> request.bucket(bucket).prefix("videos/")).contents()
+                    .forEach(object -> objects.put(object.key(), object.lastModified()));
+            return objects;
+        } catch (SdkException failure) {
+            throw new IllegalStateException("동영상 목록 조회 실패");
+        }
+    }
+
+    @Override
     public long size(String key) {
         try {
             return client.headObject(request -> request.bucket(bucket).key(key)).contentLength();

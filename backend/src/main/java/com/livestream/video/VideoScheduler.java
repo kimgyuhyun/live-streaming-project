@@ -20,11 +20,16 @@ class VideoScheduler {
     private static final RedisScript<Long> RELEASE = RedisScript.of(
             "if redis.call('get',KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) end return 0", Long.class);
     private final RecordingService recording;
+    private final VideoCleanup cleanup;
+    private final java.time.Clock clock;
     private final VideoWorker worker;
     private final StringRedisTemplate redis;
     private final VideoStore store;
 
-    VideoScheduler(RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store) {
+    VideoScheduler(RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,
+                   VideoCleanup cleanup, java.time.Clock clock) {
+        this.cleanup = cleanup;
+        this.clock = clock;
         this.recording = recording;
         this.worker = worker;
         this.redis = redis;
@@ -43,6 +48,14 @@ class VideoScheduler {
             log.warn("녹화 대조 실패 cause={}", e.getClass().getSimpleName());
         } finally {
             redis.execute(RELEASE, List.of(KEY), owner);
+        }
+    }
+
+    @Scheduled(fixedRate = 1, timeUnit = TimeUnit.HOURS)
+    void sweep() {
+        if (store.configured() && Boolean.TRUE.equals(redis.opsForValue()
+                .setIfAbsent("video:cleanup:lock", UUID.randomUUID().toString(), Duration.ofHours(1)))) {
+            cleanup.sweep(clock.instant());
         }
     }
 

@@ -57,17 +57,17 @@ export interface VideoPatch {
 }
 
 export function fetchStudioVideos(offset: number): Promise<StudioVideoPage> {
-  throw new Error('not implemented')
+  return api<StudioVideoPage>(`/studio/videos?offset=${offset}`)
 }
 
 export function editVideo(id: number, patch: VideoPatch): Promise<void> {
-  throw new Error('not implemented')
+  return api<void>(`/studio/videos/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
 }
 
 export function deleteVideo(id: number): Promise<void> {
-  throw new Error('not implemented')
+  return api<void>(`/studio/videos/${id}`, { method: 'DELETE' })
 }
 
 export function retryVideo(id: number): Promise<void> {
-  throw new Error('not implemented')
+  return api<void>(`/studio/videos/${id}/retry`, { method: 'POST' })
 }

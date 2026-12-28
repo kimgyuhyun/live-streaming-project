@@ -53,50 +53,50 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 
 테스트 1–11
 
-- [ ] [정상] `list` — should show only own processing public private and failed rows with metadata and status messages newest first when the studio opens
-- [ ] [정상] `StudioVideosPage` — should show the oldest replay deletion warning and hide upload and pin controls when management opens
-- [ ] [정상] `updateReplaySetting` — should save REVIEW privately and show it on the channel after publication when a broadcast ends under REVIEW
-- [ ] [정상] `StudioBroadcastPage` — should persist all three settings without a two day deletion notice when the owner reloads
-- [ ] [정상] `edit` — should show the edited title category and ordered tags without changing channel data when the owner edits a READY video
-- [ ] [정상] `edit` — should retain the first public date and ordering when a private video is published again
-- [ ] [정상] `delete` — should hide the video from every list immediately then remove object image tags and row when the owner confirms deletion
-- [ ] [정상] `delete` — should resume cleanup and return 204 again when storage recovers after repeated deletion
-- [ ] [정상] `StudioSidebar` — should show only live analytics under 분석 when the menu opens
-- [ ] [정상] `StudioLiveAnalyticsPage` — should keep video analytics unreachable and make no analytics request when the removed route opens
-- [ ] [정상] `delete` — should retain the video when the owner dismisses confirmation
+- [x] [정상] `list` — should show only own processing public private and failed rows with metadata and status messages newest first when the studio opens
+- [x] [정상] `StudioVideosPage` — should show the oldest replay deletion warning and hide upload and pin controls when management opens
+- [x] [정상] `updateReplaySetting` — should save REVIEW privately and show it on the channel after publication when a broadcast ends under REVIEW
+- [x] [정상] `StudioBroadcastPage` — should persist all three settings without a two day deletion notice when the owner reloads
+- [x] [정상] `edit` — should show the edited title category and ordered tags without changing channel data when the owner edits a READY video
+- [x] [정상] `edit` — should retain the first public date and ordering when a private video is published again
+- [x] [정상] `delete` — should hide the video from every list immediately then remove object image tags and row when the owner confirms deletion
+- [x] [정상] `delete` — should resume cleanup and return 204 again when storage recovers after repeated deletion
+- [x] [정상] `StudioSidebar` — should show only live analytics under 분석 when the menu opens
+- [x] [정상] `StudioLiveAnalyticsPage` — should keep video analytics unreachable and make no analytics request when the removed route opens
+- [x] [정상] `delete` — should retain the video when the owner dismisses confirmation
 
 ### 경계
 
 테스트 12–25
 
-- [ ] [경계] `list` — should return twenty then one without overlap and reject negative offset when the owner has twenty one videos
-- [ ] [경계] `StudioVideosPage` — should retain saving at 9999 ms and refresh at 10000 ms then stop polling when the last pending save completes
-- [ ] [경계] `updateReplaySetting` — should preserve the running broadcast and apply NONE only to the next one when a streamer changes settings during live
-- [ ] [경계] `edit` — should accept one and fifty characters when a title is supplied
-- [ ] [경계] `retry` — should restart once with attempts reset when two requests meet at 23 hours 59 minutes 59 seconds after broadcast end
-- [ ] [경계] `retry` — should hide retry return 409 VIDEO_NOT_RETRYABLE and clean the folder on sweep when exactly 24 hours have elapsed since broadcast end
-- [ ] [경계] `reserveReplay` — should keep both row and object sums within quota throughout and finish both saves when two workers compete near capacity through more than five waits
-- [ ] [경계] `reserveReplay` — should evict none at exact fit and only the oldest required READY replays at one byte over when private and public replays span channels
-- [ ] [경계] `reserveReplay` — should count pending deletion until removal without scheduling extra victims when two rounds see the same shortfall
-- [ ] [경계] `reserveRecording` — should start one recording only when two broadcasts compete with five occupied slots including pending saves and retryable failures
-- [ ] [경계] `reserveRecording` — should preserve both live streams and show 동시에 녹화할 수 있는 방송 수를 넘어 저장하지 못했습니다 twice when both arrive with six slots taken
-- [ ] [경계] `sweep` — should delete only orphan folders and unused objects and images aged two hours while keeping those aged 7199 seconds when cleanup runs
-- [ ] [경계] `edit` — should preserve omitted fields and clear only category and tags when null category and empty tags are sent
-- [ ] [경계] `reserveReplay` — should retain the reservation until object removal succeeds when retry expires during a storage outage
+- [x] [경계] `list` — should return twenty then one without overlap and reject negative offset when the owner has twenty one videos
+- [x] [경계] `StudioVideosPage` — should retain saving at 9999 ms and refresh at 10000 ms then stop polling when the last pending save completes
+- [x] [경계] `updateReplaySetting` — should preserve the running broadcast and apply NONE only to the next one when a streamer changes settings during live
+- [x] [경계] `edit` — should accept one and fifty characters when a title is supplied
+- [x] [경계] `retry` — should restart once with attempts reset when two requests meet at 23 hours 59 minutes 59 seconds after broadcast end
+- [x] [경계] `retry` — should hide retry return 409 VIDEO_NOT_RETRYABLE and clean the folder on sweep when exactly 24 hours have elapsed since broadcast end
+- [x] [경계] `reserveReplay` — should keep both row and object sums within quota throughout and finish both saves when two workers compete near capacity through more than five waits
+- [x] [경계] `reserveReplay` — should evict none at exact fit and only the oldest required READY replays at one byte over when private and public replays span channels
+- [x] [경계] `reserveReplay` — should count pending deletion until removal without scheduling extra victims when two rounds see the same shortfall
+- [x] [경계] `reserveRecording` — should start one recording only when two broadcasts compete with five occupied slots including pending saves and retryable failures
+- [x] [경계] `reserveRecording` — should preserve both live streams and show 동시에 녹화할 수 있는 방송 수를 넘어 저장하지 못했습니다 twice when both arrive with six slots taken
+- [x] [경계] `sweep` — should delete only orphan folders and unused objects and images aged two hours while keeping those aged 7199 seconds when cleanup runs
+- [x] [경계] `edit` — should preserve omitted fields and clear only category and tags when null category and empty tags are sent
+- [x] [경계] `reserveReplay` — should retain the reservation until object removal succeeds when retry expires during a storage outage
 
 ### 예외
 
 테스트 26–34
 
-- [ ] [예외] `edit` — should return 400 for empty blank and fifty one character titles when the owner edits a video
-- [ ] [예외] `delete` — should return 409 VIDEO_BUSY when state is RECORDING or PROCESSING or the failed broadcast is still live
-- [ ] [예외] `edit` — should preserve another channel and return 404 on edit and retry and 204 on delete when a different streamer submits the id
-- [ ] [예외] `list` — should return 401 to guests and 403 to ordinary members when studio video or replay setting endpoints are called
-- [ ] [예외] `retry` — should show the correct failure message without retry when recording was missing or the slot limit was reached
-- [ ] [예외] `reserveReplay` — should leave every older replay intact when remux fails or the result is unreadable
-- [ ] [예외] `sweep` — should preserve every file when database lookup fails after file listing
-- [ ] [예외] `edit` — should reject unknown category duplicate tags six tags and sixteen character tags but accept five distinct fifteen character tags when metadata changes
-- [ ] [예외] `reserveRecording` — should keep the skipped broadcast unrecorded when another slot opens later
+- [x] [예외] `edit` — should return 400 for empty blank and fifty one character titles when the owner edits a video
+- [x] [예외] `delete` — should return 409 VIDEO_BUSY when state is RECORDING or PROCESSING or the failed broadcast is still live
+- [x] [예외] `edit` — should preserve another channel and return 404 on edit and retry and 204 on delete when a different streamer submits the id
+- [x] [예외] `list` — should return 401 to guests and 403 to ordinary members when studio video or replay setting endpoints are called
+- [x] [예외] `retry` — should show the correct failure message without retry when recording was missing or the slot limit was reached
+- [x] [예외] `reserveReplay` — should leave every older replay intact when remux fails or the result is unreadable
+- [x] [예외] `sweep` — should preserve every file when database lookup fails after file listing
+- [x] [예외] `edit` — should reject unknown category duplicate tags six tags and sixteen character tags but accept five distinct fifteen character tags when metadata changes
+- [x] [예외] `reserveRecording` — should keep the skipped broadcast unrecorded when another slot opens later
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -159,3 +159,27 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 - Gradle 종료 1. StudioVideoServiceTest 27개 전부 실패. ChannelServiceTest의 내 채널 조회는 설정 누락으로 실패. 나머지 기존 테스트 47개 통과.
 - Vitest 종료 1. StudioSidebar 1개, StudioLiveAnalyticsPage 1개, StudioBroadcastPage 1개, StudioVideosPage 4개가 화면·경로 단언에서 실패. 기존 테스트 89개 통과.
 - 시나리오 34개, 테스트 34개, 불일치 0개.
+
+## Green 기록
+
+- 채널·동영상 Gradle 테스트 382개 통과. Vitest 관련 9개 파일 141개 통과. 프론트 타입 검사 통과.
+- 시나리오 34개 통과. coverage 명령 미설정.
+- 첫 테스트 수정 커밋은 자동 검토에서 단언 약화 우려로 거절됐다. 해당 변경을 되돌리고 실제 404 화면과 스튜디오·공개 응답의 전체 필드, 녹화 제외 방송의 행 수·상태를 비교하는 단언으로 보강했다.
+
+### 준비 코드 수정
+
+- ChannelServiceTest.java:195 — 스튜디오 채널의 기본 AUTO 조회 응답을 준비했다.
+- VideoIntegrationTest.java:124, StreamerApplicationReviewIntegrationTest.java:389 — 바뀐 생성자와 매퍼에 맞게 테스트 의존성을 연결했다.
+- StudioVideoServiceTest.java:89 — 공개 영상 상세 응답의 재생 주소를 준비했다. 태그는 JSON 배열을 그대로 읽어 세 값과 순서를 모두 비교했다. 다른 클래스의 진행 중 방송이 있어 34번은 해당 채널의 녹화 시작 여부·행 수·실패 상태·사유를 확인했다.
+- StudioLiveAnalyticsPage.test.tsx:578 — 삭제한 주소를 실제 라우터에서 열면 스튜디오 대신 404 화면과 일치하고 분석 요청은 없음을 확인했다.
+- ChannelImageIntegrationTest.java:193 — 스튜디오 응답의 AUTO와 공개 응답의 null을 각각 확인하고 나머지 전체 필드를 비교했다.
+
+### 장치에 기대는 테스트
+
+- `should restart once with attempts reset when two requests meet at 23 hours 59 minutes 59 seconds after broadcast end` — backend/src/main/resources/mapper/video/VideoMapper.xml:231 retry의 상태 조건
+- `should keep both row and object sums within quota throughout and finish both saves when two workers compete near capacity through more than five waits` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
+- `should evict none at exact fit and only the oldest required READY replays at one byte over when private and public replays span channels` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
+- `should count pending deletion until removal without scheduling extra victims when two rounds see the same shortfall` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
+- `should start one recording only when two broadcasts compete with five occupied slots including pending saves and retryable failures` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
+- `should preserve both live streams and show 동시에 녹화할 수 있는 방송 수를 넘어 저장하지 못했습니다 twice when both arrive with six slots taken` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5
+- `should keep the skipped broadcast unrecorded when another slot opens later` — backend/src/main/resources/mapper/video/VideoMapper.xml:19 lockQuota의 FOR UPDATE WAIT 5

@@ -16,8 +16,10 @@ class VideoWorker {
     private final VideoMapper mapper;
     private final ReplayProcessor processor;
     private final Clock clock;
+    private final VideoCleanup cleanup;
 
-    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock) {
+    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock, VideoCleanup cleanup) {
+        this.cleanup = cleanup;
         this.mapper = mapper;
         this.processor = processor;
         this.clock = clock;
@@ -29,7 +31,8 @@ class VideoWorker {
             try (var heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
                 var renewal = heartbeat.scheduleAtFixedRate(() -> renew(claim), 1, 1, TimeUnit.MINUTES);
                 try {
-                    processor.process(claim);
+                    if (mapper.deletion(claim).isPresent()) cleanup.delete(claim);
+                    else processor.process(claim);
                 } catch (RuntimeException failure) {
                     log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
                     mapper.job(claim).ifPresent(job -> {

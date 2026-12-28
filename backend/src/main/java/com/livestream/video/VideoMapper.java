@@ -8,13 +8,45 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 interface VideoMapper {
-    record RetainedFile(Long broadcastId, String objectName, String imageName) {}
+    record StudioRow(long id, long channelId, String channelName, String profileImage, String title, VideoKind kind,
+                     Integer durationSeconds, long views, Instant publishedAt, String tags, String imageName, boolean partial,
+                     Long liveViewers, Long categoryId, String categoryName, String status, boolean isPublic,
+                     String failureReason, boolean retryable, Instant createdAt) {}
+    List<StudioRow> studio(long memberId, int offset, Instant cutoff);
+    record OwnedVideo(String status, boolean live) {}
+    Optional<OwnedVideo> lockVideo(long memberId, long id);
+    int edit(long id, VideoPatch patch, Instant now);
+    int clearVideoTags(long id);
+    int insertVideoTag(long id, int sortOrder, String name);
+    int deleteVideo(long id, Instant now);
+    int retry(long id, Instant cutoff, Instant now);
+
+    String lockQuota(String kind);
+    int occupiedSlots();
+    int begin(long broadcastId, String objectName, Instant now, boolean available);
+    record Usage(long total, long deleting, long reserved) {}
+    Usage usage(long id);
+    record Victim(long id, long bytes) {}
+    List<Victim> oldest();
+    int evict(long id, Instant now);
+    int saveImage(Claim claim, String imageName);
+    int reserve(Claim claim, long bytes);
+    int waitForSpace(Claim claim, Instant now);
+    int releaseSource(long id);
+    record Removal(long id, Long broadcastId, String objectName, String imageName, int attempts) {}
+    Optional<Removal> deletion(@Param("claim") Claim claim);
+    Integer lockDeleting(@Param("claim") Claim claim);
+    int remove(@Param("claim") Claim claim);
+    int postponeDeletion(Claim claim, Instant nextAttemptAt);
+    int failExpired(Instant cutoff);
+    List<Removal> expiredFiles(Instant cutoff, Instant now);
+    int releaseExpired(long id);
+    record RetainedFile(Long broadcastId, String objectName, String imageName, Long readyId) {}
     List<RetainedFile> retainedFiles();
     record Recording(long broadcastId, long channelId, Instant endedAt, Instant recordingStartedAt,
                      Instant recordingStoppedAt) {}
     List<Recording> pendingRecordings();
     Optional<Recording> recording(long broadcastId);
-    int begin(long broadcastId, String objectName, Instant now);
     int stopped(long broadcastId, Instant now);
     int finish(long broadcastId);
     int clearTags(long broadcastId);

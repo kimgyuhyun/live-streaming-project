@@ -23,12 +23,14 @@ class ReplayProcessor {
     private static final Logger log = LoggerFactory.getLogger(ReplayProcessor.class);
     private final VideoMapper mapper;
     private final VideoStore store;
+    private final VideoQuotaService quota;
     private final VideoConfiguration.Settings settings;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     ReplayProcessor(VideoMapper mapper, VideoStore store, VideoConfiguration.Settings settings,
-                    TransactionTemplate tx, Clock clock) {
+                    TransactionTemplate tx, Clock clock, VideoQuotaService quota) {
+        this.quota = quota;
         this.mapper = mapper;
         this.store = store;
         this.settings = settings;
@@ -109,6 +111,8 @@ class ReplayProcessor {
         for (Path source : sources) Files.deleteIfExists(source);
 
         String image = thumbnail(file, job.objectName(), seconds);
+        if (image != null && mapper.saveImage(claim, image) != 1) return;
+        if (!quota.reserveReplay(claim, bytes)) return;
         if (mapper.job(claim).isEmpty()) return;
         store.put(job.objectName(), file);
         if (store.size(job.objectName()) != bytes) throw new IllegalStateException("저장 길이 불일치");
@@ -116,6 +120,7 @@ class ReplayProcessor {
         var result = new VideoMapper.Ready((int) seconds, bytes, image, partial ? 1 : 0);
         if (mapper.ready(claim, result, clock.instant()) == 1) {
             FileSystemUtils.deleteRecursively(folder);
+            mapper.releaseSource(job.id());
         }
     }
 

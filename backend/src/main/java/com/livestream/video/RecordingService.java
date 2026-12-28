@@ -8,9 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.security.SecureRandom;
 import java.time.Clock;
-import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Stream;
@@ -24,7 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 class RecordingService {
     private static final Logger log = LoggerFactory.getLogger(RecordingService.class);
-    private static final SecureRandom RANDOM = new SecureRandom();
+    private final VideoQuotaService quota;
     // 같은 JVM에서 같은 파일을 두 번 잠그지 않는다. 앱 사이에서는 recordings 볼륨의 잠금을 공유한다.
     private static final ReentrantLock[] PATH_LOCKS = Stream.generate(ReentrantLock::new)
             .limit(32).toArray(ReentrantLock[]::new);
@@ -36,7 +34,8 @@ class RecordingService {
     private final Path root;
 
     RecordingService(MediaMtxClient media, VideoStore store, VideoMapper mapper, TransactionTemplate tx,
-                     Clock clock, VideoConfiguration.Settings settings) {
+                     Clock clock, VideoConfiguration.Settings settings, VideoQuotaService quota) {
+        this.quota = quota;
         this.media = media;
         this.store = store;
         this.mapper = mapper;
@@ -57,15 +56,8 @@ class RecordingService {
 
     void started(long broadcastId) {
         if (!store.configured()) return;
-        byte[] bytes = new byte[16];
-        RANDOM.nextBytes(bytes);
-        String key = "videos/" + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes) + ".mp4";
         try {
-            tx.executeWithoutResult(status -> {
-                if (mapper.begin(broadcastId, key, clock.instant()) == 1) {
-                    mapper.copyTags(broadcastId);
-                }
-            });
+            if (!quota.reserveRecording(broadcastId)) return;
         } catch (DuplicateKeyException alreadyRecording) {
             return;
         }

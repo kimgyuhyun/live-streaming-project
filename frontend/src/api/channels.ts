@@ -75,5 +75,5 @@ export function deleteChannelImage(kind: ChannelImageKind): Promise<ChannelRespo
 }
 
 export function saveReplaySetting(setting: ReplaySetting): Promise<ChannelResponse> {
-  throw new Error('not implemented')
+  return api<ChannelResponse>('/studio/replay-setting', { method: 'PUT', body: JSON.stringify({ setting }) })
 }
