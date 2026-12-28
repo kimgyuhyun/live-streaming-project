@@ -113,8 +113,8 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 
 ### 취소·만료 회수 분리
 
-- [ ] [경계] `reclaimUploads` — should free the full reservation within sixty seconds when both servers are saving other videos and the user cancels
-- [ ] [경계] `reclaimUploads` — should free the full reservation within sixty seconds when both servers are saving other videos and the upload expires
+- [x] [경계] `reclaimUploads` — should free the full reservation within sixty seconds when both servers are saving other videos and the user cancels
+- [x] [경계] `reclaimUploads` — should free the full reservation within sixty seconds when both servers are saving other videos and the upload expires
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -631,3 +631,20 @@ AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
 ## 🟡 처리
 
 - 코드 리뷰 🟡 1: 고침
+
+## AC 8 재검증 — 취소·만료 회수 분리
+
+판정 ✅. VD2의 예외로 완료 통지 전 취소·교체·만료된 업로드만 별도 10초 회차에서 지운다. 두 앱이 같은 행을 고르더라도 선점에 성공한 쪽만 삭제한다. 사용자 삭제로 넘어간 공개 영상과 처리 중 영상은 이 회차의 대상에서 제외한다.
+
+Oracle·Redis·SeaweedFS 통합 테스트에서 두 작업이 모두 저장소의 크기 확인에 도달한 뒤 멈췄다. 취소와 만료 각각 60초까지 10초 단위로 두 회차를 동시에 실행했다. 수정 전 두 경우 모두 1,000,000,000바이트가 남아 실패했다. 수정 후 999,999,997바이트로 줄었고, 객체 삭제 한 번과 3바이트 재시작을 확인했다. 두 저장 작업은 재시작 이후에 풀었다.
+
+로컬 API 두 대와 nginx를 통해 35,308바이트 영상 세 개로 한도를 채웠다. 두 앱의 ffprobe 실행을 각각 23초 지연시키고 두 프로세스가 모두 실행 중임을 확인했다. 만료는 시험 영상의 시작 시각만 70분 전으로 조정했다. 아래 시간은 취소 요청 또는 시각 조정 직전부터 예약 해제 확인과 재시작 201까지 걸린 시간이다. 두 경우 모두 재시작 후에도 두 앱이 검사 중이었다.
+
+| 조건 | 영상 ID | 재시작 ID | 경과 |
+| --- | ---: | ---: | ---: |
+| 취소 | 6 | 7 | 9.073초 |
+| 만료 | 10 | 11 | 5.610초 |
+
+시험 영상을 지우고 예약 합계가 0인 것을 확인했다. 임시 설정을 원복하고 API 두 대를 다시 빌드했다. localhost:8000의 카테고리 조회는 200이었다. 저장소 장애나 삭제 대기 누적 시에는 1분을 넘길 수 있다.
+
+변경 후 VideoUploadServiceTest·VideoIntegrationTest·StudioVideoServiceTest 118건 통과. 전체 검증은 다시 실행하지 않았다. 앞선 전체 검증의 프런트 실패 1건은 해당 파일 재실행에서 통과했다.
