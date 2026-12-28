@@ -24,6 +24,7 @@ function Playback({ id, memberId }: { id: number; memberId?: number }) {
   const timer = useRef<number | undefined>(undefined)
   const renewed = useRef(false)
   const counted = useRef(false)
+  const pendingSave = useRef(Promise.resolve())
   const [failed, setFailed] = useState(false)
   const query = useQuery({
     queryKey: ['video', id, memberId],
@@ -36,8 +37,11 @@ function Playback({ id, memberId }: { id: number; memberId?: number }) {
   const save = useCallback(() => {
     if (!memberId || !counted.current || !player.current) return
     if (client.getQueryData<MyInfoResponse>(['me'])?.id !== memberId) return
-    // 시청 기록 저장 실패는 재생을 막지 않는다.
-    void savePosition(id, Math.floor(player.current.currentTime)).catch(() => {})
+    // 정지·탐색·이탈이 겹쳐도 이전 요청이 마지막 위치를 덮지 않게 순서대로 보낸다.
+    const seconds = Math.floor(player.current.currentTime)
+    pendingSave.current = pendingSave.current
+      .then(() => savePosition(id, seconds, memberId))
+      .catch(() => {}) // 저장이 실패해도 재생과 다음 저장은 계속한다.
   }, [client, id, memberId])
 
   function stop() {

@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router'
 import { VideoList } from '../components/ChannelVideos.tsx'
 import { fetchChannelVideos } from '../api/videos.ts'
 import { fetchMyChannel } from '../api/channels.ts'
-import { ApiError } from '../api/client.ts'
+import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import ChannelBanner from '../components/ChannelBanner.tsx'
 import { BroadcastIcon, ChevronRightIcon, SettingsIcon, VideoIcon } from '../components/icons.tsx'
@@ -108,6 +108,11 @@ function MyChannelPage() {
           fetchPage={(offset) => fetchChannelVideos(channel.data!.id, offset, 'latest')} />
       ) : tab === '동영상' && channel.isPending && canStream ? (
         <p>불러오는 중입니다</p>
+      ) : tab === '동영상' && channel.isError && !termsNotAgreed(channel.error) ? (
+        <div role="alert">
+          {errorMessage(channel.error)}
+          <button type="button" disabled={channel.isFetching} onClick={() => void channel.refetch()}>다시 시도</button>
+        </div>
       ) : tab === '동영상' ? (
         <p>아직 동영상이 없습니다</p>
       ) : (

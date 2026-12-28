@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { errorMessage } from '../api/client.ts'
+import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import { clearHistory, fetchHistory, removeHistory } from '../api/videos.ts'
 import VideoCard from '../components/VideoCard.tsx'
@@ -9,7 +9,7 @@ import styles from './AccountPages.module.css'
 function WatchHistoryPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   if (me.isPending) return <p>불러오는 중입니다</p>
-  if (!me.data) return <Link to="/login">로그인</Link>
+  if (!me.data || (me.error instanceof ApiError && me.error.status === 401)) return <Link to="/login">로그인</Link>
   return <History key={me.data.id} memberId={me.data.id} />
 }
 
@@ -18,15 +18,18 @@ function History({ memberId }: { memberId: number }) {
   const queryKey = ['watchHistory', memberId]
   const query = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam }) => fetchHistory(pageParam),
+    queryFn: ({ pageParam }) => fetchHistory(pageParam, memberId),
     initialPageParam: 0,
     getNextPageParam: (last, pages) => last.hasMore ? pages.length * 20 : undefined,
     retry: false,
   })
   const remove = useMutation({
-    mutationFn: (id?: number) => id === undefined ? clearHistory() : removeHistory(id),
+    mutationFn: (id?: number) => id === undefined ? clearHistory(memberId) : removeHistory(id, memberId),
     onSuccess: () => client.invalidateQueries({ queryKey }),
   })
+  if (query.error instanceof ApiError && [401, 403].includes(query.error.status)) {
+    return <Link to="/login">로그인</Link>
+  }
   const items = query.data?.pages.flatMap((page) => page.items) ?? []
   const videos = [...new Map(items.map((video) => [video.id, video])).values()]
   return (
