@@ -496,7 +496,7 @@ class VideoUploadServiceTest {
         private VideoScheduler server() {
             var saver = new VideoWorker(mapper, replays, clock, cleanup, processor);
             return new VideoScheduler(mock(VideoViewService.class), mock(RecordingService.class),
-                    saver, redis, store, cleanup, clock, uploads);
+                    saver, redis, store, cleanup, clock, uploads, mock(ChatLogRound.class));
         }
 
         private void reclaim(boolean expire) throws Exception {

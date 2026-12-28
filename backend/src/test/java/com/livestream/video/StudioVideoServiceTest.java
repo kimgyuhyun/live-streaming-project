@@ -112,6 +112,7 @@ class StudioVideoServiceTest {
     void clear() throws Exception {
         fixtures.restore();
         for (long id : channels) {
+            db.update("DELETE FROM chat_message WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", id);
             db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", id);
             db.update("DELETE FROM video WHERE channel_id=?", id);
             db.update("UPDATE broadcast SET ended_at=SYSTIMESTAMP WHERE channel_id=? AND ended_at IS NULL", id);
@@ -847,6 +848,7 @@ class StudioVideoServiceTest {
         @DisplayName("should evict none at exact fit and only the oldest required READY replays at one byte over when private and public replays span channels")
         void fit() throws Exception {
             long oldest = replay(channel, "READY", 20);
+            db.update("INSERT INTO chat_message VALUES(?,1,1,?,'시청자','글',0)", oldest, owner);
             db.update("UPDATE video SET is_public=0 WHERE id=?", oldest);
             long other = replay(channel(register()), "READY", 30);
             long keep = replay(channel, "READY", 99900);
@@ -861,6 +863,8 @@ class StudioVideoServiceTest {
             assertThat(field(other, "status")).isEqualTo("READY");
             assertThat(field(keep, "status")).isEqualTo("READY");
             assertThat(field(next, "size_bytes")).isEqualTo("0");
+            worker.runOnce();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM chat_message WHERE video_id=?", Integer.class, oldest)).isZero();
         }
 
         @Test
