@@ -4,6 +4,7 @@ import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import { clearHistory, fetchHistory, removeHistory } from '../api/videos.ts'
 import VideoCard from '../components/VideoCard.tsx'
+import { writeHistory } from './videoHistory.ts'
 import styles from './AccountPages.module.css'
 
 function WatchHistoryPage() {
@@ -24,7 +25,8 @@ function History({ memberId }: { memberId: number }) {
     retry: false,
   })
   const remove = useMutation({
-    mutationFn: (id?: number) => id === undefined ? clearHistory(memberId) : removeHistory(id, memberId),
+    mutationFn: (id?: number) => writeHistory(memberId, () =>
+      id === undefined ? clearHistory(memberId) : removeHistory(id, memberId)),
     onSuccess: () => client.invalidateQueries({ queryKey }),
   })
   if (query.error instanceof ApiError && [401, 403].includes(query.error.status)) {

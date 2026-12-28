@@ -8,6 +8,7 @@ import { viewerNumber } from './watchUrl.ts'
 import ProfileImage from '../components/ProfileImage.tsx'
 import FollowButton from './FollowButton.tsx'
 import { formatDuration } from './videoFormat.ts'
+import { writeHistory } from './videoHistory.ts'
 import styles from './VideoPage.module.css'
 
 export default function VideoPage() {
@@ -24,7 +25,6 @@ function Playback({ id, memberId }: { id: number; memberId?: number }) {
   const timer = useRef<number | undefined>(undefined)
   const renewed = useRef(false)
   const counted = useRef(false)
-  const pendingSave = useRef(Promise.resolve())
   const [failed, setFailed] = useState(false)
   const query = useQuery({
     queryKey: ['video', id, memberId],
@@ -39,9 +39,8 @@ function Playback({ id, memberId }: { id: number; memberId?: number }) {
     if (client.getQueryData<MyInfoResponse>(['me'])?.id !== memberId) return
     // 정지·탐색·이탈이 겹쳐도 이전 요청이 마지막 위치를 덮지 않게 순서대로 보낸다.
     const seconds = Math.floor(player.current.currentTime)
-    pendingSave.current = pendingSave.current
-      .then(() => savePosition(id, seconds, memberId))
-      .catch(() => {}) // 저장이 실패해도 재생과 다음 저장은 계속한다.
+    // 저장이 실패해도 재생과 다음 저장은 계속한다.
+    void writeHistory(memberId, () => savePosition(id, seconds, memberId)).catch(() => {})
   }, [client, id, memberId])
 
   function stop() {
