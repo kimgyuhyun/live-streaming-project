@@ -40,33 +40,33 @@ ChatPanel의 channelId, live, onClose와 StudioBroadcastPage의 기존 입력을
 
 ### 정상
 
-- [ ] [정상] `afterConnectionEstablished` — should send the last fifty chats and donations in order when a guest joins after sixty messages
-- [ ] [정상] `afterConnectionEstablished` — should send all three messages when only three were published
-- [ ] [정상] `afterConnectionEstablished` — should deliver every live chat once alongside the snapshot when two servers publish during entry
-- [ ] [정상] `recent` — should fill fifty visible slots from older messages when a hide precedes a new chat by the same member
-- [ ] [정상] `publishDonation` — should publish without adding to the new broadcast when an earlier donation commits late
-- [ ] [정상] `ChatPanel` — should show the last fifty mixed messages followed by live chat when a guest opens the channel
-- [ ] [정상] `StudioBroadcastPage` — should show recent chat and append live chat when the studio opens
-- [ ] [정상] `useChat` — should fill ten missing messages without duplicates when the socket reconnects
-- [ ] [정상] `useChat` — should merge by numeric stream id and keep notices beside their preceding chat when live events arrive first
-- [ ] [정상] `useChat` — should keep only newer messages by a hidden member when a stale snapshot arrives after HIDE
-- [ ] [정상] `useChat` — should request only live events when the three OBS screens use the default connection
+- [x] [정상] `afterConnectionEstablished` — should send the last fifty chats and donations in order when a guest joins after sixty messages
+- [x] [정상] `afterConnectionEstablished` — should send all three messages when only three were published
+- [x] [정상] `afterConnectionEstablished` — should deliver every live chat once alongside the snapshot when two servers publish during entry
+- [x] [정상] `recent` — should fill fifty visible slots from older messages when a hide precedes a new chat by the same member
+- [x] [정상] `publishDonation` — should publish without adding to the new broadcast when an earlier donation commits late
+- [x] [정상] `ChatPanel` — should show the last fifty mixed messages followed by live chat when a guest opens the channel
+- [x] [정상] `StudioBroadcastPage` — should show recent chat and append live chat when the studio opens
+- [x] [정상] `useChat` — should fill ten missing messages without duplicates when the socket reconnects
+- [x] [정상] `useChat` — should merge by numeric stream id and keep notices beside their preceding chat when live events arrive first
+- [x] [정상] `useChat` — should keep only newer messages by a hidden member when a stale snapshot arrives after HIDE
+- [x] [정상] `useChat` — should request only live events when the three OBS screens use the default connection
 
 ### 경계
 
-- [ ] [경계] `afterConnectionEstablished` — should share two reads across two hundred connections when the first read is still running
-- [ ] [경계] `recent` — should return the newest fifty when the stream has fifty and then fifty one messages
-- [ ] [경계] `send` — should retain exactly the latest hundred records when the hundredth and hundred first messages arrive
-- [ ] [경계] `recent` — should keep the newest messages within sixty four KiB when messages approach four KiB
-- [ ] [경계] `recent` — should keep the full frame at sixty four KiB and drop the oldest at one byte over when text uses UTF-8
-- [ ] [경계] `openChat` — should remove the old stream and keep the new one when a replacement opens before the old close
-- [ ] [경계] `closeChat` — should delete the stream and serve no history when a broadcast ends and restarts
-- [ ] [경계] `afterConnectionEstablished` — should send only live events when the channel is offline or has no messages
+- [x] [경계] `afterConnectionEstablished` — should share two reads across two hundred connections when the first read is still running
+- [x] [경계] `recent` — should return the newest fifty when the stream has fifty and then fifty one messages
+- [x] [경계] `send` — should retain exactly the latest hundred records when the hundredth and hundred first messages arrive
+- [x] [경계] `recent` — should keep the newest messages within sixty four KiB when messages approach four KiB
+- [x] [경계] `recent` — should keep the full frame at sixty four KiB and drop the oldest at one byte over when text uses UTF-8
+- [x] [경계] `openChat` — should remove the old stream and keep the new one when a replacement opens before the old close
+- [x] [경계] `closeChat` — should delete the stream and serve no history when a broadcast ends and restarts
+- [x] [경계] `afterConnectionEstablished` — should send only live events when the channel is offline or has no messages
 
 ### 예외
 
-- [ ] [예외] `send` — should deliver chat without an id when the stream rejects writes
-- [ ] [예외] `afterConnectionEstablished` — should keep receiving live chat without a retry when reading history fails
+- [x] [예외] `send` — should deliver chat without an id when the stream rejects writes
+- [x] [예외] `afterConnectionEstablished` — should keep receiving live chat without a retry when reading history fails
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -124,3 +124,19 @@ ChatWebSocketIntegrationTest.java:490, ChatRestrictionIntegrationTest.java:1851~
 ### Red에서 고친 테스트
 
 없음
+
+## Green 기록
+
+최근 채팅 시나리오 21개 통과. 관련 백엔드 300개, 프런트 176개 통과. 테스트 변경 검사와 프런트 타입 검사·변경 파일 린트 종료 0. 커버리지 명령은 미설정이다.
+
+### 준비 코드 수정
+
+- ChatWebSocketIntegrationTest.java:258,277,746와 ChatRestrictionIntegrationTest.java:223,272,1856~1861에서 실제 방송 ID를 유지하고 발행 실패 주입·호출 확인을 Redis 스크립트에 맞췄다. HIDE의 id는 해당 방송 스트림에서 읽는다.
+
+### 장치에 기대는 테스트
+
+- `should share two reads across two hundred connections when the first read is still running` — ChatWebSocketHandler.java:87~89의 대기 목록 공유
+- `should retain exactly the latest hundred records when the hundredth and hundred first messages arrive` — ChatService.java:60의 MAXLEN 100
+- `should remove the old stream and keep the new one when a replacement opens before the old close` — BroadcastService.java:35의 이전 스트림 삭제
+- `should delete the stream and serve no history when a broadcast ends and restarts` — BroadcastService.java:46의 종료 스트림 삭제
+- `should deliver chat without an id when the stream rejects writes` — ChatService.java:60의 pcall

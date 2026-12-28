@@ -531,7 +531,7 @@ function StudioChat({ channelId, memberId: myId, settings }: {
   settings: SettingsControls
 }) {
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
-  const chat = useChat(channelId)
+  const chat = useChat(channelId, true)
   const [message, setMessage] = useState('')
   const messagesRef = useRef<HTMLDivElement>(null)
 

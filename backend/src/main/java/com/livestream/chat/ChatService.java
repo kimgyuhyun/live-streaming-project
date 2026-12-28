@@ -1,16 +1,21 @@
 package com.livestream.chat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.follow.FollowMapper;
 import com.livestream.member.Member;
 import com.livestream.member.MemberMapper;
 import com.livestream.member.MemberService;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,12 +34,62 @@ public class ChatService {
     private static final String LIVE_CHANNEL_KEY_PREFIX = "chat:live:";
     private static final String PARTICIPANTS_KEY_PREFIX = "chat:participants:";
     private static final String RATE_KEY_PREFIX = "chat:rate:";
+    private static final String LOG_KEY_PREFIX = "chat:log:";
+    private static final int MAX_RECENT_MESSAGES = 50;
+    private static final int MAX_RECENT_BYTES = 64 * 1024;
+    private static final String RECENT_PREFIX = "{\"type\":\"RECENT\",\"messages\":[";
+    private static final String RECENT_SUFFIX = "]}";
+
+    // 최근 기록은 유실을 허용한다. 남기지 못해도 실시간 전달을 이어간다.
+    private static final String PUBLISH_LUA = """
+            local function publish(topic, broadcast, message)
+                if broadcast and string.match(broadcast, '^%d+$') then
+                    local fields = {'type', message.type, 'memberId', tostring(message.memberId)}
+                    if message.type ~= 'HIDE' then
+                        table.insert(fields, 'nickname')
+                        table.insert(fields, message.nickname)
+                        table.insert(fields, 'text')
+                        table.insert(fields, message.text)
+                        table.insert(fields, 'badge')
+                        table.insert(fields, message.badge == cjson.null and '' or message.badge)
+                    end
+                    if message.type == 'DONATION' then
+                        table.insert(fields, 'amount')
+                        table.insert(fields, tostring(message.amount))
+                    end
+                    local id = redis.pcall('XADD', 'chat:log:' .. broadcast, 'MAXLEN', 100, '*', unpack(fields))
+                    if type(id) == 'string' then
+                        message.id = id
+                        if message.type ~= 'HIDE' then
+                            message.sentAt = tonumber(string.match(id, '^%d+'))
+                        end
+                    end
+                end
+                redis.call('publish', topic, cjson.encode(message))
+            end
+            """;
+
+    private static final DefaultRedisScript<Long> PUBLISH_EVENT = new DefaultRedisScript<>(PUBLISH_LUA + """
+            local broadcast = redis.call('GET', KEYS[1])
+            if ARGV[2] ~= '' and broadcast ~= ARGV[2] then broadcast = false end
+            publish(ARGV[1], broadcast, cjson.decode(ARGV[3]))
+            return 1
+            """, Long.class);
+
+    @SuppressWarnings("rawtypes")
+    private static final DefaultRedisScript<List> RECENT = new DefaultRedisScript<>("""
+            local broadcast = redis.call('GET', KEYS[1])
+            if not broadcast then return {} end
+            return redis.call('XREVRANGE', ARGV[1] .. broadcast, '+', '-', 'COUNT', 100)
+            """, List.class);
+
     // 첫 값은 결과 이름이다. UNKNOWN에는 필요한 DB 항목, RESTRICTED에는 풀리는 때, SLOW_MODE에는 남은 초가 붙는다.
     @SuppressWarnings("rawtypes")
     private static final DefaultRedisScript<List> SEND_SCRIPT = new DefaultRedisScript<>(
-            ChatControlCopies.READ_COPY_LUA + """
+            ChatControlCopies.READ_COPY_LUA + PUBLISH_LUA + """
             if redis.call('exists', KEYS[1]) == 0 then return {'LOGIN_REQUIRED'} end
-            if redis.call('exists', KEYS[2]) == 0 then return {'BROADCAST_ENDED'} end
+            local broadcast = redis.call('GET', KEYS[2])
+            if not broadcast then return {'BROADCAST_ENDED'} end
             local unknown = {'UNKNOWN'}
             local nickname = redis.call('get', KEYS[3])
             if not nickname and ARGV[7] ~= '' then
@@ -93,12 +148,12 @@ public class ChatService {
             end
             local badge = cjson.null
             if ARGV[4] == 'true' then badge = 'STREAMER' end
-            local message = cjson.encode({type='CHAT', memberId=tonumber(ARGV[6]), nickname=nickname, text=ARGV[2],
-                badge=badge, sentAt=tonumber(ARGV[3])})
+            local message = {type='CHAT', memberId=tonumber(ARGV[6]), nickname=nickname, text=ARGV[2],
+                badge=badge, sentAt=tonumber(ARGV[3])}
             redis.call('ZADD', rateKey, now, ARGV[5])
             redis.call('EXPIRE', rateKey, 10)
             redis.call('SADD', KEYS[5], ARGV[6])
-            redis.call('publish', ARGV[1], message)
+            publish(ARGV[1], broadcast, message)
             return {'SENT'}
             """, List.class);
     // 세 번째에도 모르는 값이 있으면 보내지 않는다(PRD chat C4).
@@ -248,19 +303,58 @@ public class ChatService {
         }
     }
 
-    java.util.Optional<String> recent(long channelId) {
-        throw new UnsupportedOperationException("not implemented");
+    Optional<String> recent(long channelId) {
+        try {
+            List<?> rows = redis.execute(RECENT, List.of(LIVE_CHANNEL_KEY_PREFIX + channelId), LOG_KEY_PREFIX);
+            return recentFrame(rows);
+        } catch (JsonProcessingException | RuntimeException failure) {
+            // 이 조회를 기다리던 연결은 최근 채팅 없이 실시간 전달을 이어간다.
+            log.warn("could not read recent chat for channel {} ({})", channelId, failure.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
-    public void publishDonation(long channelId, long broadcastId, long memberId, String nickname, long amount, String text) {
-        throw new UnsupportedOperationException("not implemented");
+    private Optional<String> recentFrame(List<?> rows) throws JsonProcessingException {
+        var hidden = new HashSet<Long>();
+        var messages = new ArrayDeque<String>();
+        int bytes = RECENT_PREFIX.length() + RECENT_SUFFIX.length();
+        // 최신 글부터 거꾸로 읽으면 HIDE 이후에 쓴 글은 이미 골라 둔 상태다.
+        for (Object row : rows) {
+            List<?> entry = (List<?>) row;
+            String id = (String) entry.getFirst();
+            List<?> fields = (List<?>) entry.getLast();
+            ObjectNode message = objectMapper.createObjectNode();
+            for (int i = 0; i < fields.size(); i += 2) {
+                message.put((String) fields.get(i), (String) fields.get(i + 1));
+            }
+            long memberId = Long.parseLong(message.path("memberId").asText());
+            if ("HIDE".equals(message.path("type").asText())) {
+                hidden.add(memberId);
+                continue;
+            }
+            if (hidden.contains(memberId)) continue;
+            message.put("memberId", memberId);
+            message.put("id", id);
+            message.put("sentAt", Long.parseLong(id.substring(0, id.indexOf('-'))));
+            if (message.path("badge").asText().isEmpty()) message.putNull("badge");
+            if (message.has("amount")) message.put("amount", Long.parseLong(message.path("amount").asText()));
+
+            String json = objectMapper.writeValueAsString(message);
+            bytes += json.getBytes(StandardCharsets.UTF_8).length + (messages.isEmpty() ? 0 : 1);
+            if (bytes > MAX_RECENT_BYTES) break;
+            messages.addFirst(json);
+            if (messages.size() == MAX_RECENT_MESSAGES) break;
+        }
+        if (messages.isEmpty()) return Optional.empty();
+        return Optional.of(RECENT_PREFIX + String.join(",", messages) + RECENT_SUFFIX);
     }
 
-    public void publishDonation(long channelId, long memberId, String nickname, long amount, String text) {
+    public void publishDonation(long channelId, long broadcastId, long memberId, String nickname, long amount,
+                                String text) {
         DonationMessage message = new DonationMessage("DONATION", memberId, nickname, amount, text, null,
                 System.currentTimeMillis());
         try {
-            publish(channelId, message);
+            publishEvent(channelId, Long.toString(broadcastId), message);
         } catch (JsonProcessingException | RuntimeException failure) {
             log.warn("could not publish donation notification for channel {} ({})", channelId,
                     failure.getClass().getSimpleName());
@@ -270,10 +364,15 @@ public class ChatService {
     // 화면이 들고 있는 그 회원의 채팅과 후원을 지우게 한다. 실패해도 막기는 이미 저장됐다(PRD chat C5)
     public void publishHide(long channelId, long memberId) {
         try {
-            publish(channelId, new HideMessage("HIDE", memberId));
+            publishEvent(channelId, "", new HideMessage("HIDE", memberId));
         } catch (JsonProcessingException | RuntimeException failure) {
             log.warn("could not publish hide for channel {} ({})", channelId, failure.getClass().getSimpleName());
         }
+    }
+
+    private void publishEvent(long channelId, String expectedBroadcast, Object message) throws JsonProcessingException {
+        redis.execute(PUBLISH_EVENT, List.of(LIVE_CHANNEL_KEY_PREFIX + channelId),
+                "chat:" + channelId, expectedBroadcast, objectMapper.writeValueAsString(message));
     }
 
     private void publish(long channelId, Object message) throws JsonProcessingException {
