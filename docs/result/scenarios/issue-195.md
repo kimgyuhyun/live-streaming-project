@@ -92,9 +92,19 @@ VD7은 조회수 쓰기를 1분 단위로 모으고 회원별 시청 위치는 �
 - [x] [예외] `save` — should reject minus one with 400 and inaccessible videos with 404 when a member submits a position
 - [x] [예외] `WatchHistoryPage` — should hide the previous account history and resume position when the active member changes
 
+### 검증 후 추가
+
+- [ ] [경계] `flush` — should drain the next minute when the previous lock was acquired late and both apps enter the next minute on time
+- [ ] [경계] `flush` — should leave the next batch pending when a second drain runs in the same minute and apply each batch exactly once
+- [ ] [정상] `channel` — should return the most viewed first then the most recently published on ties when publication dates run opposite to ids
+- [ ] [경계] `LivesPage` — should retain all twenty titles and append only the twenty first when the next page arrives
+- [ ] [경계] `save` — should block a second save for a distinct video until the first transaction releases the member row at the history limit
+- [ ] [예외] `save` — should reject a duplicate member and video pair on direct insert with pk_watch_history
+- [ ] [예외] `delete` — should reject direct video deletion with fk_watch_history_video while either members history remains
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
-없음
+최초 36개는 없음. 검증 후 추가 중 38~43번은 기존 구현의 동작을 검증한다. 37번은 이전 분 잠금이 살아 있어도 새 회차를 실행해야 하는 결함 재현이다.
 
 ## 기대값이 바뀌는 기존 테스트
 
@@ -219,3 +229,142 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 - should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit — `WatchHistoryService.java:21`의 회원 행 잠금과 `V39__watch_history.sql`의 기본 키.
 - should erase all related history before removing the video when deletion finishes — `VideoCleanup.java`의 기록 삭제와 `V39__watch_history.sql`의 영상 외래 키.
 - should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes — `infra/nginx/nginx.conf`의 공개 목록 캐시.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — Given 공개 동영상, When 같은 회원이 24시간 안에 세 번, 비로그인 브라우저 두 개가 한 번씩 재생한다, Then 조회수는 1분 안에 3 는다. 앱 두 대가 1분 회차를 함께 돌아도 두 번 더하지 않는다. 채널 주인이 본 것은 204이고 세지 않으며, 볼 수 없는 동영상이면 404다
+
+⚠️ 부분 충족
+- 테스트: `should add exactly three views within one minute when one member starts three times across devices and two guests each start once` (VideoDiscoveryTest.java:137), `should return 204 without counting when the owner plays a public or private video` (VideoDiscoveryTest.java:148), `should apply the accumulated delta only once when both apps drain the same minute concurrently` (VideoDiscoveryTest.java:228), `should return 404 VIDEO_NOT_FOUND when the caller cannot watch the video` (VideoDiscoveryTest.java:196)
+- 구현: VideoController.java:31–35, VideoViewService.java:21–32,42–49,65–71, VideoScheduler.java:41–43, VideoMapper.xml:280–286
+- 근거: 회원 재생 세 번과 비회원 두 명을 합쳐 3회, 주인은 공개·비공개 모두 204 및 0회, 비공개 접근은 404를 확인했다. NX 제거 시 5회, 주인 제외 제거 시 1회, 접근 제한 제거 시 204였다. 두 작업이 함께 실행되면 2회이고 잠금과 삭제를 함께 빼면 4회였다. 각각 하나만 제거하면 통과했다. 60초짜리 공통 잠금이 분 경계보다 늦게 잡히면 다음 분의 두 호출 모두 건너뛸 수 있다. 테스트는 직접 flush를 호출해 이 시점과 연속 회차를 확인하지 않는다.
+
+### AC 2 — Given 조회를 센 뒤, When Redis 키를 본다, Then 회원 번호와 브라우저 번호가 그대로 남아 있지 않고 24시간 안에 사라진다. 번호의 모양이 틀리면 400이다
+
+✅ 충족
+- 테스트: `should retain only video specific digests through second 86399 then expire and count again at 86400 when a member or guest replays` (VideoDiscoveryTest.java:159), `should accept a valid twenty two character browser number when a guest starts playback` (VideoDiscoveryTest.java:188), `should return 400 when the browser number is missing or has 21 or 23 characters or illegal symbols` (VideoDiscoveryTest.java:206)
+- 구현: VideoViewService.java:22,46–49,56–59, VideoController.java:29
+- 근거: Redis에서 영상마다 서로 다른 64자리 해시 두 개와 남은 수명 86,399,000~86,400,000ms를 확인했다. 만료를 1초 앞으로 당긴 뒤 재생해 만료 직전 중복을 거르고 만료 후 4회가 됨을 확인했다. 21·23자, 누락, 금지 문자는 400이고 22자는 204였다. 만료를 86,399초로 줄이거나 영상 번호를 해시 입력에서 빼거나 21~23자로 넓히면 실패했다.
+
+### AC 3 — Given Redis가 멈췄거나 시청 기록 저장이 실패한다, When 동영상을 본다, Then 조회 알림은 204이고 재생은 끊기지 않는다
+
+✅ 충족
+- 테스트: `should return 204 without stopping playback when Redis is unavailable` (VideoDiscoveryTest.java:216), `should keep playback running when a history save fails` (WatchHistoryPage.test.tsx:131)
+- 구현: VideoViewService.java:48–53, VideoController.java:31–35, VideoPage.tsx:36–40,86–99
+- 근거: Redis 연결 오류를 주입한 요청은 204였다. 저장 실패 후에도 같은 영상 요소가 남고 경고가 없으며 일시정지 때 195초를 다시 전송했다. 재생 화면은 두 요청의 실패를 별도로 처리한다.
+
+### AC 4 — Given 동영상이 9개인 채널, When 채널 페이지를 연다, Then 4개가 보이고 "더보기"에 8개, "전체보기"에 9개가 보인다. 인기순은 조회수가 많은 순이고 같으면 최신순이다
+
+⚠️ 부분 충족
+- 테스트: `should show four then eight then nine in place sorted by views with newest first on ties when popular is selected for nine public videos` (VideoDiscovery.test.tsx:75)
+- 구현: ChannelVideos.tsx:31–55,68–71,81–95, videos.ts:53–54, VideoController.java:50–53, VideoMapper.xml:288–300
+- 근거: 인기순 요청과 4→8→9개 제목을 확인했다. 응답이 미리 정렬돼 있고 공개일이 전부 같다. 실제 쿼리는 조회수·공개일·번호 내림차순이지만, 채널의 인기순 요청에서 조회수 우선과 동률일 때 공개일 우선을 검증할 데이터가 없다. 전체 목록의 인기순 테스트는 첫 영상만 검사한다.
+
+### AC 5 — Given 공개 동영상 21개, When 전체 방송 > 동영상 탭을 열고 더 본다, Then 20개와 1개로 나뉘어 겹치지 않게 보이고, 카테고리로 거르고 인기순으로 볼 수 있다
+
+⚠️ 부분 충족
+- 테스트: `should reset pagination and show only matching videos in popularity order when category and sort change` (VideoDiscovery.test.tsx:102), `should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp` (VideoDiscoveryTest.java:240)
+- 구현: LivesPage.tsx:194–213, ChannelVideos.tsx:33–45, VideoQueryService.java:20–23,41, VideoMapper.xml:288–296
+- 근거: 실제 API에서 20개와 1개 번호를 순서대로 대조해 중복, 비공개 및 다른 카테고리 제외를 확인했다. 화면은 필터와 정렬을 바꾸면 첫 페이지로 돌아간다. 더보기 직후 영상1이 나타나는지만 확인해 앞의 20개가 사라지거나 중복돼도 통과할 수 있다.
+
+### AC 6 — Given 팔로우한 채널의 동영상 6개, When 팔로잉 화면을 연다, Then 전체 탭에 최신 5개, 최근 동영상 탭에 6개가 보인다. 팔로우하지 않은 채널의 것은 보이지 않고 비로그인이면 401이다
+
+✅ 충족
+- 테스트: `should show the newest five on 전체 and all six on 최근 동영상 excluding unfollowed channels when six followed videos exist` (VideoDiscovery.test.tsx:141), `should return 401 when a guest requests followed videos` (VideoDiscoveryTest.java:263), `should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp` (VideoDiscoveryTest.java:240)
+- 구현: FollowingPage.tsx:27,132–137, SecurityConfig.java:75, VideoMapper.xml:301–304
+- 근거: 전체 탭의 최신 5개와 최근 동영상의 6개 제목을 대조했다. 실제 API에서 팔로우하지 않은 채널의 인기 영상과 비공개 영상을 제외한 번호 목록, 비로그인 401을 확인했다.
+
+### AC 7 — Given 내 채널, When 동영상 탭을 연다, Then 내 채널의 공개 동영상이 20개씩 보인다. 동영상이 없으면 네 화면 모두 "아직 동영상이 없습니다"가 보이고, 조회에 실패하면 그 칸만 실패를 알리고 다시 시도할 수 있다
+
+✅ 충족
+- 테스트: `should show only my public videos in pages of twenty when my channel has twenty one public and one private video` (VideoDiscovery.test.tsx:154), `should show 아직 동영상이 없습니다 in each video section when channel following lives and my channel have no public videos` (VideoDiscovery.test.tsx:91), `should isolate the error and reload only the failed section when each of the four video lists fails in turn` (VideoDiscovery.test.tsx:119)
+- 구현: MyChannelPage.tsx:106–112, ChannelVideos.tsx:33–71, VideoMapper.xml:297–300, FollowingPage.tsx:164–165
+- 근거: 내 채널 7의 시작 위치 0과 20, 화면의 20개와 21개를 확인했다. 공개 조건은 기존 채널 조회 테스트 StudioVideoServiceTest.java:364–367에서도 확인했다. 네 화면에서 빈 문구와 오류 후 재시도를 확인했고 팔로잉의 라이브 영역과 내 채널 이름이 유지됐다.
+
+### AC 8 — Given 같은 목록 주소, When 1초 안에 여러 번 부른다, Then 앱은 한 번만 불리고, 정렬이나 카테고리가 다르면 응답이 섞이지 않는다. 정해지지 않은 값이 든 주소는 담지 않는다
+
+✅ 충족
+- 테스트: `should separate results by channel category and sort when the cache is warm` (NginxChannelCacheTest.java:214), `should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes` (NginxChannelCacheTest.java:228), `should bypass the cache when invalid unknown duplicate or later page parameters are sent` (NginxChannelCacheTest.java:242)
+- 구현: infra/nginx/nginx.conf:53–64,219–231
+- 근거: 실제 nginx에서 두 공개 주소의 연속 호출은 각각 앱에 한 번 도달했다. nginx의 초 단위 시계로 저장 시각의 초 +2에 다시 요청하면 두 번째 호출이 발생했다. 정렬·카테고리·채널을 바꾼 응답을 각각 구분했고 미등록·중복·잘못된 값과 다음 페이지는 매번 호출했다. 공개 목록 캐시를 끄면 두 응답이 달라져 실패했다.
+
+### AC 9 — Given 회원이 10분 영상을 3분까지 봤다, When 다른 기기에서 최근 시청 영상을 열고 누른다, Then 카드에 30% 막대가 보이고 3분 근처부터 재생된다. 끝까지 10초 남기고 본 동영상은 처음부터, 11초 남기고 본 것은 보던 곳부터 재생된다
+
+✅ 충족
+- 테스트: `should show thirty percent and resume at 180 seconds on a second device when a member watched three minutes of a ten minute video` (WatchHistoryPage.test.tsx:65), `should resume at 589 seconds but restart at 590 and keep the actual progress bar when a 600 second video has eleven or ten seconds left` (WatchHistoryPage.test.tsx:73), `should accept zero and 600 and clamp 601 and 700 to 600 when duration is 600 seconds` (VideoDiscoveryTest.java:335)
+- 구현: VideoMapper.xml:306–311, VideoQueryService.java:44–51, VideoCard.tsx:51–53, VideoPage.tsx:83
+- 근거: 목록에서 카드를 눌러 30%와 180초를 확인했다. 실제 DB에 589초와 590초를 저장해 상세 응답 589초와 0초를 확인했고 590초는 기록에 남았다. 화면에서도 두 지점의 막대와 재생 위치를 확인했다.
+
+### AC 10 — Given 시청 기록이 100개인 회원, When 새 동영상을 본다, Then 가장 오래전에 본 것이 지워지고 100개가 남는다. 이미 본 동영상을 다시 보면 맨 앞으로 오고 한 번만 나온다
+
+⚠️ 부분 충족
+- 테스트: `should move the existing video to the front without duplicates when two devices save the same video in sequence` (VideoDiscoveryTest.java:297), `should keep all one hundred then evict only the oldest including hidden records when item one hundred and one arrives` (VideoDiscoveryTest.java:321), `should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit` (VideoDiscoveryTest.java:354)
+- 구현: WatchHistoryService.java:17–25, VideoMapper.xml:241–261, V39__watch_history.sql:6
+- 근거: 100개일 때 모두 유지하고 101번째에 가장 오래된 비공개 기록만 지웠다. 다시 본 영상은 한 번만 맨 앞에 나왔다. 101개 유지와 시각 갱신 생략을 각각 잡았다. 회원 잠금과 기본 키를 각각 제거해도 동시 저장 테스트는 통과했다. 같은 영상은 영상 행 잠금으로 직렬화되고 서로 다른 영상은 두 작업의 정리 시점이 겹치는지 확인하지 않는다.
+
+### AC 11 — Given 시청 기록에 있는 동영상, When 비공개로 바뀐다, Then 목록에서 빠지고 다시 공개되면 보던 곳과 함께 돌아온다. 동영상이 지워지면 기록도 지워진다
+
+⚠️ 부분 충족
+- 테스트: `should hide a private video then restore its position when visibility toggles off and on` (VideoDiscoveryTest.java:380), `should erase all related history before removing the video when deletion finishes` (VideoDiscoveryTest.java:413)
+- 구현: VideoMapper.xml:263–278, VideoCleanup.java:35–43, V39__watch_history.sql:8
+- 근거: 비공개 전환 시 목록에서 사라지고 재공개하면 180초가 복구됐다. 삭제 완료 후 영상과 두 회원의 기록이 모두 0건이었다. 공개 조건이나 기록 삭제를 빼면 실패했다. 영상 외래 키를 빼도 정상 삭제는 통과했다. 순서를 뒤집었을 때 DB가 삭제를 막는지는 확인하지 않는다.
+
+### AC 12 — Given 두 회원의 시청 기록, When 한 회원이 하나를 지우거나 모두 지운다, Then 그 회원의 목록에서만 사라지고 그 동영상은 처음부터 재생된다. 없는 것을 지워도 204이고, 비로그인이면 401이며 재생 중 기록을 보내지 않는다
+
+✅ 충족
+- 테스트: `should erase only the callers one position then all remaining positions and restart playback when two members share the same videos` (VideoDiscoveryTest.java:429), `should return 204 for both deletes when the record or entire history is already absent` (VideoDiscoveryTest.java:449), `should send no guest history and return 401 on direct list save or delete requests when playback is anonymous` (WatchHistoryPage.test.tsx:144), `should return 401 when a guest requests followed videos` (VideoDiscoveryTest.java:263)
+- 구현: WatchHistoryController.java:20–43, VideoMapper.xml:270–275, VideoPage.tsx:36–40, WatchHistoryPage.tsx:26–28,37,50, SecurityConfig.java:75
+- 근거: 한 회원의 한 건 삭제 후 재생 위치 0, 다른 회원의 123초 유지, 전체 삭제 후 다른 회원의 두 건 유지를 확인했다. 없는 기록도 각각 204이고 비로그인 요청은 401이다. 비회원 재생 시 조회 알림만 보냈다. 단건 또는 전체 삭제에서 회원 조건을 빼면 실패했다.
+
+### AC 13 — Given 길이가 600초인 동영상, When 보던 곳을 -1, 700으로 보낸다, Then 앞은 400, 뒤는 600으로 저장된다. 볼 수 없는 동영상이면 404다
+
+✅ 충족
+- 테스트: `should accept zero and 600 and clamp 601 and 700 to 600 when duration is 600 seconds` (VideoDiscoveryTest.java:335), `should reject minus one with 400 and inaccessible videos with 404 when a member submits a position` (VideoDiscoveryTest.java:366)
+- 구현: WatchHistoryController.java:20,27–31, WatchHistoryService.java:17–25, VideoMapper.xml:244–255
+- 근거: -1은 400, 0과 600은 그대로, 601과 700은 600으로 저장됐다. 비공개 영상은 404이고 기록이 비었다. 요청 검증과 서비스 검증을 함께 약화하면 DB 제약 예외가 발생했다. 상한을 빼면 601이 저장되고 접근 제한을 빼면 204였다.
+
+### 요약
+
+AC 13개 중 — ✅ 8 / ⚠️ 5 / ❌ 0
+
+### 추가 시나리오 제안
+
+- [ ] [경계] `flush` — should drain the next minute when the previous lock was acquired late and both apps enter the next minute on time
+- [ ] [경계] `flush` — should leave the next batch pending when a second drain runs in the same minute and apply each batch exactly once
+- [ ] [정상] `channel` — should return the most viewed first then the most recently published on ties when publication dates run opposite to ids
+- [ ] [경계] `LivesPage` — should retain all twenty titles and append only the twenty first when the next page arrives
+- [ ] [경계] `save` — should block a second save for a distinct video until the first transaction releases the member row at the history limit
+- [ ] [예외] `save` — should reject a duplicate member and video pair on direct insert with pk_watch_history
+- [ ] [예외] `delete` — should reject direct video deletion with fk_watch_history_video while either members history remains
+
+### 가짜 테스트 목록
+
+가짜 테스트는 발견하지 않았다. 지정한 장치를 뺀 뒤에도 통과한 경우와 화면에서 빠진 단언은 위 부분 충족 항목에 기록했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 판정·기록 방법 확인. 이슈 본문과 설정은 전달받은 값 사용.
+2. `rg -n "^## |②" C:\tdd-harness\skills\test-scenarios\SKILL.md`, `rg -n "^## |^\| [0-9]" docs/result/scenarios/issue-195.md`, `git status -sb`, `git diff --name-only main...HEAD`, `Get-Date -Format yyyy-MM-dd` → 양쪽 경계, AC 13개, 이슈 브랜치, 변경 파일, 날짜 확인.
+3. `Get-Content -Encoding UTF8`과 줄 번호 출력 → 시나리오 42–94행, VideoDiscoveryTest.java, VideoViewService.java, WatchHistoryService.java, V39__watch_history.sql, VideoCleanup.java에서 36개 시나리오와 조회·저장·삭제 경로 확인.
+4. `rg -n`으로 TestcontainersConfiguration.java, nginx.conf, NginxChannelCacheTest.java, build.gradle.kts 검색, `Get-ChildItem -Name backend`, `docker ps --format "{{.Image}} {{.Names}}"` → 테스트용 Oracle의 실행별 스키마와 nginx 설정 위치 확인. 샌드박스 내 Docker 조회는 접근 거부되어 Gradle 실행만 샌드박스 밖에서 진행했다.
+5. `Get-Content -Encoding UTF8`으로 VideoMapper.xml, `rg -n`으로 Gradle 경로, VideoScheduler.java, VideoController.java, 시나리오 문서 실행 기록 확인. `Get-Command tar.exe` → 매분 실행, SQL 잠금 및 임시 복사 방법 확인.
+6. `[System.IO.Directory]::CreateTempSubdirectory('ac195-')`, `New-Item -Type Directory`, `git archive --format=tar --output=<복사본>/src.tar HEAD backend infra/nginx/nginx.conf`, `tar.exe -xf <복사본>/src.tar -C <복사본>` → 샌드박스 밖에서도 접근할 수 있도록 backend/build 아래에 복사본 생성.
+7. 복사본에만 변이를 적용하고 각 실행 후 원래 바이트를 복원했다. 공통 명령은 `$env:JAVA_HOME="$HOME/.jdks/liberica-21.0.7"`, `./gradlew.bat test --offline --console=plain --tests '*.메서드명'`이다. 여러 메서드는 `--tests`를 반복했다. `Get-ChildItem build/test-results/test -Filter TEST-*.xml`과 `Get-Content -Raw -Encoding UTF8`으로 실패를 대조했다. 아래는 실행 순서이며 괄호는 변이와 예상 실패 메서드다.
+   - NX 제거 countsPeople, 기록 삭제 생략 removesHistory, 전체 삭제 회원 조건 생략 onlyMine, 서비스 음수 조건 완화 rejects, 캐시 비활성화 videoExpiry → 5개 중 4개 실패. rejects만 통과. `Get-Content -Encoding UTF8`으로 WatchHistoryController.java:20 확인.
+   - 같은 순서로 각각 단독 실행 → 실패·실패·실패·통과·실패. 요청의 PositiveOrZero도 제거해 서비스 조건 완화와 함께 실행 → rejects 실패.
+   - 만료 86,399초 expires, 한도 101개 evictsHidden, 단건 삭제 회원 조건 제거 onlyMine, 번호 21~23자 허용 invalidBrowser → 4개 모두 실패.
+   - 주인 제외 생략 ownerExcluded, 회차 잠금 제거 onlyOnce, 상한 제거 clamps, 목록 공개 조건 제거 restores → 4개 중 3개 실패. onlyOnce 통과.
+   - 해시에서 영상 번호 제거 expires, 집계 삭제 생략 onlyOnce, 시각 갱신 생략 movesToFront, 저장 접근 제한 제거 rejects → 4개 중 3개 실패. onlyOnce 통과.
+   - 기본 키 제거 concurrent, 영상 외래 키 제거 removesHistory → 둘 다 통과.
+   - 회원 잠금 제거 concurrent와 조회 접근 제한 제거 cannotWatch → SQL 치환 대상이 두 곳이라 실행 전 중단. 대상 범위를 좁혔다.
+   - 위 세 묶음의 변이를 각각 단독 재실행 → ownerExcluded 실패, onlyOnce 통과, clamps 실패, restores 실패, expires 실패, onlyOnce 통과, movesToFront 실패, rejects 실패, concurrent 통과, removesHistory 통과.
+   - 회원 잠금과 조회 접근 제한 제거 → 4개 중 cannotWatch만 실패. 잠금과 집계 삭제를 함께 제거 → onlyOnce 실패. 회원 잠금과 조회 접근 제한을 각각 단독 실행 → concurrent 통과, cannotWatch 실패.
+8. `git diff --name-only main...HEAD -- backend infra/nginx/nginx.conf` 및 `Get-FileHash` → 복사본과 작업 트리의 20개 파일 일치. `git diff --stat` → 변경 없음. `rg -n`으로 화면 테스트의 요청과 단언 확인.
+9. 원본에서 `./gradlew.bat test --offline --console=plain --tests com.livestream.video.VideoDiscoveryTest --tests '*.videoExpiry' --tests '*.videoBypass' --tests '*.separateVideoLists'` → 23개 통과. `npx --no-install vitest run VideoDiscovery.test.tsx WatchHistoryPage.test.tsx --reporter=dot` → 12개 통과.
+10. `Get-Content -Encoding UTF8`으로 VideoDiscovery.test.tsx, `rg -n`으로 영상 통합 테스트, 재생·기록 화면, API, 보안 설정과 목록 코드 확인. 화면 경로의 중괄호를 PowerShell이 해석해 검색이 실패해 파일명을 각각 지정해 다시 확인했다.
+11. `Get-Content -Encoding UTF8`으로 video.md:179–199, NginxChannelCacheTest.java:181–257, StudioVideoServiceTest.java:355–383, WatchHistoryPage.tsx 확인. `rg -n`으로 캐시, 스케줄러, 페이지 크기, 기록·재생 단언 확인. `git status -sb`, `git diff --check`, `git rev-parse --short HEAD` → 744e1c3, 변이 잔여 없음.
+12. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-195.md | Select-Object -Last 6` → 지정 장치 대조. `Resolve-Path`로 임시 복사본 경로 확인 후 `Remove-Item -LiteralPath $dir -Recurse -Force` → 해당 복사본만 정리. 시나리오 48–93행과 AC 115–127행을 추출해 이름·번호 대조.
