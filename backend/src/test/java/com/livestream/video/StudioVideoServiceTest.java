@@ -334,6 +334,16 @@ class StudioVideoServiceTest {
     @Nested
     class UpdateReplaySetting {
         @Test
+        @DisplayName("should reject a numeric setting and retain REVIEW when the owner sends zero instead of a setting name")
+        void number() throws Exception {
+            mvc.perform(mine(setting("REVIEW"))).andExpect(status().isOk());
+            mvc.perform(mine(put(SETTING).contentType("application/json").content("{\"setting\":0}")))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+            assertThat(db.queryForObject("SELECT replay_setting FROM channel WHERE id=?", String.class, channel))
+                    .isEqualTo("REVIEW");
+        }
+
+        @Test
         @DisplayName("should save REVIEW privately and show it on the channel after publication when a broadcast ends under REVIEW")
         void review() throws Exception {
             mvc.perform(mine(setting("REVIEW"))).andExpect(status().isOk()).andExpect(jsonPath("$.replaySetting").value("REVIEW"));
@@ -596,7 +606,87 @@ class StudioVideoServiceTest {
     }
 
     @Nested
+    class RunOnce {
+        @Test
+        @DisplayName("should keep stored bytes within quota when a latch blocks the fifth PUT before writing and the lease expires before deletion and a replacement save finish")
+        void latePut() throws Exception {
+            long id = replay(channel, "PROCESSING", 0);
+            db.update("UPDATE video SET attempts=4 WHERE id=?", id);
+            clip(id);
+            long replacement = replay(channel, "PROCESSING", 0);
+            db.update("UPDATE video SET next_attempt_at=? WHERE id=?", Timestamp.from(now.plusSeconds(301)), replacement);
+            var writing = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            doAnswer(call -> {
+                long bytes = Files.size(call.getArgument(1));
+                writing.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                objects.put(call.getArgument(0), bytes);
+                return null;
+            }).when(store).put(any(), any());
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var original = pool.submit(worker::runOnce);
+                try {
+                    assertThat(writing.await(5, TimeUnit.SECONDS)).isTrue();
+                    now = now.plusSeconds(300);
+                    worker.runOnce();
+                    assertThat(field(id, "status")).isEqualTo("FAILED");
+                    deleteVideo(id);
+                    worker.runOnce();
+                    now = now.plusSeconds(1);
+                    if (quota.reserveReplay(claim(replacement), 100000)) {
+                        objects.put(field(replacement, "object_name"), 100000L);
+                    }
+                } finally {
+                    release.countDown();
+                }
+                original.get(10, TimeUnit.SECONDS);
+            }
+            checkQuota();
+            assertThat(field(id, "status")).isEqualTo("DELETING");
+            assertThat(field(replacement, "size_bytes")).isEqualTo("0");
+            now = now.plusSeconds(60);
+            worker.runOnce();
+            assertThat(objects).isEmpty();
+            assertThat(quota.reserveReplay(claim(replacement), 100000)).isTrue();
+        }
+    }
+
+    @Nested
     class ReserveReplay {
+        @Test
+        @DisplayName("should preserve the second oldest replay when a latch pauses after the usage query and the owner commits deletion of the oldest replay before victim selection")
+        void manualDelete() throws Exception {
+            long oldest = replay(channel, "READY", 20);
+            long keep = replay(channel, "READY", 99980);
+            var incoming = claim(replay(channel, "PROCESSING", 0));
+            var read = new CountDownLatch(1);
+            var deleting = new CountDownLatch(1);
+            var committed = new CountDownLatch(1);
+            var real = session.getMapper(VideoMapper.class);
+            doAnswer(call -> {
+                var usage = real.usage(incoming.videoId());
+                read.countDown();
+                assertThat(deleting.await(5, TimeUnit.SECONDS)).isTrue();
+                committed.await(1, TimeUnit.SECONDS);
+                return usage;
+            }).when(mapper).usage(incoming.videoId());
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var reserve = pool.submit(() -> quota.reserveReplay(incoming, 20));
+                assertThat(read.await(5, TimeUnit.SECONDS)).isTrue();
+                var delete = pool.submit(() -> {
+                    deleting.countDown();
+                    studio.delete(owner, oldest);
+                    committed.countDown();
+                });
+                assertThat(reserve.get(10, TimeUnit.SECONDS)).isFalse();
+                delete.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(field(oldest, "status")).isEqualTo("DELETING");
+            assertThat(field(keep, "status")).isEqualTo("READY");
+            assertThat(field(incoming.videoId(), "size_bytes")).isEqualTo("0");
+        }
+
         @Test
         @DisplayName("should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id")
         void serialize() throws Exception {
@@ -820,6 +910,23 @@ class StudioVideoServiceTest {
 
     @Nested
     class Sweep {
+        @Test
+        @DisplayName("should stop processing and preserve the reservation when object listing fails at the twenty four hour cutoff before the worker runs again")
+        void listingFailure() throws Exception {
+            long id = replay(channel, "PROCESSING", 100000);
+            clip(id);
+            now = now.plusSeconds(86400);
+            when(store.list()).thenThrow(new IllegalStateException("offline"));
+            cleanup.sweep(now);
+            worker.runOnce();
+            assertThat(field(id, "status")).isEqualTo("FAILED");
+            assertThat(field(id, "size_bytes")).isEqualTo("100000");
+            assertThat(objects).containsOnlyKeys(field(id, "object_name"));
+            assertThat(folder(id)).exists();
+            verify(store, never()).put(any(), any());
+            verify(store, never()).delete(any());
+        }
+
         @Test
         @DisplayName("should delete only orphan folders and unused objects and images aged two hours while keeping those aged 7199 seconds when cleanup runs")
         void orphan() throws Exception {

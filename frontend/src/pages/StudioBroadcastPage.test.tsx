@@ -1058,6 +1058,29 @@ describe('StudioChat', () => {
 })
 
 describe('StudioBroadcastPage', () => {
+  it('should keep NONE selected when a deferred REVIEW response arrives after remounting and saving NONE', async () => {
+    const client = new QueryClient()
+    const review = pendingChannel()
+    const save = vi.mocked(saveReplaySetting)
+    const first = { ...CHANNEL, replaySetting: 'REVIEW' as const }
+    const second = { ...CHANNEL, replaySetting: 'NONE' as const }
+    save.mockReturnValueOnce(review.promise).mockResolvedValueOnce(second)
+    renderPage(false, client)
+    fireEvent.click(await screen.findByRole('radio', { name: '확인 후 공개' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith('REVIEW'))
+    cleanup()
+    fetchMyChannelMock.mockResolvedValue(first)
+    renderPage(false, client)
+    await waitFor(() => expect(screen.getByRole('radio', { name: '확인 후 공개', checked: true })).toBeDefined())
+    fetchMyChannelMock.mockResolvedValue(second)
+    fireEvent.click(screen.getByRole('radio', { name: '다시보기 없음' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined())
+    await act(async () => { review.resolve(first) })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(client.getQueryData<ChannelResponse>(['myChannel', STREAMER.id])?.replaySetting).toBe('NONE')
+    expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined()
+  })
+
   it('should persist all three settings without a two day deletion notice when the owner reloads', async () => {
     let saved = CHANNEL
     fetchMyChannelMock.mockImplementation(async () => saved)

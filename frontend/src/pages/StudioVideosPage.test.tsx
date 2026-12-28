@@ -2,12 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deleteVideo, fetchStudioVideos, retryVideo, type StudioVideo } from '../api/videos.ts'
+import { deleteVideo, editVideo, fetchStudioVideos, retryVideo, type StudioVideo } from '../api/videos.ts'
 import StudioVideosPage from './StudioVideosPage.tsx'
 
 vi.mock('../api/videos.ts', () => ({
   fetchStudioVideos: vi.fn(), deleteVideo: vi.fn(), editVideo: vi.fn(), retryVideo: vi.fn(),
 }))
+vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(async () => []) }))
 
 const video: StudioVideo = {
   id: 1, channel: { id: 2, name: '하늘', profileImage: null }, title: '저녁 방송', kind: 'REPLAY',
@@ -62,6 +63,37 @@ describe('StudioVideosPage', () => {
     expect(screen.queryByText('저장 중')).toBeNull()
     await act(() => vi.advanceTimersByTimeAsync(20000))
     expect(fetchStudioVideos).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('VideoEditDialog', () => {
+  async function edit() {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    open([{ ...video, isPublic: true }])
+    fireEvent.click(await screen.findByRole('button', { name: '수정' }))
+    return screen.getByRole('textbox', { name: '제목' }) as HTMLInputElement
+  }
+
+  it('should preserve private visibility when two dialogs open on a public video and the first saves privacy before the second submits only a title change', async () => {
+    const title = await edit()
+    const current = { ...video, isPublic: true }
+    vi.mocked(editVideo).mockImplementation(async (_, patch) => { Object.assign(current, patch) })
+    await editVideo(1, { isPublic: false })
+    fireEvent.change(title, { target: { value: '새 제목' } })
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await act(async () => {})
+    expect(editVideo).toHaveBeenLastCalledWith(1, { title: '새 제목' })
+    expect(current).toMatchObject({ title: '새 제목', isPublic: false })
+  })
+
+  it('should submit all fifty code points when the owner pastes twenty five emoji followed by twenty five Korean characters', async () => {
+    const title = await edit()
+    const value = '😀'.repeat(25) + '한'.repeat(25)
+    const pasted = title.maxLength < 0 ? value : value.slice(0, title.maxLength)
+    fireEvent.change(title, { target: { value: pasted } })
+    fireEvent.click(screen.getByRole('button', { name: '저장' }))
+    await act(async () => {})
+    expect(editVideo).toHaveBeenCalledWith(1, expect.objectContaining({ title: value }))
   })
 })
 
