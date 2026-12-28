@@ -103,10 +103,10 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `process` — should publish a silent five minute H264 MP4 when the file contains 300 one second moof and mdat pairs
-- [ ] [경계] `sweep` — should remove the late object and retain UPLOAD_MISSING when the first signed PUT finishes after rejection and the clock advances by 24 hours
-- [ ] [예외] `process` — should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds
-- [ ] [예외] `VideoUploadDialog` — should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries
+- [x] [경계] `process` — should publish a silent five minute H264 MP4 when the file contains 300 one second moof and mdat pairs
+- [x] [경계] `sweep` — should remove the late object and retain UPLOAD_MISSING when the first signed PUT finishes after rejection and the clock advances by 24 hours
+- [x] [예외] `process` — should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds
+- [x] [예외] `VideoUploadDialog` — should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -189,6 +189,8 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 
 ## Green 기록
+
+- 리뷰 후 추가 4건 포함 시나리오 45건. 백엔드 동영상 패키지 143건, 프런트 18건, 타입 검사와 변경 파일 oxlint 통과. check-green-tests.mjs 종료 0.
 
 - 검증 후 추가 8건 포함 시나리오 41건. 백엔드 동영상 패키지 140건과 프런트 VideoUploadDialog 4건 통과. 기존 시청 기록의 정렬 테스트 2건이 한 번 실패했으나 해당 클래스와 패키지 재실행은 통과했다. check-green-tests.mjs 종료 0. 취소 대기 우선순위를 조정하고 ffprobe의 입력 형식 오류만 즉시 거절한다.
 
@@ -532,3 +534,10 @@ AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
 ### 범위 판단
 
 - StudioVideosPage.module.css의 새 업로드 버튼 최소 높이는 목록 진입점의 버튼 정렬에 직접 필요한 변경으로 유지한다.
+
+### 결함 처리
+
+- 🔴 1 고침 / 분할 MP4의 상위 상자 수 제한을 제거하고 16KiB씩 읽어 300개 조각의 공개를 확인했다.
+- 🔴 2 고침 / 0바이트 업로드 실패 행의 뒤늦은 객체를 정리한다.
+- 🔴 3 고침 / 선점 조건으로 거절 이유를 먼저 기록하고 삭제 재개 시 같은 사유를 유지한다.
+- 🔴 4 고침 / 완료 응답을 못 받으면 같은 영상의 완료만 다시 요청한다.

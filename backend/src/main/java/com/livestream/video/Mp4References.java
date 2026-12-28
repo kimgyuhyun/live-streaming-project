@@ -14,6 +14,10 @@ import java.util.Set;
 final class Mp4References {
     private final HttpClient client;
     private final URI uri;
+    private static final int BLOCK_SIZE = 16384;
+    private long length;
+    private long start;
+    private byte[] block = new byte[0];
     private int remaining = 512;
 
     Mp4References(HttpClient client, String url) {
@@ -22,13 +26,14 @@ final class Mp4References {
     }
 
     void check(long length) {
+        this.length = length;
         if (length < 16 || !type(read(0, 8).position(4)).equals("ftyp")) throw invalid();
         scan(0, length, 0);
     }
 
     private void scan(long offset, long end, int depth) {
         while (offset < end) {
-            if (end - offset < 8 || --remaining < 0) throw invalid();
+            if (end - offset < 8 || (depth > 0 && --remaining < 0)) throw invalid();
             var header = read(offset, 8);
             long size = Integer.toUnsignedLong(header.getInt());
             String name = type(header);
@@ -60,6 +65,14 @@ final class Mp4References {
     }
 
     private ByteBuffer read(long offset, int size) {
+        if (offset < start || offset + size > start + block.length) {
+            start = offset;
+            block = fetch(offset, (int) Math.min(BLOCK_SIZE, length - offset));
+        }
+        return ByteBuffer.wrap(block, (int) (offset - start), size).slice();
+    }
+
+    private byte[] fetch(long offset, int size) {
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
                 .header("Range", "bytes=" + offset + "-" + (offset + size - 1)).build();
         try {
@@ -67,7 +80,7 @@ final class Mp4References {
             if (response.statusCode() != 206 || response.body().length != size) {
                 throw new IllegalStateException("영상 일부 읽기 실패");
             }
-            return ByteBuffer.wrap(response.body());
+            return response.body();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("영상 일부 읽기 중단");

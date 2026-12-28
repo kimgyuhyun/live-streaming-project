@@ -30,6 +30,7 @@ interface VideoMapper {
     int completeUpload(long memberId, long id, Instant now);
     boolean ownsCompletedUpload(long memberId, long id);
     int expireUploads(Instant cutoff, Instant now);
+    int markRejected(Claim claim, String reason);
     int rejectUpload(Claim claim, String reason);
     int reserveCopy(Claim claim, long bytes, String copyName);
     int switchCopy(@Param("claim") Claim claim);
@@ -67,7 +68,7 @@ interface VideoMapper {
     int copyTags(long broadcastId);
 
     record Job(long id, Long broadcastId, String objectName, long sizeBytes, String copyName, boolean sourceReleased, int attempts, Instant recordedFrom,
-               Instant startedAt, Instant endedAt) {}
+               Instant startedAt, Instant endedAt, String failureReason) {}
     Optional<Long> next(Instant now);
     int acquire(Claim claim, Instant now, Instant cutoff);
     int expire(long id, Instant now, Instant cutoff);

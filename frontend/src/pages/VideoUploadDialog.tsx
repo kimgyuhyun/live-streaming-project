@@ -22,6 +22,7 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [replace, setReplace] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const categories = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: Infinity })
 
   function cancel() {
@@ -52,27 +53,37 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
     event.preventDefault()
     if (!file || progress !== null) return
     setError('')
-    setProgress(0)
+    let ticket = active.current
+    let sent = ticket !== null
+    setProgress(sent ? 100 : 0)
     try {
-      const ticket = await startUpload({
-        title: title.trim(), sizeBytes: file.size,
-        ...(category && { categoryId: Number(category) }),
-        ...(tags.trim() && { tags: tags.split(',').map(tag => tag.trim()) }),
-        ...(replace && { replacePrevious: true }),
-      })
-      if (closed.current) {
-        await cancelUpload(ticket)
-        return
+      if (!ticket) {
+        ticket = await startUpload({
+          title: title.trim(), sizeBytes: file.size,
+          ...(category && { categoryId: Number(category) }),
+          ...(tags.trim() && { tags: tags.split(',').map(tag => tag.trim()) }),
+          ...(replace && { replacePrevious: true }),
+        })
+        if (closed.current) {
+          await cancelUpload(ticket)
+          return
+        }
+        active.current = ticket
+        await putVideo(ticket, file, setProgress)
+        if (closed.current) return
+        sent = true
       }
-      active.current = ticket
-      await putVideo(ticket, file, setProgress)
-      if (closed.current) return
       await completeUpload(ticket.videoId)
       active.current = null
       if (!closed.current) onComplete(ticket.videoId)
     } catch (failure) {
       if (closed.current) return
-      const ticket = active.current
+      if (sent) {
+        setRetrying(true)
+        setError('완료를 확인하지 못했습니다. 다시 시도해 주세요')
+        setProgress(null)
+        return
+      }
       active.current = null
       if (ticket) void cancelUpload(ticket).catch(() => {
         // 서버의 만료 회차에 맡긴다.
@@ -93,7 +104,7 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
         <h2 id="upload-title">동영상 올리기</h2>
         <label className={form.field}>
           동영상 파일
-          <input type="file" accept=".mp4,video/mp4" disabled={pending} onChange={event => {
+          <input type="file" accept=".mp4,video/mp4" disabled={pending || retrying} onChange={event => {
             const next = event.target.files?.[0] ?? null
             setFile(next)
             setTitle(Array.from(next?.name.replace(/\.[^.]*$/, '') ?? '').slice(0, 50).join(''))
@@ -104,12 +115,12 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
         <p>MP4(H.264, AAC) · 최대 300MB, 30분</p>
         <label className={form.field}>
           제목
-          <input className={form.input} required value={title} disabled={pending}
+          <input className={form.input} required value={title} disabled={pending || retrying}
             onChange={event => setTitle(event.target.value)} />
         </label>
         <label className={form.field}>
           카테고리
-          <select className={form.input} value={category} disabled={pending || !categories.data}
+          <select className={form.input} value={category} disabled={pending || retrying || !categories.data}
             onChange={event => setCategory(event.target.value)}>
             <option value="">없음</option>
             {categories.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -117,7 +128,7 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
         </label>
         <label className={form.field}>
           태그 (쉼표로 구분, 최대 5개)
-          <input className={form.input} value={tags} disabled={pending}
+          <input className={form.input} value={tags} disabled={pending || retrying}
             onChange={event => setTags(event.target.value)} />
         </label>
         {categories.isError && <p role="alert">{errorMessage(categories.error)}</p>}
@@ -129,7 +140,7 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
           </label>
         ) : (
           <button type="submit" className={form.button} disabled={!file}>
-            {replace ? '이전 것을 취소하고 올리기' : '올리기'}
+            {retrying ? '다시 시도' : replace ? '이전 것을 취소하고 올리기' : '올리기'}
           </button>
         )}
         <button type="button" onClick={close}>취소</button>

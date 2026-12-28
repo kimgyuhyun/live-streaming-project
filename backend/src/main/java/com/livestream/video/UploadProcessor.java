@@ -40,6 +40,10 @@ class UploadProcessor {
             if (!VideoObjectLock.tryRun(settings.recordings(), claim.videoId(), () -> {
                 var job = mapper.job(claim).orElse(null);
                 if (job == null) return;
+                if (job.failureReason() != null) {
+                    deleteRejected(claim, job, job.failureReason());
+                    return;
+                }
                 if (copy && !job.sourceReleased()) {
                     try {
                         verify(job.objectName(), job.copyName() == null ? job.sizeBytes() : job.sizeBytes() / 2);
@@ -88,9 +92,14 @@ class UploadProcessor {
     }
 
     private void reject(Claim claim, VideoMapper.Job job, Mp4Inspection.Rejected invalid) {
+        String reason = invalid.getMessage();
+        if (mapper.markRejected(claim, reason) == 1) deleteRejected(claim, job, reason);
+    }
+
+    private void deleteRejected(Claim claim, VideoMapper.Job job, String reason) {
         store.delete(job.objectName());
         if (job.copyName() != null) store.delete(job.copyName());
-        mapper.rejectUpload(claim, invalid.getMessage());
+        mapper.rejectUpload(claim, reason);
     }
 
     private void publish(Claim claim, VideoMapper.Job job) {

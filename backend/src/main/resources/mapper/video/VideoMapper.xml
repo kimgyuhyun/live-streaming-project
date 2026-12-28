@@ -49,6 +49,10 @@
         UPDATE video SET status='DELETING',next_attempt_at=#{now},updated_at=SYSTIMESTAMP
         WHERE status='UPLOADING' AND created_at &lt;= #{cutoff}
     </update>
+    <update id="markRejected" timeout="5">
+        UPDATE video SET failure_reason=#{reason},updated_at=SYSTIMESTAMP
+        WHERE <include refid="owned"/>
+    </update>
     <update id="rejectUpload" timeout="5">
         UPDATE video SET status='FAILED',failure_reason=#{reason},size_bytes=0,copy_name=NULL,
             claim_token=NULL,claim_expires_at=NULL,next_attempt_at=NULL,updated_at=SYSTIMESTAMP
@@ -168,7 +172,7 @@
             AND claim_expires_at > #{now}
     </update>
     <select id="job" resultType="com.livestream.video.VideoMapper$Job">
-        SELECT v.id,v.broadcast_id,v.object_name,v.size_bytes,v.copy_name,v.source_released,v.attempts,v.recorded_from,b.started_at,b.ended_at
+        SELECT v.id,v.broadcast_id,v.object_name,v.size_bytes,v.copy_name,v.source_released,v.attempts,v.recorded_from,b.started_at,b.ended_at,v.failure_reason
         FROM video v LEFT JOIN broadcast b ON b.id=v.broadcast_id
         WHERE v.id=#{videoId} AND v.status='PROCESSING' AND v.claim_token=#{token}
     </select>
@@ -190,7 +194,7 @@
     </update>
     <update id="fail" timeout="5">
         UPDATE video SET status=CASE WHEN #{nextAttemptAt,jdbcType=TIMESTAMP} IS NULL THEN 'FAILED' ELSE 'PROCESSING' END,
-            failure_reason=#{reason,jdbcType=VARCHAR},claim_token=NULL,claim_expires_at=NULL,next_attempt_at=#{nextAttemptAt,jdbcType=TIMESTAMP},
+            failure_reason=COALESCE(#{reason,jdbcType=VARCHAR},failure_reason),claim_token=NULL,claim_expires_at=NULL,next_attempt_at=#{nextAttemptAt,jdbcType=TIMESTAMP},
             updated_at=SYSTIMESTAMP
         WHERE <include refid="owned"/>
     </update>
@@ -239,6 +243,7 @@
                     THEN broadcast_id END AS broadcast_id,
                object_name,copy_name,image_name,CASE WHEN status='READY' AND source_released=0 THEN id END AS ready_id
         FROM video
+        WHERE NOT (kind='UPLOAD' AND status='FAILED' AND size_bytes=0)
     </select>
 
     <sql id="itemColumns">
