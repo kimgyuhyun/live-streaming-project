@@ -1,0 +1,685 @@
+package com.livestream.video;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.livestream.TestcontainersConfiguration;
+import com.livestream.UniqueSuffix;
+import com.livestream.broadcast.MediaMtxClient;
+import com.livestream.channel.StudioTermsService;
+import com.livestream.member.LoginMember;
+import com.livestream.member.MemberService;
+import com.livestream.member.Role;
+import com.livestream.member.SignUpRequest;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@Testcontainers
+class VideoUploadServiceTest {
+    @TempDir static Path root;
+    @Container static final GenericContainer<?> storage = new GenericContainer<>("chrislusf/seaweedfs:4.59")
+            .withEnv("AWS_ACCESS_KEY_ID", "check193")
+            .withEnv("AWS_SECRET_ACCESS_KEY", "check193-pass")
+            .withCommand("mini", "-dir=/data", "-bucket=videos", "-master.telemetry=false",
+                    "-s3.allowedOrigins=http://localhost:8000")
+            .withExposedPorts(8333)
+            .waitingFor(Wait.forHttp("/").forStatusCode(403));
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry properties) {
+        properties.add("app.video.endpoint", () -> "http://" + storage.getHost() + ":" + storage.getMappedPort(8333));
+        properties.add("app.video.browser-endpoint", () -> "http://127.0.0.1:" + storage.getMappedPort(8333));
+        properties.add("app.video.bucket", () -> "videos");
+        properties.add("app.video.access-key", () -> "check193");
+        properties.add("app.video.secret-key", () -> "check193-pass");
+        properties.add("app.video.recordings", () -> root.resolve("recordings"));
+        properties.add("app.video.images", () -> root.resolve("images"));
+    }
+
+    @Autowired JdbcTemplate db;
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired MemberService members;
+    @Autowired VideoUploadService uploads;
+    @Autowired VideoWorker worker;
+    @Autowired UploadProcessor processor;
+    @Autowired VideoCleanup cleanup;
+    @Autowired VideoQueryService videos;
+    @Autowired StudioVideoService studio;
+    @MockitoSpyBean VideoStore store;
+    @MockitoSpyBean StringRedisTemplate redis;
+    @MockitoBean MediaMtxClient media;
+    @MockitoBean StudioTermsService terms;
+    @MockitoBean Clock clock;
+    private static final String ORIGIN = "http://localhost:8000";
+    private static final String LIST = "/api/studio/videos";
+    private static final String START = LIST + "/uploads";
+    private final Instant base = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    private Instant now = base;
+    private long owner;
+    private long channel;
+    private long other;
+    private long otherChannel;
+
+    @BeforeEach
+    void setup() {
+        when(clock.instant()).thenAnswer(call -> now);
+        when(terms.hasAgreed(anyLong())).thenReturn(true);
+        owner = register();
+        other = register();
+        channel = channel(owner);
+        otherChannel = channel(other);
+    }
+
+    @AfterEach
+    void clear() {
+        for (long id : List.of(channel, otherChannel)) {
+            db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", id);
+            db.update("DELETE FROM video WHERE channel_id=?", id);
+            redis.delete("video:upload:rate:" + id);
+        }
+        store.list().keySet().forEach(store::delete);
+    }
+
+    private long register() {
+        String suffix = UniqueSuffix.next();
+        return members.signUp(new SignUpRequest("v" + suffix + "@example.com", "abcd1234", "영상" + suffix)).id();
+    }
+
+    private long channel(long member) {
+        db.update("INSERT INTO channel(member_id,name,title) VALUES(?,?,'원본')", member, "채널" + UniqueSuffix.next());
+        return db.queryForObject("SELECT id FROM channel WHERE member_id=?", Long.class, member);
+    }
+
+    private MockHttpServletRequestBuilder as(long member, MockHttpServletRequestBuilder request) {
+        return request.header("Origin", ORIGIN).with(authentication(UsernamePasswordAuthenticationToken.authenticated(
+                new LoginMember(member, Role.STREAMER), null, List.of(new SimpleGrantedAuthority("ROLE_STREAMER")))));
+    }
+
+    private MockHttpServletRequestBuilder start(long member, String body) {
+        return as(member, post(START).contentType("application/json").content(body));
+    }
+
+    private String body(long bytes) {
+        return "{\"title\":\"영상\",\"sizeBytes\":" + bytes + "}";
+    }
+
+    private UploadTicket ticket(long bytes) throws Exception {
+        var result = mvc.perform(start(owner, body(bytes))).andExpect(status().isCreated()).andReturn();
+        return json.readValue(result.getResponse().getContentAsByteArray(), UploadTicket.class);
+    }
+
+    private void reject(String body, int status, String code) throws Exception {
+        mvc.perform(start(owner, body)).andExpect(status().is(status)).andExpect(jsonPath("$.code").value(code));
+    }
+
+    private void cancel(long id) throws Exception {
+        mvc.perform(as(owner, delete(LIST + "/" + id))).andExpect(status().isNoContent());
+    }
+
+    private void finish(long id) throws Exception {
+        mvc.perform(as(owner, post(LIST + "/" + id + "/complete"))).andExpect(status().isAccepted());
+    }
+
+    private List<String> race(Callable<String> first, Callable<String> second) throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var tasks = List.of(first, second).stream().map(task -> pool.submit(() -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return task.call();
+            })).toList();
+            return List.of(tasks.getFirst().get(30, TimeUnit.SECONDS), tasks.getLast().get(30, TimeUnit.SECONDS));
+        }
+    }
+
+    private String result(MockHttpServletRequestBuilder request) throws Exception {
+        var response = mvc.perform(request).andReturn().getResponse();
+        if (response.getStatus() < 400) return String.valueOf(response.getStatus());
+        return response.getStatus() + " " + json.readTree(response.getContentAsByteArray()).path("code").asText();
+    }
+
+    private long count(String state) {
+        return db.queryForObject("SELECT COUNT(*) FROM video WHERE channel_id IN (?,?) AND status=?",
+                Long.class, channel, otherChannel, state);
+    }
+
+    private String key(long id) {
+        return db.queryForObject("SELECT object_name FROM video WHERE id=?", String.class, id);
+    }
+
+    private long bytes(long id) {
+        return db.queryForObject("SELECT size_bytes FROM video WHERE id=?", Long.class, id);
+    }
+
+    private void occupy(long size) {
+        db.update("""
+                INSERT INTO video(channel_id,kind,status,title,object_name,size_bytes,is_public,published_at,duration_seconds)
+                VALUES(?,'UPLOAD','READY','기존 영상',?, ?,1,SYSTIMESTAMP,10)
+                """, otherChannel, "videos/" + UniqueSuffix.next() + ".mp4", size);
+    }
+
+    private int putBytes(UploadTicket ticket, byte[] file) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(ticket.uploadUrl())).header("Origin", ORIGIN)
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(file));
+        ticket.headers().forEach(request::header);
+        try (var client = HttpClient.newHttpClient()) {
+            return client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+        }
+    }
+
+    private byte[] clip(int seconds, String codec, String audio) throws Exception {
+        Path file = Files.createTempFile(root, "clip", ".mp4");
+        var args = new java.util.ArrayList<>(List.of("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi",
+                "-i", "color=size=64x64:rate=1", "-t", String.valueOf(seconds), "-c:v", codec));
+        if (audio != null) {
+            args.addAll(4, List.of("-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"));
+            args.addAll(List.of("-c:a", audio));
+        }
+        args.add(file.toString());
+        Process process = new ProcessBuilder(args).inheritIO().start();
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).isZero();
+        return Files.readAllBytes(file);
+    }
+
+    private UploadTicket send(byte[] file) throws Exception {
+        var ticket = ticket(file.length);
+        assertThat(putBytes(ticket, file)).isEqualTo(200);
+        finish(ticket.videoId());
+        return ticket;
+    }
+
+    private StudioVideo row(long id) {
+        return studio.list(owner, 0).items().stream().filter(video -> video.id() == id).findFirst().orElseThrow();
+    }
+
+    private void rejected(long id, String reason) {
+        String name = key(id);
+        worker.runOnce();
+        assertThat(row(id).status()).isEqualTo("FAILED");
+        assertThat(row(id).failureReason()).isEqualTo(reason);
+        assertThat(row(id).retryable()).isFalse();
+        assertThat(bytes(id)).isZero();
+        assertThat(store.list()).doesNotContainKey(name);
+        assertThat(videos.channel(channel, VideoSort.latest, 0).items()).isEmpty();
+    }
+
+    @Nested
+    class Start {
+        @Test
+        @DisplayName("should leave the remaining allowance unchanged when the attempt is refused for space or an active upload")
+        void refused() throws Exception {
+            var first = ticket(1);
+            reject(body(1), 409, "VIDEO_UPLOAD_IN_PROGRESS");
+            cancel(first.videoId());
+            worker.runOnce();
+            occupy(1_000_000_000);
+            reject(body(1), 409, "VIDEO_STORAGE_FULL");
+            assertThat(redis.opsForZSet().size("video:upload:rate:" + channel)).isEqualTo(1L);
+        }
+
+        @Test
+        void title() throws Exception {
+            for (String title : List.of("가", "나".repeat(50))) {
+                var response = mvc.perform(start(owner, json.writeValueAsString(java.util.Map.of(
+                        "title", " " + title + " ", "sizeBytes", 1)))).andExpect(status().isCreated()).andReturn();
+                var ticket = json.readValue(response.getResponse().getContentAsByteArray(), UploadTicket.class);
+                assertThat(db.queryForObject("SELECT title FROM video WHERE id=?", String.class, ticket.videoId()))
+                        .isEqualTo(title);
+                cancel(ticket.videoId());
+            }
+        }
+
+        @Test
+        @DisplayName("should accept 314572800 bytes and reject one more with 400 VIDEO_TOO_LARGE when size crosses 300 MB")
+        void upper() throws Exception {
+            var ticket = ticket(314572800);
+            assertThat(bytes(ticket.videoId())).isEqualTo(314572800);
+            reject(body(314572801), 400, "VIDEO_TOO_LARGE");
+        }
+
+        @Test
+        @DisplayName("should return one 201 and one 409 VIDEO_UPLOAD_IN_PROGRESS when two starts race for one channel")
+        void sameChannel() throws Exception {
+            var request = (Callable<String>) () -> result(start(owner, body(1)));
+            assertThat(race(request, request)).containsExactlyInAnyOrder("201", "409 VIDEO_UPLOAD_IN_PROGRESS");
+            assertThat(count("UPLOADING")).isOne();
+        }
+
+        @Test
+        @DisplayName("should allocate one exact fit and return 409 VIDEO_STORAGE_FULL without evicting existing videos when two channels race for the last slot")
+        void lastSlot() throws Exception {
+            occupy(999999999);
+            assertThat(race(() -> result(start(owner, body(1))), () -> result(start(other, body(1)))))
+                    .containsExactlyInAnyOrder("201", "409 VIDEO_STORAGE_FULL");
+            assertThat(count("UPLOADING")).isOne();
+            assertThat(count("READY")).isOne();
+            assertThat(count("DELETING")).isZero();
+        }
+
+        @Test
+        @DisplayName("should preserve the previous upload and reject replacement when pending deletion leaves the reservation one byte short")
+        void replaceFull() throws Exception {
+            var old = ticket(1);
+            occupy(999999999);
+            reject("{\"title\":\"새 영상\",\"sizeBytes\":1,\"replacePrevious\":true}", 409, "VIDEO_STORAGE_FULL");
+            assertThat(count("UPLOADING")).isOne();
+            assertThat(count("DELETING")).isZero();
+            assertThat(db.queryForObject("SELECT status FROM video WHERE id=?", String.class, old.videoId()))
+                    .isEqualTo("UPLOADING");
+        }
+
+        @Test
+        @DisplayName("should allow the tenth start and reject the eleventh with 429 VIDEO_UPLOAD_LIMITED when cancelled and failed starts fall within 24 hours")
+        void daily() throws Exception {
+            for (int i = 0; i < 9; i++) cancel(ticket(1).videoId());
+            long failed = ticket(1).videoId();
+            finish(failed);
+            for (int i = 0; i < 10; i++) worker.runOnce();
+            assertThat(row(failed).failureReason()).isEqualTo("UPLOAD_MISSING");
+            reject(body(1), 429, "VIDEO_UPLOAD_LIMITED");
+        }
+
+        @Test
+        @DisplayName("should count a start at 86399 seconds and release it at 86400 when the rolling limit is reached")
+        void rolling() throws Exception {
+            var first = ticket(1);
+            cancel(first.videoId());
+            String key = "video:upload:rate:" + channel;
+            var rates = redis.opsForZSet();
+            var token = rates.range(key, 0, 0).iterator().next();
+            for (int i = 0; i < 9; i++) cancel(ticket(1).videoId());
+            rates.add(key, token, redis.getConnectionFactory().getConnection().serverCommands().time() - 86399000);
+            reject(body(1), 429, "VIDEO_UPLOAD_LIMITED");
+            rates.add(key, token, redis.getConnectionFactory().getConnection().serverCommands().time() - 86400000);
+            assertThat(ticket(1).videoId()).isPositive();
+        }
+
+        @Test
+        @DisplayName("should reject zero bytes and issue a ticket for one byte pending inspection when declared size reaches the lower bound")
+        void lower() throws Exception {
+            reject(body(0), 400, "INVALID_INPUT");
+            assertThat(bytes(ticket(1).videoId())).isOne();
+        }
+
+        @Test
+        @DisplayName("should reject blank and 51 character titles and invalid metadata with 400 when a streamer starts an upload")
+        void invalid() throws Exception {
+            for (String title : List.of("  ", "가".repeat(51))) {
+                reject(json.writeValueAsString(java.util.Map.of("title", title, "sizeBytes", 1)), 400, "INVALID_INPUT");
+            }
+            reject("{\"title\":\"영상\",\"sizeBytes\":1,\"tags\":[\"태그\",\"태그\"]}", 400, "TAG_DUPLICATED");
+            reject("{\"title\":\"영상\",\"sizeBytes\":1,\"categoryId\":-1}", 400, "CATEGORY_NOT_FOUND");
+            reject("{\"title\":\"영상\",\"sizeBytes\":1,\"tags\":[null]}", 400, "INVALID_INPUT");
+            assertThat(count("UPLOADING")).isZero();
+        }
+
+        @Test
+        @DisplayName("should enforce bytes and one active upload while bypassing only frequency when Redis is down")
+        void offline() throws Exception {
+            doThrow(new RedisConnectionFailureException("offline")).when(redis)
+                    .execute(any(org.springframework.data.redis.core.script.RedisScript.class), anyList(), any());
+            var active = ticket(1);
+            reject(body(1), 409, "VIDEO_UPLOAD_IN_PROGRESS");
+            cancel(active.videoId());
+            occupy(999999999);
+            reject(body(1), 409, "VIDEO_STORAGE_FULL");
+        }
+
+        @Test
+        void disabled() throws Exception {
+            doReturn(false).when(store).configured();
+            reject(body(1), 503, "VIDEO_STORE_UNAVAILABLE");
+            assertThat(count("UPLOADING")).isZero();
+        }
+
+    }
+
+    @Nested
+    class Complete {
+        @Test
+        @DisplayName("should return 202 twice and create one video when two completion notifications race")
+        void duplicate() throws Exception {
+            var ticket = ticket(1);
+            var request = (Callable<String>) () -> result(as(owner, post(LIST + "/" + ticket.videoId() + "/complete")));
+            assertThat(race(request, request)).containsExactly("202", "202");
+            assertThat(count("PROCESSING")).isOne();
+            assertThat(worker.claim(now)).isPresent();
+            assertThat(worker.claim(now)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("should prevent publication after cancellation and keep a single processing job if completion wins when cancellation races with completion")
+        void cancelRace() throws Exception {
+            long id = ticket(1).videoId();
+            var results = race(() -> result(as(owner, post(LIST + "/" + id + "/complete"))),
+                    () -> result(as(owner, delete(LIST + "/" + id))));
+            if (results.getLast().equals("204")) {
+                assertThat(count("DELETING")).isOne();
+                worker.runOnce();
+                assertThat(count("READY")).isZero();
+                assertThat(count("PROCESSING")).isZero();
+            } else {
+                assertThat(results).containsExactly("202", "409 VIDEO_BUSY");
+                assertThat(count("PROCESSING")).isOne();
+            }
+        }
+
+        @Test
+        @DisplayName("should leave the upload untouched with 404 on complete and 204 on delete when another streamer uses its id")
+        void foreign() throws Exception {
+            long id = ticket(1).videoId();
+            mvc.perform(as(other, post(LIST + "/" + id + "/complete"))).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("VIDEO_NOT_FOUND"));
+            mvc.perform(as(other, delete(LIST + "/" + id))).andExpect(status().isNoContent());
+            assertThat(count("UPLOADING")).isOne();
+            assertThat(bytes(id)).isOne();
+        }
+
+    }
+
+    @Nested
+    class Delete {
+        @Test
+        @DisplayName("should free the slot and permit restart within sixty seconds when the user cancels or closes the upload screen")
+        void cancelActive() throws Exception {
+            var old = ticket(3);
+            assertThat(putBytes(old, new byte[3])).isEqualTo(200);
+            cancel(old.videoId());
+            now = base.plusSeconds(10);
+            worker.runOnce();
+            assertThat(count("DELETING")).isZero();
+            assertThat(store.list()).isEmpty();
+            assertThat(ticket(3).videoId()).isNotEqualTo(old.videoId());
+        }
+
+    }
+
+    @Nested
+    class ExpireUploads {
+        @Test
+        @DisplayName("should keep the slot at 4199 seconds and reclaim it at 4200 when disconnect prevents cancellation")
+        void timeout() throws Exception {
+            var old = ticket(1);
+            uploads.expireUploads(base.plusSeconds(4199));
+            assertThat(count("UPLOADING")).isOne();
+            now = base.plusSeconds(4200);
+            uploads.expireUploads(now);
+            assertThat(count("DELETING")).isOne();
+            worker.runOnce();
+            assertThat(count("DELETING")).isZero();
+            assertThat(ticket(1).videoId()).isNotEqualTo(old.videoId());
+        }
+
+    }
+
+    @Nested
+    class Sweep {
+        @Test
+        @DisplayName("should delete abandoned objects within 24 hours when a late PUT finishes after explicit or automatic cancellation")
+        void late() throws Exception {
+            for (boolean automatic : List.of(false, true)) {
+                var ticket = ticket(2);
+                if (automatic) {
+                    now = now.plusSeconds(4200);
+                    uploads.expireUploads(now);
+                } else cancel(ticket.videoId());
+                worker.runOnce();
+                assertThat(putBytes(ticket, new byte[2])).isEqualTo(200);
+                assertThat(store.list()).hasSize(1);
+                cleanup.sweep(now.plusSeconds(10800));
+                assertThat(store.list()).isEmpty();
+            }
+        }
+
+    }
+
+    @Nested
+    class Retry {
+        @Test
+        @DisplayName("should allow retry at 86399 seconds and reject at 86400 without extending the deadline when time is measured from first completion")
+        void window() throws Exception {
+            long id = ticket(1).videoId();
+            finish(id);
+            now = base.plusSeconds(86399);
+            db.update("UPDATE video SET status='FAILED',failure_reason='STORE_FAILED' WHERE id=?", id);
+            studio.retry(owner, id);
+            assertThat(row(id).status()).isEqualTo("PROCESSING");
+            db.update("UPDATE video SET status='FAILED',failure_reason='STORE_FAILED' WHERE id=?", id);
+            now = base.plusSeconds(86400);
+            mvc.perform(as(owner, post(LIST + "/" + id + "/retry"))).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("VIDEO_NOT_RETRYABLE"));
+            assertThat(row(id).retryable()).isFalse();
+        }
+
+    }
+
+    @Nested
+    class ProcessUpload {
+        @Test
+        @DisplayName("should publish a silent MP4 when H264 has no audio track")
+        void silent() throws Exception {
+            var ticket = send(clip(120, "libx264", null));
+            assertThat(videos.channel(channel, VideoSort.latest, 0).items()).isEmpty();
+            worker.runOnce();
+            assertThat(row(ticket.videoId()).status()).isEqualTo("READY");
+            assertThat(row(ticket.videoId()).durationSeconds()).isEqualTo(120);
+            assertThat(row(ticket.videoId()).isPublic()).isTrue();
+        }
+
+        @Test
+        @DisplayName("should publish at 1800 seconds and reject at 1801 with TOO_LARGE when duration crosses thirty minutes")
+        void duration() throws Exception {
+            var exact = send(clip(1800, "libx264", null));
+            worker.runOnce();
+            assertThat(row(exact.videoId()).durationSeconds()).isEqualTo(1800);
+            assertThat(row(exact.videoId()).status()).isEqualTo("READY");
+            var over = send(clip(1801, "libx264", null));
+            String name = key(over.videoId());
+            worker.runOnce();
+            assertThat(row(over.videoId()).failureReason()).isEqualTo("TOO_LARGE");
+            assertThat(bytes(over.videoId())).isZero();
+            assertThat(store.list()).doesNotContainKey(name);
+        }
+
+        @Test
+        @DisplayName("should preserve the verified playback bytes when a second PUT uses the original ticket after publication")
+        void immutable() throws Exception {
+            byte[] original = clip(120, "libx264", "aac");
+            var ticket = send(original);
+            worker.runOnce();
+            var detail = videos.detail(ticket.videoId(), null);
+            assertThat(detail.video().kind()).isEqualTo(VideoKind.UPLOAD);
+            assertThat(detail.video().durationSeconds()).isEqualTo(120);
+            assertThat(detail.video().imageName()).isNotNull();
+            assertThat(putBytes(ticket, new byte[original.length])).isEqualTo(412);
+            try (var client = HttpClient.newHttpClient()) {
+                var response = client.send(HttpRequest.newBuilder(URI.create(detail.playbackUrl())).build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                assertThat(response.body()).isEqualTo(original);
+            }
+        }
+
+        @Test
+        @DisplayName("should reject renamed files non H264 video and non AAC audio with INVALID_FORMAT when format inspection completes")
+        void formats() throws Exception {
+            for (byte[] data : List.of("renamed".getBytes(), clip(5, "mpeg4", null), clip(5, "libx264", "mp3"))) {
+                rejected(send(data).videoId(), "INVALID_FORMAT");
+            }
+        }
+
+        @Test
+        @DisplayName("should mark UNREADABLE on length mismatch and TOO_LARGE above the maximum when storage accepted a different byte count")
+        void size() throws Exception {
+            for (long actual : List.of(2L, 314572801L)) {
+                long id = send(new byte[1]).videoId();
+                doReturn(actual).when(store).size(key(id));
+                rejected(id, actual == 2 ? "UNREADABLE" : "TOO_LARGE");
+            }
+        }
+
+        @Test
+        @DisplayName("should reject without reading external URLs or local files when an input references another resource during probe or thumbnail extraction")
+        void references() throws Exception {
+            var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            var reads = new java.util.concurrent.atomic.AtomicInteger();
+            server.createContext("/", exchange -> {
+                reads.incrementAndGet();
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+            });
+            server.start();
+            try {
+                for (String target : List.of("http://127.0.0.1:" + server.getAddress().getPort() + "/file",
+                        root.resolve("private.mp4").toUri().toString())) {
+                    byte[] input = clip(5, "libx264", null);
+                    int url = new String(input, java.nio.charset.StandardCharsets.ISO_8859_1).indexOf("url ");
+                    assertThat(url).isPositive();
+                    input[url + 7] = 0;
+                    byte[] reference = target.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    var changed = java.nio.ByteBuffer.allocate(input.length + reference.length + 1);
+                    changed.put(input, 0, url + 8).put(reference).put((byte) 0).put(input, url + 8, input.length - url - 8);
+                    for (String atom : List.of("moov", "trak", "mdia", "minf", "dinf", "dref", "url ")) {
+                        int offset = new String(input, java.nio.charset.StandardCharsets.ISO_8859_1).indexOf(atom) - 4;
+                        changed.putInt(offset, changed.getInt(offset) + reference.length + 1);
+                    }
+                    rejected(send(changed.array()).videoId(), "INVALID_FORMAT");
+                }
+                assertThat(reads.get()).isZero();
+            } finally {
+                server.stop(0);
+            }
+        }
+
+        @Test
+        @DisplayName("should show 저장하지 못했습니다. 다시 시도해 주세요 after five failures and publish on retry when storage recovers before the deadline")
+        void retry() throws Exception {
+            long id = send(clip(5, "libx264", null)).videoId();
+            doThrow(new IllegalStateException("offline")).doThrow(new IllegalStateException("offline"))
+                    .doThrow(new IllegalStateException("offline")).doThrow(new IllegalStateException("offline"))
+                    .doThrow(new IllegalStateException("offline")).doCallRealMethod().when(store).size(key(id));
+            for (int seconds : List.of(0, 60, 180, 420, 900)) {
+                now = base.plusSeconds(seconds);
+                worker.runOnce();
+            }
+            assertThat(row(id).failureReason()).isEqualTo("STORE_FAILED");
+            assertThat(row(id).retryable()).isTrue();
+            assertThat(bytes(id)).isPositive();
+            studio.retry(owner, id);
+            worker.runOnce();
+            assertThat(row(id).status()).isEqualTo("READY");
+            assertThat(row(id).isPublic()).isTrue();
+        }
+
+        @Test
+        void missing() throws Exception {
+            long id = ticket(1).videoId();
+            finish(id);
+            rejected(id, "UPLOAD_MISSING");
+        }
+
+    }
+
+    @Nested
+    class ReserveUpload {
+        @Test
+        @DisplayName("should wait for double space then release the original reservation after deletion when conditional PUT is unsupported and the copy initially cannot fit")
+        void copy() throws Exception {
+            byte[] data = clip(5, "libx264", null);
+            var ticket = send(data);
+            long id = ticket.videoId();
+            String original = key(id);
+            occupy(1_000_000_000L - data.length * 2L + 1);
+            var claim = worker.claim(now).orElseThrow();
+            processor.copy(claim);
+            assertThat(row(id).status()).isEqualTo("PROCESSING");
+            assertThat(bytes(id)).isEqualTo(data.length);
+            assertThat(db.queryForObject("SELECT attempts FROM video WHERE id=?", Integer.class, id)).isZero();
+            assertThat(store.list()).containsOnlyKeys(original);
+            db.update("UPDATE video SET size_bytes=size_bytes-1 WHERE channel_id=?", otherChannel);
+            now = base.plusSeconds(10);
+            processor.copy(worker.claim(now).orElseThrow());
+            assertThat(row(id).status()).isEqualTo("READY");
+            assertThat(key(id)).isNotEqualTo(original);
+            assertThat(store.list()).containsOnlyKeys(key(id));
+            assertThat(bytes(id)).isEqualTo(data.length);
+        }
+
+    }
+
+    @Nested
+    class PutVideo {
+        @Test
+        @DisplayName("should deny other origins and allow signed PUT and range GET from the app when the browser checks storage access")
+        void cors() throws Exception {
+            var ticket = ticket(4);
+            assertThat(ticket.headers()).containsEntry("If-None-Match", "*").containsEntry("Content-Type", "video/mp4");
+            assertThat(ticket.headers()).doesNotContainKey("Content-Length");
+            assertThat(putBytes(ticket, new byte[5])).isEqualTo(403);
+            assertThat(putBytes(ticket, new byte[4])).isEqualTo(200);
+            var get = store.signGet(key(ticket.videoId()));
+            try (var client = HttpClient.newHttpClient()) {
+                for (String origin : List.of(ORIGIN, "https://example.invalid")) {
+                    var request = HttpRequest.newBuilder(URI.create(ticket.uploadUrl())).header("Origin", origin)
+                            .header("Access-Control-Request-Method", "PUT")
+                            .header("Access-Control-Request-Headers", "content-type,if-none-match")
+                            .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build();
+                    var response = client.send(request, HttpResponse.BodyHandlers.discarding());
+                    var allowed = response.headers().firstValue("Access-Control-Allow-Origin");
+                    if (origin.equals(ORIGIN)) {
+                        assertThat(allowed).contains(ORIGIN);
+                        assertThat(response.headers().firstValue("Access-Control-Allow-Methods").orElseThrow())
+                                .contains("PUT");
+                    } else assertThat(allowed).isEmpty();
+                }
+                var request = HttpRequest.newBuilder(URI.create(get.url())).header("Origin", ORIGIN)
+                        .header("Range", "bytes=0-1").build();
+                var response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                assertThat(response.statusCode()).isEqualTo(206);
+                assertThat(response.body()).hasSize(2);
+                assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).contains(ORIGIN);
+            }
+        }
+
+    }
+}

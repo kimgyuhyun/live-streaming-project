@@ -138,3 +138,20 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 | 빈 파일 예약 | 시나리오 | [경계] `start` — should reject zero bytes and issue a ticket for one byte pending inspection when declared size reaches the lower bound |
 
 위 위험은 AC에 보강할 항목이다. 근거는 PRD와 사양 12절이다.
+
+## Red 기록
+
+- 백엔드 Gradle 종료 1. VideoUploadServiceTest 29건 모두 실패. 시작 요청의 201·400·409·503 대신 405. 프런트 Vitest 종료 1. VideoUploadDialog 3건·데모 2건은 미구현, StudioVideosPage 2건은 사유 문구가 없어 실패. 기존 9건 통과.
+- 7·30·32는 화면과 API를 함께 검사한다. 시나리오 이름은 프런트에, API의 보강 검사는 JUnit 메서드 이름에 둔다.
+- SeaweedFS 4.59의 서명 조건을 별도 확인하고 VD6에 기록했다. 실제 재생은 4단계에서 확인한다.
+- check-scenarios.mjs 196 main 결과 시나리오 33 · 더한 테스트 33 · 시나리오에만 0 · 테스트에만 0 · 개수 불일치 0
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- Delete의 cancel 이름 충돌을 cancelActive로 고쳤다. 유음 영상 생성에서 ffmpeg 입력 순서와 MP3 표본 주파수를 44100Hz로 바로잡았다. 재실행에서 업로드 API 405로 실패했다.
+
