@@ -1,6 +1,7 @@
 package com.livestream.video;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -32,7 +33,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
@@ -46,13 +46,15 @@ class ReplayChatTest {
     @Autowired SessionRepository<? extends Session> sessions;
     @Autowired ReplayChatService service;
     @Autowired ChatService chat;
-    @Autowired ChatLogRound round;
+    @Autowired ChatReplayMapper mapper;
+    private ChatLogRound round;
     @Autowired StudioVideoService studio;
     @Autowired VideoWorker worker;
     @Autowired VideoCleanup cleanup;
     @MockitoBean VideoStore store;
     @MockitoBean com.livestream.channel.StudioTermsService terms;
-    @MockitoSpyBean ChatArchive archive;
+    @Autowired ChatArchive saved;
+    private ChatArchive archive;
     private final Instant start = Instant.now().minusSeconds(600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
     private final long base = start.toEpochMilli();
     private long owner, viewer, channel, video, broadcast;
@@ -61,6 +63,8 @@ class ReplayChatTest {
 
     @BeforeEach
     void setup() {
+        archive = mock(ChatArchive.class, delegatesTo(saved));
+        round = new ChatLogRound(redis, mapper, archive);
         when(terms.hasAgreed(anyLong())).thenReturn(true);
         owner = member();
         viewer = member();
@@ -110,8 +114,8 @@ class ReplayChatTest {
         db.update("""
                 INSERT INTO video(channel_id,broadcast_id,kind,status,title,object_name,duration_seconds,is_public,
                     recording_started_at,recorded_from,processing_base_at)
-                VALUES(?,?,'REPLAY','READY','영상',?,120,1,?,FROM_TZ(CAST(? AS TIMESTAMP),'+00:00'),?)
-                """, channelId, id, UUID.randomUUID().toString(), Timestamp.from(start), Timestamp.from(start),
+                VALUES(?,?,'REPLAY','READY','영상',?,120,1,?,?,?)
+                """, channelId, id, UUID.randomUUID().toString(), Timestamp.from(start), start.atOffset(java.time.ZoneOffset.UTC),
                 Timestamp.from(start.plusSeconds(120)));
         return db.queryForObject("SELECT id FROM video WHERE broadcast_id=?", Long.class, id);
     }
@@ -119,8 +123,8 @@ class ReplayChatTest {
     private void donate(long offset) {
         db.update("""
                 INSERT INTO donation(transfer_id,donor_member_id,channel_id,broadcast_id,amount,message,donor_nickname,created_at)
-                VALUES(?,?,?,?,500,'응원','후원자',?)
-                """, -broadcast, viewer, channel, broadcast, Timestamp.from(start.plusMillis(offset)));
+                VALUES(?,?,?,?,500,'응원','후원자',SYS_EXTRACT_UTC(?))
+                """, -broadcast, viewer, channel, broadcast, start.plusMillis(offset).atOffset(java.time.ZoneOffset.UTC));
     }
 
     private StoredChat message(long offset, long seq) {
@@ -294,7 +298,7 @@ class ReplayChatTest {
         @DisplayName("should hide prior chats and donations across replays even after release including a pending batch but preserve later and other channel items")
         void hide() throws Exception {
             long older = replay(channel);
-            long other = replay(channel(member()));
+            long other = replay(channel(viewer));
             archive.save(older, List.of(message(5000, 1)));
             archive.save(other, List.of(message(5000, 1)));
             donate(5000);
@@ -302,7 +306,7 @@ class ReplayChatTest {
             String path = "/api/studio/chat-restrictions";
             mvc.perform(asOwner(post(path).header("Origin", "http://localhost:8000").contentType("application/json")
                     .content("{\"memberId\":" + viewer + ",\"duration\":\"TEN_MINUTES\"}")))
-                    .andExpect(status().isCreated());
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.memberId").value(viewer));
             mvc.perform(asOwner(delete(path + "/" + viewer).header("Origin", "http://localhost:8000")))
                     .andExpect(status().isNoContent());
             round.move();
@@ -325,8 +329,9 @@ class ReplayChatTest {
             doAnswer(call -> {
                 entered.countDown();
                 if (!resume.await(15, TimeUnit.SECONDS)) throw new AssertionError("batch stalled");
-                return call.callRealMethod();
-            }).doCallRealMethod().when(archive).save(eq(video), anyList());
+                saved.save(call.getArgument(0), call.getArgument(1));
+                return null;
+            }).doAnswer(delegatesTo(saved)).when(archive).save(eq(video), anyList());
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var first = pool.submit(round::move);
                 try {
@@ -355,11 +360,13 @@ class ReplayChatTest {
         @Test
         @DisplayName("should resume after a committed batch and a database outage without duplicating messages or stopping delivery")
         void recover() {
+            db.update("UPDATE broadcast SET ended_at=NULL WHERE id=?", broadcast);
+            db.update("UPDATE video SET status='RECORDING' WHERE id=?", video);
             seed(1200);
             doAnswer(call -> {
-                call.callRealMethod();
+                saved.save(call.getArgument(0), call.getArgument(1));
                 throw new DataAccessResourceFailureException("stopped after commit");
-            }).doThrow(new DataAccessResourceFailureException("offline")).doCallRealMethod()
+            }).doThrow(new DataAccessResourceFailureException("offline")).doAnswer(delegatesTo(saved))
                     .when(archive).save(eq(video), anyList());
             round.move();
             assertThat(count()).isEqualTo(500);
