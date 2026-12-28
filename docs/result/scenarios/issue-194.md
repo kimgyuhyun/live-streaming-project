@@ -107,6 +107,7 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 - [ ] [경계] `reserveReplay` — should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id
 - [ ] [경계] `reserveRecording` — should block the second quota read until the first commits when five slots are occupied and show the limit message for each rejected broadcast at six slots
 - [ ] [정상] `list` — should show public retryable failure and both recording limit messages when the studio opens
+- [ ] [경계] `list` — should return the broadcast end plus twenty four hours only for a retryable failure when the studio opens
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
