@@ -68,7 +68,13 @@ ChatPanel의 channelId, live, onClose와 StudioBroadcastPage의 기존 입력을
 - [x] [예외] `send` — should deliver chat without an id when the stream rejects writes
 - [x] [예외] `afterConnectionEstablished` — should keep receiving live chat without a retry when reading history fails
 
+### 검증 후 추가
+
+- [ ] [정상] `useChat` — should request recent chat again and fill ten missing messages without duplicates when the socket reconnects
+
 ## 기존 구현으로 이미 동작하는 시나리오
+
+[정상] `useChat` — should request recent chat again and fill ten missing messages without duplicates when the socket reconnects — `useChat.ts:100,105`에서 같은 주소로 재연결한다.
 
 [정상] `useChat` — should request only live events when the three OBS screens use the default connection — `useChat.ts:51`, `OverlayChatPage.tsx:14`, `OverlayDonationsPage.tsx:19`, `OverlayTtsPage.tsx:11` (기존 OBS 연결)
 
@@ -140,3 +146,183 @@ ChatWebSocketIntegrationTest.java:490, ChatRestrictionIntegrationTest.java:1851~
 - `should remove the old stream and keep the new one when a replacement opens before the old close` — BroadcastService.java:35의 이전 스트림 삭제
 - `should delete the stream and serve no history when a broadcast ends and restarts` — BroadcastService.java:46의 종료 스트림 삭제
 - `should deliver chat without an id when the stream rejects writes` — ChatService.java:60의 pcall
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — Given 채팅과 후원이 합쳐 60개 오간 방송, When 비로그인으로 채널 페이지를 연다, Then 마지막 50개가 쓴 순서대로 보이고 새 채팅이 그 아래로 이어진다. 스튜디오 방송하기의 채팅 칸도 같다. 3개만 오갔으면 3개가 보인다
+
+✅ 충족
+
+- 테스트: `should send the last fifty chats and donations in order when a guest joins after sixty messages` (ChatWebSocketIntegrationTest.java:432), `should send all three messages when only three were published` (같은 파일:455), `should return the newest fifty when the stream has fifty and then fifty one messages` (같은 파일:524).
+- 테스트: `should show the last fifty mixed messages followed by live chat when a guest opens the channel` (ChatPanel.test.tsx:431), `should show recent chat and append live chat when the studio opens` (StudioBroadcastPage.test.tsx:1124).
+- 구현: ChannelPage.tsx:55,145, ChatPanel.tsx:32, StudioBroadcastPage.tsx:534, useChat.ts:100,142~144, ChatHandshakeInterceptor.java:49~50, ChatWebSocketHandler.java:76~77,96~101, ChatService.java:317~349.
+- 근거: 비로그인 요청으로 실제 핸드셰이크를 거쳐 11~60번과 새 글, 3건 전부를 확인한다. 50건에서는 첫 글을 보존하고 51건에서는 둘째부터 보낸다. 두 화면 모두 최근 채팅을 요청하고 표시된 51개 글의 순서를 비교한다.
+
+### AC 2 — Given 앱 두 대에 나뉘어 붙은 시청자, When 한 명이 들어오는 동안 다른 회원들이 채팅을 계속 보낸다, Then 들어온 화면에는 읽은 것 중 가장 앞선 채팅부터 마지막까지 빠지거나 두 번 보이는 것이 없고 순서가 같다
+
+✅ 충족
+
+- 테스트: `should deliver every live chat once alongside the snapshot when two servers publish during entry` (ChatWebSocketIntegrationTest.java:465), `should merge by numeric stream id and keep notices beside their preceding chat when live events arrive first` (useChat.test.ts:226).
+- 구현: ChatWebSocketHandler.java:68~77,93~108,176~190, ChatService.java:60~68,80~84,156, useChat.ts:39~42,64~81,142~144.
+- 근거: 서버 두 곳에서 조회 도중 발행한 세 글이 실시간으로 각각 한 번씩 오고 첫 글부터 넷째까지 조회 결과와 일치한다. 실시간 글이 먼저 와도 화면은 중복을 제거하고 같은 시각의 2번을 10번 앞에 둔다. 방 등록을 생략하자 실시간 수신이 끊겼고 정렬을 빼자 화면 순서가 틀렸다.
+
+### AC 3 — Given 채팅이 보이던 화면의 연결이 끊긴 동안 채팅 10개가 오갔다, When 다시 붙는다, Then 그 10개가 제자리에 보이고 이미 보이던 것은 두 번 보이지 않는다
+
+⚠️ 부분 충족
+
+- 테스트: `should fill ten missing messages without duplicates when the socket reconnects` (useChat.test.ts:207~223).
+- 구현: ChatPanel.tsx:32, StudioBroadcastPage.tsx:534, useChat.ts:64~81,98~119,142~144. 두 화면에서 만든 주소를 재연결에도 쓰며 기존 두 글과 새 열 글을 합친다.
+- 근거: 중복 제거를 빼자 0번과 1번이 두 번 보였다. 다만 테스트는 기본값 `useChat(7)`로 연결해 두 번째 소켓에 RECENT를 직접 넣는다. 재연결 주소에서만 `recent=true`를 제거해도 `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` 결과 11개 모두 통과했다. 세 테스트 파일에서 `rg -n "recent=true|reconnect|reconnected|\.url"`로 확인한 요청 단언은 ChatPanel.test.tsx:435와 StudioBroadcastPage.test.tsx:1129의 첫 연결에만 있다. 재연결 요청 자체를 확인해야 누락을 잡는다.
+
+### AC 4 — Given 연결 200개가 같은 채팅방에 한꺼번에 붙는다, When 최근 채팅을 보낸다, Then 모두 받고, 스트림을 읽은 횟수는 연결 수가 아니라 서버마다 몇 번이다. 읽는 중에 온 연결은 그다음 읽기의 결과를 받는다
+
+✅ 충족
+
+- 테스트: `should share two reads across two hundred connections when the first read is still running` (ChatWebSocketHandlerTest.java:248~285).
+- 구현: ChatWebSocketHandler.java:48,81~109, ChatService.java:306~309.
+- 근거: 첫 조회를 멈추고 199개를 더 붙인다. 조회 두 번과 각 연결의 수신 내용을 따로 확인한다. 서버마다 방별 대기 목록을 두고 다음 조회로 넘긴다. 대기 목록에 넣는 줄을 빼자 200개 수신 대기에서 실패했다.
+
+### AC 5 — Given 활동을 제한한 회원의 채팅과 후원이 최근 50개 안에 있다, When 새로 들어온다, Then 그 회원이 제한 전에 쓴 것은 빠지고 그보다 앞선 채팅으로 채워진다. 제한이 풀린 뒤에 쓴 것은 보인다. HIDE가 RECENT보다 먼저 와도 가린 글이 되살아나지 않는다
+
+✅ 충족
+
+- 테스트: `should fill fifty visible slots from older messages when a hide precedes a new chat by the same member` (ChatWebSocketIntegrationTest.java:499), `should keep only newer messages by a hidden member when a stale snapshot arrives after HIDE` (useChat.test.ts:241).
+- 구현: ChatRestrictionService.java:67, ChatService.java:47~68,321~346,364~367, useChat.ts:73~74,127~144.
+- 근거: 이전 49개와 다시 쓴 한 글만 남고 가린 채팅과 후원은 빠진다. HIDE보다 늦게 온 RECENT에서 다른 회원과 새 글만 남는다. 서버 필터와 화면의 가리기 기준을 각각 빼자 해당 테스트가 실패했다.
+
+### AC 6 — Given 방송을 끝내고 같은 채널이 다시 시작했다, When 새로 들어온다, Then 지난 방송의 채팅은 보이지 않는다. 방송 중이 아닌 채널은 비어 있고, 끝난 방송의 스트림은 Redis에 남지 않는다. 앞 방송을 닫기 전에 새 방송이 열려도 같다
+
+✅ 충족
+
+- 테스트: `should remove the old stream and keep the new one when a replacement opens before the old close` (BroadcastIntegrationTest.java:297), `should delete the stream and serve no history when a broadcast ends and restarts` (같은 파일:316), `should leave the next broadcast live with its own chat participants when an overlapping old end finishes late` (같은 파일:620).
+- 테스트: `should send only live events when the channel is offline or has no messages` (ChatWebSocketIntegrationTest.java:581), `should publish without adding to the new broadcast when an earlier donation commits late` (같은 파일:512).
+- 구현: BroadcastService.java:30~49,190~206,231~248, ChatService.java:72~83,306~309,348,352~357, DonationService.java:90.
+- 근거: 실제 Redis에서 종료 및 교체 직후 이전 키가 사라지고 중복 시작에도 새 키가 남는다. 늦은 종료에도 새 방송 ID를 유지한다. 조회는 현재 ID로만 읽고 오프라인이면 이전 키가 있어도 비운다. 두 삭제를 따로 빼자 각 이전 키 검사에서 실패했다.
+
+### AC 7 — Given OBS 채팅창, 후원 알림, TTS 화면, When 방송 중에 새로 고친다, Then 지난 채팅과 후원 알림이 다시 나오지 않고 소리도 나지 않는다
+
+✅ 충족
+
+- 테스트: `should request only live events when the three OBS screens use the default connection` (useChat.test.ts:256~259).
+- 구현: OverlayChatPage.tsx:14~17, OverlayDonationsPage.tsx:19~44, OverlayTtsPage.tsx:11~31,60, useChat.ts:84,92,100, ChatHandshakeInterceptor.java:49~50, ChatWebSocketHandler.java:76~77.
+- 근거: 화면 세 곳 모두 기본 연결을 쓴다. 테스트가 확인한 주소에는 최근 채팅 요청이 없다. 새로 열 때 목록은 비고 서버가 과거 글을 보내지 않아 이전 알림과 음성의 입력이 없다.
+
+### AC 8 — Given 스트림에 남기거나 읽는 것이 실패한다, When 회원이 채팅을 보내고 다른 사람이 들어온다, Then 채팅은 그대로 전달되고 들어온 화면은 최근 채팅 없이 시작한다. 연결은 끊기지 않는다
+
+✅ 충족
+
+- 테스트: `should deliver chat without an id when the stream rejects writes` (ChatWebSocketIntegrationTest.java:594), `should keep receiving live chat without a retry when reading history fails` (같은 파일:609).
+- 구현: ChatService.java:60~68,156~157,306~314, ChatWebSocketHandler.java:96~108,176~190.
+- 근거: 잘못된 자료형의 키에 저장할 때도 실시간 글이 도착하고 최근 조회는 비어 있다. 조회 오류를 주입한 연결에서 재시도나 종료 없이 새 글을 받는다. `pcall`을 `call`로 바꾸자 전송 성공 단언이 실패했다.
+
+### AC 9 — Given 최근 채팅이 모두 4KB에 가까운 메시지다, When 새로 들어온다, Then 받는 것은 64KB를 넘지 않고 최신 것부터 남으며 연결이 끊기지 않는다. 채팅이 100개를 넘어도 스트림에는 100개만 남는다
+
+✅ 충족
+
+- 테스트: `should retain exactly the latest hundred records when the hundredth and hundred first messages arrive` (ChatWebSocketIntegrationTest.java:533), `should keep the newest messages within sixty four KiB when messages approach four KiB` (같은 파일:546), `should keep the full frame at sixty four KiB and drop the oldest at one byte over when text uses UTF-8` (같은 파일:560).
+- 구현: ChatService.java:38~41,60,320~349, ChatWebSocketHandler.java:97~101,247~255.
+- 근거: 한글 메시지 50개 중 35~50번을 받고 연결을 유지해 새 글도 받는다. 전체 UTF-8 크기 65,536바이트에서는 17개, 1바이트 초과에서는 16개다. 100번째와 101번째에 각각 100건을 확인하고 첫 글과 끝 글을 대조한다. MAXLEN을 빼자 101번째에 실패했다.
+
+### 요약
+
+AC 9개 중 — ✅ 8 / ⚠️ 1 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [정상] `useChat` — should request recent chat again and fill ten missing messages without duplicates when the socket reconnects
+
+`useChat(7, true)`로 시작하고 두 번째 소켓의 주소에 `recent=true`가 있는지 확인한 뒤 기존 2개와 새 10개의 순서를 비교한다.
+
+### 가짜 테스트 목록
+
+없음. AC 3의 단언은 병합 오류를 잡고 재연결 주소 누락은 잡지 못한다.
+
+### 변이 검사
+
+Green 2878657의 임시 복사본에만 적용했다. 아래 예상은 실행 전에 정한 실패 대상이다. 각 묶음 뒤 복사본의 원본 바이트를 복구했다.
+
+- 1묶음 — 대기 목록 추가, 가린 회원 제외, 교체 시 이전 스트림 삭제, MAXLEN 100을 제거했다. 예상 `batchesConnections`, `hidesOnlyEarlierEntries`, `replacesStream`, `trimsStream`. 97개 중 이 4개만 실패했다.
+- 2묶음 — 종료 시 스트림 삭제를 빼고 `pcall`을 `call`로 바꿨다. 예상 `closesStream`, `writeFailure`. 89개 중 이 2개만 실패했다.
+- 3묶음 — 최근 채팅을 요청한 연결의 방 등록을 생략했다. 예상 `mixedHistory`, `joinsDuringPublishing`, `lateDonation`, `trimsByBytes`, `emptyAndOffline`, `readFailure`. 49개 중 이 6개만 실패했다.
+- 4묶음 — 번호 순서 삽입을 빼고 끝에 붙였다. 예상 `should merge by numeric stream id…`. 실제 11개 중 예상한 테스트와 `should keep only newer messages…`가 실패했다. 단독 변이에서 다른 회원의 글도 뒤로 밀렸다.
+- 5묶음 — 중복 번호 제외를 뺐다. 예상 `should fill ten missing messages…`, `should merge by numeric stream id…`, `should keep only newer messages…`. 11개 중 이 3개만 실패했다.
+- 6묶음 — 가리기 기준 비교와 재연결 주소의 `recent=true`를 뺐다. 예상 `should keep only newer messages…`, `should fill ten missing messages…`. 11개 중 가리기만 실패했다. 하나씩 다시 돌려 가리기는 1개 실패, 재연결 주소는 11개 모두 통과했다.
+- 복구 후 네 파일 모두 Green의 Git 해시와 일치했다. `git diff --stat`은 비어 있었고 같은 테스트를 다시 실행해 백엔드 97개와 프런트 11개가 통과했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인
+2. `rg -n "^## |^### " docs/result/scenarios/issue-197.md` → 시나리오 절 위치와 기존 검증 절 부재 확인
+3. `rg -n "^## |^### |②" C:\tdd-harness\skills\test-scenarios\SKILL.md` → 경계 규칙 190행 확인
+4. `git status --short --branch` → 대상 브랜치와 깨끗한 상태 확인
+5. `git diff --name-only main...HEAD` → 변경 파일 16개
+6. `Get-Date -Format yyyy-MM-dd` → 기록 날짜 확인
+7. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-197.md | Select-Object -Skip 38` → 시나리오 21개와 AC 9개, 장치 5개 확인
+8. `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java (1~끝)` → 구독과 대기 목록 확인
+9. `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java (1~끝)` → 발행, 조회, 용량 제한 확인
+10. `rg -n "should (send the last|send all three|deliver every live|fill fifty|publish without adding|share two|return the newest|retain exactly|keep the newest|keep the full|remove the old|delete the stream|send only live|deliver chat without|keep receiving live)|should (show the last|show recent|fill ten|merge by numeric|keep only newer|request only live)" backend/src/test frontend/src` → 시나리오 21개 이름 확인
+11. `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/broadcast/BroadcastService.java (20~75행)` → 교체와 종료 스크립트 확인
+12. `Get-Content -Encoding UTF8 frontend/src/components/useChat.ts (1~끝)` → 연결 및 병합 경로 확인
+13. `Get-Content -Encoding UTF8 frontend/src/components/useChat.test.ts (190~275행)` → 재연결과 정렬, 가리기, OBS 단언 확인
+14. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketHandlerTest.java (246~288행)` → 대기 중 200개 연결 검증 확인
+15. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java (295~345행)` → 종료 및 교체 단언 확인
+16. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java (428~675행)` → 조회와 장애, 용량 단언 확인
+17. `rg -n "C8|최근 채팅|64KB|200개|가리기" docs/result/prd/chat.md` → C6과 C8 절 확인
+18. `git rev-parse --short HEAD` → 2878657 확인
+19. `rg -n "useChat\(|recent|ChatPanel|publishDonation|publishHide|START_CHAT|END_CHAT|onUnavailable|closeChat|openChat" frontend/src/pages/*Overlay* frontend/src/components/ChatPanel.tsx frontend/src/pages/StudioBroadcastPage.tsx frontend/src/pages/ChannelPage.tsx backend/src/main/java/com/livestream -g "*.java" -g "*.tsx"` → 화면과 서버 연결 지점 확인, Overlay 와일드카드 오류는 아래에서 재검색
+20. `Get-ChildItem -Name backend,frontend` → 테스트 실행 파일과 의존성 확인
+21. `Get-Content -Encoding UTF8 frontend/src/components/ChatPanel.test.tsx (431~465행)` → 비로그인 화면 단언 확인
+22. `Get-Content -Encoding UTF8 frontend/src/pages/StudioBroadcastPage.test.tsx (1124~1155행)` → 스튜디오 단언 확인
+23. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java (385~429행)` → 조회 요청과 채팅 전송 도우미 확인
+24. `Get-Command python,bash,java,node` → node와 bash 확인, java는 PATH에 없음
+25. `rg -n "chatOpen|setChatOpen" frontend/src/pages/ChannelPage.tsx` → 채팅 기본 열림 확인
+26. `rg -n "useChat\(|messages|speak\(" frontend/src/pages -g "Overlay*Page.tsx"` → OBS 세 화면의 기본 연결 확인
+27. `rg -n "recent|useChat|reconnect|url" frontend/src/components/useChat.test.ts` → 기본값과 재연결 호출 확인
+28. `rg -n "test|[Pp]rojectDir|rootDir|\.\./" backend/build.gradle.kts backend/settings.gradle.kts` → Gradle 테스트 입력 확인
+29. `Get-Command git,tar,cmd` → git과 tar 확인
+30. `Get-Content -Encoding UTF8 docs/result/prd/chat.md (211~226행)` → C8 동작과 200개 보관 규칙 확인
+31. `Get-Item "$HOME/.jdks/liberica-21.0.7/bin/java.exe"` → JDK 21 확인
+32. `Get-ChildItem -Name backend/build/test-results/test -Filter "*ChatWebSocket*"` → 기존 결과 파일 확인
+33. `rg -n "recent|chat:log:|chat:live:|publish|XADD|wrong type|should .*\b(id|stream)\b" backend/src/test/java/com/livestream/{chat,broadcast} -g "*WebSocket*Test.java" -g "BroadcastIntegrationTest.java"` → PowerShell 중괄호 구문 오류, 경로 수정해 재검색
+34. `rg -n "reuse|[Rr]eusable|Testcontainers|Oracle" docs/dev-setup.md` → Oracle 재사용 설정 확인
+35. `git ls-files backend/gradle/wrapper infra/nginx/nginx.conf` → Gradle 래퍼와 nginx 입력 확인
+36. `rg -n "chat:log:|chat:live:|recent\(" backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java` → 방송 키 관련 단언 확인
+37. `Get-Content -Raw -Encoding UTF8 frontend/vite.config.ts` → Vitest 환경 확인
+38. `Get-ChildItem -Name Env: | Select-String "JAVA_HOME|DOCKER|GRADLE"` → 실행 환경 변수 이름 확인
+39. `rg -n "should |\.receive\(" frontend/src/components/useChat.test.ts` → 화면 변이의 영향 범위 확인
+40. `rg -n "test|docker|TEST|include" backend/build.gradle.kts` → 테스트 실행 설정 확인
+41. `rg -n "should |\.receive\(" frontend/src/components/ChatPanel.test.tsx | Select-String "hide|recent|HIDE|글|id|socket"` → 채팅 패널의 수신 사례 확인
+42. `rg -n "recent|chat:log:|chat:live:|publish|XADD|wrong type|should .*\b(id|stream)\b" backend/src/test/java/com/livestream/chat backend/src/test/java/com/livestream/broadcast -g "*WebSocket*Test.java" -g "BroadcastIntegrationTest.java" | Select-String "recent|chat:log:|wrong type|XADD"` → 경로 수정 후 관련 테스트 확인
+43. `rg -n "chat|\.send\(" frontend/src/pages/StudioBroadcastPage.test.tsx | Select-String "chat|Chat|\.send\("` → 스튜디오 수신 사례 확인
+44. `docker ps --format "{{.Image}} {{.Status}}"` → 테스트 Oracle 실행 중
+45. `New-Item -ItemType Directory, git archive 2878657 backend infra/nginx frontend, tar -xf, Get-ChildItem -Name` → Green의 임시 복사본 준비
+46. `rg -n "class (ChatWebSocketIntegrationTest|ChatWebSocketHandlerTest|BroadcastIntegrationTest)|@DisplayName\(\"should .*\b(chat|donation|stream)\b" backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java` → 관련 클래스와 테스트 이름 확인
+47. `rg -n "ChatWebSocketIntegrationTest|@Testcontainers|@SpringBootTest|beforeAll|@BeforeAll|@AfterAll" backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java` → 통합 테스트 실행 범위 확인
+48. `Get-ChildItem -Name frontend/.ac197-f7f0198b/frontend` → 프런트 복사본 확인
+49. `rg -n "recent|id|Chat" frontend/src/pages/StudioBroadcastPage.test.tsx | Select-String "class ChatSocket|id:|recent"` → 스튜디오 소켓 사용 확인
+50. 임시 복사본 ChatWebSocketHandler·ChatService·BroadcastService·ChatService `.\gradlew.bat test --tests "ChatWebSocketHandlerTest*" --tests "ChatWebSocketIntegrationTest*" --tests "BroadcastIntegrationTest*" --console=plain` → 97 tests completed, 4 failed
+51. 임시 복사본 BroadcastService·ChatService `.\gradlew.bat test --tests "BroadcastIntegrationTest*" --tests "ChatWebSocketIntegrationTest*" --console=plain` → 89 tests completed, 2 failed
+52. 임시 복사본 ChatWebSocketHandler `.\gradlew.bat test --tests "ChatWebSocketIntegrationTest*" --console=plain` → 49 tests completed, 6 failed
+53. 임시 복사본 useChat `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+54. 임시 복사본 useChat `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+55. 임시 복사본 useChat·useChat `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+56. 임시 복사본 useChat `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+57. 임시 복사본 useChat `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → Tests  11 passed (11)
+58. `git diff --stat` → 작업 트리 차이 없음
+59. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java (603~659행)` → 오래된 방송 표시 정리 확인
+60. `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java (487~547행)` → 늦은 종료 단언 확인
+61. `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/broadcast/BroadcastService.java (182~250행)` → 종료 시 방송 ID 비교 확인
+62. `Resolve-Path, git rev-parse 2878657:<파일>, git hash-object --no-filters <복사본>` → 네 파일 해시 일치
+63. 임시 복사본 복구본 `.\gradlew.bat test --tests "ChatWebSocketIntegrationTest*" --tests "ChatWebSocketHandlerTest*" --tests "BroadcastIntegrationTest*" --console=plain` → BUILD SUCCESSFUL
+64. 임시 복사본 복구본 `node ../../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → Tests  11 passed (11)
+65. `rg -n "recent|chat:log" backend/src/main/java/com/livestream/chat/ChatHandshakeInterceptor.java backend/src/main/java/com/livestream/broadcast/BroadcastService.java` → 요청 플래그와 삭제 위치 확인
+66. `rg -n "recent=true|reconnect|reconnected|\.url" frontend/src/components/ChatPanel.test.tsx frontend/src/pages/StudioBroadcastPage.test.tsx frontend/src/components/useChat.test.ts` → 재연결 주소 단언 누락 확인
+67. `git status --short --branch` → 임시 복사본만 추가된 상태 확인
+68. `Get-ChildItem frontend/.ac197-f7f0198b/backend/build/test-results/test -Filter 'TEST-*.xml' | ForEach-Object { ([xml](Get-Content -Raw -Encoding UTF8 $_.FullName)).testsuite.tests } | Measure-Object -Sum` → 백엔드 97개 집계
+69. `Resolve-Path, Remove-Item -LiteralPath <임시 복사본> -Recurse -Force, Test-Path` → 임시 복사본 삭제 확인
+70. `git status --short --branch` → 대상 브랜치와 깨끗한 상태 확인
+71. `git diff --stat` → 차이 없음
