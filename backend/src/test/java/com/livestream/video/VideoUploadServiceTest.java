@@ -605,6 +605,31 @@ class VideoUploadServiceTest {
     @Nested
     class ProcessUpload {
         @Test
+        @DisplayName("should keep TOO_LARGE without retry and release the reservation when four size checks fail and the fifth worker stops after deleting a 1801 second MP4 before rejectUpload and another worker runs after 301 seconds")
+        void interruptedFifthAttempt() throws Exception {
+            long id = send(clip(1801, "libx264", null)).videoId();
+            String name = key(id);
+            doThrow(new IllegalStateException("offline")).doThrow(new IllegalStateException("offline"))
+                    .doThrow(new IllegalStateException("offline")).doThrow(new IllegalStateException("offline"))
+                    .doCallRealMethod().when(store).size(name);
+            for (int seconds : List.of(0, 60, 180, 420)) {
+                now = base.plusSeconds(seconds);
+                worker.runOnce();
+            }
+            now = base.plusSeconds(900);
+            doAnswer(call -> {
+                call.callRealMethod();
+                throw new AssertionError("worker interrupted");
+            }).doCallRealMethod().when(store).delete(name);
+            org.assertj.core.api.Assertions.assertThatThrownBy(worker::runOnce)
+                    .isInstanceOf(AssertionError.class).hasMessage("worker interrupted");
+            assertThat(store.list()).doesNotContainKey(name);
+            assertThat(bytes(id)).isPositive();
+            now = now.plusSeconds(301);
+            rejected(id, "TOO_LARGE");
+        }
+
+        @Test
         @DisplayName("should publish a silent five minute H264 MP4 when the file contains 300 one second moof and mdat pairs")
         void fragments() throws Exception {
             Path file = Files.createTempFile(root, "fragments", ".mp4");

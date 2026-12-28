@@ -50,6 +50,21 @@ function submit() {
 }
 
 describe('VideoUploadDialog', () => {
+  it('should allow a fresh upload instead of repeating completion when the first completion fails offline and the retry returns VIDEO_NOT_FOUND after automatic cancellation', async () => {
+    vi.mocked(putVideo).mockResolvedValue()
+    vi.mocked(completeUpload).mockRejectedValueOnce(new TypeError('offline'))
+      .mockRejectedValueOnce(new ApiError(404, { code: 'VIDEO_NOT_FOUND' }))
+    vi.mocked(startUpload).mockResolvedValueOnce(ticket).mockResolvedValueOnce({ ...ticket, videoId: 43 })
+    const { onComplete } = choose('영상.mp4')
+    submit()
+    fireEvent.click(await screen.findByRole('button', { name: '다시 시도' }))
+    await waitFor(() => expect(completeUpload).toHaveBeenCalledTimes(2))
+    expect((screen.getByLabelText('제목') as HTMLInputElement).disabled).toBe(false)
+    submit()
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(43))
+    expect(vi.mocked(completeUpload).mock.calls).toEqual([[42], [42], [43]])
+    expect(putVideo).toHaveBeenCalledTimes(2)
+  })
   it('should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries', async () => {
     vi.mocked(putVideo).mockResolvedValue()
     vi.mocked(completeUpload).mockRejectedValueOnce(new TypeError('response lost'))
