@@ -294,7 +294,7 @@ class BroadcastIntegrationTest {
     @DisplayName("recent chat lifecycle")
     class RecentChat {
         @Test
-        @DisplayName("should remove the old stream and keep the new one when a replacement opens before the old close")
+        @DisplayName("should register existing broadcasts and preserve the previous stream when a replacement opens before the old close")
         void replacesStream() throws Exception {
             long channel = newChannel();
             long current = startBroadcast(channel);
@@ -305,7 +305,9 @@ class BroadcastIntegrationTest {
 
             broadcastService.onAvailable("live/" + channel);
 
-            assertThat(redis.hasKey(previous)).isFalse();
+            assertThat(redis.hasKey(previous)).isTrue();
+            assertThat(redis.opsForSet().isMember("chat:logs", channel + ":" + current)).isTrue();
+            redis.opsForSet().remove("chat:logs", channel + ":" + current);
             assertThat(redis.opsForValue().get("chat:live:" + channel)).isEqualTo(Long.toString(current));
             redis.opsForStream().add(active, java.util.Map.of("text", "new"));
             broadcastService.onAvailable("live/" + channel);
@@ -313,14 +315,16 @@ class BroadcastIntegrationTest {
         }
 
         @Test
-        @DisplayName("should delete the stream and serve no history when a broadcast ends and restarts")
+        @DisplayName("should retain the stream for processing and serve no history when a broadcast ends and restarts")
         void closesStream() throws Exception {
             long channel = newChannel();
             long oldId = startBroadcast(channel);
             String previous = "chat:log:" + oldId;
             redis.opsForStream().add(previous, java.util.Map.of("text", "old"));
             endBroadcast(channel);
-            assertThat(redis.hasKey(previous)).isFalse();
+            assertThat(redis.hasKey(previous)).isTrue();
+            assertThat(redis.opsForSet().isMember("chat:logs", channel + ":" + oldId)).isTrue();
+            redis.opsForSet().remove("chat:logs", channel + ":" + oldId);
             assertThat(redis.hasKey("chat:live:" + channel)).isFalse();
             long next = startBroadcast(channel);
             assertThat(next).isNotEqualTo(oldId);

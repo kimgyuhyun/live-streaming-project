@@ -1,8 +1,7 @@
 package com.livestream.chat;
-
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -19,6 +18,7 @@ import jakarta.websocket.Session;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -163,6 +163,27 @@ class ChatWebSocketHandlerTest {
     @Nested
     @DisplayName("ChatWebSocketHandler.handleTextMessage")
     class HandleTextMessage {
+
+        @Test
+        @DisplayName("should accept four thousand bytes and two hundred Korean characters but reject one extra byte without publishing")
+        void limitsBodyBytes() throws Exception {
+            var service = mock(ChatService.class);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var sender = chatSession("sender", Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            handler.afterConnectionEstablished(sender);
+            String limit = ("😀" + "\u0301".repeat(8)).repeat(200);
+            String korean = "한".repeat(200);
+            String over = limit.substring(0, limit.length() - 1) + "\u20dd";
+            when(service.send(anyLong(), anyLong(), anyString(), anyString(), anyBoolean())).thenReturn(ChatSendResult.SENT);
+            for (String text : List.of(limit, korean, over)) {
+                handler.handleTextMessage(sender, new TextMessage("{\"text\":\"" + text + "\"}"));
+            }
+            verify(service).send(7L, 12L, "session", limit, false);
+            verify(service).send(7L, 12L, "session", korean, false);
+            verifyNoMoreInteractions(service);
+            verify(sender, timeout(2000)).sendMessage(argThat(message -> message.getPayload().toString().contains("INVALID_MESSAGE")
+                    && message.getPayload().toString().contains("메시지가 너무 깁니다. 이모지를 줄여 주세요")));
+        }
 
         @Test
         @DisplayName("should process valid text messages at 4095 and 4096 UTF-8 bytes")

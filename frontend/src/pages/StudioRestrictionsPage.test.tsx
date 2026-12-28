@@ -8,7 +8,6 @@ import {
 import { ApiError } from '../api/client.ts'
 import type { MyInfoResponse } from '../api/members.ts'
 import StudioRestrictionsPage from './StudioRestrictionsPage.tsx'
-
 vi.mock('../api/chatRestrictions.ts', () => ({
   fetchChatRestrictions: vi.fn(), restrictMember: vi.fn(), releaseMember: vi.fn(),
 }))
@@ -76,6 +75,11 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('StudioRestrictionsPage', () => {
+  it('should warn about irreversible replay hiding before restricting a viewer in studio', () => {
+    renderPage()
+    expect(screen.getByText('지난 다시보기의 글도 가려지며 되돌릴 수 없습니다')).toBeTruthy()
+  })
+
   it('should show the empty text when nobody is restricted', async () => {
     renderPage()
 

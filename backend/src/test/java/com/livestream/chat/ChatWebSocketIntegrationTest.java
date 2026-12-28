@@ -530,16 +530,16 @@ class ChatWebSocketIntegrationTest {
         }
 
         @Test
-        @DisplayName("should retain exactly the latest hundred records when the hundredth and hundred first messages arrive")
+        @DisplayName("should retain the newest ten thousand records when the ten thousandth and next messages arrive")
         void trimsStream() throws Exception {
-            for (int i = 1; i <= 99; i++) donate(member, "글" + i);
-            chat(firstChatService, "글100");
-            assertThat(redis.opsForStream().size(stream)).isEqualTo(100L);
-            chat(secondChatService, "글101");
+            for (int i = 1; i <= 9999; i++) donate(member, "글" + i);
+            chat(firstChatService, "글10000");
+            assertThat(redis.opsForStream().size(stream)).isEqualTo(10000L);
+            chat(secondChatService, "글10001");
             var rows = redis.opsForStream().range(stream, org.springframework.data.domain.Range.unbounded());
-            assertThat(rows).hasSize(100);
+            assertThat(rows).hasSize(10000);
             assertThat(rows.getFirst().getValue().get("text")).isEqualTo("글2");
-            assertThat(rows.getLast().getValue().get("text")).isEqualTo("글101");
+            assertThat(rows.getLast().getValue().get("text")).isEqualTo("글10001");
         }
 
         @Test

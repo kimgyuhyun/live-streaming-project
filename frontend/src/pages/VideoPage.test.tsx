@@ -8,6 +8,9 @@ import { fetchChannelVideos, fetchVideo, recordView, type VideoDetail } from '..
 import ChannelVideos from '../components/ChannelVideos.tsx'
 import VideoPage from './VideoPage.tsx'
 
+import { fetchReplayChat, type ReplayChatPage } from '../api/replayChat.ts'
+
+vi.mock('../api/replayChat.ts')
 vi.mock('../api/videos.ts')
 vi.mock('../api/follows.ts')
 
@@ -38,6 +41,7 @@ function openPage(path = '/videos/12') {
 }
 
 beforeEach(() => {
+  vi.mocked(fetchReplayChat).mockResolvedValue({ items: [], untilMs: 60000, hasAny: false })
   vi.mocked(recordView).mockResolvedValue(undefined)
   vi.mocked(fetchVideo).mockResolvedValue(detail)
   vi.mocked(fetchFollowStatus).mockRejectedValue(new ApiError(401, {}))
@@ -50,6 +54,83 @@ afterEach(() => {
 })
 
 describe('VideoPage', () => {
+  const page: ReplayChatPage = {
+    items: [
+      { id: 'c1-0', atMs: 1000, type: 'CHAT', nickname: '시청자', text: '첫 글', badge: null, amount: null },
+      { id: 'd1', atMs: 2000, type: 'DONATION', nickname: '후원자', text: '응원', badge: null, amount: 500 },
+    ],
+    untilMs: 60000, hasAny: true,
+  }
+
+  async function player() {
+    openPage()
+    await screen.findByText('방송 다시보기')
+    const video = document.querySelector('video')!
+    fireEvent.loadedMetadata(video)
+    await waitFor(() => expect(fetchReplayChat).toHaveBeenCalledWith(12, 0, true, expect.any(AbortSignal)))
+    return video
+  }
+
+  it('should show chat and donations at playback time and freeze them while paused', async () => {
+    vi.mocked(fetchReplayChat).mockResolvedValue(page)
+    const video = await player()
+    fireEvent.play(video)
+    fireEvent.timeUpdate(video, { target: { currentTime: 1 } })
+    await screen.findByText('첫 글')
+    expect(screen.queryByText('응원')).toBeNull()
+    fireEvent.pause(video)
+    fireEvent.timeUpdate(video, { target: { currentTime: 2 } })
+    expect(screen.queryByText('응원')).toBeNull()
+    fireEvent.play(video)
+    await screen.findByText('응원')
+    expect(screen.getByText(/500/)).toBeTruthy()
+  })
+
+  it('should replace history on forward and backward seeks and ignore stale responses', async () => {
+    let finish!: (value: ReplayChatPage) => void
+    vi.mocked(fetchReplayChat).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce({ ...page, items: [page.items[1]], untilMs: 120000 })
+      .mockResolvedValueOnce({ ...page, items: [page.items[0]] })
+    const video = await player()
+    fireEvent.seeked(video, { target: { currentTime: 60 } })
+    await screen.findByText('응원')
+    expect(fetchReplayChat).toHaveBeenLastCalledWith(12, 60000, true, expect.any(AbortSignal))
+    await act(async () => finish(page))
+    expect(screen.queryByText('첫 글')).toBeNull()
+    fireEvent.seeked(video, { target: { currentTime: 1 } })
+    await screen.findByText('첫 글')
+    expect(screen.queryByText('응원')).toBeNull()
+    expect(fetchReplayChat).toHaveBeenLastCalledWith(12, 1000, true, expect.any(AbortSignal))
+  })
+
+  it('should keep visible chat on failure and retry from the current position with history', async () => {
+    vi.mocked(fetchReplayChat).mockResolvedValueOnce(page).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...page, untilMs: 120000 })
+    const video = await player()
+    fireEvent.play(video)
+    fireEvent.timeUpdate(video, { target: { currentTime: 46 } })
+    await screen.findByText('채팅을 불러오지 못했습니다')
+    expect(screen.getByText('첫 글')).toBeTruthy()
+    expect(fetchReplayChat).toHaveBeenLastCalledWith(12, 60000, false, expect.any(AbortSignal))
+    fireEvent.timeUpdate(video, { target: { currentTime: 50 } })
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+    await waitFor(() => expect(screen.queryByText('채팅을 불러오지 못했습니다')).toBeNull())
+    expect(fetchReplayChat).toHaveBeenLastCalledWith(12, 50000, true, expect.any(AbortSignal))
+    expect(screen.getAllByText('첫 글')).toHaveLength(1)
+  })
+
+  it('should show an empty state for empty replays and omit chat for uploads', async () => {
+    await player()
+    await screen.findByText('채팅이 없습니다')
+    cleanup()
+    vi.mocked(fetchReplayChat).mockClear()
+    vi.mocked(fetchVideo).mockResolvedValue({ ...detail, video: { ...detail.video, kind: 'UPLOAD' } })
+    openPage()
+    await screen.findByText('방송 다시보기')
+    fireEvent.loadedMetadata(document.querySelector('video')!)
+    expect(screen.queryByText('채팅이 없습니다')).toBeNull()
+    expect(fetchReplayChat).not.toHaveBeenCalled()
+  })
   it('should renew again at thirty seconds when the first expiry occurs at ninety seconds and the paused replacement seeks to twenty before playback resumes to thirty and another expiry is triggered after one hour', async () => {
     vi.mocked(fetchVideo).mockResolvedValueOnce(detail)
       .mockResolvedValueOnce({ ...detail, playbackUrl: 'https://example.test/second', expiresAt: '2026-12-27T03:00:00Z' })
