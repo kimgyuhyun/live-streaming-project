@@ -188,6 +188,8 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 ### 준비 코드 수정
 
+- VideoUploadServiceTest.java:488 기존 공개 영상 12건의 완료 시각을 채워 실제 READY 행과 일치시켰다. 누락 시 12건도 미완료 취소로 분류됐다. 단언은 그대로다.
+
 - VideoIntegrationTest.java:127,507 동시 작업자의 생성자에 업로드 처리기를 추가했다.
 - VideoUploadServiceTest.java:72 테스트용 버킷에 앱 출처를 지정했다.
 - VideoUploadDialog.test.tsx:51 진행률에서 멈추는 Promise를 프로젝트의 ES2023에 맞췄다.

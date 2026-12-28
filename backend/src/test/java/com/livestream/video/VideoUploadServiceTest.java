@@ -484,8 +484,8 @@ class VideoUploadServiceTest {
         @DisplayName("should free the reserved bytes by 60 seconds even with earlier deletions waiting when a full upload is cancelled")
         void queuedCancellation() throws Exception {
             for (int i = 0; i < 12; i++) occupy(1);
-            db.update("UPDATE video SET status='DELETING',next_attempt_at=? WHERE channel_id=?",
-                    java.sql.Timestamp.from(base.minusSeconds(1)), otherChannel);
+            db.update("UPDATE video SET status='DELETING',processing_base_at=?,next_attempt_at=? WHERE channel_id=?",
+                    java.sql.Timestamp.from(base.minusSeconds(2)), java.sql.Timestamp.from(base.minusSeconds(1)), otherChannel);
             occupy(999999987);
             long id = ticket(1).videoId();
             cancel(id);
