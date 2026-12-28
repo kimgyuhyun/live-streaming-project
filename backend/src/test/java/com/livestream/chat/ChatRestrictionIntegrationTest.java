@@ -1858,7 +1858,8 @@ class ChatRestrictionIntegrationTest {
             ChatRestrictionItem item = restrict(RestrictionDuration.TEN_MINUTES);
 
             assertThat(item.memberId()).isEqualTo(viewer.id());
-            verify(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)), any(Object[].class));
+            verify(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)),
+                    eq("chat:" + channelId), eq(""), anyString());
             assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
         }
 

@@ -328,3 +328,119 @@ Green 2878657의 임시 복사본에만 적용했다. 아래 예상은 실행 �
 69. `Resolve-Path, Remove-Item -LiteralPath <임시 복사본> -Recurse -Force, Test-Path` → 임시 복사본 삭제 확인
 70. `git status --short --branch` → 대상 브랜치와 깨끗한 상태 확인
 71. `git diff --stat` → 차이 없음
+
+
+---
+
+## AC 검증 (재검증 2026-12-29)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29, 로컬 시각 기준). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 3 — Given 채팅이 보이던 화면의 연결이 끊긴 동안 채팅 10개가 오갔다, When 다시 붙는다, Then 그 10개가 제자리에 보이고 이미 보이던 것은 두 번 보이지 않는다
+
+✅ 충족
+
+- 테스트: `should request recent chat again and fill ten missing messages without duplicates when the socket reconnects` (frontend/src/components/useChat.test.ts:226~243). 첫 연결에서 0, 1을 받은 뒤 끊고 1초 뒤 두 번째 소켓의 주소를 검사한다. 실시간으로 11을 먼저 받고 0~11을 다시 받아도 화면에 넘기는 목록이 0~11 순서로 한 번씩만 들어 있는지 확인한다.
+- 구현: ChatPanel.tsx:32와 StudioBroadcastPage.tsx:534가 `useChat(channelId, true)`를 호출한다. useChat.ts:100~106,119는 재연결 때도 같은 주소를 사용한다. ChatHandshakeInterceptor.java:49~50과 ChatWebSocketHandler.java:76~77,96~101에서 요청을 받아 최근 채팅을 보낸다. useChat.ts:64~81,142~144에서 기존 목록을 유지하며 같은 ID를 건너뛰고 숫자 순서로 삽입한다.
+- 근거: 첫 검증에서 빠졌던 재연결 주소 단언이 237행에 추가됐다. 재연결에서만 `recent=true`를 빼면 이 단언에서 실제 주소 `ws://localhost:3000/ws/chat?channelId=7`로 실패했다. 10개는 대조표의 예시값이다.
+
+### 요약
+
+AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인
+2. `rg -n '^## |재연결|다시 붙|AC 3' docs/result/scenarios/issue-197.md` → 대조표, 예시값, 첫 검증의 주소 단언 누락 확인
+3. `rg -n '②|^## 6' C:/tdd-harness/skills/test-scenarios/SKILL.md` → 예시값은 경계 검사에서 제외
+4. `rg --files frontend/src | rg 'useChat|ChatPanel|StudioBroadcastPage'` → 훅과 화면 파일 확인
+5. `git log -1 --oneline` → cfa2c5a
+6. `git status --short --branch` → feat/chat/issue-197, 변경 없음
+7. `Get-Date -Format yyyy-MM-dd` → 2026-12-29
+8. `Get-Content -Encoding UTF8 frontend/src/components/useChat.ts` → 주소 재사용과 ID 병합 확인
+9. `Get-Content -Encoding UTF8 frontend/src/components/useChat.test.ts` → 두 번째 소켓 주소와 메시지 순서 단언 확인
+10. `rg -n 'useChat\(' frontend/src/components/ChatPanel.tsx frontend/src/pages/StudioBroadcastPage.tsx` → 두 화면 모두 true
+11. `rg -n 'recent|RECENT' backend/src/main -g '*Chat*java'` → 연결 요청부터 최근 목록 전송까지 확인
+12. `rg -n 'recent|useChat' frontend/src/pages -g '*Overlay*.tsx'` → 기본값 사용 지점 확인
+13. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-197.md | Select-Object -Index (174..180)` → 첫 판정의 근거 확인
+14. `rg -n 'should request recent|next.url|next.receive|0.*,.*11' frontend/src/components/useChat.test.ts` → 변이 시 실패할 테스트는 226행의 `should request recent chat again and fill ten missing messages without duplicates when the socket reconnects` 하나로 지정
+15. `rg -n 'const socket = new WebSocket|recent=true|setTimeout|mergeMessages|ids.has|findIndex|setMessages\(current => merge' frontend/src/components/useChat.ts` → 변이 지점 106행 확인
+16. `rg --files -g 'vite.config.*' -g 'vitest.config.*' -g 'package.json' | rg '^(frontend/|[^/]+$)'` → 프론트 설정 위치 확인
+17. `Get-Content -Encoding UTF8 frontend/vite.config.ts` → jsdom 설정 확인
+18. `node -v` → v22.17.0
+19. `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java | Select-Object -Index (79..90)` → 현재 방송의 스트림 조회 확인
+20. `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java | Select-Object -Index (70..105)` → 구독 뒤 최근 채팅 요청과 전송 확인
+21. `frontend`에서 `node --input-type=module`에 Vitest `startVitest` 스크립트를 전달해 `useChat.test.ts`만 실행 → Vite 변환으로 106행을 메모리에서 `new WebSocket(retryTimer === undefined ? url : url.replace('&recent=true', ''))`로 바꿨다. 예상한 테스트만 237행에서 실패, 나머지 11개 통과. 프로세스 종료로 변이 해제
+22. `git diff -- frontend/src/components/useChat.ts` → 출력 없음
+23. `frontend`에서 `node ../node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → 상위 폴더에서 모듈을 찾지 못해 경로 수정
+24. `frontend`에서 `node ./node_modules/vitest/vitest.mjs run useChat.test.ts --reporter=verbose` → 원본 12개 모두 통과
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 방송별 Redis 스트림 `chat:log:{방송ID}`와 마지막 100건 보관 및 교체·종료 시 삭제 — ChatService.java, BroadcastService.java
+- ✅ `GET /ws/chat?recent=true`와 `RECENT`, `CHAT`·`DONATION`·`HIDE`의 선택 `id` — ChatHandshakeInterceptor.java, ChatWebSocketHandler.java, ChatService.java
+- ✅ 채팅 전송·후원·가리기 발행, 최근 채팅 조회 및 방별 조회 묶기 — ChatService.java, ChatWebSocketHandler.java
+- ✅ 후원 커밋 뒤 방송 ID 전달 — DonationService.java
+- ✅ 채널·스튜디오의 최근 채팅 요청과 화면 병합 — useChat.ts, ChatPanel.tsx, StudioBroadcastPage.tsx
+- ✅ 방송 교체·종료와 방별 묶음 조회 테스트 추가 — BroadcastIntegrationTest.java, ChatWebSocketHandlerTest.java
+- ✅ 방송 ID를 유지하는 준비 코드와 후원 발행 장애 주입 변경. 기존 단언 및 테스트 이름 유지 — ChatWebSocketIntegrationTest.java:258,277,746
+- ✅ 방송 ID를 유지하는 준비 코드와 가리기 발행 장애 주입 변경. 기존 업무 결과 단언과 테스트 이름 유지 — ChatRestrictionIntegrationTest.java:223,1856
+- ✅ 승인한 HIDE JSON 기대값 확장. 스트림 마지막 항목의 실제 ID를 읽어 기존 type·memberId와 함께 대조 — ChatRestrictionIntegrationTest.java:272~277
+- ❌ 기존 테스트 기대값: ChatRestrictionIntegrationTest.java:1861
+- ✅ RECENT를 받을 수 있도록 가짜 소켓의 입력 타입과 주소 접근 범위 변경, 시나리오 추가 — ChatPanel.test.tsx, useChat.test.ts, StudioBroadcastPage.test.tsx
+
+`ChatRestrictionIntegrationTest.java:1861`의 기존 호출 단언은 `verify(redis).convertAndSend(eq("chat:" + channelId), anyString())`였다. 새 단언은 `verify(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)), any(Object[].class))`이다. 발행 대상 채널을 검사하던 단언이 스크립트 입력 키만 검사한다. 같은 키를 읽고 다른 채널에 발행해도 통과할 수 있다. 승인된 HIDE JSON 변경과 별개로, 준비 코드 수정 기준에 따라 범위 재분류가 필요하다. 스크립트 인자에서 기존 발행 대상 `chat:{채널ID}`까지 확인하는 방안을 권한다.
+
+### 운영 코드 검토 근거
+
+- `ChatService.java:45~83,91~92,149~157,352~375`에서 방송 확인과 기록·발행을 한 스크립트로 처리한다. XADD 실패 시에도 발행한다. `DonationService.java:70~90`에서 확정한 방송 ID가 현재 방송과 다르면 실시간 발행만 한다.
+- `BroadcastService.java:30~49`에서 같은 방송 재등록과 늦은 종료를 구분한다. 교체 시 이전 스트림을 지우고, 종료 시 현재 방송 ID가 맞을 때만 키를 지운다.
+- `ChatWebSocketHandler.java:68~109`에서 입장 후 조회를 의뢰한다. 방별 대기 목록 교체와 추가는 같은 키의 compute에서 직렬화한다. 조회 실패 시에도 `ChatService.java:306~315`가 빈 결과를 돌려 다음 묶음으로 진행한다.
+- `ChatService.java:317~349`는 최신 항목부터 읽어 HIDE 이전 글을 제외하고 UTF-8 바이트에 구분자와 JSON 외곽을 포함한다. `useChat.ts:39~81,127~144`는 두 숫자로 ID를 비교하고, 가리기 기준보다 앞선 글을 버리며, 번호 없는 안내를 직전 글 뒤에 둔다.
+
+- **요약** — `🔴 0 / 🟡 0 / ⚪ 0 · 범위 ❌ 1`
+- **판단하지 않은 것**
+  - AC별 충족 여부와 새 테스트의 검증력은 AC 검증 담당 범위다. 기존 테스트는 변경된 단언과 준비 코드만 대조했다.
+  - 연결이 끊긴 동안 놓친 가리기와 HIDE 기록 실패 시 남는 글은 C8에 명시된 한계다.
+  - 비밀값·의존성 취약점·로그 개인정보는 보안 점검 범위다. 테스트와 빌드는 재실행하지 않았다.
+- **실행한 명령 목록**
+  1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` → 운영 코드 리뷰와 기록 기준 확인.
+  2. `git diff main...HEAD --stat`, `git branch --show-current` → 변경 16파일, feat/chat/issue-197 확인.
+  3. `rg -n "^## "`로 시나리오·chat PRD·conventions 각 파일의 절 검색, `rg -n "준비 코드만 고칠 때" C:/tdd-harness/skills/tdd-green/SKILL.md`, `Get-Date -Format yyyy-MM-dd` → 검토 범위와 현지 날짜 확인.
+  4. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-197.md | Select-Object -Skip 0 -First 117`, `rg -n "^### " docs/result/prd/chat.md` → 시그니처, 승인된 기대값과 위험, ADR 위치 확인.
+  5. `git diff --diff-filter=M main...HEAD -U0 -- "*Test.java" "*.test.ts*" | Where-Object {$_ -match "^(diff |@@|-)" }` → 기존 테스트의 삭제·교체 줄 확인.
+  6. `Get-Content -Encoding UTF8 docs/result/prd/chat.md | Select-Object -Skip 161 -First 30` → C6 확인. 5번 diff에서 `Where-Object`, `Select-Object -First 15`, `Select-String`으로 추가 줄을 확인해 발행 장애 주입과 가짜 소켓 변경을 대조했다.
+  7. `Get-Content -Encoding UTF8`과 `Select-Object -Skip … -First …`로 chat PRD 211~236행, conventions 5~98행, tdd-green SKILL.md 114~131행을 각각 읽어 C8·계층·준비 코드 기준 확인.
+  8. `Get-Content -Encoding UTF8`과 `ForEach-Object`로 ChatService.java 줄 번호 확인. `git diff main...HEAD -U5 -- "*ChatRestrictionIntegrationTest.java" | Select-Object -First 60`, `git diff main...HEAD -U4 -- "*ChatWebSocketIntegrationTest.java" | Select-String "^@@ -257|^@@ -25|^@@ -27|^@@ -48|^@@ -49" -Context 0,10` → 기존 단언 변경 한 곳 확인.
+  9. `Get-Content -Encoding UTF8`과 `ForEach-Object`로 ChatWebSocketHandler.java, useChat.ts 확인. `rg -n`으로 DonationService.java의 후원 발행, BroadcastService.java의 방송 키 확인. `git diff main...HEAD -- "*ChatHandshakeInterceptor.java" "*ChatPanel.tsx" "*StudioBroadcastPage.tsx" "*BroadcastService.java" "*DonationService.java"` → 요청·교체·커밋 후 호출 확인.
+  10. `Get-Content -Encoding UTF8`으로 chat PRD 34~78행과 ChatHandshakeInterceptor.java 확인. `rg -n`으로 backend/src/main의 발행·구독 호출, 채널·스튜디오의 채팅 표시와 시나리오 준비 코드 기록 검색. `git diff main...HEAD -- frontend/src/components/useChat.ts` → 기존 처리와 비교. `frontend/src/pages/Overlay*` 경로 검색은 Windows에서 실패해 다음 검색에서 글롭을 수정했다.
+  11. `Get-Content -Encoding UTF8`으로 chat PRD 142~161행, ChatRedisConfig.java, BroadcastService.java 25~53행, DonationService.java 54~95행 확인. `rg -n`에 `-g "Overlay*.tsx"`와 `-g "ChannelPage.tsx"`를 사용해 OBS 3개 화면의 기본 호출을 확인했다. `frontend/src/App.tsx`는 경로 오류로 라우터를 별도 검색했다.
+  12. `Get-Content -Encoding UTF8`으로 OverlayTtsPage.tsx와 OverlayDonationsPage.tsx 각 1~72행 확인. `rg -n`으로 frontend/src의 대기열·라우터와 시나리오의 기존 AC 근거 검색 → OBS 메시지 소비 경로 확인.
+  13. `rg -n`으로 DonationService.java의 금액, 회원·후원 마이그레이션과 두 통합 테스트의 방송 준비·HIDE 호출 검색 → 방송별 ID와 기대값 확인. 마지막 검색의 따옴표 오류는 다음 검색에서 수정했다.
+  14. `rg -n`으로 donation PRD, 충전·포인트 코드, ChatWebSocketIntegrationTest.java의 방송 준비와 시나리오 130~149행의 기록 확인. `docs/result/prd/point*.md`는 경로 오류였고 PointService.java에서 보유 상한을 확인했다.
+  15. `Get-Content -Encoding UTF8`으로 ChatWebSocketIntegrationTest.java 628~641행과 ChatRestrictionIntegrationTest.java 173~204행 확인. `rg -n`으로 backend/src/main의 채팅 키와 compose.yml의 메모리 설정 검색 → 테스트의 방송 시작 경로와 운영 키 확인.
+  16. `rg -n`으로 chat PRD의 관련 표현 검색. `git diff main...HEAD --stat -- "backend/src/main" "frontend/src" "perf"`, `git diff main...HEAD -U0 -- "*ChatRestrictionIntegrationTest.java" "*ChatWebSocketIntegrationTest.java"`에서 단언 줄 대조. `git status --short -- docs/result/scenarios/issue-197.md`, `Get-Content -Encoding UTF8 docs/result/scenarios/issue-197.md -Tail 4` → 기존 재검증 기록 뒤에 추가할 위치 확인.
+
+### 범위 판단
+
+가리기 발행 실패 테스트에서 기존 확인을 복원했다. 조회 키와 발행 채널 `chat:{채널ID}`를 함께 확인하며 ChatRestrictionIntegrationTest 104개가 통과했다.
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
