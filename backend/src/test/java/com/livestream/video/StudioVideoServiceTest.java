@@ -82,9 +82,11 @@ class StudioVideoServiceTest {
     private Instant now = Instant.parse("2026-01-01T12:00:00Z");
     private long owner;
     private long channel;
+    private VideoTestFixtures fixtures;
 
     @BeforeEach
     void setup() throws Exception {
+        fixtures = new VideoTestFixtures(db);
         when(clock.instant()).thenAnswer(call -> now);
         when(terms.hasAgreed(anyLong())).thenReturn(true);
         when(store.configured()).thenReturn(true);
@@ -108,6 +110,7 @@ class StudioVideoServiceTest {
 
     @AfterEach
     void clear() throws Exception {
+        fixtures.restore();
         for (long id : channels) {
             db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", id);
             db.update("DELETE FROM video WHERE channel_id=?", id);

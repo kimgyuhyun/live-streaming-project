@@ -134,12 +134,14 @@ class VideoIntegrationTest {
 
     private long owner;
     private long channel;
+    private VideoTestFixtures fixtures;
     private long broadcast;
     private Instant now;
     private RestClient mtx;
 
     @BeforeEach
     void setup() {
+        fixtures = new VideoTestFixtures(db);
         now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         when(clock.instant()).thenAnswer(call -> now);
         mtx = RestClient.create(mediaUrl());
@@ -150,6 +152,7 @@ class VideoIntegrationTest {
 
     @AfterEach
     void cleanup() throws Exception {
+        fixtures.restore();
         db.update("UPDATE broadcast SET ended_at=SYSTIMESTAMP WHERE channel_id=? AND ended_at IS NULL", channel);
         if (db.queryForObject("SELECT COUNT(*) FROM user_tables WHERE table_name='VIDEO'", Integer.class) > 0) {
             db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", channel);
