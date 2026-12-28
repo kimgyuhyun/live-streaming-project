@@ -69,6 +69,8 @@ class StudioVideoService {
 
     @Transactional
     void delete(long memberId, long id) {
+        // 자동 정리가 합계를 읽고 삭제 대상을 고르는 동안 수동 삭제가 끼어들면 한 건 더 지울 수 있다.
+        if (mapper.lockQuota("REPLAY") == null) throw new IllegalStateException("저장 한도 기준 행 누락");
         var row = mapper.lockVideo(memberId, id).orElse(null);
         if (row == null || row.status().equals("DELETING")) return;
         if (row.live() || mapper.deleteVideo(id, clock.instant()) != 1) {

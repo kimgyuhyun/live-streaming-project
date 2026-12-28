@@ -113,12 +113,15 @@ class ReplayProcessor {
         String image = thumbnail(file, job.objectName(), seconds);
         if (image != null && mapper.saveImage(claim, image) != 1) return;
         if (!quota.reserveReplay(claim, bytes)) return;
+        VideoObjectLock.run(settings.recordings(), job.id(), () -> {
+            if (mapper.job(claim).isPresent()) store.put(job.objectName(), file);
+        });
         if (mapper.job(claim).isEmpty()) return;
-        store.put(job.objectName(), file);
         if (store.size(job.objectName()) != bytes) throw new IllegalStateException("저장 길이 불일치");
         boolean partial = clipped || Duration.between(job.startedAt(), job.endedAt()).toMillis() - seconds * 1000 > 20000;
         var result = new VideoMapper.Ready((int) seconds, bytes, image, partial ? 1 : 0);
-        if (mapper.ready(claim, result, clock.instant()) == 1) {
+        Instant now = clock.instant();
+        if (mapper.ready(claim, result, now, StudioVideoService.cutoff(now)) == 1) {
             FileSystemUtils.deleteRecursively(folder);
             mapper.releaseSource(job.id());
         }

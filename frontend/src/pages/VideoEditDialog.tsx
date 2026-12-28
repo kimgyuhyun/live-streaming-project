@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { fetchCategories } from '../api/categories.ts'
 import { errorMessage } from '../api/client.ts'
-import { editVideo, type StudioVideo } from '../api/videos.ts'
+import { editVideo, type StudioVideo, type VideoPatch } from '../api/videos.ts'
 import form from '../styles/form.module.css'
 import styles from './StudioVideosPage.module.css'
 
@@ -16,16 +16,12 @@ export default function VideoEditDialog({ video, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [title, setTitle] = useState(video.title)
   const [category, setCategory] = useState<number | ''>(video.category?.id ?? '')
-  const [tags, setTags] = useState(video.tags.join(', '))
+  const initialTags = video.tags.join(', ')
+  const [tags, setTags] = useState(initialTags)
   const [visible, setVisible] = useState(video.isPublic)
   const categories = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: Infinity })
   const save = useMutation({
-    mutationFn: () => editVideo(video.id, {
-      title,
-      categoryId: category === '' ? null : category,
-      tags: tags.trim() === '' ? [] : tags.split(',').map(tag => tag.trim()),
-      isPublic: visible,
-    }),
+    mutationFn: (patch: VideoPatch) => editVideo(video.id, patch),
     onSuccess: onSaved,
   })
 
@@ -35,7 +31,14 @@ export default function VideoEditDialog({ video, onClose, onSaved }: Props) {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!save.isPending) save.mutate()
+    if (save.isPending) return
+    const patch: VideoPatch = {}
+    if (title !== video.title) patch.title = title
+    if (category !== (video.category?.id ?? '')) patch.categoryId = category === '' ? null : category
+    if (tags !== initialTags) patch.tags = tags.trim() === '' ? [] : tags.split(',').map(tag => tag.trim())
+    if (visible !== video.isPublic) patch.isPublic = visible
+    if (Object.keys(patch).length === 0) onClose()
+    else save.mutate(patch)
   }
 
   return (
@@ -45,7 +48,7 @@ export default function VideoEditDialog({ video, onClose, onSaved }: Props) {
         <label className={form.field}>
           제목
           <input className={form.input} value={title} onChange={event => setTitle(event.target.value)}
-            required maxLength={50} />
+            required />
         </label>
         <label className={form.field}>
           카테고리

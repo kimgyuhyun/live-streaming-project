@@ -111,13 +111,13 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `runOnce` — should keep stored bytes within quota when a latch blocks the fifth PUT before writing and the lease expires before deletion and a replacement save finish
-- [ ] [경계] `reserveReplay` — should preserve the second oldest replay when a latch pauses after the usage query and the owner commits deletion of the oldest replay before victim selection
-- [ ] [예외] `sweep` — should stop processing and preserve the reservation when object listing fails at the twenty four hour cutoff before the worker runs again
-- [ ] [경계] `VideoEditDialog` — should preserve private visibility when two dialogs open on a public video and the first saves privacy before the second submits only a title change
-- [ ] [경계] `StudioBroadcastPage` — should keep NONE selected when a deferred REVIEW response arrives after remounting and saving NONE
-- [ ] [예외] `updateReplaySetting` — should reject a numeric setting and retain REVIEW when the owner sends zero instead of a setting name
-- [ ] [경계] `VideoEditDialog` — should submit all fifty code points when the owner pastes twenty five emoji followed by twenty five Korean characters
+- [x] [경계] `runOnce` — should keep stored bytes within quota when a latch blocks the fifth PUT before writing and the lease expires before deletion and a replacement save finish
+- [x] [경계] `reserveReplay` — should preserve the second oldest replay when a latch pauses after the usage query and the owner commits deletion of the oldest replay before victim selection
+- [x] [예외] `sweep` — should stop processing and preserve the reservation when object listing fails at the twenty four hour cutoff before the worker runs again
+- [x] [경계] `VideoEditDialog` — should preserve private visibility when two dialogs open on a public video and the first saves privacy before the second submits only a title change
+- [x] [경계] `StudioBroadcastPage` — should keep NONE selected when a deferred REVIEW response arrives after remounting and saving NONE
+- [x] [예외] `updateReplaySetting` — should reject a numeric setting and retain REVIEW when the owner sends zero instead of a setting name
+- [x] [경계] `VideoEditDialog` — should submit all fifty code points when the owner pastes twenty five emoji followed by twenty five Korean characters
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -510,3 +510,19 @@ AC 1은 승인된 PRD의 저장 중 표시와 시나리오 13에 따라 10초 �
 ### 범위 판단
 
 기존 채널 컨트롤러, 채널·동영상 API 모듈과 동영상 목록 스타일은 #194의 설정·관리 기능을 연결하는 파일로 인정한다. 이미지 교체 테스트는 공개·스튜디오 응답의 설정 차이를 검사하면서 나머지 필드를 모두 비교한다. 태그 순서 두 곳과 채널별 녹화 상태 한 곳은 이번 이슈가 처음 만든 테스트의 단언 보강이다. 8건 모두 범위 안이다.
+
+### 결함 처리
+
+- 🔴 1 고침. 5번째 PUT 도중 선점이 만료되고 삭제 후 대체 예약을 잡으면 한도 100000바이트에 103222바이트가 남았다. 공유 녹화 볼륨의 영상별 슬롯을 PUT과 객체 삭제가 함께 잠근다. 잠금을 못 잡은 삭제는 다음 회차에 재시도한다. 저장량 초과가 3222에서 0바이트로 줄고 삭제 후에만 대체 예약이 성공한다.
+- 🔴 2 고침. 동시 수동 삭제 1건과 저장 1건에서 삭제 대상 2건이 됐다. 수동 삭제도 REPLAY 기준 행을 먼저 잠가 한 건만 삭제된다.
+- 🔴 3 고침. 저장소 조회 실패 시 24시간 지난 작업은 PROCESSING에 남았다. 다음 선점과 공개 시점에 기한을 확인해 FAILED로 전환하고 객체와 예약은 정리 때까지 보존한다.
+- 🔴 4 고침. 제목만 바꾸면 변경한 제목만 보내 다른 탭의 비공개 설정을 보존한다.
+- 🔴 5 고침. 늦은 설정 응답이 새 설정을 덮어썼다. 성공 후 회원별 채널을 다시 조회한다.
+- 🔴 6 고침. 숫자 0을 받아 자동 공개로 바꿨다. 설정 이름 문자열만 받아 숫자는 400으로 거절한다.
+- 🔴 7 고침. 50자 중 이모지 25개만 남았다. 브라우저의 UTF-16 길이 제한을 제거하고 서버가 코드 포인트를 검사한다.
+
+### 리뷰 후 재검증
+
+- Red에서 Gradle 36개 중 4개, Vitest 63개 중 3개 실패. jsdom의 대화상자 열기 모의 구현에 open 속성을 넣어 실제 제목 수정과 붙여넣기 단언에서 실패하는 것을 확인했다.
+- Green에서 선점 호출에 만료 기준을 전달하도록 StudioVideoServiceTest.java의 claim 준비 코드만 수정했다. 채널·동영상 Gradle 종료 0, Vitest 63개 통과, 시나리오 49개와 테스트 49개 일치. Green 테스트 변경 검사 종료 0.
+- 장치 제거 전후 비교는 리뷰 직후 Red와 Green에 같은 재현 시나리오를 실행한 결과다.

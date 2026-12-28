@@ -269,12 +269,7 @@ function BroadcastInfo({ channel, channelKey }: { channel: ChannelResponse; chan
   })
   const replay = useMutation({
     mutationFn: (setting: NonNullable<ChannelResponse['replaySetting']>) => saveReplaySetting(setting),
-    onSuccess: async updated => {
-      await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
-      queryClient.setQueryData<ChannelResponse>(channelKey, current =>
-        current?.id === updated.id ? { ...current, replaySetting: updated.replaySetting } : current,
-      )
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: channelKey, exact: true }),
   })
 
   function handleSubmit(e: FormEvent) {

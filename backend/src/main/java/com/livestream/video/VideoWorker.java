@@ -52,9 +52,10 @@ class VideoWorker {
     Optional<Claim> claim(Instant now) {
         return mapper.next(now).flatMap(id -> {
             var claim = new Claim(id, UUID.randomUUID().toString(), now.plusSeconds(LEASE_SECONDS));
-            if (mapper.acquire(claim, now) == 1) return Optional.of(claim);
-            // 작업 중 매번 프로세스가 죽어도 다섯 번째 선점이 만료되면 종료한다.
-            mapper.expire(id, now);
+            Instant cutoff = StudioVideoService.cutoff(now);
+            if (mapper.acquire(claim, now, cutoff) == 1) return Optional.of(claim);
+            // 정리 회차가 실패해도 기한이 지나거나 다섯 번째 선점이 만료된 작업은 끝낸다.
+            mapper.expire(id, now, cutoff);
             return Optional.empty();
         });
     }

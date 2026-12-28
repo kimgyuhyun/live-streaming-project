@@ -93,12 +93,14 @@
     <update id="acquire" timeout="5">
         UPDATE video SET claim_token=#{claim.token},claim_expires_at=#{claim.expiresAt},
             attempts=attempts+1,updated_at=SYSTIMESTAMP
-        WHERE id=#{claim.videoId} AND (status='DELETING' OR attempts &lt; 5) AND <include refid="due"/>
+        WHERE id=#{claim.videoId} AND (status='DELETING' OR (attempts &lt; 5 AND processing_base_at > #{cutoff}))
+          AND <include refid="due"/>
     </update>
     <update id="expire" timeout="5">
         UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',claim_token=NULL,
             claim_expires_at=NULL,next_attempt_at=NULL,updated_at=SYSTIMESTAMP
-        WHERE id=#{id} AND status='PROCESSING' AND attempts >= 5 AND <include refid="due"/>
+        WHERE id=#{id} AND status='PROCESSING' AND (attempts >= 5 OR processing_base_at &lt;= #{cutoff})
+          AND <include refid="due"/>
     </update>
     <sql id="owned">
         id=#{claim.videoId} AND status='PROCESSING' AND claim_token=#{claim.token}
@@ -127,7 +129,7 @@
             (is_public,published_at)=(SELECT CASE WHEN replay_setting='AUTO' THEN 1 ELSE 0 END,
                 CASE WHEN replay_setting='AUTO' THEN #{now} END FROM broadcast WHERE id=video.broadcast_id),
             updated_at=SYSTIMESTAMP
-        WHERE <include refid="owned"/>
+        WHERE <include refid="owned"/> AND processing_base_at > #{cutoff}
     </update>
     <update id="fail" timeout="5">
         UPDATE video SET status=CASE WHEN #{nextAttemptAt,jdbcType=TIMESTAMP} IS NULL THEN 'FAILED' ELSE 'PROCESSING' END,

@@ -55,12 +55,12 @@ interface VideoMapper {
     record Job(long id, long broadcastId, String objectName, int attempts, Instant recordedFrom,
                Instant startedAt, Instant endedAt) {}
     Optional<Long> next(Instant now);
-    int acquire(Claim claim, Instant now);
-    int expire(long id, Instant now);
+    int acquire(Claim claim, Instant now, Instant cutoff);
+    int expire(long id, Instant now, Instant cutoff);
     int renew(Claim claim, Instant now, Instant until);
     Optional<Job> job(Claim claim);
     int stamp(Claim claim, Instant recordedFrom, int clipped);
-    int ready(Claim claim, Ready result, Instant now);
+    int ready(Claim claim, Ready result, Instant now, Instant cutoff);
     record Ready(int durationSeconds, long bytes, String imageName, int partial) {}
     int fail(Claim claim, String reason, Instant nextAttemptAt);
     Integer lockOwned(Claim claim);
