@@ -140,7 +140,7 @@ describe('delete', () => {
 
 describe('retry', () => {
   it('should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-01-01T23:59:59Z') })
+    vi.useFakeTimers({ now: new Date('2026-01-01T23:59:59Z') })
     const failure = {
       ...video, status: 'FAILED' as const, failureReason: 'STORE_FAILED', retryable: true,
       retryUntil: '2026-01-02T00:00:00Z',
