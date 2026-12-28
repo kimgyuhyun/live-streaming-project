@@ -625,6 +625,20 @@ AC 1은 승인된 PRD의 저장 중 표시와 시나리오 13에 따라 10초 �
 - 중복 조회 제거. VideoWorker.java:34에서 읽은 삭제 정보를 VideoCleanup.java:35로 전달한다. 삭제마다 같은 행을 다시 읽던 비용을 줄이고 최종 선점 확인은 유지한다.
 - 기준선은 재리뷰 조치 후 동영상 패키지 통과다. 변경 후 동일 패키지 Gradle 종료 0. 포기한 항목 없음.
 
+## 보안 점검
+
+- 🔴 0 / 🟡 0 / ⚪ 2. Java 운영·테스트 컴파일과 TypeScript 타입 검사, npm audit 및 Trivy 0.70.0 감사 모두 종료 0. 예외 적용 후 신규 취약점 0건.
+- ⚪ 1 — backend/.trivyignore.yaml의 기존 예외 14건은 2027-03-10까지 유효하다. 대장의 의존 경로·수용 근거·재검토 조건을 유지한다. 예외가 3건을 넘으므로 기존 대장의 재검토일에 각 도달 경로를 다시 확인한다.
+- ⚪ 2 — perf/donation-common.js:12는 실행 환경에서 테스트 비밀번호를 읽고 perf/donation-load.js:5는 주석의 자리 표시다.
+- 비밀값 리터럴·알려진 접두사·브라우저 노출 접두사·커밋 또는 작업 중인 .env 변경 없음. application.yml:47–48,60–61에서 HttpOnly·Lax와 서버 환경변수 참조를 확인했다. VideoCleanup.java:44,78,82는 영상 번호와 예외 종류만 기록한다.
+- StudioVideoController와 ChannelController는 인증 회원을 사용한다. VideoPatch와 ReplaySettingRequest에서 입력 종류를 검사하고 서비스에서 소유권·제목·태그를 확인한다. 오류는 공통 처리기로 JSON 코드와 메시지를 반환한다.
+
+- 전체 회귀 첫 실행에서 공유 스키마의 이전 방송까지 녹화 대조 대상이 되어 1755개 중 33개가 실패했다. VideoIntegrationTest와 StudioVideoServiceTest의 준비·정리에 기존 방송의 녹화 설정을 임시로 분리하고 복원하는 VideoTestFixtures를 추가했다. 동영상·방송 패키지 재실행 통과.
+- 다음 실행에서 백엔드 전체가 통과했고 프론트 783개 중 만료 경계 테스트 1개가 실패했다. StudioVideosPage.test.tsx의 모의 시계를 실제 경과 시간과 분리해 999ms와 1000ms를 정확히 재현했다. 관련 64개 재실행 통과. 테스트 단언 변경 없음.
+- 최종 Gradle 빌드 통과. 직전 실행과 동일한 백엔드 결과 재사용, 1755개 실패·오류·건너뜀 0. 프론트 린트와 빌드 통과, 71개 파일 783개 통과. MyPointsPage의 기존 경고 2건과 번들 크기 경고가 있다. perf lint 위반 0. 🟡 결정 검사 종료 0.
+
+전체 검증: {verify} 통과, 코드 지문 4610aa30983dd17a1f452bb325c0e629215a26c9
+
 ## 🟡 처리
 
 - 코드 리뷰 🟡 1: 고침
