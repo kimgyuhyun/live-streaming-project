@@ -10,6 +10,8 @@
 
 ### 관련 ADR과 저장 구조
 
+저장 요청은 재생별로 순서대로 보내고, 회원별 시청 기록 요청에 화면에서 확인한 회원 번호를 X-Member-Id 헤더로 함께 보낸다. 서버는 기존 스튜디오의 회원 확인 방식처럼 인증 정보와 다를 때 403을 반환한다. 헤더가 없으면 기존 요청을 그대로 처리한다. 화면의 저장 호출 단언은 기존 위치와 횟수에 회원 번호를 추가하고 앞선 요청이 끝날 때까지 기다린다.
+
 VD7은 조회수 쓰기를 1분 단위로 모으고 회원별 시청 위치는 바로 저장한다. 조회수는 정상 동작 시 최대 1분 늦고, 꺼낸 직후 앱이 죽으면 해당 묶음이 유실될 수 있다. 커밋은 조회수 → 목록 → 이어 보기 순으로 구분한다.
 
 - `VideoViewService.record(long videoId,Long memberId,String browserId): void`. POST views 204. 재생 시작에만 `{browserId:string}` 전송. `watchUrl.ts`의 `viewerNumber():string`을 내보내 공유한다. URL 안전 영숫자·밑줄·하이픈 22자. 회원은 m+회원 번호, 익명은 b+브라우저 번호에 영상 번호를 구분해 붙이고 SHA-256 해시(원래 번호를 감춘 값)만 사용한다. Lua 한 번에 24시간 중복 방지 키와 영상별 증가분을 갱신한다. `flush(): void`는 잠금으로 한 대가 1분마다 누적분을 꺼내며 비우고 DB에 더한다.
@@ -101,6 +103,13 @@ VD7은 조회수 쓰기를 1분 단위로 모으고 회원별 시청 위치는 �
 - [ ] [경계] `save` — should block a second save for a distinct video until the first transaction releases the member row at the history limit
 - [ ] [예외] `save` — should reject a duplicate member and video pair on direct insert with pk_watch_history
 - [ ] [예외] `delete` — should reject direct video deletion with fk_watch_history_video while either members history remains
+
+### 리뷰 후 추가
+
+- [ ] [예외] `VideoPage` — should keep the final seek position when the pause save is held until after the seek and exit saves can finish
+- [ ] [예외] `save` — should preserve the second members position when the session switches in another tab before the first players timer fires with its original member still cached
+- [ ] [예외] `WatchHistoryPage` — should hide all previous titles and progress when both member and history refetches return 401 after the initial history has loaded
+- [ ] [예외] `MyChannelPage` — should retry the channel lookup and show its videos when the first channel request fails with 503 before a video list can load
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -379,3 +388,224 @@ AC 13개 중 — ✅ 8 / ⚠️ 5 / ❌ 0
 
 - 집계 잠금을 UTC 분별 키로 구분했다. 1초 간격으로 분 경계를 넘긴 두 회차에서 조회수 2회, 누락 0회. 같은 분의 재호출은 다음 증가분을 남겼다. Gradle 27개 통과. 화면 7개 통과.
 - 장치에 기대는 추가 테스트는 같은 분 중복 집계 방지, 회원 행 잠금, 시청 기록 기본 키·영상 외래 키다.
+
+---
+
+## AC 검증 (재검증 2026-12-28)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — Given 공개 동영상, When 같은 회원이 24시간 안에 세 번, 비로그인 브라우저 두 개가 한 번씩 재생한다, Then 조회수는 1분 안에 3 는다. 앱 두 대가 1분 회차를 함께 돌아도 두 번 더하지 않는다. 채널 주인이 본 것은 204이고 세지 않으며, 볼 수 없는 동영상이면 404다
+
+✅ 충족
+- 테스트: `should add exactly three views within one minute when one member starts three times across devices and two guests each start once`, `should return 204 without counting when the owner plays a public or private video`, `should return 404 VIDEO_NOT_FOUND when the caller cannot watch the video` (VideoDiscoveryTest.java:146, 157, 205).
+- 테스트: `should drain the next minute when the previous lock was acquired late and both apps enter the next minute on time`, `should leave the next batch pending when a second drain runs in the same minute and apply each batch exactly once`, `should apply the accumulated delta only once when both apps drain the same minute concurrently` (VideoDiscoveryTest.java:237, 250, 266).
+- 구현: VideoController.java:31–35, VideoViewService.java:22–32, 45–52, 68–75, VideoScheduler.java:41–43, VideoMapper.xml:280–286.
+- 근거: 회원의 서로 다른 브라우저를 포함한 세 요청과 비회원 두 요청 모두 204이며 집계 후 3이다. 주인은 공개·비공개 모두 204에 0회, 접근 불가 요청은 404에 0회다. 매분 0초에 UTC 분별 키로 잠그고 Redis에서 합계를 읽고 지운다. 59초에 집계해도 다음 분 0초에 두 실행이 합쳐 한 번만 반영한다. 같은 분 0초와 59초의 재호출은 다음 증가분을 남긴다. 회차 잠금을 빼면 59초에 기대값 1이 2가 되어 실패했다. 테스트는 시계를 제어하고 같은 서비스의 두 스레드를 동시에 시작한다.
+
+### AC 4 — Given 동영상이 9개인 채널, When 채널 페이지를 연다, Then 4개가 보이고 "더보기"에 8개, "전체보기"에 9개가 보인다. 인기순은 조회수가 많은 순이고 같으면 최신순이다
+
+✅ 충족
+- 테스트: `should show four then eight then nine in place sorted by views with newest first on ties when popular is selected for nine public videos` (VideoDiscovery.test.tsx:75), `should return the most viewed first then the most recently published on ties when publication dates run opposite to ids` (VideoDiscoveryTest.java:278).
+- 구현: ChannelPage.tsx:143, ChannelVideos.tsx:31–45, 52, 68–71, 80–95, videos.ts:53–54, VideoController.java:50–53, VideoQueryService.java:26–28, VideoMapper.xml:288–299.
+- 근거: 인기순 요청과 클릭마다 제목 전체를 순서대로 대조했다. 실제 채널 API는 6회 영상 뒤에 5회 영상 두 개를 배치하고 ID가 작은 최신 영상을 먼저 반환했다. 공개된 준비 완료 영상을 조회수, 공개일, ID 내림차순으로 조회한다.
+
+### AC 5 — Given 공개 동영상 21개, When 전체 방송 > 동영상 탭을 열고 더 본다, Then 20개와 1개로 나뉘어 겹치지 않게 보이고, 카테고리로 거르고 인기순으로 볼 수 있다
+
+✅ 충족
+- 테스트: `should retain all twenty titles and append only the twenty first when the next page arrives`, `should reset pagination and show only matching videos in popularity order when category and sort change` (VideoDiscovery.test.tsx:102, 113), `should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp` (VideoDiscoveryTest.java:293).
+- 구현: LivesPage.tsx:100–113, 194–214, ChannelVideos.tsx:33–45, videos.ts:47–49, VideoController.java:38–42, VideoQueryService.java:20–23, 40–41, VideoMapper.xml:199–202, 288–295.
+- 근거: 첫 20개와 마지막 1개를 붙인 21개 제목을 각각 대조했다. 카테고리와 정렬 변경 시 첫 페이지 요청과 화면 순서를 확인했다. 실제 API는 같은 시각의 공개 영상 21개를 ID 순으로 나눠 비공개와 다른 카테고리를 제외했다. 21행을 조회해 20개만 반환하고 남은 항목이 있으면 다음 위치를 20씩 늘린다.
+
+### AC 10 — Given 시청 기록이 100개인 회원, When 새 동영상을 본다, Then 가장 오래전에 본 것이 지워지고 100개가 남는다. 이미 본 동영상을 다시 보면 맨 앞으로 오고 한 번만 나온다
+
+✅ 충족
+- 테스트: `should keep all one hundred then evict only the oldest including hidden records when item one hundred and one arrives`, `should move the existing video to the front without duplicates when two devices save the same video in sequence`, `should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit` (VideoDiscoveryTest.java:402, 378, 435).
+- 테스트: `should block a second save for a distinct video until the first transaction releases the member row at the history limit`, `should reject a duplicate member and video pair on direct insert with pk_watch_history` (VideoDiscoveryTest.java:350, 368).
+- 구현: WatchHistoryService.java:17–25, VideoMapper.xml:241–268, V39__watch_history.sql:6.
+- 근거: 100개를 유지하고 101번째 저장 시 비공개인 가장 오래된 기록만 지운다. 재시청하면 한 행만 맨 앞으로 오고 위치가 180초로 바뀐다. 회원 행을 잠근 뒤 같은 트랜잭션에서 저장과 정리를 수행한다. 서로 다른 영상의 두 번째 저장은 첫 거래가 끝나기 전 ORA-00054로 실패하고 이후 재시도하면 성공한다. 회원 잠금 제거 시 이 예외가 사라졌고, 기본 키 제거 시 동일 회원·영상의 직접 삽입이 성공해 각각 실패했다.
+
+### AC 11 — Given 시청 기록에 있는 동영상, When 비공개로 바뀐다, Then 목록에서 빠지고 다시 공개되면 보던 곳과 함께 돌아온다. 동영상이 지워지면 기록도 지워진다
+
+✅ 충족
+- 테스트: `should hide a private video then restore its position when visibility toggles off and on`, `should erase all related history before removing the video when deletion finishes`, `should reject direct video deletion with fk_watch_history_video while either members history remains` (VideoDiscoveryTest.java:461, 507, 494).
+- 구현: WatchHistoryService.java:28–34, VideoMapper.xml:263–268, 276–278, VideoCleanup.java:35–43, V39__watch_history.sql:8.
+- 근거: 공개 조건은 목록에서만 적용해 다시 공개하면 같은 영상의 180초가 돌아온다. 삭제 작업은 한 트랜잭션에서 모든 회원의 기록을 먼저 지운다. 영상과 두 회원의 기록이 모두 0행이다. 두 명 중 한 명의 기록만 남아도 직접 삭제는 영상 외래 키 위반으로 거절된다. 외래 키 제거 시 직접 삭제가 성공해 테스트가 실패했다.
+
+### 요약
+
+AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
+
+### 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+발견하지 않았다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인.
+2. `rg -n`으로 issue-195.md와 test-scenarios/SKILL.md의 절, `git status --short --branch`, `git diff --stat 744e1c3..HEAD`, `rg --files` → 이슈 브랜치, 추가 테스트 및 분별 잠금 변경 확인.
+3. `Get-Content -Encoding UTF8`으로 issue-195.md:92–140, SKILL.md:191–193 확인. `rg -n`으로 VideoDiscoveryTest.java, VideoDiscovery.test.tsx, API 파일 검색 → 시나리오와 메서드 대조.
+4. `Get-Content -Encoding UTF8`으로 VideoDiscoveryTest.java:230–315, 335–414, 435–522, VideoViewService.java, WatchHistoryService.java, V39__watch_history.sql 확인 → 네 장치와 단언 확인.
+5. `Get-Content -Encoding UTF8`으로 VideoDiscoveryTest.java:1–167, 205–214, TestcontainersConfiguration.java 확인. `Get-ChildItem`으로 Gradle과 JDK 위치, `rg -n`으로 테스트 설정, dev-setup.md와 이전 검증 기록 확인. `docker ps --format '{{.Image}} {{.Names}}'` → 샌드박스 안에서 접근 거부. Gradle은 샌드박스 밖에서 실행했다.
+6. `Get-Content -Encoding UTF8`으로 issue-195.md:354–355, `rg -n`으로 VideoScheduler.java, VideoMapper.xml, VideoController.java, VideoCleanup.java 확인 → 실행 주기와 쿼리 대조.
+7. `New-Item -ItemType Directory`, `git archive --format=tar --output=<복사본>/src.tar HEAD backend infra/nginx/nginx.conf`, `tar.exe -xf <복사본>/src.tar -C <복사본>` → backend/build 아래 검증용 복사본 생성.
+8. 복사본에서 `Get-Content -Raw -Encoding UTF8`과 문자열 치환으로 회차 잠금, 회원 잠금, 기본 키, 영상 외래 키를 함께 제거했다. `$env:JAVA_HOME="$HOME/.jdks/liberica-21.0.7"`, `.\gradlew.bat test --offline --console=plain --tests '*VideoDiscoveryTest*.메서드명'`으로 sameMinute, locksMember, duplicatePair, protectedByHistory를 지정했다. `Get-ChildItem build/test-results/test -Filter TEST-*.xml`과 `Get-Content -Raw -Encoding UTF8`으로 예상한 네 실패를 확인했다. 종료 코드 1. 원래 바이트를 복원했다.
+9. `git diff --check`, `git status -sb`, `git rev-parse --short HEAD`, `Get-FileHash` → e396123, 변이 잔여 없음, 세 파일 해시 일치. `Get-Content -Encoding UTF8`으로 VideoDiscovery.test.tsx:1–129, ChannelVideos.tsx, LivesPage.tsx 확인.
+10. 복원 후 8번과 같은 Gradle 명령에 nextMinute, onlyOnce, countsPeople, ownerExcluded, cannotWatch, popular, stableOrder, movesToFront, evictsHidden, concurrent, restores, removesHistory를 추가했다. XML 대조 결과 16개 통과, 종료 코드 0.
+11. `Get-Content -Encoding UTF8`으로 VideoMapper.xml:241–300, VideoQueryService.java:1–75, VideoCleanup.java:35–50 확인. `rg -n`으로 videos.ts, ChannelVideos 호출부, 최초 검증 기록 대조.
+12. frontend에서 `npx vitest run VideoDiscovery.test.tsx -t 'should show four|should retain all twenty|should reset pagination'` → 3개 통과, 4개 선택 제외, 종료 코드 0.
+13. `Get-Content -Encoding UTF8`으로 issue-195.md:333–349, 371–385, VideoController.java:29–37, VideoMapper.xml:194–204 확인. `Resolve-Path`로 검증용 복사본 경로를 확인하고 `Remove-Item -LiteralPath $dir -Recurse -Force`로 해당 복사본만 정리했다.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 인기순 인덱스와 시청 기록 테이블·기본 키·외래 키·인덱스 — V38__video_popular.sql, V39__watch_history.sql
+- ✅ 영상별 24시간 중복 방지·조회수 누적·분별 잠금과 집계 — VideoViewService.java, VideoScheduler.java, VideoMapper.java, VideoMapper.xml
+- ✅ POST /api/videos/{id}/views, GET /api/videos, GET /api/me/following/videos — VideoController.java, SecurityConfig.java, VideoQueryService.java, VideoFilter.java, VideoSort.java, VideoMapper.java, VideoMapper.xml
+- ✅ GET /api/channels/{id}/videos 정렬과 GET /api/videos/{id} 이어 볼 곳 — VideoController.java, VideoDetail.java, VideoQueryService.java, VideoMapper.java, VideoMapper.xml
+- ✅ GET·DELETE /api/me/watch-history, PUT·DELETE /api/me/watch-history/{videoId} — WatchHistoryController.java, WatchHistoryService.java, HistoryItem.java, HistoryPage.java, VideoMapper.java, VideoMapper.xml
+- ✅ 동영상보다 먼저 기록 삭제 — VideoCleanup.java, VideoMapper.java, VideoMapper.xml
+- ✅ 공개 목록 첫 묶음 캐시 — infra/nginx/nginx.conf
+- ✅ 전제 표에서 #195 구현 전 표시 삭제 — CLAUDE.md
+- ✅ 목록·정렬·진행률·재생·기록 삭제와 API 호출 — frontend/src/api/videos.ts, ChannelVideos.tsx, ChannelVideos.module.css, VideoCard.tsx, VideoCard.module.css, VideoPage.tsx, FollowingPage.tsx, LivesPage.tsx, MyChannelPage.tsx, WatchHistoryPage.tsx, AccountPages.module.css
+- ✅ 기존 브라우저 번호 함수 공유 — watchUrl.ts
+- ✅ 예시 삭제·날짜와 길이 및 숫자 표시 함수 이동·사용처 import 변경 — sampleVideos.ts, sampleAccount.ts, videoFormat.ts, StudioVideosPage.tsx
+- ✅ 기존 단언·입력·테스트 이름 유지, 목록 캐시 사례만 추가 — NginxChannelCacheTest.java
+- ✅ 팔로잉 영상 모의 응답만 추가, 영역 순서 단언 유지 — FollowingPage.test.tsx
+- ✅ 승인된 latest 인자 두 곳과 정렬 버튼 단언 변경, 조회 알림 모의 응답과 이어 볼 곳 준비 — VideoPage.test.tsx
+- ✅ 날짜 단언 유지, import만 변경 — sampleAccount.test.ts → videoFormat.test.ts
+- ✅ 최초 Red 이후 정리 순서와 정수 ID 타입 변경, contains로 동일한 ID 순서·개수 검사, 37~39·41~43 추가 — VideoDiscoveryTest.java
+- ✅ 화면별 키 지정과 40번 추가, 기존 단언 유지 — VideoDiscovery.test.tsx
+- ✅ 팔로우 모의 응답과 재생기 대기만 추가, 기존 단언 유지 — WatchHistoryPage.test.tsx
+
+### 🔴 1 — 한 기기에서 늦은 저장이 마지막 탐색 위치를 덮는다
+
+- 위치: `frontend/src/pages/VideoPage.tsx:36`, `frontend/src/api/videos.ts:75`, `backend/src/main/resources/mapper/video/VideoMapper.xml:249`
+- 상황: 180초에서 정지한 뒤 300초로 옮기고 화면을 떠난다. 정지 요청이 지연돼 300초 저장을 마친 뒤 180초 요청이 도착하면 다음 재생은 180초에서 시작한다.
+- 근거: 정지·탐색·이탈이 각각 독립된 PUT을 보낸다. 회원 행 잠금은 도착한 트랜잭션만 직렬화하고 MERGE는 도착 순서대로 위치와 시각을 덮는다. 사양 12절에서 나중에 저장한 기기를 우선하는 규칙은 두 기기에서 함께 보는 경우다. 같은 재생에서 보낸 위치는 순서를 보장하고 뒤로 탐색하는 경우도 허용한다.
+- 제안 시나리오: - [ ] [예외] `VideoPage` — should keep the final seek position when the pause save is held until after the seek and exit saves can finish
+
+### 🔴 2 — 다른 탭에서 계정을 바꾸면 이전 재생이 새 회원의 기록을 덮는다
+
+- 위치: `frontend/src/pages/VideoPage.tsx:36`, `frontend/src/api/videos.ts:75`, `backend/src/main/java/com/livestream/video/WatchHistoryController.java:29`
+- 상황: A가 공개 영상을 재생하는 탭을 둔 채 다른 탭에서 로그아웃하고 B로 로그인한다. 첫 탭의 회원 조회가 갱신되기 전 30초 저장이 실행되면 A의 210초가 B의 기존 60초를 덮는다.
+- 근거: 첫 탭은 재생 당시의 회원과 그 탭에 남은 캐시만 비교한다. 로그인 시 초기화는 해당 탭의 QueryClient에만 적용된다. 요청에는 위치만 있고 브라우저는 현재 쿠키를 보내므로 서버는 B의 행을 수정한다. 재생을 연 회원과 현재 인증 주체가 일치하는지 쓰기 전에 확인한다.
+- 제안 시나리오: - [ ] [예외] `save` — should preserve the second members position when the session switches in another tab before the first players timer fires with its original member still cached
+
+### 🔴 3 — 회원 조회가 401로 바뀌어도 이전 회원의 시청 목록이 보인다
+
+- 위치: `frontend/src/pages/WatchHistoryPage.tsx:10`, `frontend/src/pages/WatchHistoryPage.tsx:45`
+- 상황: A의 시청 목록을 열고 다른 탭에서 로그아웃한 뒤 첫 탭으로 돌아온다. 회원과 기록 재조회가 모두 401로 끝나도 A가 본 제목과 진행률이 남는다.
+- 근거: 기존 데이터가 있는 재조회 실패는 오류와 이전 데이터를 함께 남긴다. 회원 조회는 데이터 존재 여부만 검사하고 목록은 오류 표시와 별개로 기존 카드를 그린다. 401이면 이전 회원의 기록을 숨기고 로그인 화면을 안내한다.
+- 제안 시나리오: - [ ] [예외] `WatchHistoryPage` — should hide all previous titles and progress when both member and history refetches return 401 after the initial history has loaded
+
+### 🔴 4 — 내 채널 정보를 읽지 못하면 동영상이 없다고 표시한다
+
+- 위치: `frontend/src/pages/MyChannelPage.tsx:28`, `frontend/src/pages/MyChannelPage.tsx:106`
+- 상황: 공개 영상이 있는 스트리머가 내 채널의 동영상 탭을 연다. 첫 /api/studio/channel 요청이 503이면 영상 목록을 호출하지 못한 채 “아직 동영상이 없습니다”가 뜨고 다시 시도할 수 없다.
+- 근거: 채널 데이터가 없고 로딩이 끝나면 실패도 빈 목록 분기로 들어간다. 약관 미동의와 일반 조회 실패를 구분하고 일반 실패에는 채널 조회를 다시 시도하는 버튼을 둔다.
+- 제안 시나리오: - [ ] [예외] `MyChannelPage` — should retry the channel lookup and show its videos when the first channel request fails with 503 before a video list can load
+
+### 🟡 1 — 같은 영상을 보는 모든 회원의 기록 저장이 영상 한 행을 기다린다
+
+- 위치: `backend/src/main/resources/mapper/video/VideoMapper.xml:245`, `backend/src/main/java/com/livestream/video/WatchHistoryService.java:21`
+- 어긋난 규칙: PRD video 작은 결정 「이어 볼 곳 저장」은 회원마다 다른 기록 행에 써서 대기하지 않는 구조다. 현재는 회원별 잠금 뒤 영상의 상태 행까지 잠그고 기록 정리가 끝나야 풀린다. 같은 영상의 조회수 반영도 그 행을 쓴다.
+- 바꿀 방향: 회원별 100건 제한과 삭제 경합 방지는 유지하면서 영상 행의 배타 잠금을 줄이는 방법을 검토한다. 같은 영상에 여러 회원이 저장할 때의 대기 시간과 5초 초과 건수를 측정한다. 이번 리뷰에서는 실제 시간 초과를 확인하지 않았다.
+
+**요약** — 🔴 4 / 🟡 1 / ⚪ 0 · 범위 ❌ 0
+
+**판단하지 않은 것**
+
+- AC 충족·테스트 재실행은 AC 검증과 마지막 전체 검증에서 맡는다. 위 재현 순서는 코드 검토로 도출했다.
+- Redis 전체 중단 시 세션 조회가 실패하는 경로는 공통 인증 계층에 있어 이번 변경의 집계 실패 처리와 별개다.
+- 보안 점검과 의존성 감사는 별도 단계에서 맡는다.
+
+**실행한 명령 목록**
+
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 절차와 결과 형식 확인
+- `git diff main...HEAD --stat` — 43개 변경 파일 확인
+- `rg -n "^##+ " docs/result/scenarios/issue-195.md` — 시나리오 절 확인
+- `rg -n "^##+ " docs/result/prd/video.md` — VD7·API·작은 결정 위치 확인
+- `rg -n "^##+ " docs/conventions.md` — 경로·계층 절 확인
+- `rg -n "준비 코드만" C:\tdd-harness\skills\tdd-green\SKILL.md` — 준비 코드 판정 절 확인
+- `Get-Date -Format yyyy-MM-dd` — 기록일 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-195.md | Select-Object -Skip 0 -First 152` — 시그니처·승인 범위·위험 확인
+- `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 178 -First 65` — 집계·캐시·저장 규칙 확인
+- `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 94` — 계층 및 회원별 캐시 규칙 확인
+- `Get-Content -Encoding UTF8 C:\tdd-harness\skills\tdd-green\SKILL.md | Select-Object -Skip 113 -First 20` — 기존 단언 보호 기준 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-195.md | Select-Object -Skip 217 -First 6` — 준비 코드 목록 확인
+- `git diff main...HEAD --diff-filter=MR -- "*Test.java" "*.test.ts" "*.test.tsx"` — 기존 테스트 단언·이름·입력 대조
+- `git log --oneline main..HEAD -- "*Test.java" "*.test.tsx"` — 최초 Red 커밋 식별
+- `git diff main...HEAD -- backend/src/main` — 백엔드·SQL·마이그레이션 대조, 출력 일부 잘림
+- `git diff main...HEAD -- backend/src/main/java/com/livestream/video/VideoQueryService.java backend/src/main/java/com/livestream/video/VideoScheduler.java backend/src/main/java/com/livestream/video/VideoViewService.java backend/src/main/java/com/livestream/video/VideoSort.java` — 잘린 집계·조회 코드 확인
+- `git diff main...HEAD -- infra/nginx/nginx.conf CLAUDE.md` — 캐시와 전제 표 대조
+- `git diff 901882e..HEAD -- backend/src/test/java/com/livestream/video/VideoDiscoveryTest.java frontend/src/pages/WatchHistoryPage.test.tsx frontend/src/pages/VideoDiscovery.test.tsx` — 신규 테스트의 준비 변경과 추가 사례 대조
+- `git diff main...HEAD -- frontend/src/api/videos.ts frontend/src/components frontend/src/pages/VideoPage.tsx frontend/src/pages/WatchHistoryPage.tsx frontend/src/pages/watchUrl.ts` — 재생·기록·카드·API 대조, 카드 일부 잘림
+- `git diff main...HEAD -- frontend/src/pages/FollowingPage.tsx frontend/src/pages/LivesPage.tsx frontend/src/pages/MyChannelPage.tsx frontend/src/pages/StudioVideosPage.tsx frontend/src/pages/AccountPages.module.css frontend/src/pages/videoFormat.ts frontend/src/pages/sampleAccount.ts frontend/src/pages/sampleVideos.ts` — 목록과 표시 함수 이동 대조
+- `rg -n "^" frontend/src/pages/VideoPage.tsx frontend/src/components/VideoCard.tsx frontend/src/pages/watchUrl.ts frontend/src/api/client.ts` — 카드 보충 및 재생 이벤트·쿠키 경로 확인
+- `rg -n "duration_seconds|duration_ms|published_at" backend/src/main/resources/mapper/video/VideoMapper.xml backend/src/main/resources/db/migration -g "*video*"` — 길이·정렬 열 확인
+- `rg -n "deleteShort|DELETE FROM video|durationSeconds" backend/src/main/java/com/livestream/video backend/src/main/resources/mapper/video` — 삭제 조건 확인
+- `rg -n "queryKey: .me.|gcTime|staleTime|removeQueries|clear\(" frontend/src -g "*.tsx" -g "!*.test.tsx"` — 회원 키 검색, 출력 일부 잘림
+- `rg -n "video|api_per_ip|proxy_pass|limit_req" infra/nginx/nginx.conf` — 캐시·요청 제한 확인
+- `rg -n "positionSeconds|시청 기록|보던 곳|이어 보기" docs/result/spec-fixed.md` — 시청 기록 사양 위치 확인
+- `rg -n "queryKey: \[.me.|gcTime|staleTime|removeQueries|clear\(" frontend/src -g "*.ts" -g "!*.test.ts"` — 로그인 시 캐시 초기화 확인
+- `rg -n "me\b|fetchMe|useMe|queryClient|QueryClient" frontend/src -g "*.tsx" -g "!*.test.tsx" -g "!*Page.tsx"` — 회원 조회 위치 탐색, 출력 일부 잘림
+- `rg -n "^" frontend/src/pages/MyChannelPage.tsx frontend/src/pages/FollowingPage.tsx` — 내 채널·팔로잉 분기 탐색, 출력 일부 잘림
+- `Get-Content -Encoding UTF8 docs/result/spec-fixed.md | Select-Object -Skip 669 -First 56` — 같은 기기와 두 기기의 이어 보기 규칙 확인
+- `rg -n -F "queryKey: ['me']" frontend/src/components/Header.tsx frontend/src/pages/FollowButton.tsx frontend/src/pages/MyChannelPage.tsx` — 헤더와 내 채널 회원 조회 확인
+- `rg -n -F "queryKey: ['following']" frontend/src -g "!*.test.tsx"` — 팔로잉 키 사용처 확인
+- `Get-Content -Encoding UTF8 frontend/src/pages/MyChannelPage.tsx | Select-Object -Skip 13 -First 37` — 내 채널 조회 조건 확인
+- `Get-Content -Encoding UTF8 frontend/src/pages/FollowingPage.tsx | Select-Object -Skip 33 -First 59` — 팔로잉 조회 조건 확인
+- `rg -n "cache|csrf|requestMatcher" backend/src/main/java/com/livestream/common/security/SecurityConfig.java` — 공개 경로 확인
+- `rg -n "실행 계획|인덱스|offset" docs/result/scenarios/issue-195.md -m 10` — 인덱스·페이지 규칙 확인
+- `rg -n "queryKey|fetchMe|invalidate" frontend/src/pages/FollowButton.tsx frontend/src/components/Header.tsx` — 회원·팔로우 조회 키 확인
+- `rg -n "MyChannel|fetchMyChannel|/me/channel|/studio/channel|STUDIO_TERMS" frontend/src/api/channels.ts backend/src/main/java/com/livestream/channel backend/src/main/java/com/livestream/common/security` — 내 채널 선행 요청 확인
+- `rg -n "스튜디오 약관|내 채널|내 채널 조회|/api/studio/channel" docs/result/prd/channel.md docs/result/spec-fixed.md` — 약관 차단 조건 확인
+- `rg -n "false|true|for|query|await|savePosition|member|history" frontend/src/pages/WatchHistoryPage.test.tsx` — 계정 변경·저장 단언 확인
+- `rg -n "position|Integer|Coercion|ACCEPT_FLOAT_AS_INT|FAIL_ON" backend/src/main/java/com/livestream/common backend/src/main/resources/application.yml` — 정수 입력 관련 설정 탐색
+- `rg -n "실행 계획|인덱스|EXPLAIN|ix_video_popular" docs/result/scenarios/issue-195.md -g "*.md" -m 12` — 인덱스 기록 위치 탐색
+- `rg -n "channel|api|Member|annotation" backend/src/main/java/com/livestream/channel/ChannelController.java` — 내 채널 컨트롤러 확인
+- `rg -n "scheduler|scheduling|pool|redis|jackson|deserialization" backend/src/main/resources/application.yml backend/src/main/java/com/livestream -g "*Config*.java" -g "application.yml"` — 세션·스케줄러 설정 탐색
+- `rg -n "duration_seconds|durationSeconds|Math\.|truncate|/ 1000" backend/src/main/java/com/livestream/video/ReplayProcessor.java backend/src/main/java/com/livestream/video/VideoWorker.java` — 영상 길이 변환 위치 탐색
+- `rg -n "queryKey|video|tab|setSearchParams|setTab" frontend/src/pages/LivesPage.tsx frontend/src/components/ChannelVideos.tsx` — 탭과 페이지 키 확인
+- `rg -n "channelId|MyInfoResponse" frontend/src/api/members.ts backend/src/main/java/com/livestream/member/MyInfoResponse.java` — 내 정보에 채널 ID 없음 확인
+- `rg -n "api.+video|api.+channel|location.*api|proxy_cache" infra/nginx/nginx.conf` — nginx 경로·캐시 우선순위 확인
+- `Get-Content -Encoding UTF8 backend/src/main/resources/application.yml | Select-Object -Skip 7 -First 24` — 소수 거절·Redis 세션·스케줄러 확인
+- `Get-Content -Encoding UTF8 frontend/src/pages/LivesPage.tsx | Select-Object -Skip 23 -First 61` — 탭 전환 시 방송 요청 취소 확인
+- `Get-Content -Encoding UTF8 backend/src/main/resources/mapper/video/VideoMapper.xml | Select-Object -Skip 184 -First 17` — 카드 SQL 조인 확인
+- `rg -n "watched|position|save|record|views" backend/src/main/java/com/livestream/video/WatchHistoryController.java backend/src/main/java/com/livestream/video/WatchHistoryService.java backend/src/main/java/com/livestream/video/VideoViewService.java` — 저장·조회수 처리 경로 확인
+- `rg -n "cache|stale|api|setHeader" backend/src/main/java/com/livestream/video/VideoController.java frontend/src/pages/WatchHistoryPage.tsx frontend/src/api/videos.ts` — 상세 캐시와 기록 API 확인
+- `rg -n "조회|갱신|재시도|실패|이어" docs/result/prd/video.md -m 10` — PRD 맥락 확인
+- `rg -n "ix_video_popular|ix_watch_history_recent|WATCH_HISTORY.*PLAN|VIDEO_POPULAR|watch_history.*실행 계획" docs backend/src/test -g "*.md" -g "*.java"` — 인덱스 측정 기록 위치 확인
+- `git log --oneline main..HEAD` — 변경 커밋 순서 확인
+- `rg -n "duration|Ready\(" backend/src/main/java/com/livestream/video/ReplayProcessor.java backend/src/main/java/com/livestream/video/VideoWorker.java backend/src/main/java/com/livestream/video/VideoStore.java` — READY 길이 저장 확인
+- `rg -n "^" backend/src/main/java/com/livestream/common/redis/SessionConfig.java` — 세션 만료 처리 확인
+- `rg -n "item|watch|time|count|videoId" backend/src/main/java/com/livestream/video/VideoMapper.java -m 10` — 매퍼 인자 확인
+- `rg -n "api/|queryKey|invalidateQueries|remove|clearHistory|onSuccess" frontend/src/pages/WatchHistoryPage.tsx frontend/src/pages/VideoPage.tsx frontend/src/pages/FollowButton.tsx` — 재생·기록 조회 키 확인
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-195.md | Select-Object -Skip 206 -First 11` — 실행 계획 기록 확인
+- `rg -n "SELECT|history|FOR UPDATE|ORDER BY" backend/src/main/resources/mapper/video/VideoMapper.xml -g "*.xml" -m 44` — 영상 행 잠금·기록 정리 순서 확인
+- `rg -n "Channel|Video|api|member" frontend/src/pages/FollowButton.tsx -m 20` — 팔로우 처리 범위 확인
+- `rg -n "member|delete|history|watch" backend/src/main/java/com/livestream/member -g "*Service.java" -m 5` — 회원 서비스 경로 확인
+- `rg -n "시청 기록|분별|숨김|이슈|겹침|동시|지연" docs/result/scenarios/issue-195.md -m 12` — 시나리오 동시성 범위 확인
+- `rg -n "queryKey|staleTime|refetch|useQuery|resetQueries|onSuccess|logout" frontend/src/components/Header.tsx frontend/src/api/enterAsMember.ts` — 탭별 회원 조회 및 캐시 초기화 확인
+- `rg -n "me\b|watch|step|setQueryData" frontend/src/pages/WatchHistoryPage.test.tsx -m 19` — 계정 변경 테스트 입력 확인
+- `rg -n "channel|video|member" backend/src/main/java/com/livestream/video/VideoController.java` — 상세·조회수 인증 주체 확인
+- `rg -n "history|api/|record|private|views" frontend/src/pages/WatchHistoryPage.tsx` — 기록 화면 확인
+- `rg -n "^## 코드 리뷰" docs/result/scenarios/issue-195.md` — 기존 리뷰 절 없음
+- `git status --short --branch` — 작업 브랜치와 미추적 문서 확인
+- `rg -n "me\.|isError|logout" frontend/src/components/Header.tsx -m 18` — 회원 조회 실패 시 표시 조건 확인
+- `rg -n "myChannel|channel\.is|termsNotAgreed|동영상|canStream" frontend/src/pages/MyChannelPage.tsx` — 내 채널 오류 분기 확인
+- `rg -n "history|member|position|me\.data|useQuery" frontend/src/pages/WatchHistoryPage.tsx` — 기록 조회 키 확인
+- `rg -n "member|setQueryData|resetQueries|logout" frontend/src/api/enterAsMember.ts frontend/src/api/auth.ts` — 로그인·로그아웃 처리 확인
+- `rg -n "device|시청 기록|세션|쿠키" docs/result/prd/member.md -m 6` — 세션 교체 규칙 확인
