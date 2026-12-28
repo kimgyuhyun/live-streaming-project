@@ -22,6 +22,19 @@ interface VideoMapper {
     int retry(long id, Instant cutoff, Instant now);
 
     String lockQuota(String kind);
+    Long activeUpload(long channelId);
+    long uploadBytes();
+    int replaceUpload(long channelId, Instant now);
+    int insertUpload(long channelId, UploadRequest request, String key, Instant now);
+    long uploadId(String key);
+    int completeUpload(long memberId, long id, Instant now);
+    boolean ownsCompletedUpload(long memberId, long id);
+    int expireUploads(Instant cutoff, Instant now);
+    int rejectUpload(Claim claim, String reason);
+    int reserveCopy(Claim claim, long bytes, String copyName);
+    int switchCopy(@Param("claim") Claim claim);
+    int releaseCopy(Claim claim, long bytes);
+    int publishUpload(Claim claim, int seconds, String imageName, Instant now, Instant cutoff);
     int occupiedSlots();
     int begin(long broadcastId, String objectName, Instant now, boolean available);
     record Usage(long total, long deleting, long reserved) {}
@@ -33,7 +46,7 @@ interface VideoMapper {
     int reserve(Claim claim, long bytes);
     int waitForSpace(Claim claim, Instant now);
     int releaseSource(long id);
-    record Removal(long id, Long broadcastId, String objectName, String imageName, int attempts) {}
+    record Removal(long id, Long broadcastId, String objectName, String copyName, String imageName, int attempts) {}
     Optional<Removal> deletion(@Param("claim") Claim claim);
     Integer lockDeleting(@Param("claim") Claim claim);
     int remove(@Param("claim") Claim claim);
@@ -42,7 +55,7 @@ interface VideoMapper {
     int failExpiredClaim(Claim claim, Instant cutoff);
     List<Removal> expiredFiles(Instant cutoff, Instant now);
     int releaseExpired(long id);
-    record RetainedFile(Long broadcastId, String objectName, String imageName, Long readyId) {}
+    record RetainedFile(Long broadcastId, String objectName, String copyName, String imageName, Long readyId) {}
     List<RetainedFile> retainedFiles();
     record Recording(long broadcastId, long channelId, Instant endedAt, Instant recordingStartedAt,
                      Instant recordingStoppedAt) {}
@@ -53,7 +66,7 @@ interface VideoMapper {
     int clearTags(long broadcastId);
     int copyTags(long broadcastId);
 
-    record Job(long id, long broadcastId, String objectName, int attempts, Instant recordedFrom,
+    record Job(long id, Long broadcastId, String objectName, long sizeBytes, String copyName, boolean sourceReleased, int attempts, Instant recordedFrom,
                Instant startedAt, Instant endedAt) {}
     Optional<Long> next(Instant now);
     int acquire(Claim claim, Instant now, Instant cutoff);

@@ -1,0 +1,102 @@
+package com.livestream.video;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.springframework.stereotype.Component;
+
+@Component
+class Mp4Inspection {
+    static final class Rejected extends RuntimeException {
+        Rejected(String reason) {
+            super(reason);
+        }
+    }
+
+    private final ObjectMapper json;
+    private final Path images;
+    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+            .followRedirects(HttpClient.Redirect.NEVER).build();
+
+    Mp4Inspection(ObjectMapper json, VideoConfiguration.Settings settings) {
+        this.json = json;
+        this.images = settings.images();
+    }
+
+    double duration(String url, long size) {
+        new Mp4References(client, url).check(size);
+        var command = new ArrayList<>(List.of("ffprobe", "-v", "error", "-show_entries",
+                "format=duration:format_tags=major_brand:stream=codec_type,codec_name", "-of", "json"));
+        command.addAll(input(url));
+        JsonNode metadata;
+        try {
+            metadata = json.readTree(run(command));
+        } catch (IOException failure) {
+            throw new IllegalStateException("영상 정보 확인 실패");
+        }
+        JsonNode format = metadata.path("format");
+        String brand = format.path("tags").path("major_brand").asText();
+        if (!brand.matches("iso[m2-9]|mp4[12]|avc1|M4V ")) throw new Rejected("INVALID_FORMAT");
+        boolean video = false;
+        for (var stream : metadata.path("streams")) {
+            String codec = stream.path("codec_name").asText();
+            switch (stream.path("codec_type").asText()) {
+                case "video" -> {
+                    if (!codec.equals("h264")) throw new Rejected("INVALID_FORMAT");
+                    video = true;
+                }
+                case "audio" -> {
+                    if (!codec.equals("aac")) throw new Rejected("INVALID_FORMAT");
+                }
+                default -> throw new Rejected("INVALID_FORMAT");
+            }
+        }
+        if (!video) throw new Rejected("INVALID_FORMAT");
+        double seconds = format.path("duration").asDouble();
+        if (!Double.isFinite(seconds) || seconds <= 0) throw new Rejected("UNREADABLE");
+        if (seconds > ReplayProcessor.MAX_SECONDS) throw new Rejected("TOO_LARGE");
+        return seconds;
+    }
+
+    String thumbnail(String url, String key, double seconds) {
+        String name = key.substring("videos/".length(), key.length() - 4) + ".jpg";
+        try {
+            Path target = Files.createDirectories(images).resolve(name);
+            var command = new ArrayList<>(List.of("ffmpeg", "-nostdin", "-loglevel", "error", "-y",
+                    "-ss", Double.toString(seconds / 10)));
+            command.addAll(input(url));
+            command.addAll(List.of("-frames:v", "1", "-vf", "scale=640:-1", target.toString()));
+            run(command);
+            return Files.isRegularFile(target) ? name : null;
+        } catch (IOException | Rejected failure) {
+            return null;
+        }
+    }
+
+    private List<String> input(String url) {
+        return List.of("-protocol_whitelist", "http,https,tcp,tls", "-f", "mov",
+                "-enable_drefs", "0", "-use_absolute_path", "0", "-rw_timeout", "10000000",
+                "-max_streams", "16", "-i", url);
+    }
+
+    private byte[] run(List<String> command) throws IOException {
+        Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            if (!process.waitFor(30, TimeUnit.SECONDS)) throw new IOException("영상 확인 시간 초과");
+            if (process.exitValue() != 0) throw new Rejected("UNREADABLE");
+            return process.getInputStream().readAllBytes();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("영상 확인 중단");
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+}

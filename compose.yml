@@ -42,6 +42,7 @@ x-api: &api
     VIDEO_BUCKET: ${VIDEO_BUCKET:-}
     VIDEO_ACCESS_KEY: ${VIDEO_ACCESS_KEY:-}
     VIDEO_SECRET_KEY: ${VIDEO_SECRET_KEY:-}
+    VIDEO_LOCAL_CORS_ORIGIN: http://localhost:8000
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
   volumes:
     - thumbnails:/thumbnails

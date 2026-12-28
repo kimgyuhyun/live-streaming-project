@@ -1,5 +1,6 @@
-import type { ComponentType } from 'react'
-import { Link } from 'react-router'
+import { useState, type ComponentType } from 'react'
+import { Link, useNavigate } from 'react-router'
+import VideoUploadDialog from './VideoUploadDialog.tsx'
 import { DownloadIcon, FolderIcon, ImageIcon, PencilIcon, SettingsIcon } from '../components/icons.tsx'
 import styles from './StudioDashboardPage.module.css'
 
@@ -32,8 +33,12 @@ const BROADCAST_GUIDE: { title: string; description: string; Icon: ComponentType
 // 스튜디오 첫 화면. 방송하기·채팅 설정·금칙어 설정·방송 관리 > 설정만 이동한다.
 // 기념일은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
 function StudioDashboardPage() {
+  const [uploading, setUploading] = useState(false)
+  const navigate = useNavigate()
   return (
     <div className={styles.dashboard}>
+      {uploading && <VideoUploadDialog onClose={() => setUploading(false)}
+        onComplete={() => void navigate('/studio/content/videos')} />}
       <div className={styles.grid}>
         <div className={styles.column}>
           <section className={styles.card}>
@@ -73,6 +78,9 @@ function StudioDashboardPage() {
             <Link className={styles.primaryButton} to={BROADCAST_PATH}>
               방송하기
             </Link>
+            <button className={styles.secondaryButton} type="button" onClick={() => setUploading(true)}>
+              동영상 올리기
+            </button>
           </section>
 
           <section className={styles.card}>

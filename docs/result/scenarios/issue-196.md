@@ -46,49 +46,49 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 
 테스트 1–6
 
-- [ ] [정상] `VideoUploadDialog` — should show progress and publish a playable channel video without replay badges only after verification when a titled two minute H264 AAC MP4 is uploaded
-- [ ] [정상] `process` — should publish a silent MP4 when H264 has no audio track
-- [ ] [정상] `VideoUploadDialog` — should cancel the previous upload and start a new one when 이전 것을 취소하고 올리기 is chosen with enough room
-- [ ] [정상] `start` — should leave the remaining allowance unchanged when the attempt is refused for space or an active upload
-- [ ] [정상] `delete` — should free the slot and permit restart within sixty seconds when the user cancels or closes the upload screen
-- [ ] [정상] `prepare` — should leave one generated short video per demo channel when setup runs twice
+- [x] [정상] `VideoUploadDialog` — should show progress and publish a playable channel video without replay badges only after verification when a titled two minute H264 AAC MP4 is uploaded
+- [x] [정상] `process` — should publish a silent MP4 when H264 has no audio track
+- [x] [정상] `VideoUploadDialog` — should cancel the previous upload and start a new one when 이전 것을 취소하고 올리기 is chosen with enough room
+- [x] [정상] `start` — should leave the remaining allowance unchanged when the attempt is refused for space or an active upload
+- [x] [정상] `delete` — should free the slot and permit restart within sixty seconds when the user cancels or closes the upload screen
+- [x] [정상] `prepare` — should leave one generated short video per demo channel when setup runs twice
 
 ### 경계
 
 테스트 7–22
 
-- [ ] [경계] `start` — should accept 1 and 50 character titles and default the title to the first 50 filename characters without extension when optional category and tags are omitted
-- [ ] [경계] `start` — should accept 314572800 bytes and reject one more with 400 VIDEO_TOO_LARGE when size crosses 300 MB
-- [ ] [경계] `process` — should publish at 1800 seconds and reject at 1801 with TOO_LARGE when duration crosses thirty minutes
-- [ ] [경계] `process` — should preserve the verified playback bytes when a second PUT uses the original ticket after publication
-- [ ] [경계] `reserveUpload` — should wait for double space then release the original reservation after deletion when conditional PUT is unsupported and the copy initially cannot fit
-- [ ] [경계] `start` — should return one 201 and one 409 VIDEO_UPLOAD_IN_PROGRESS when two starts race for one channel
-- [ ] [경계] `complete` — should return 202 twice and create one video when two completion notifications race
-- [ ] [경계] `start` — should allocate one exact fit and return 409 VIDEO_STORAGE_FULL without evicting existing videos when two channels race for the last slot
-- [ ] [경계] `reserveUpload` — should preserve the previous upload and reject replacement when pending deletion leaves the reservation one byte short
-- [ ] [경계] `start` — should allow the tenth start and reject the eleventh with 429 VIDEO_UPLOAD_LIMITED when cancelled and failed starts fall within 24 hours
-- [ ] [경계] `start` — should count a start at 86399 seconds and release it at 86400 when the rolling limit is reached
-- [ ] [경계] `expireUploads` — should keep the slot at 4199 seconds and reclaim it at 4200 when disconnect prevents cancellation
-- [ ] [경계] `sweep` — should delete abandoned objects within 24 hours when a late PUT finishes after explicit or automatic cancellation
-- [ ] [경계] `retry` — should allow retry at 86399 seconds and reject at 86400 without extending the deadline when time is measured from first completion
-- [ ] [경계] `start` — should reject zero bytes and issue a ticket for one byte pending inspection when declared size reaches the lower bound
-- [ ] [경계] `complete` — should prevent publication after cancellation and keep a single processing job if completion wins when cancellation races with completion
+- [x] [경계] `start` — should accept 1 and 50 character titles and default the title to the first 50 filename characters without extension when optional category and tags are omitted
+- [x] [경계] `start` — should accept 314572800 bytes and reject one more with 400 VIDEO_TOO_LARGE when size crosses 300 MB
+- [x] [경계] `process` — should publish at 1800 seconds and reject at 1801 with TOO_LARGE when duration crosses thirty minutes
+- [x] [경계] `process` — should preserve the verified playback bytes when a second PUT uses the original ticket after publication
+- [x] [경계] `reserveUpload` — should wait for double space then release the original reservation after deletion when conditional PUT is unsupported and the copy initially cannot fit
+- [x] [경계] `start` — should return one 201 and one 409 VIDEO_UPLOAD_IN_PROGRESS when two starts race for one channel
+- [x] [경계] `complete` — should return 202 twice and create one video when two completion notifications race
+- [x] [경계] `start` — should allocate one exact fit and return 409 VIDEO_STORAGE_FULL without evicting existing videos when two channels race for the last slot
+- [x] [경계] `reserveUpload` — should preserve the previous upload and reject replacement when pending deletion leaves the reservation one byte short
+- [x] [경계] `start` — should allow the tenth start and reject the eleventh with 429 VIDEO_UPLOAD_LIMITED when cancelled and failed starts fall within 24 hours
+- [x] [경계] `start` — should count a start at 86399 seconds and release it at 86400 when the rolling limit is reached
+- [x] [경계] `expireUploads` — should keep the slot at 4199 seconds and reclaim it at 4200 when disconnect prevents cancellation
+- [x] [경계] `sweep` — should delete abandoned objects within 24 hours when a late PUT finishes after explicit or automatic cancellation
+- [x] [경계] `retry` — should allow retry at 86399 seconds and reject at 86400 without extending the deadline when time is measured from first completion
+- [x] [경계] `start` — should reject zero bytes and issue a ticket for one byte pending inspection when declared size reaches the lower bound
+- [x] [경계] `complete` — should prevent publication after cancellation and keep a single processing job if completion wins when cancellation races with completion
 
 ### 예외
 
 테스트 23–33
 
-- [ ] [예외] `start` — should reject blank and 51 character titles and invalid metadata with 400 when a streamer starts an upload
-- [ ] [예외] `process` — should reject renamed files non H264 video and non AAC audio with INVALID_FORMAT when format inspection completes
-- [ ] [예외] `process` — should mark UNREADABLE on length mismatch and TOO_LARGE above the maximum when storage accepted a different byte count
-- [ ] [예외] `StudioVideosPage` — should show the matching reason without retry and release bytes immediately after object deletion when validation rejects a file
-- [ ] [예외] `process` — should reject without reading external URLs or local files when an input references another resource during probe or thumbnail extraction
-- [ ] [예외] `start` — should enforce bytes and one active upload while bypassing only frequency when Redis is down
-- [ ] [예외] `process` — should show 저장하지 못했습니다. 다시 시도해 주세요 after five failures and publish on retry when storage recovers before the deadline
-- [ ] [예외] `prepare` — should report the missing setting and return 503 VIDEO_STORE_UNAVAILABLE on start when storage is not configured
-- [ ] [예외] `complete` — should leave the upload untouched with 404 on complete and 204 on delete when another streamer uses its id
-- [ ] [예외] `process` — should show 올리지 못했습니다. 다시 시도해 주세요 without retry and free the reservation when completion arrives without an object
-- [ ] [예외] `putVideo` — should deny other origins and allow signed PUT and range GET from the app when the browser checks storage access
+- [x] [예외] `start` — should reject blank and 51 character titles and invalid metadata with 400 when a streamer starts an upload
+- [x] [예외] `process` — should reject renamed files non H264 video and non AAC audio with INVALID_FORMAT when format inspection completes
+- [x] [예외] `process` — should mark UNREADABLE on length mismatch and TOO_LARGE above the maximum when storage accepted a different byte count
+- [x] [예외] `StudioVideosPage` — should show the matching reason without retry and release bytes immediately after object deletion when validation rejects a file
+- [x] [예외] `process` — should reject without reading external URLs or local files when an input references another resource during probe or thumbnail extraction
+- [x] [예외] `start` — should enforce bytes and one active upload while bypassing only frequency when Redis is down
+- [x] [예외] `process` — should show 저장하지 못했습니다. 다시 시도해 주세요 after five failures and publish on retry when storage recovers before the deadline
+- [x] [예외] `prepare` — should report the missing setting and return 503 VIDEO_STORE_UNAVAILABLE on start when storage is not configured
+- [x] [예외] `complete` — should leave the upload untouched with 404 on complete and 204 on delete when another streamer uses its id
+- [x] [예외] `process` — should show 올리지 못했습니다. 다시 시도해 주세요 without retry and free the reservation when completion arrives without an object
+- [x] [예외] `putVideo` — should deny other origins and allow signed PUT and range GET from the app when the browser checks storage access
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -154,4 +154,27 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 ### Red에서 고친 테스트
 - Delete의 cancel 이름 충돌을 cancelActive로 고쳤다. 유음 영상 생성에서 ffmpeg 입력 순서와 MP3 표본 주파수를 44100Hz로 바로잡았다. 재실행에서 업로드 API 405로 실패했다.
+
+
+## Green 기록
+
+- 33개 시나리오 통과. 백엔드 동영상 패키지 133건, 프런트 동영상·대시보드·데모 36건 통과. 프런트 타입 검사와 변경 파일 oxlint 통과. 전체 검증은 6단계에서 한 번 실행한다. 커버리지 명령은 미설정이다.
+- SeaweedFS 4.59에서 최초 PUT과 재전송, 서명한 길이, CORS, 부분 GET을 확인했다. 2분 유음·무음 MP4와 1800·1801초 경계를 ffmpeg로 만들어 검사했다. 브라우저 재생은 4단계에서 확인한다.
+- 1차 실패는 MP4 참조 이름을 읽고 버퍼 위치를 넘기지 않은 문제, 복사 시 MyBatis의 단일 인자 이름 누락, 파일 선택 시 브라우저 기본 검증과 제출 조건 중복이었다. 수정 후 동영상 카드의 업로드 영상 길이를 스튜디오와 같은 분·초 형식으로 맞췄다.
+- ffprobe는 외부 참조를 무시할 수 있어 서명 GET의 범위 요청으로 MP4의 참조 항목을 먼저 검사한다. 사용 중인 SDK는 객체 읽기만 제공하며, 별도 MP4 파서 의존성은 추가하지 않았다.
+
+### 준비 코드 수정
+
+- VideoIntegrationTest.java:127,507 동시 작업자의 생성자에 업로드 처리기를 추가했다.
+- VideoUploadServiceTest.java:72 테스트용 버킷에 앱 출처를 지정했다.
+- VideoUploadDialog.test.tsx:51 진행률에서 멈추는 Promise를 프로젝트의 ES2023에 맞췄다.
+
+### 장치에 기대는 테스트
+
+- should return one 201 and one 409 VIDEO_UPLOAD_IN_PROGRESS when two starts race for one channel — VideoQuotaService.java:74–76 진행 중 확인, V40__video_upload.sql:1 채널별 유일 인덱스
+- should allocate one exact fit and return 409 VIDEO_STORAGE_FULL without evicting existing videos when two channels race for the last slot — VideoQuotaService.java:73 UPLOAD 기준 행 잠금
+- should preserve the previous upload and reject replacement when pending deletion leaves the reservation one byte short — VideoUploadService.java:48–54 대체와 신규 예약을 묶는 트랜잭션
+- should return 202 twice and create one video when two completion notifications race — VideoMapper.xml:39–43 상태 조건부 변경
+- should prevent publication after cancellation and keep a single processing job if completion wins when cancellation races with completion — VideoMapper.xml:39–43 완료 상태 조건과 deleteVideo의 상태 조건
+- should allow the tenth start and reject the eleventh with 429 VIDEO_UPLOAD_LIMITED when cancelled and failed starts fall within 24 hours — UploadRateLimiter.java:23–25 Redis Lua 판정과 기록
 

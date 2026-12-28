@@ -26,9 +26,11 @@ class VideoScheduler {
     private final StringRedisTemplate redis;
     private final VideoStore store;
     private final VideoViewService views;
+    private final VideoUploadService uploads;
 
     VideoScheduler(VideoViewService views, RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,
-                   VideoCleanup cleanup, java.time.Clock clock) {
+                   VideoCleanup cleanup, java.time.Clock clock, VideoUploadService uploads) {
+        this.uploads = uploads;
         this.views = views;
         this.cleanup = cleanup;
         this.clock = clock;
@@ -45,6 +47,7 @@ class VideoScheduler {
 
     @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
     void reconcile() {
+        uploads.expireUploads(clock.instant());
         if (!store.configured()) return;
         String owner = UUID.randomUUID().toString();
         try {

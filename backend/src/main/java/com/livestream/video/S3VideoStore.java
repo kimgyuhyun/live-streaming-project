@@ -6,6 +6,8 @@ import jakarta.annotation.PreDestroy;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -25,6 +27,10 @@ class S3VideoStore implements VideoStore {
     private final String bucket;
     private final S3Client client;
     private final S3Presigner signer;
+    private final S3Presigner internal;
+    @Value("${app.video.local-cors-origin}")
+    private String localCorsOrigin;
+    private volatile boolean corsConfigured;
 
     S3VideoStore(VideoConfiguration.Settings settings) {
         bucket = settings.bucket();
@@ -32,6 +38,7 @@ class S3VideoStore implements VideoStore {
                 .allMatch(StringUtils::hasText)) {
             client = null;
             signer = null;
+            internal = null;
             return;
         }
         var credentials = StaticCredentialsProvider.create(AwsBasicCredentials.create(
@@ -43,6 +50,8 @@ class S3VideoStore implements VideoStore {
                         .socketTimeout(Duration.ofSeconds(10)))
                 .overrideConfiguration(config -> config.retryStrategy(StandardRetryStrategy.builder().maxAttempts(1).build())
                         .apiCallTimeout(Duration.ofSeconds(10))).build();
+        internal = S3Presigner.builder().endpointOverride(URI.create(settings.endpoint()))
+                .region(Region.of("auto")).serviceConfiguration(options).credentialsProvider(credentials).build();
         signer = S3Presigner.builder().endpointOverride(URI.create(settings.browserEndpoint()))
                 .region(Region.of("auto")).serviceConfiguration(options).credentialsProvider(credentials).build();
     }
@@ -88,6 +97,8 @@ class S3VideoStore implements VideoStore {
     public long size(String key) {
         try {
             return client.headObject(request -> request.bucket(bucket).key(key)).contentLength();
+        } catch (software.amazon.awssdk.services.s3.model.NoSuchKeyException missing) {
+            throw new MissingObject();
         } catch (SdkException failure) {
             throw new IllegalStateException("동영상 크기 확인 실패");
         }
@@ -95,6 +106,15 @@ class S3VideoStore implements VideoStore {
 
     @Override
     public SignedUrl signGet(String key) {
+        return signGet(signer, key);
+    }
+
+    @Override
+    public SignedUrl signForInspection(String key) {
+        return signGet(internal, key);
+    }
+
+    private SignedUrl signGet(S3Presigner signer, String key) {
         if (!configured()) {
             throw new BusinessException(ErrorCode.SERVICE_UNAVAILABLE);
         }
@@ -107,10 +127,58 @@ class S3VideoStore implements VideoStore {
         }
     }
 
+    @Override
+    public boolean supportsConditionalPut() {
+        return true;
+    }
+
+    @Override
+    public void configureCors() {
+        if (corsConfigured || !StringUtils.hasText(localCorsOrigin)) return;
+        try {
+            var rule = software.amazon.awssdk.services.s3.model.CORSRule.builder()
+                    .allowedOrigins(localCorsOrigin).allowedMethods("GET", "PUT")
+                    .allowedHeaders("Content-Type", "If-None-Match", "Range").build();
+            client.putBucketCors(request -> request.bucket(bucket).corsConfiguration(cors -> cors.corsRules(rule)));
+            corsConfigured = true;
+        } catch (SdkException failure) {
+            throw new BusinessException(ErrorCode.VIDEO_STORE_UNAVAILABLE);
+        }
+    }
+
+    @Override
+    public UploadTicket signPut(long id, String key, long bytes) {
+        try {
+            var link = signer.presignPutObject(request -> request.signatureDuration(Duration.ofHours(1))
+                    .putObjectRequest(put -> put.bucket(bucket).key(key).contentType("video/mp4")
+                            .contentLength(bytes).ifNoneMatch("*")));
+            return new UploadTicket(id, link.url().toString(),
+                    Map.of("Content-Type", "video/mp4", "If-None-Match", "*"), link.expiration());
+        } catch (SdkException failure) {
+            throw new BusinessException(ErrorCode.VIDEO_STORE_UNAVAILABLE);
+        }
+    }
+
+    @Override
+    public void copyVerified(String source, String destination) {
+        try {
+            var original = client.headObject(request -> request.bucket(bucket).key(source));
+            client.copyObject(request -> request.sourceBucket(bucket).sourceKey(source)
+                    .destinationBucket(bucket).destinationKey(destination).copySourceIfMatch(original.eTag()));
+            var copy = client.headObject(request -> request.bucket(bucket).key(destination));
+            if (!original.eTag().equals(copy.eTag()) || !original.contentLength().equals(copy.contentLength())) {
+                throw new IllegalStateException("업로드 복사본 불일치");
+            }
+        } catch (SdkException failure) {
+            throw new IllegalStateException("업로드 복사 실패");
+        }
+    }
+
     @PreDestroy
     void close() {
         if (configured()) {
             signer.close();
+            internal.close();
             client.close();
         }
     }

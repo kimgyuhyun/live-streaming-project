@@ -49,7 +49,10 @@ class VideoCleanup {
     }
 
     private void removeFiles(VideoMapper.Removal row) throws IOException {
-        if (!VideoObjectLock.tryRun(settings.recordings(), row.id(), () -> store.delete(row.objectName()))) {
+        if (!VideoObjectLock.tryRun(settings.recordings(), row.id(), () -> {
+            store.delete(row.objectName());
+            if (row.copyName() != null) store.delete(row.copyName());
+        })) {
             throw new IOException("영상 저장소 작업 진행 중");
         }
         if (row.imageName() != null) Files.deleteIfExists(settings.images().resolve(row.imageName()));
@@ -99,6 +102,7 @@ class VideoCleanup {
         for (var row : rows) {
             if (row.broadcastId() != null) recordings.add(row.broadcastId().toString());
             keys.add(row.objectName());
+            if (row.copyName() != null) keys.add(row.copyName());
             if (row.imageName() != null) names.add(row.imageName());
         }
         for (Path folder : folders) {

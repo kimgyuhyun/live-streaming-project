@@ -8,6 +8,8 @@ import ConfirmModal from '../components/ConfirmModal.tsx'
 import { BroadcastIcon } from '../components/icons.tsx'
 import { formatDuration } from './videoFormat.ts'
 import VideoEditDialog from './VideoEditDialog.tsx'
+import VideoUploadDialog from './VideoUploadDialog.tsx'
+import form from '../styles/form.module.css'
 import styles from './StudioVideosPage.module.css'
 
 function statusText(video: StudioVideo) {
@@ -15,6 +17,10 @@ function statusText(video: StudioVideo) {
   if (video.status === 'READY') return video.isPublic ? '공개' : '비공개'
   if (video.failureReason === 'NO_RECORDING') return '녹화된 영상이 없어 저장하지 못했습니다'
   if (video.failureReason === 'RECORDING_LIMIT') return '동시에 녹화할 수 있는 방송 수를 넘어 저장하지 못했습니다'
+  if (video.failureReason === 'INVALID_FORMAT') return 'MP4(H.264, AAC) 파일만 올릴 수 있습니다'
+  if (video.failureReason === 'TOO_LARGE') return '300MB, 30분 이하 영상만 올릴 수 있습니다'
+  if (video.failureReason === 'UNREADABLE') return '파일을 읽을 수 없습니다. 다른 파일을 올려 주세요'
+  if (video.failureReason === 'UPLOAD_MISSING') return '올리지 못했습니다. 다시 시도해 주세요'
   return video.retryable ? '저장하지 못했습니다. 다시 시도해 주세요' : '저장하지 못했습니다'
 }
 
@@ -27,6 +33,7 @@ function VideoList({ memberId }: { memberId: number }) {
   const client = useQueryClient()
   const queryKey = ['studioVideos', memberId]
   const [editing, setEditing] = useState<StudioVideo | null>(null)
+  const [uploading, setUploading] = useState(false)
   const [deleting, setDeleting] = useState<StudioVideo | null>(null)
   const list = useInfiniteQuery({
     queryKey,
@@ -93,7 +100,12 @@ function VideoList({ memberId }: { memberId: number }) {
       <div className={styles.header}>
         <h1 className={styles.title}>동영상</h1>
         <p>저장 공간이 부족하면 오래된 다시보기부터 삭제됩니다</p>
+        <button type="button" className={form.button} onClick={() => setUploading(true)}>동영상 올리기</button>
       </div>
+      {uploading && <VideoUploadDialog onClose={() => setUploading(false)} onComplete={() => {
+        setUploading(false)
+        void client.invalidateQueries({ queryKey })
+      }} />}
       {failure && <p role="alert">{errorMessage(failure)}</p>}
       {list.isError && <button type="button" onClick={() => void list.refetch()}>다시 시도</button>}
       <div className={styles.card}>

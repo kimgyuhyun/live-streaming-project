@@ -15,10 +15,12 @@ class VideoWorker {
     private static final int LEASE_SECONDS = 300;
     private final VideoMapper mapper;
     private final ReplayProcessor processor;
+    private final UploadProcessor uploads;
     private final Clock clock;
     private final VideoCleanup cleanup;
 
-    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock, VideoCleanup cleanup) {
+    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock, VideoCleanup cleanup, UploadProcessor uploads) {
+        this.uploads = uploads;
         this.cleanup = cleanup;
         this.mapper = mapper;
         this.processor = processor;
@@ -33,6 +35,7 @@ class VideoWorker {
                 try {
                     var deletion = mapper.deletion(claim);
                     if (deletion.isPresent()) cleanup.delete(claim, deletion.get());
+                    else if (mapper.job(claim).filter(job -> job.broadcastId() == null).isPresent()) uploads.process(claim);
                     else processor.process(claim);
                 } catch (RuntimeException failure) {
                     log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
