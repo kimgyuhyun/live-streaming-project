@@ -50,6 +50,22 @@ function submit() {
 }
 
 describe('VideoUploadDialog', () => {
+  it('should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries', async () => {
+    vi.mocked(putVideo).mockResolvedValue()
+    vi.mocked(completeUpload).mockRejectedValueOnce(new TypeError('response lost'))
+    const request = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', request)
+    const { onComplete } = choose('영상.mp4')
+    submit()
+    await screen.findByRole('alert')
+    expect(onComplete).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /올리기|다시 시도/ }))
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(42))
+    expect(startUpload).toHaveBeenCalledTimes(1)
+    expect(putVideo).toHaveBeenCalledTimes(1)
+    expect(completeUpload.mock.calls).toEqual([[42], [42]])
+    expect(request).not.toHaveBeenCalled()
+  })
   it('should abort the transfer and send one keepalive DELETE when the user closes the dialog or pagehide fires', async () => {
     const actual = await vi.importActual<typeof import('../api/videoUpload.ts')>('../api/videoUpload.ts')
     vi.mocked(putVideo).mockImplementation(actual.putVideo)

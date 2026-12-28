@@ -533,6 +533,20 @@ class VideoUploadServiceTest {
     @Nested
     class Sweep {
         @Test
+        @DisplayName("should remove the late object and retain UPLOAD_MISSING when the first signed PUT finishes after rejection and the clock advances by 24 hours")
+        void lateAfterMissing() throws Exception {
+            var upload = ticket(3);
+            long id = upload.videoId();
+            finish(id);
+            rejected(id, "UPLOAD_MISSING");
+            assertThat(putBytes(upload, new byte[3])).isEqualTo(200);
+            assertThat(store.list()).containsKey(key(id));
+            cleanup.sweep(base.plusSeconds(86400));
+            assertThat(store.list()).doesNotContainKey(key(id));
+            assertThat(row(id).failureReason()).isEqualTo("UPLOAD_MISSING");
+        }
+
+        @Test
         @DisplayName("should remove a late PUT before 24 hours elapse when the upload was cancelled or expired")
         void beforeDeadline() throws Exception {
             for (boolean automatic : List.of(false, true)) {
@@ -590,6 +604,43 @@ class VideoUploadServiceTest {
 
     @Nested
     class ProcessUpload {
+        @Test
+        @DisplayName("should publish a silent five minute H264 MP4 when the file contains 300 one second moof and mdat pairs")
+        void fragments() throws Exception {
+            Path file = Files.createTempFile(root, "fragments", ".mp4");
+            var process = new ProcessBuilder("ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi",
+                    "-i", "color=size=64x64:rate=1", "-t", "300", "-c:v", "libx264", "-g", "1",
+                    "-movflags", "frag_keyframe+empty_moov", file.toString()).inheritIO().start();
+            assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(process.exitValue()).isZero();
+            byte[] data = Files.readAllBytes(file);
+            String atoms = new String(data, java.nio.charset.StandardCharsets.ISO_8859_1);
+            assertThat(atoms.split("moof")).hasSize(301);
+            assertThat(atoms.split("mdat")).hasSize(301);
+            long id = send(data).videoId();
+            worker.runOnce();
+            assertThat(row(id).status()).isEqualTo("READY");
+            assertThat(row(id).durationSeconds()).isEqualTo(300);
+            assertThat(row(id).isPublic()).isTrue();
+        }
+
+        @Test
+        @DisplayName("should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds")
+        void interruptedRejection() throws Exception {
+            long id = send(clip(1801, "libx264", null)).videoId();
+            String name = key(id);
+            doAnswer(call -> {
+                call.callRealMethod();
+                throw new AssertionError("worker interrupted");
+            }).doCallRealMethod().when(store).delete(name);
+            org.assertj.core.api.Assertions.assertThatThrownBy(worker::runOnce)
+                    .isInstanceOf(AssertionError.class).hasMessage("worker interrupted");
+            assertThat(store.list()).doesNotContainKey(name);
+            assertThat(bytes(id)).isPositive();
+            now = base.plusSeconds(301);
+            rejected(id, "TOO_LARGE");
+        }
+
         @Test
         @DisplayName("should preserve the object and offer retry after five storage failures when ffprobe loses the connection after the size check")
         void probeOffline() throws Exception {
