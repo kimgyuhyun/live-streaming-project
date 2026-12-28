@@ -9,7 +9,7 @@ import WatchHistoryPage from './WatchHistoryPage.tsx'
 vi.mock('../api/videos.ts', () => ({
   fetchHistory: vi.fn(), fetchVideo: vi.fn(), recordView: vi.fn(), savePosition: vi.fn(),
 }))
-vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: vi.fn() }))
+vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: async () => ({ following: false, notifying: false }) }))
 
 const video = {
   id: 12, channel: { id: 9, name: '하늘', profileImage: null }, title: '시청한 영상',
