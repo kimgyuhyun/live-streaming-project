@@ -87,6 +87,7 @@ class VideoUploadServiceTest {
     @Autowired VideoCleanup cleanup;
     @Autowired VideoQueryService videos;
     @Autowired StudioVideoService studio;
+    @Autowired VideoMapper mapper;
     @MockitoSpyBean VideoStore store;
     @MockitoSpyBean StringRedisTemplate redis;
     @MockitoBean MediaMtxClient media;
@@ -245,8 +246,41 @@ class VideoUploadServiceTest {
         assertThat(videos.channel(channel, VideoSort.latest, 0).items()).isEmpty();
     }
 
+
+    @Nested
+    class InsertUpload {
+        @Test
+        @DisplayName("should reject a second UPLOADING row for the same channel even when both inserts bypass the service")
+        void uniqueChannel() {
+            var request = new UploadRequest("영상", null, List.of(), 1, false);
+            mapper.insertUpload(channel, request, VideoQuotaService.newKey(), now);
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> mapper.insertUpload(channel, request, VideoQuotaService.newKey(), now))
+                    .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+            assertThat(count("UPLOADING")).isOne();
+        }
+    }
+
     @Nested
     class Start {
+        @Test
+        @DisplayName("should start a replacement and delete the previous object when both reservations fit")
+        void replace() throws Exception {
+            var old = ticket(3);
+            assertThat(putBytes(old, new byte[3])).isEqualTo(200);
+            String original = key(old.videoId());
+            mvc.perform(start(owner, "{\"title\":\"교체\",\"sizeBytes\":4,\"replacePrevious\":true}"))
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.videoId").isNumber());
+            assertThat(count("UPLOADING")).isOne();
+            assertThat(count("DELETING")).isOne();
+            assertThat(store.list()).containsKey(original);
+            worker.runOnce();
+            assertThat(count("DELETING")).isZero();
+            assertThat(store.list()).doesNotContainKey(original);
+            assertThat(mapper.uploadBytes()).isEqualTo(4);
+        }
+
+
         @Test
         @DisplayName("should leave the remaining allowance unchanged when the attempt is refused for space or an active upload")
         void refused() throws Exception {
@@ -379,6 +413,31 @@ class VideoUploadServiceTest {
     @Nested
     class Complete {
         @Test
+        @DisplayName("should preserve the first completion timestamp and reject completion after cancellation when both orders are forced")
+        void firstCompletion() throws Exception {
+            long id = ticket(1).videoId();
+            finish(id);
+            now = base.plusSeconds(1);
+            finish(id);
+            assertThat(row(id).status()).isEqualTo("PROCESSING");
+            assertThat(db.queryForObject("SELECT processing_base_at FROM video WHERE id=?", java.sql.Timestamp.class, id)
+                    .toInstant()).isEqualTo(base);
+            long cancelled = ticket(1).videoId();
+            cancel(cancelled);
+            mvc.perform(as(owner, post(LIST + "/" + cancelled + "/complete"))).andExpect(status().isNotFound());
+            assertThat(count("DELETING")).isOne();
+        }
+
+        @Test
+        @DisplayName("should leave PROCESSING untouched when cancellation reaches the update after completion")
+        void staleDelete() throws Exception {
+            long id = ticket(1).videoId();
+            finish(id);
+            assertThat(mapper.deleteVideo(id, now)).isZero();
+            assertThat(row(id).status()).isEqualTo("PROCESSING");
+        }
+
+        @Test
         @DisplayName("should return 202 twice and create one video when two completion notifications race")
         void duplicate() throws Exception {
             var ticket = ticket(1);
@@ -422,6 +481,23 @@ class VideoUploadServiceTest {
     @Nested
     class Delete {
         @Test
+        @DisplayName("should free the reserved bytes by 60 seconds even with earlier deletions waiting when a full upload is cancelled")
+        void queuedCancellation() throws Exception {
+            for (int i = 0; i < 12; i++) occupy(1);
+            db.update("UPDATE video SET status='DELETING',next_attempt_at=? WHERE channel_id=?",
+                    java.sql.Timestamp.from(base.minusSeconds(1)), otherChannel);
+            occupy(999999987);
+            long id = ticket(1).videoId();
+            cancel(id);
+            for (int seconds = 10; seconds <= 60; seconds += 10) {
+                now = base.plusSeconds(seconds);
+                worker.runOnce();
+            }
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM video WHERE id=?", Long.class, id)).isZero();
+            assertThat(ticket(1).videoId()).isNotEqualTo(id);
+        }
+
+        @Test
         @DisplayName("should free the slot and permit restart within sixty seconds when the user cancels or closes the upload screen")
         void cancelActive() throws Exception {
             var old = ticket(3);
@@ -456,6 +532,23 @@ class VideoUploadServiceTest {
 
     @Nested
     class Sweep {
+        @Test
+        @DisplayName("should remove a late PUT before 24 hours elapse when the upload was cancelled or expired")
+        void beforeDeadline() throws Exception {
+            for (boolean automatic : List.of(false, true)) {
+                var upload = ticket(2);
+                if (automatic) {
+                    now = now.plusSeconds(4200);
+                    uploads.expireUploads(now);
+                } else cancel(upload.videoId());
+                worker.runOnce();
+                assertThat(putBytes(upload, new byte[2])).isEqualTo(200);
+                assertThat(store.list()).hasSize(1);
+                cleanup.sweep(now.plusSeconds(86399));
+                assertThat(store.list()).isEmpty();
+            }
+        }
+
         @Test
         @DisplayName("should delete abandoned objects within 24 hours when a late PUT finishes after explicit or automatic cancellation")
         void late() throws Exception {
@@ -497,6 +590,51 @@ class VideoUploadServiceTest {
 
     @Nested
     class ProcessUpload {
+        @Test
+        @DisplayName("should preserve the object and offer retry after five storage failures when ffprobe loses the connection after the size check")
+        void probeOffline() throws Exception {
+            byte[] file = clip(5, "libx264", null);
+            long id = send(file).videoId();
+            var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            var failures = new java.util.concurrent.atomic.AtomicInteger();
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    String range = exchange.getRequestHeaders().getFirst("Range");
+                    if (range == null || range.endsWith("-")) {
+                        failures.incrementAndGet();
+                        exchange.sendResponseHeaders(503, -1);
+                        return;
+                    }
+                    String[] bounds = range.substring(6).split("-");
+                    int from = Integer.parseInt(bounds[0]);
+                    int to = Integer.parseInt(bounds[1]);
+                    exchange.getResponseHeaders().set("Content-Range", "bytes " + from + "-" + to + "/" + file.length);
+                    exchange.sendResponseHeaders(206, to - from + 1);
+                    exchange.getResponseBody().write(file, from, to - from + 1);
+                }
+            });
+            server.start();
+            try {
+                var url = new SignedUrl("http://127.0.0.1:" + server.getAddress().getPort() + "/", base.plusSeconds(3600));
+                doReturn(url).when(store).signForInspection(key(id));
+                for (int seconds : List.of(0, 60, 180, 420, 900)) {
+                    now = base.plusSeconds(seconds);
+                    worker.runOnce();
+                }
+                assertThat(failures).hasValue(5);
+                assertThat(row(id).failureReason()).isEqualTo("STORE_FAILED");
+                assertThat(row(id).retryable()).isTrue();
+                assertThat(store.list()).containsKey(key(id));
+                assertThat(bytes(id)).isEqualTo(file.length);
+                doCallRealMethod().when(store).signForInspection(key(id));
+                studio.retry(owner, id);
+                worker.runOnce();
+                assertThat(row(id).status()).isEqualTo("READY");
+            } finally {
+                server.stop(0);
+            }
+        }
+
         @Test
         @DisplayName("should publish a silent MP4 when H264 has no audio track")
         void silent() throws Exception {

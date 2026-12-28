@@ -7,7 +7,10 @@ import type { VideoItem } from '../api/videos.ts'
 import VideoCard from '../components/VideoCard.tsx'
 import VideoUploadDialog from './VideoUploadDialog.tsx'
 
-vi.mock('../api/videoUpload.ts', () => ({ startUpload: vi.fn(), putVideo: vi.fn(), completeUpload: vi.fn() }))
+vi.mock('../api/videoUpload.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../api/videoUpload.ts')>(),
+  startUpload: vi.fn(), putVideo: vi.fn(), completeUpload: vi.fn(),
+}))
 vi.mock('../api/videos.ts', () => ({ deleteVideo: vi.fn() }))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(async () => []) }))
 
@@ -27,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+  vi.unstubAllGlobals()
 })
 
 function choose(name: string) {
@@ -46,6 +50,38 @@ function submit() {
 }
 
 describe('VideoUploadDialog', () => {
+  it('should abort the transfer and send one keepalive DELETE when the user closes the dialog or pagehide fires', async () => {
+    const actual = await vi.importActual<typeof import('../api/videoUpload.ts')>('../api/videoUpload.ts')
+    vi.mocked(putVideo).mockImplementation(actual.putVideo)
+    const send = vi.fn()
+    const abort = vi.fn()
+    const request = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', request)
+    vi.stubGlobal('XMLHttpRequest', class {
+      upload = {}
+      open = vi.fn()
+      send = send
+      onabort?: () => void
+      abort() {
+        abort()
+        this.onabort?.()
+      }
+    })
+    for (const action of ['취소', 'pagehide']) {
+      const { screenView } = choose('영상.mp4')
+      submit()
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      if (action === '취소') fireEvent.click(screen.getByRole('button', { name: action }))
+      else fireEvent(window, new Event(action))
+      screenView.unmount()
+      expect(abort).toHaveBeenCalledTimes(1)
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(request).toHaveBeenCalledWith('/api/studio/videos/42',
+        expect.objectContaining({ method: 'DELETE', keepalive: true }))
+      expect(completeUpload).not.toHaveBeenCalled()
+      vi.clearAllMocks()
+    }
+  })
   it('should show progress and publish a playable channel video without replay badges only after verification when a titled two minute H264 AAC MP4 is uploaded', async () => {
     const { onComplete, file, screenView } = choose('영상.mp4')
     let resolve!: () => void
