@@ -119,6 +119,13 @@ BusinessException 기준 입력 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLI
 - [x] [예외] `updateReplaySetting` — should reject a numeric setting and retain REVIEW when the owner sends zero instead of a setting name
 - [x] [경계] `VideoEditDialog` — should submit all fifty code points when the owner pastes twenty five emoji followed by twenty five Korean characters
 
+### 재리뷰 후 추가
+
+- [ ] [경계] `runOnce` — should save both replays without consuming the fifth attempt on lock contention when a latch holds the first PUT and the second worker claims a video thirty two ids apart before release
+- [ ] [경계] `runOnce` — should mark the replay failed and retain its reservation before lease expiry when a latch pauses the size check until the clock reaches twenty four hours after a claim ten seconds earlier
+- [ ] [경계] `reserveReplay` — should keep the oldest replay ready when a latch pauses a claimed job before reservation and the clock crosses twenty four hours with the quota full before release
+- [ ] [경계] `StudioBroadcastPage` — should show NONE after both saves settle when a deferred tag response cancels the channel refetch started by saving NONE before the next polling tick
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 검증 후 추가 중 목록 정렬·문구, 삭제 확인, 실패 사유가 남은 비실패 행 거절, 두 예약의 직렬화, 녹화 자리 경합은 Green에서 이미 구현됐다. 장치 의존 검사는 잠금과 상태 조건을 뺀 변이로 실패를 확인한다. 재시도 만료는 목록 응답의 추가 필드 `retryUntil`(재시도 가능 시 종료 시각 + 24시간, 그 외 null)을 사용한다. 처리 중에만 10초마다 조회하는 규칙을 지키며 목록을 열린 채로 둬도 만료를 반영한다. 목록·녹화 시나리오의 문구는 별도 화면 테스트로 확인한다.
@@ -526,3 +533,81 @@ AC 1은 승인된 PRD의 저장 중 표시와 시나리오 13에 따라 10초 �
 - Red에서 Gradle 36개 중 4개, Vitest 63개 중 3개 실패. jsdom의 대화상자 열기 모의 구현에 open 속성을 넣어 실제 제목 수정과 붙여넣기 단언에서 실패하는 것을 확인했다.
 - Green에서 선점 호출에 만료 기준을 전달하도록 StudioVideoServiceTest.java의 claim 준비 코드만 수정했다. 채널·동영상 Gradle 종료 0, Vitest 63개 통과, 시나리오 49개와 테스트 49개 일치. Green 테스트 변경 검사 종료 0.
 - 장치 제거 전후 비교는 리뷰 직후 Red와 Green에 같은 재현 시나리오를 실행한 결과다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-28)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 저장·삭제·만료 처리 및 공유 녹화 볼륨의 잠금 — ReplayProcessor.java, VideoCleanup.java, VideoObjectLock.java, VideoWorker.java, VideoMapper.java, VideoMapper.xml, StudioVideoService.java
+- ✅ 다시보기 설정 입력 및 저장 뒤 재조회 — ReplaySettingRequest.java, StudioBroadcastPage.tsx
+- ✅ 동영상 부분 수정과 제목 길이 — VideoEditDialog.tsx
+- ✅ 공개 응답의 생성자 인자와 내 채널 AUTO 준비·승인된 기대값 — ChannelServiceTest.java
+- ✅ 생성자 의존성 및 매퍼 위임 추가, 단언 유지 — VideoIntegrationTest.java, StreamerApplicationReviewIntegrationTest.java
+- ✅ 작업 선점 인자에 만료 기준 추가, 1행 단언 유지 — StudioVideoServiceTest.java
+- ✅ 승인된 동영상 분석 화면 제거 후 경로와 요청 확인 — StudioLiveAnalyticsPage.test.tsx
+- ✅ 최초 범위 판단에서 인정한 공개·스튜디오 응답 비교 — ChannelImageIntegrationTest.java
+
+917c1a6..9b626c4의 테스트 변경은 0건이다. 앞선 준비 코드도 대조했다. ChannelImageIntegrationTest의 기존 전체 응답 비교는 공개·스튜디오의 설정을 따로 단언하고 나머지 필드를 모두 비교하는 방식으로 바뀌었다. StudioVideoServiceTest는 최초 Red 이후 태그 값·순서 비교를 명시했고 녹화 미시작 검사를 해당 채널로 좁혀 행 수·상태·사유를 확인한다. 앞선 범위 판단을 적용했다. 77f7cd4..917c1a6에서는 선점 호출의 인자만 바뀌었다.
+
+### 첫 리뷰 7건 재확인
+
+1. 같은 영상의 PUT과 삭제가 같은 잠금을 쓴다. 잠금 안에서 선점 표시를 다시 읽으며 삭제가 잠금을 못 얻으면 행과 예약을 남긴다. 첫 리뷰의 늦은 PUT 순서는 막힌다. 다른 영상의 잠금 충돌은 아래 🔴 1에 적었다.
+2. 수동 삭제와 자동 정리가 REPLAY 기준 행부터 잠근다. 합계 조회와 삭제 대상 선택 사이에 수동 삭제가 끼어들 수 없다.
+3. 목록 조회가 실패해도 기한이 지난 작업은 다음 선점에서 FAILED가 된다. READY에도 기한 조건이 생겼다. 이미 선점한 작업은 아래 🔴 2·3의 경로가 남는다.
+4. 수정 창을 열 때 보관한 영상과 다른 필드만 보낸다. 제목만 바꾼 탭이 다른 탭의 공개 여부를 덮지 않는다.
+5. 늦은 설정 응답은 캐시에 값을 쓰지 않고 회원별 채널을 다시 읽는다. 다른 입력이 그 조회를 취소하는 경우는 아래 🔴 4에 적었다.
+6. 설정은 문자열인지 먼저 검사하고 enum 이름과 정확히 일치해야 한다. 숫자 0은 저장 전에 거절된다.
+7. 제목 입력의 UTF-16 길이 제한이 사라졌다. 이모지 25개와 한글 25자가 온전히 전송되고 서버가 코드 포인트를 센다.
+
+### 🔴 1 — 다른 영상과 잠금이 겹치면 업로드를 시도하지 않고 저장 실패가 된다
+- 위치: `backend/src/main/java/com/livestream/video/VideoObjectLock.java:13–26`, `backend/src/main/java/com/livestream/video/ReplayProcessor.java:115–118`, `backend/src/main/java/com/livestream/video/VideoWorker.java:36–41`
+- 상황: 영상 1의 PUT이 진행 중이다. 충분한 공간이 있고 영상 33의 다섯 번째 저장 시도에서 저장소가 정상이다. 두 번째 앱이 영상 33을 올리려 하면 PUT 호출 없이 스튜디오에 저장 실패가 표시된다.
+- 근거: ID를 32로 나눈 나머지가 같으면 서로 다른 객체도 같은 슬롯을 쓴다. 잠금을 못 잡으면 IOException이 발생하고 작업자는 이미 늘린 횟수 5를 보고 FAILED로 끝낸다. VD2의 실패 횟수에 다른 영상의 작업이 포함된다. 같은 영상의 PUT·삭제를 직렬화하면서 슬롯 대기는 시도 횟수를 돌려주고 재예약하도록 처리한다.
+- 제안 시나리오: - [ ] [경계] `runOnce` — should save both replays without consuming the fifth attempt on lock contention when a latch holds the first PUT and the second worker claims a video thirty two ids apart before release
+
+### 🔴 2 — 기한을 넘겨 업로드가 끝나면 저장 중 상태와 삭제 거절이 이어진다
+- 위치: `backend/src/main/java/com/livestream/video/ReplayProcessor.java:119–127`, `backend/src/main/resources/mapper/video/VideoMapper.xml:84–103,125–132`, `backend/src/main/java/com/livestream/video/VideoWorker.java:29–44`
+- 상황: 정리 회차가 방송 종료 23시간 59분에 끝나고 23시간 59분 50초에 작업을 선점한다. PUT과 크기 확인이 24시간에 끝난다. 작업자가 돌아온 뒤에도 화면은 저장 중이고 삭제는 409다.
+- 근거: READY 갱신이 기한 조건으로 0행이면 작업자는 성공 분기를 건너뛰고 갱신을 멈춘다. 실패 전환이나 선점 해제가 없다. 다음 작업은 선점 만료까지 해당 행을 읽지 못한다. 처음 잡은 5분 선점이면 4분 50초가 남는다. VD2에 따라 여전히 내 선점인 만료 작업은 즉시 FAILED로 전환하고 정리 전까지 예약을 유지한다.
+- 제안 시나리오: - [ ] [경계] `runOnce` — should mark the replay failed and retain its reservation before lease expiry when a latch pauses the size check until the clock reaches twenty four hours after a claim ten seconds earlier
+
+### 🔴 3 — 이미 기한이 지난 작업이 다른 다시보기를 삭제 대상으로 만든다
+- 위치: `backend/src/main/java/com/livestream/video/VideoWorker.java:52–58`, `backend/src/main/java/com/livestream/video/ReplayProcessor.java:113–124`, `backend/src/main/java/com/livestream/video/VideoQuotaService.java:41–57`, `backend/src/main/resources/mapper/video/VideoMapper.xml:93–106,125–132`
+- 상황: 한도가 찬 상태에서 종료 24시간 직전에 새 영상을 선점한다. 대표 이미지 생성 도중 24시간을 넘기고 정리 회차는 아직 돌지 않았다. 이 작업은 공개할 수 없는데도 오래된 영상이 목록에서 사라지고 다음 회차에 지워진다.
+- 근거: 추가된 기한 검사는 선점과 공개에만 있다. 선점 표시가 남은 작업은 만료 후에도 예약 트랜잭션에서 READY 행을 DELETING으로 바꾸고 선점을 반환한다. 다음 선점은 기한을 이유로 실패한다. VD2의 만료 조건을 VD3의 삭제 대상 선정 전에도 확인해 기한이 지난 작업은 정리 대상으로만 남긴다.
+- 제안 시나리오: - [ ] [경계] `reserveReplay` — should keep the oldest replay ready when a latch pauses a claimed job before reservation and the clock crosses twenty four hours with the quota full before release
+
+### 🔴 4 — 방송 태그 저장이 다시보기 설정 조회를 취소하면 이전 설정이 다시 선택된다
+- 위치: `frontend/src/pages/StudioBroadcastPage.tsx:48–50,270–272,330–335,357–362,443–450`
+- 상황: 자동 공개 상태에서 태그 저장 응답을 늦춘다. 다시보기 없음을 저장한 뒤 새 채널 조회가 진행 중일 때 태그 응답이 도착한다. 저장 중 표시가 풀려도 자동 공개가 선택돼 있고 다음 방송은 녹화되지 않는다.
+- 근거: 설정 저장 뒤 조회가 값을 반영하는 유일한 경로다. 태그와 카테고리 저장은 같은 회원 키의 조회를 취소한 뒤 해당 필드만 갱신한다. 설치된 TanStack Query의 cancelQueries는 기본적으로 조회 전 상태로 되돌린다. 다음 5초 조회까지 설정이 어긋난다. 겹치는 변경이 끝난 뒤에도 회원별 채널의 최종 조회가 완료되도록 갱신 방식을 통일한다.
+- 제안 시나리오: - [ ] [경계] `StudioBroadcastPage` — should show NONE after both saves settle when a deferred tag response cancels the channel refetch started by saving NONE before the next polling tick
+
+### 요약
+
+🔴 4 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- AC 충족과 테스트 실행 결과는 별도 검증에서 판정한다. 이번 재리뷰는 수정 diff와 호출 경로를 읽어 판단했다.
+- 최초 범위 판단은 재개하지 않았다. 지정된 준비 코드의 단언만 비교했다.
+- 첫 리뷰의 🟡 1, 보안 점검, #195·196 문서는 이번 재리뷰 범위 밖이다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md`로 판정·기록 규칙을 확인했다.
+2. `git diff 917c1a6..9b626c4 --stat`, `git status --short --branch`로 11개 파일과 브랜치를 확인했다. `rg -n`으로 issue-194.md, video.md, conventions.md, tdd-green/SKILL.md의 시그니처·위험·규칙 절을 찾았다.
+3. `Get-Content -Encoding UTF8`과 `Select-Object -Skip ... -First ...`로 issue-194.md 442–530행을 읽어 첫 리뷰와 처리 기록을 확인했다.
+4. `git diff 917c1a6..9b626c4 -- backend/src/main frontend/src`로 운영 변경을 읽었다. `git diff --diff-filter=M main...9b626c4`에 지정한 기존 테스트 5개와 `git diff c960a4d..9b626c4 -- '*StudioVideoServiceTest.java'`로 단언을 대조했다. `git log --oneline -10`으로 수정 순서를 확인했다. 출력에서 잘린 VideoIntegrationTest.java 구간은 같은 diff의 26–41번째 줄로 확인했다.
+5. `Get-Content -Encoding UTF8`로 issue-194.md 9–40·126–135·155–166·190–198행, tdd-green/SKILL.md 114–134행, video.md 37–114행, conventions.md 5–86행을 읽었다. 변경 기준과 VD1~3, 부분 수정·조회 갱신 규칙을 확인했다.
+6. `Get-Content -Encoding UTF8`로 VideoWorker.java, VideoCleanup.java, VideoQuotaService.java, ReplayProcessor.java, StudioVideoService.java, VideoMapper.xml 22–233행, StudioVideosPage.tsx, VideoEditDialog.tsx를 읽었다. `rg -n`으로 StudioBroadcastPage.tsx의 채널 키를 찾고 `Get-Content -Encoding UTF8`로 VideoPatch.java를 읽었다. `rg -n`으로 compose.yml·application.yml의 볼륨, V36__create_video.sql의 선점 열, video 패키지의 호출을 확인했다.
+7. `rg -n`으로 StudioBroadcastPage.tsx의 갱신 주기, VideoScheduler.java의 정리, V36__create_video.sql의 ID, issue-194.md의 기한, S3VideoStore.java의 저장·삭제, VideoObjectLock.java의 잠금, ChannelController.java의 설정 요청을 확인했다. `Get-Content -Encoding UTF8`로 S3VideoStore.java 45–73행과 StudioBroadcastPage.tsx 351–367행을 읽었다.
+8. `rg -n`으로 작업자·저장·예약·스튜디오의 호출, VideoMapper.xml의 조건, StudioBroadcastPage.tsx의 입력과 갱신, main.tsx의 조회 기본값, StudioBroadcastPage.test.tsx의 설정 사례, StudioVideo.java의 상태 관련 문구를 확인했다. `rg -n`으로 설치된 query-core의 queryClient.ts와 query.ts에서 조회 취소 시 복원 동작을 확인하고 방송 페이지와 시나리오의 마지막 절을 찾았다.
+9. `git diff 917c1a6..9b626c4 -- '*Test.java' '*.test.tsx'`는 빈 결과였다. `git diff 77f7cd4..917c1a6 -- '*StudioVideoServiceTest.java'`에서 선점 호출 인자만 달라진 것을 확인했다.
+10. `rg -n`으로 VideoObjectLock.java, VideoCleanup.java, VideoWorker.java, issue-194.md, ReplaySettingRequest.java, VideoEditDialog.tsx, application.yml의 관련 줄을 확인했다. `git diff --name-only 917c1a6..9b626c4 -- backend/src/main frontend/src`로 운영 파일 10개를 확인했다.
+11. `git diff -U0 --diff-filter=M main...9b626c4 -- '*VideoIntegrationTest.java'`로 생성자와 의존성만 변경됐음을 확인했다. `rg -n`으로 VideoScheduler.java의 회차 간격과 StudioBroadcastPage.tsx의 태그·카테고리 갱신을 확인했다.
+12. `Add-Content -Encoding UTF8`로 재리뷰를 덧붙이고 `rg -n`으로 제목과 판정 수를 확인했다.
