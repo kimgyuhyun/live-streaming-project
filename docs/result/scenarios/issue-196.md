@@ -611,6 +611,18 @@ AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
 - 손대지 않은 것: 대상 후보 이외의 변경 파일.
 - 테스트: 기준선 VideoUploadServiceTest 40건과 VideoUploadDialog 6건 통과. 변경 뒤 VideoUploadServiceTest·VideoIntegrationTest·StudioVideoServiceTest 통과.
 
+## 보안 점검
+
+- 🔴 즉시 수정 0건, 🟡 권장 수정 0건.
+- ⚪ 기존 예외 14건. backend/.trivyignore.yaml:1 이하의 적용 경로와 만료일(2027-03-10)을 확인했다. Spring 뷰·인증·Reactor 호출과 Log4j 직렬화는 해당 경로가 없고 commons-compress는 테스트 전용이다. 예외는 3건을 넘는다.
+- ⚪ 기존 perf 출력은 측정 결과와 실행 상태를 기록한다. 이번 운영 코드에는 console 출력이 없다.
+- Java 컴파일·프런트 타입 검사 통과. npm audit 0건, Trivy 0.70.0 gradle.lockfile 감사 0건(예외 적용).
+- 비밀값 리터럴·알려진 접두사·브라우저 노출 접두사·.env 변경 없음. application.yml:47–48 HttpOnly·Lax, member.md:175 확인. UploadRateLimiter.java:45,54는 예외 종류만 기록한다. S3VideoStore.java:144–158은 저장소 예외를 공통 오류로 바꾼다. SecurityConfig.java:74는 스튜디오 역할을 검사하고 VideoUploadController.java:19,25는 로그인 회원과 요청 DTO를 받는다. UploadRequest와 VideoUploadService에서 크기·제목·분류·태그를 검사한다.
+
+전체 검증: {verify} 한 번 실행. 백엔드 build 1826건 통과, 프런트 lint·build 통과(기존 MyPointsPage 경고 2건과 번들 크기 경고). 프런트 810건 중 809건 통과. StudioVideosPage.test.tsx:74의 기존 9999ms 폴링 검사에서 '저장 중'을 찾지 못했다. 이 브랜치에서 폴링 로직과 해당 테스트는 변경하지 않았다. 해당 파일만 재실행해 11건 모두 통과했다. perf-guard.mjs lint 별도 실행 위반 0. 흔들리는 테스트를 단독 재실행한 결과이므로 코드 지문을 기록하지 않는다.
+
+변경된 API 두 대와 nginx를 다시 빌드했다. 로컬 저장소 설정 원복 후 로그인 200, 업로드 시작 503 VIDEO_STORE_UNAVAILABLE을 확인했다.
+
 ## 🟡 처리
 
 - 코드 리뷰 🟡 1: 고침
