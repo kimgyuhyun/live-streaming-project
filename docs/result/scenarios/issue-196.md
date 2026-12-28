@@ -603,3 +603,14 @@ AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
 
 - 🔴 1 고침 / 만료 404는 파일과 제목 입력을 다시 열고 새 업로드를 시작할 수 있다.
 - 🔴 2 고침 / 기록된 거절 사유가 있으면 다섯 번째 선점 만료 뒤에도 삭제와 예약 해제를 이어 간다.
+
+## 리팩터
+
+- 고친 것: VideoUploadService.java:48–54, VideoQuotaService.java:72–79. 교체와 한도 확인이 두 서비스에서 기준 행을 두 번 잠갔다. 한 트랜잭션에서 잠금을 한 번 잡고 기존 업로드 전환과 합계 확인을 함께 처리한다. 저장 한도를 확인하는 순서를 한곳에 둔다.
+- 포기한 것: 없음.
+- 손대지 않은 것: 대상 후보 이외의 변경 파일.
+- 테스트: 기준선 VideoUploadServiceTest 40건과 VideoUploadDialog 6건 통과. 변경 뒤 VideoUploadServiceTest·VideoIntegrationTest·StudioVideoServiceTest 통과.
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 고침

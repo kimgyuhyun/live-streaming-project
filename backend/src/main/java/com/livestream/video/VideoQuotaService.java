@@ -4,6 +4,7 @@ import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Base64;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -69,12 +70,13 @@ class VideoQuotaService {
     }
 
     @Transactional
-    void reserveUpload(long channelId, long bytes) {
+    void reserveUpload(long channelId, UploadRequest request, Instant now) {
         lock("UPLOAD");
+        if (request.replacePrevious()) mapper.replaceUpload(channelId, now);
         if (mapper.activeUpload(channelId) != null) {
             throw new BusinessException(ErrorCode.VIDEO_UPLOAD_IN_PROGRESS);
         }
-        if (mapper.uploadBytes() > uploadBytes - bytes) {
+        if (mapper.uploadBytes() > uploadBytes - request.sizeBytes()) {
             throw new BusinessException(ErrorCode.VIDEO_STORAGE_FULL);
         }
     }

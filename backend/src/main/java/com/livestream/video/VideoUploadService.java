@@ -47,11 +47,7 @@ class VideoUploadService {
         try {
             return tx.execute(status -> {
                 Instant now = clock.instant();
-                if (request.replacePrevious()) {
-                    mapper.lockQuota("UPLOAD");
-                    mapper.replaceUpload(channelId, now);
-                }
-                quota.reserveUpload(channelId, request.sizeBytes());
+                quota.reserveUpload(channelId, request, now);
                 mapper.insertUpload(channelId, request, key, now);
                 long id = mapper.uploadId(key);
                 studio.insertTags(id, request.tags());
