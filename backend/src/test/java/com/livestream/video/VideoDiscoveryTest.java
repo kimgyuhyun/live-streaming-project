@@ -1,6 +1,7 @@
 package com.livestream.video;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -246,13 +247,13 @@ class VideoDiscoveryTest {
             db.update("INSERT INTO follow(member_id,channel_id) VALUES(?,?)", viewer, channel);
             long unfollowed = video(channel(viewer), 1, 3, 20);
             mvc.perform(get("/api/videos?categoryId=2")).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].id").value(ids.subList(0, 20))).andExpect(jsonPath("$.hasMore").value(true));
+                    .andExpect(jsonPath("$.items[*].id").value(contains(ids.subList(0, 20).toArray(Integer[]::new)))).andExpect(jsonPath("$.hasMore").value(true));
             mvc.perform(get("/api/videos?categoryId=2&offset=20")).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].id").value(List.of(id))).andExpect(jsonPath("$.hasMore").value(false));
+                    .andExpect(jsonPath("$.items[*].id").value(contains(id))).andExpect(jsonPath("$.hasMore").value(false));
             mvc.perform(get("/api/videos?sort=popular")).andExpect(status().isOk())
                     .andExpect(jsonPath("$.items[0].id").value(unfollowed));
             mvc.perform(as(get("/api/me/following/videos"), viewer)).andExpect(status().isOk())
-                    .andExpect(jsonPath("$.items[*].id").value(ids.subList(0, 20)));
+                    .andExpect(jsonPath("$.items[*].id").value(contains(ids.subList(0, 20).toArray(Integer[]::new))));
         }
     }
 

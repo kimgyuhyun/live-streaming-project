@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
 import { fetchFollowStatus } from '../api/follows.ts'
-import { fetchChannelVideos, fetchVideo, type VideoDetail } from '../api/videos.ts'
+import { fetchChannelVideos, fetchVideo, recordView, type VideoDetail } from '../api/videos.ts'
 import ChannelVideos from '../components/ChannelVideos.tsx'
 import VideoPage from './VideoPage.tsx'
 
@@ -38,6 +38,7 @@ function openPage(path = '/videos/12') {
 }
 
 beforeEach(() => {
+  vi.mocked(recordView).mockResolvedValue(undefined)
   vi.mocked(fetchVideo).mockResolvedValue(detail)
   vi.mocked(fetchFollowStatus).mockRejectedValue(new ApiError(401, {}))
   vi.stubGlobal('fetch', vi.fn())

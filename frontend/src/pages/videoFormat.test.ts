@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatPublished } from './sampleAccount.ts'
+import { formatPublished } from './videoFormat.ts'
 
 describe('formatPublished', () => {
   it('should show the date with dots', () => {

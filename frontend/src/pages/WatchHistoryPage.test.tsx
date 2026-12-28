@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchHistory, fetchVideo, recordView, savePosition } from '../api/videos.ts'
@@ -37,7 +37,11 @@ function open(path = '/me/history', memberId: number | null = 1) {
 
 async function player() {
   await screen.findByText('시청한 영상')
-  const element = document.querySelector('video')!
+  const element = await waitFor(() => {
+    const current = document.querySelector('video')
+    if (!current) throw new Error('재생기 준비 중')
+    return current
+  })
   fireEvent.loadedMetadata(element)
   return element
 }
