@@ -34,3 +34,41 @@ export function fetchVideo(id: number): Promise<VideoDetail> {
 export function fetchChannelVideos(channelId: number, offset: number): Promise<VideoPage> {
   return api<VideoPage>(`/channels/${channelId}/videos?offset=${offset}`)
 }
+
+export interface StudioVideo extends VideoItem {
+  status: 'PROCESSING' | 'READY' | 'FAILED'
+  isPublic: boolean
+  failureReason: string | null
+  retryable: boolean
+  retryUntil?: string | null
+  createdAt: string
+  category: Category | null
+}
+
+export interface StudioVideoPage {
+  items: StudioVideo[]
+  hasMore: boolean
+}
+
+export interface VideoPatch {
+  title?: string
+  categoryId?: number | null
+  tags?: string[]
+  isPublic?: boolean
+}
+
+export function fetchStudioVideos(offset: number): Promise<StudioVideoPage> {
+  return api<StudioVideoPage>(`/studio/videos?offset=${offset}`)
+}
+
+export function editVideo(id: number, patch: VideoPatch): Promise<void> {
+  return api<void>(`/studio/videos/${id}`, { method: 'PATCH', body: JSON.stringify(patch) })
+}
+
+export function deleteVideo(id: number): Promise<void> {
+  return api<void>(`/studio/videos/${id}`, { method: 'DELETE' })
+}
+
+export function retryVideo(id: number): Promise<void> {
+  return api<void>(`/studio/videos/${id}/retry`, { method: 'POST' })
+}

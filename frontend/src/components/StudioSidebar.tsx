@@ -38,7 +38,6 @@ const ITEMS: Item[] = [
     Icon: ChartIcon,
     children: [
       { label: '라이브 분석', to: '/studio/analytics/live' },
-      { label: '동영상 분석', to: '/studio/analytics/video' },
     ],
   },
   {

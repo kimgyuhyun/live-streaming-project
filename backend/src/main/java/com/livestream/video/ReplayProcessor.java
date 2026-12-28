@@ -23,12 +23,14 @@ class ReplayProcessor {
     private static final Logger log = LoggerFactory.getLogger(ReplayProcessor.class);
     private final VideoMapper mapper;
     private final VideoStore store;
+    private final VideoQuotaService quota;
     private final VideoConfiguration.Settings settings;
     private final TransactionTemplate tx;
     private final Clock clock;
 
     ReplayProcessor(VideoMapper mapper, VideoStore store, VideoConfiguration.Settings settings,
-                    TransactionTemplate tx, Clock clock) {
+                    TransactionTemplate tx, Clock clock, VideoQuotaService quota) {
+        this.quota = quota;
         this.mapper = mapper;
         this.store = store;
         this.settings = settings;
@@ -109,13 +111,26 @@ class ReplayProcessor {
         for (Path source : sources) Files.deleteIfExists(source);
 
         String image = thumbnail(file, job.objectName(), seconds);
+        if (image != null && mapper.saveImage(claim, image) != 1) return;
+        if (!quota.reserveReplay(claim, bytes)) return;
+        boolean acquired = VideoObjectLock.tryRun(settings.recordings(), job.id(), () -> {
+            if (mapper.job(claim).isPresent()) store.put(job.objectName(), file);
+        });
+        if (!acquired) {
+            mapper.waitForSpace(claim, clock.instant().plusSeconds(10));
+            return;
+        }
         if (mapper.job(claim).isEmpty()) return;
-        store.put(job.objectName(), file);
         if (store.size(job.objectName()) != bytes) throw new IllegalStateException("저장 길이 불일치");
         boolean partial = clipped || Duration.between(job.startedAt(), job.endedAt()).toMillis() - seconds * 1000 > 20000;
         var result = new VideoMapper.Ready((int) seconds, bytes, image, partial ? 1 : 0);
-        if (mapper.ready(claim, result, clock.instant()) == 1) {
+        Instant now = clock.instant();
+        Instant cutoff = StudioVideoService.cutoff(now);
+        if (mapper.ready(claim, result, now, cutoff) == 1) {
             FileSystemUtils.deleteRecursively(folder);
+            mapper.releaseSource(job.id());
+        } else {
+            mapper.failExpiredClaim(claim, cutoff);
         }
     }
 

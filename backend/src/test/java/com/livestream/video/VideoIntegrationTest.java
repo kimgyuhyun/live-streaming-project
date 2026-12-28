@@ -121,6 +121,8 @@ class VideoIntegrationTest {
     }
     @Autowired BroadcastService broadcasts;
     @Autowired VideoWorker worker;
+    @Autowired VideoQuotaService quota;
+    @Autowired VideoCleanup cleanup;
     @Autowired ReplayProcessor processor;
     @Autowired VideoMapper mapper;
     @Autowired MediaMtxClient mediaClient;
@@ -132,12 +134,14 @@ class VideoIntegrationTest {
 
     private long owner;
     private long channel;
+    private VideoTestFixtures fixtures;
     private long broadcast;
     private Instant now;
     private RestClient mtx;
 
     @BeforeEach
     void setup() {
+        fixtures = new VideoTestFixtures(db);
         now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         when(clock.instant()).thenAnswer(call -> now);
         mtx = RestClient.create(mediaUrl());
@@ -148,6 +152,7 @@ class VideoIntegrationTest {
 
     @AfterEach
     void cleanup() throws Exception {
+        fixtures.restore();
         db.update("UPDATE broadcast SET ended_at=SYSTIMESTAMP WHERE channel_id=? AND ended_at IS NULL", channel);
         if (db.queryForObject("SELECT COUNT(*) FROM user_tables WHERE table_name='VIDEO'", Integer.class) > 0) {
             db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", channel);
@@ -227,7 +232,7 @@ class VideoIntegrationTest {
         void missingSettings() throws Exception {
             var empty = new VideoConfiguration.Settings("", "", "", "", "", settings.recordings(), settings.images());
             var disabled = new S3VideoStore(empty);
-            var service = new RecordingService(mediaClient, disabled, mapper, tx, clock, empty);
+            var service = new RecordingService(mediaClient, disabled, mapper, tx, clock, empty, quota);
             doAnswer(call -> {
                 service.started(call.getArgument(0));
                 return null;
@@ -375,7 +380,7 @@ class VideoIntegrationTest {
                 assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
                 return call.callRealMethod();
             }).when(delayed).recordingPaths();
-            var listener = new RecordingService(delayed, store, mapper, tx, clock, settings);
+            var listener = new RecordingService(delayed, store, mapper, tx, clock, settings, quota);
             doAnswer(call -> {
                 listener.ended(broadcast);
                 return null;
@@ -411,7 +416,7 @@ class VideoIntegrationTest {
                 assertThat(replaced.await(10, TimeUnit.SECONDS)).isTrue();
                 return snapshot;
             }).doCallRealMethod().when(delayed).recordingPaths();
-            var other = new RecordingService(delayed, store, mapper, tx, clock, settings);
+            var other = new RecordingService(delayed, store, mapper, tx, clock, settings, quota);
             try (var pool = Executors.newSingleThreadExecutor()) {
                 var ending = pool.submit(() -> other.ended(previous));
                 try {
@@ -498,7 +503,7 @@ class VideoIntegrationTest {
                 selected.await(10, TimeUnit.SECONDS);
                 return candidate;
             }).when(paused).next(now);
-            var contender = new VideoWorker(paused, processor, clock);
+            var contender = new VideoWorker(paused, processor, clock, cleanup);
             try (var pool = Executors.newFixedThreadPool(2)) {
                 var first = pool.submit(() -> contender.claim(now));
                 var second = pool.submit(() -> contender.claim(now));

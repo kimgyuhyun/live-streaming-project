@@ -7,6 +7,7 @@ import { fetchCategories, updateCategory } from '../api/categories.ts'
 import {
   deleteChannelImage,
   fetchMyChannel,
+  saveReplaySetting,
   updateTags,
   updateTitle,
   uploadChannelImage,
@@ -29,7 +30,7 @@ vi.mock('../api/chatBannedWords.ts', () => ({
 }))
 vi.mock('../api/categories.ts', () => ({ fetchCategories: vi.fn(), updateCategory: vi.fn() }))
 vi.mock('../api/channels.ts', () => ({
-  fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn(), uploadChannelImage: vi.fn(), deleteChannelImage: vi.fn(),
+  saveReplaySetting: vi.fn(), fetchMyChannel: vi.fn(), updateTags: vi.fn(), updateTitle: vi.fn(), uploadChannelImage: vi.fn(), deleteChannelImage: vi.fn(),
 }))
 // 자르기는 prepareChannelImage.test.ts가 본다. 여기서는 잘린 결과를 정해 준다
 vi.mock('../components/prepareChannelImage.ts', async (original) => ({
@@ -46,6 +47,7 @@ const fetchMyChannelMock = vi.mocked(fetchMyChannel)
 const updateTitleMock = vi.mocked(updateTitle)
 
 const CHANNEL: ChannelResponse = {
+  replaySetting: 'AUTO',
   id: 7,
   name: '하늘',
   description: '',
@@ -1052,5 +1054,69 @@ describe('StudioChat', () => {
     expect(chat.getByText('내 후원')).toBeTruthy()
     expect(chat.getByRole('button', { name: '철수' })).toBeTruthy()
     expect(chat.queryByRole('button', { name: /방송인/ })).toBeNull()
+  })
+})
+
+describe('StudioBroadcastPage', () => {
+  it('should keep NONE selected when a deferred REVIEW response arrives after remounting and saving NONE', async () => {
+    const client = new QueryClient()
+    const review = pendingChannel()
+    const save = vi.mocked(saveReplaySetting)
+    const first = { ...CHANNEL, replaySetting: 'REVIEW' as const }
+    const second = { ...CHANNEL, replaySetting: 'NONE' as const }
+    save.mockReturnValueOnce(review.promise).mockResolvedValueOnce(second)
+    renderPage(false, client)
+    fireEvent.click(await screen.findByRole('radio', { name: '확인 후 공개' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith('REVIEW'))
+    cleanup()
+    fetchMyChannelMock.mockResolvedValue(first)
+    renderPage(false, client)
+    await waitFor(() => expect(screen.getByRole('radio', { name: '확인 후 공개', checked: true })).toBeDefined())
+    fetchMyChannelMock.mockResolvedValue(second)
+    fireEvent.click(screen.getByRole('radio', { name: '다시보기 없음' }))
+    await waitFor(() => expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined())
+    await act(async () => { review.resolve(first) })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(client.getQueryData<ChannelResponse>(['myChannel', STREAMER.id])?.replaySetting).toBe('NONE')
+    expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined()
+  })
+
+  it('should show NONE after both saves settle when a deferred tag response cancels the channel refetch started by saving NONE before the next polling tick', async () => {
+    const tag = pendingChannel()
+    const lookup = pendingChannel()
+    const tagged = { ...CHANNEL, tags: ['노래'] }
+    const saved = { ...tagged, replaySetting: 'NONE' as const }
+    vi.mocked(updateTags).mockReturnValueOnce(tag.promise)
+    vi.mocked(saveReplaySetting).mockResolvedValueOnce(saved)
+    const client = new QueryClient()
+    renderPage(false, client)
+    await enterTag('노래')
+    fireEvent.click(addTagButton())
+    await waitFor(() => expect(updateTags).toHaveBeenCalledWith(['노래']))
+    fetchMyChannelMock.mockReturnValueOnce(lookup.promise).mockResolvedValue(saved)
+    fireEvent.click(screen.getByRole('radio', { name: '다시보기 없음' }))
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+    await act(async () => { tag.resolve(tagged) })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(screen.getByRole('button', { name: '노래 태그 삭제' })).toBeDefined()
+    expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined()
+  })
+
+  it('should persist all three settings without a two day deletion notice when the owner reloads', async () => {
+    let saved = CHANNEL
+    fetchMyChannelMock.mockImplementation(async () => saved)
+    const save = vi.mocked(saveReplaySetting)
+    save.mockImplementation(async setting => (saved = { ...saved, replaySetting: setting }))
+    renderPage()
+    for (const [label, setting] of [
+      ['확인 후 공개', 'REVIEW'], ['다시보기 없음', 'NONE'], ['자동 공개', 'AUTO'],
+    ]) {
+      fireEvent.click(await screen.findByRole('radio', { name: label }))
+      await waitFor(() => expect(save).toHaveBeenLastCalledWith(setting))
+      cleanup()
+      renderPage()
+      expect((await screen.findByRole('radio', { name: label }) as HTMLInputElement).checked).toBe(true)
+      expect(screen.queryByText(/2일간 보관/)).toBeNull()
+    }
   })
 })

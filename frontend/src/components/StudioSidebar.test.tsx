@@ -44,13 +44,13 @@ describe('StudioSidebar', () => {
     ])
   })
 
-  it('should show the 라이브 분석 and 동영상 분석 links when 분석 is opened', () => {
+  it('should show only live analytics under 분석 when the menu opens', () => {
     renderSidebar('/studio')
 
     fireEvent.click(screen.getByRole('button', { name: '분석' }))
 
     expect(screen.getByRole('link', { name: '라이브 분석' }).getAttribute('href')).toBe('/studio/analytics/live')
-    expect(screen.getByRole('link', { name: '동영상 분석' }).getAttribute('href')).toBe('/studio/analytics/video')
+    expect(screen.queryByRole('link', { name: '동영상 분석' })).toBeNull()
   })
 
   it('should show the 팔로워 and 활동 제한 links when 시청자 관리 is opened', () => {

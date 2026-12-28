@@ -16,8 +16,10 @@ class VideoWorker {
     private final VideoMapper mapper;
     private final ReplayProcessor processor;
     private final Clock clock;
+    private final VideoCleanup cleanup;
 
-    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock) {
+    VideoWorker(VideoMapper mapper, ReplayProcessor processor, Clock clock, VideoCleanup cleanup) {
+        this.cleanup = cleanup;
         this.mapper = mapper;
         this.processor = processor;
         this.clock = clock;
@@ -29,7 +31,9 @@ class VideoWorker {
             try (var heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
                 var renewal = heartbeat.scheduleAtFixedRate(() -> renew(claim), 1, 1, TimeUnit.MINUTES);
                 try {
-                    processor.process(claim);
+                    var deletion = mapper.deletion(claim);
+                    if (deletion.isPresent()) cleanup.delete(claim, deletion.get());
+                    else processor.process(claim);
                 } catch (RuntimeException failure) {
                     log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
                     mapper.job(claim).ifPresent(job -> {
@@ -49,9 +53,10 @@ class VideoWorker {
     Optional<Claim> claim(Instant now) {
         return mapper.next(now).flatMap(id -> {
             var claim = new Claim(id, UUID.randomUUID().toString(), now.plusSeconds(LEASE_SECONDS));
-            if (mapper.acquire(claim, now) == 1) return Optional.of(claim);
-            // 작업 중 매번 프로세스가 죽어도 다섯 번째 선점이 만료되면 종료한다.
-            mapper.expire(id, now);
+            Instant cutoff = StudioVideoService.cutoff(now);
+            if (mapper.acquire(claim, now, cutoff) == 1) return Optional.of(claim);
+            // 정리 회차가 실패해도 기한이 지나거나 다섯 번째 선점이 만료된 작업은 끝낸다.
+            mapper.expire(id, now, cutoff);
             return Optional.empty();
         });
     }

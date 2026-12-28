@@ -36,6 +36,12 @@ class ChannelController {
     }
 
     // 내 채널은 세션으로 정한다(스트림 키와 같은 모양)
+    @PutMapping("/api/studio/replay-setting")
+    ChannelResponse updateReplaySetting(@AuthenticationPrincipal LoginMember member,
+                                        @Valid @RequestBody ReplaySettingRequest request) {
+        return channelService.updateReplaySetting(member.id(), request.setting());
+    }
+
     @PutMapping("/api/studio/title")
     ChannelResponse updateTitle(@AuthenticationPrincipal LoginMember loginMember,
                                 @Valid @RequestBody UpdateTitleRequest request) {

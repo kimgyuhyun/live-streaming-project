@@ -61,6 +61,8 @@ app:
     secret-key: ${VIDEO_SECRET_KEY:}
     recordings: /recordings
     images: /video-images
+    replay-bytes: 4000000000
+    recording-slots: 6
   # true일 때만 이메일 가입과 소셜 첫 가입을 받는다(SignUpPolicy, PRD member M5)
   signup:
     enabled: ${APP_SIGNUP_ENABLED:}

@@ -30,7 +30,7 @@ const BROADCAST_GUIDE: { title: string; description: string; Icon: ComponentType
 ]
 
 // 스튜디오 첫 화면. 방송하기·채팅 설정·금칙어 설정·방송 관리 > 설정만 이동한다.
-// 동영상 업로드·기념일은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
+// 기념일은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
 function StudioDashboardPage() {
   return (
     <div className={styles.dashboard}>
@@ -73,17 +73,6 @@ function StudioDashboardPage() {
             <Link className={styles.primaryButton} to={BROADCAST_PATH}>
               방송하기
             </Link>
-          </section>
-
-          <section className={styles.card}>
-            <h2 className={styles.cardTitle}>
-              <span className={styles.accent}>동영상</span> 업로드하기
-            </h2>
-            <p className={styles.lead}>내 동영상을 간편하게 업로드해보세요.</p>
-            <p className={styles.text}>게시된 동영상이 얼마나 인기 있는지 분석해드립니다.</p>
-            <button className={styles.primaryButton} type="button">
-              동영상 업로드
-            </button>
           </section>
 
           <section className={styles.card}>

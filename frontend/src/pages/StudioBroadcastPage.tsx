@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useOutletContext } from 'react-router'
 import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory, type Category } from '../api/categories.ts'
-import { fetchMyChannel, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
+import { fetchMyChannel, saveReplaySetting, updateTags, updateTitle, type ChannelResponse } from '../api/channels.ts'
 import type { Audience } from '../api/chatSettings.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
@@ -267,7 +267,11 @@ function BroadcastInfo({ channel, channelKey }: { channel: ChannelResponse; chan
         queryClient.invalidateQueries({ queryKey: ['channel', updated.id] }),
       ]),
   })
-  const [replay, setReplay] = useState<'review' | 'auto' | 'none'>('review')
+  const replay = useMutation({
+    mutationKey: ['replaySetting', ...channelKey],
+    mutationFn: (setting: NonNullable<ChannelResponse['replaySetting']>) => saveReplaySetting(setting),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: channelKey, exact: true }),
+  })
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -324,11 +328,12 @@ function BroadcastInfo({ channel, channelKey }: { channel: ChannelResponse; chan
       </Row>
 
       <Row label="다시보기 설정" help="방송이 끝난 뒤 다시보기 영상을 어떻게 올릴지 정합니다">
-        <Radios name="다시보기 설정" options={REPLAYS} value={replay} onChange={setReplay} />
-        <ul className={parts.notes}>
-          <li>다시보기 영상이 만들어지면 확인 후 게시 여부를 선택할 수 있습니다.</li>
-          <li>게시되지 않은 영상은 2일간 보관되고 이후 삭제됩니다.</li>
-        </ul>
+        <fieldset disabled={replay.isPending}>
+          <Radios name="다시보기 설정" options={REPLAYS} value={channel.replaySetting ?? 'AUTO'}
+            onChange={setting => replay.mutate(setting)} />
+        </fieldset>
+        <p className={parts.notes}>방송 중에 바꾼 설정은 다음 방송부터 적용됩니다.</p>
+        {replay.isError && <p className={parts.error} role="alert">{errorMessage(replay.error)}</p>}
       </Row>
     </div>
   )
@@ -351,10 +356,12 @@ function BroadcastTags({ tags = [], channelKey }: { tags: string[]; channelKey: 
   const mutation = useMutation({
     mutationFn: (nextTags: string[]) => updateTags(nextTags),
     onSuccess: async (channel) => {
+      const refreshReplay = queryClient.isMutating({ mutationKey: ['replaySetting', ...channelKey] })
       await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
       queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
         current?.id === channel.id ? { ...current, tags: channel.tags } : current,
       )
+      if (refreshReplay) void queryClient.invalidateQueries({ queryKey: channelKey, exact: true })
       void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })
     },
   })
@@ -437,10 +444,12 @@ function BroadcastCategory({ category, channelKey }: { category: Category | null
   const mutation = useMutation({
     mutationFn: (categoryId: number | null) => updateCategory(categoryId),
     onSuccess: async (channel) => {
+      const refreshReplay = queryClient.isMutating({ mutationKey: ['replaySetting', ...channelKey] })
       await queryClient.cancelQueries({ queryKey: channelKey, exact: true })
       queryClient.setQueryData<ChannelResponse>(channelKey, (current) =>
         current?.id === channel.id ? { ...current, category: channel.category } : current,
       )
+      if (refreshReplay) void queryClient.invalidateQueries({ queryKey: channelKey, exact: true })
       setSearch('')
       setOpen(false)
       void queryClient.invalidateQueries({ queryKey: ['channel', channel.id] })
@@ -511,9 +520,9 @@ function BroadcastCategory({ category, channelKey }: { category: Category | null
 }
 
 const REPLAYS = [
-  { value: 'review', label: '확인 후 게시' },
-  { value: 'auto', label: '자동 게시' },
-  { value: 'none', label: '다시보기 없음' },
+  { value: 'REVIEW', label: '확인 후 공개' },
+  { value: 'AUTO', label: '자동 공개' },
+  { value: 'NONE', label: '다시보기 없음' },
 ] as const
 
 function StudioChat({ channelId, memberId: myId, settings }: {

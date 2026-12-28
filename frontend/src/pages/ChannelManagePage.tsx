@@ -125,16 +125,6 @@ function ChannelManageForm({ channel }: { channel: ChannelResponse }) {
             notes={['내 채널에 배너를 한 장 등록할 수 있습니다', IMAGE_FILE_NOTE]}
           />
         </Row>
-        <Row label="영상 상단 고정">
-          {/* 모양만 있다: 다시보기(VOD)가 아직 없다 */}
-          <button className={styles.addButton} type="button">
-            영상 선택
-          </button>
-          <ul className={styles.notes}>
-            <li>방송하지 않을 때 내 채널 상단에 고정 노출할 영상을 선택할 수 있습니다.</li>
-            <li>영상을 지정하지 않을 경우 가장 최근 공개 영상을 기본으로 노출합니다.</li>
-          </ul>
-        </Row>
       </Section>
 
       <div className={styles.footer}>

@@ -25,14 +25,21 @@ public class ChannelService {
         this.categoryMapper = categoryMapper;
     }
 
+    @Transactional
+    public ChannelResponse updateReplaySetting(long memberId, ReplaySetting setting) {
+        channelMapper.updateReplaySetting(memberId, setting);
+        return findMine(memberId);
+    }
+
     public ChannelResponse find(long channelId) {
         return toResponse(findChannel(channelId));
     }
 
     // 스튜디오가 내 채널 id와 지금 값을 읽는다
     public ChannelResponse findMine(long memberId) {
-        return toResponse(channelMapper.findByMemberId(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND)));
+        Channel channel = channelMapper.findByMemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND));
+        return toStudioResponse(channel);
     }
 
     // 주인만 고친다. 채널마다 주인이 달라 경로 규칙(SecurityConfig)으로는 막을 수 없다
@@ -53,7 +60,7 @@ public class ChannelService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND));
         channelMapper.updateTitle(channel.getId(), request.title());
         channel.setTitle(request.title());
-        return toResponse(channel);
+        return toStudioResponse(channel);
     }
 
     public ChannelResponse updateCategory(long memberId, UpdateCategoryRequest request) {
@@ -64,7 +71,7 @@ public class ChannelService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.CATEGORY_NOT_FOUND));
         channelMapper.updateCategory(channel.getId(), categoryId);
         channel.setCategory(category);
-        return toResponse(channel);
+        return toStudioResponse(channel);
     }
 
     @Transactional
@@ -87,7 +94,7 @@ public class ChannelService {
             channelMapper.insertTag(channelId, index + 1, tags.get(index));
         }
         channel.setTags(tags);
-        return toResponse(channel);
+        return toStudioResponse(channel);
     }
 
     @Transactional
@@ -103,7 +110,7 @@ public class ChannelService {
             channelMapper.insertLink(channelId, index + 1, links.get(index));
         }
         channel.setLinks(links);
-        return toResponse(channel);
+        return toStudioResponse(channel);
     }
 
     // 운영자가 채널에 데모 표시를 붙인다(PRD channel C3). 이미 데모 채널이어도 같은 응답
@@ -121,12 +128,20 @@ public class ChannelService {
 
     // live는 진행 중 방송이 있는지(ChannelMapper가 broadcast에서 함께 읽는다). 빈 소개는 Oracle에서 NULL로 읽힌다.
     // 제목을 정한 적 없으면 "{채널 이름}의 방송"(확정 사양 4절). demo는 운영자가 붙인 데모 표시(#14). followerCount는 팔로워 수(#37)
+    private ChannelResponse toStudioResponse(Channel channel) {
+        return toResponse(channel, channelMapper.replaySetting(channel.getId()));
+    }
+
     private ChannelResponse toResponse(Channel channel) {
+        return toResponse(channel, null);
+    }
+
+    private ChannelResponse toResponse(Channel channel, ReplaySetting setting) {
         return new ChannelResponse(channel.getId(), channel.getName(),
                 Objects.requireNonNullElse(channel.getDescription(), ""), channel.isLive(),
                 Objects.requireNonNullElse(channel.getTitle(), channel.getName() + "의 방송"), channel.isDemo(),
                 channel.getFollowerCount(), viewerCountOf(channel), channel.getCategory(), channel.getTags(), channel.getLinks(),
-                new ChannelImages(channel.getProfileImage(), channel.getPreviewImage(), channel.getBannerImage()));
+                new ChannelImages(channel.getProfileImage(), channel.getPreviewImage(), channel.getBannerImage()), setting);
     }
 
     // 방송 중일 때만 판을 읽는다(#39). 읽는 쪽은 MediaMTX를 부르지 않는다(PRD viewer V1)
@@ -135,3 +150,4 @@ public class ChannelService {
         return liveBroadcastId == null ? 0 : viewerCountReader.viewerCount(liveBroadcastId);
     }
 }
+
