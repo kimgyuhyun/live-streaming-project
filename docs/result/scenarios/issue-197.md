@@ -70,7 +70,9 @@ ChatPanel의 channelId, live, onClose와 StudioBroadcastPage의 기존 입력을
 
 ### 검증 후 추가
 
-- [ ] [정상] `useChat` — should request recent chat again and fill ten missing messages without duplicates when the socket reconnects
+- [x] [정상] `useChat` — should request recent chat again and fill ten missing messages without duplicates when the socket reconnects
+
+기존 구현으로 통과. `useChat.test.ts` 12개 통과. 재연결 주소와 실시간으로 먼저 받은 마지막 글의 중복 제거를 확인했다.
 
 ## 기존 구현으로 이미 동작하는 시나리오
 

@@ -223,6 +223,26 @@ describe('useChat recent messages', () => {
     expect(result.current.messages.map(item => item.text)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'])
   })
 
+  it('should request recent chat again and fill ten missing messages without duplicates when the socket reconnects', () => {
+    mockReconnectTimers().mockReturnValue(0)
+    const { result } = renderHook(() => useChat(7, true))
+    const first = FakeWebSocket.instances[0]!
+    const messages = Array.from({ length: 12 }, (_, i) => chat(`100-${i}`, String(i)))
+    act(() => {
+      first.receive({ type: 'RECENT', messages: messages.slice(0, 2) })
+      first.disconnect()
+    })
+    advanceTimers(1000)
+    const next = FakeWebSocket.instances[1]!
+    expect(next.url).toMatch(/\/ws\/chat\?channelId=7&recent=true$/)
+    act(() => {
+      next.open()
+      next.receive(messages[11]!)
+      next.receive({ type: 'RECENT', messages })
+    })
+    expect(result.current.messages.map(item => item.text)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'])
+  })
+
   it('should merge by numeric stream id and keep notices beside their preceding chat when live events arrive first', () => {
     mockReconnectTimers()
     const { result } = renderHook(() => useChat(7))
