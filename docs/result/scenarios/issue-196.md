@@ -101,6 +101,13 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 - [x] [경계] `sweep` — should remove a late PUT before 24 hours elapse when the upload was cancelled or expired
 - [x] [예외] `process` — should preserve the object and offer retry after five storage failures when ffprobe loses the connection after the size check
 
+### 리뷰 후 추가
+
+- [ ] [경계] `process` — should publish a silent five minute H264 MP4 when the file contains 300 one second moof and mdat pairs
+- [ ] [경계] `sweep` — should remove the late object and retain UPLOAD_MISSING when the first signed PUT finishes after rejection and the clock advances by 24 hours
+- [ ] [예외] `process` — should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds
+- [ ] [예외] `VideoUploadDialog` — should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 - [정상] `start` — should start a replacement and delete the previous object when both reservations fit
@@ -343,3 +350,181 @@ A의 진행 중 확인 제거 시 중복 키 예외로 실패했다. B의 인덱
 16. `Get-FileHash`로 첫 파일의 줄바꿈 차이 발견. `Get-Content -Raw -Encoding UTF8`로 CRLF를 LF로 맞춰 7개 파일 대조 → 전부 동일. `.\gradlew.bat --offline test --tests 'VideoUploadServiceTest*' --console=plain --rerun-tasks`와 XML 집계 → 29건 통과.
 17. frontend에서 `npm test -- VideoUploadDialog.test.tsx StudioVideosPage.test.tsx prepareVideo.test.ts` → 3파일 16건 통과.
 18. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-196.md` 177–185, 111–120행 → 지정 장치와 AC 문구 확인.
+
+---
+
+## AC 검증 (재검증 2026-12-29)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 5 — Given 한 채널, When 시작 요청을 동시에 두 번 보낸다, Then 하나만 시작되고 다른 하나는 409 `VIDEO_UPLOAD_IN_PROGRESS`다. "이전 것을 취소하고 올리기"를 누르면 이전 것이 지워지고 새로 시작된다. 완료를 두 번 알려도 동영상은 하나다
+
+✅ 충족
+- 테스트: `sameChannel`, `uniqueChannel`, `replace`, `replaceFull`, `firstCompletion`, `staleDelete`, `duplicate`, `cancelRace` (VideoUploadServiceTest.java:318, 254, 268, 337, 417, 433, 442, 453), `should cancel the previous upload and start a new one when 이전 것을 취소하고 올리기 is chosen with enough room` (VideoUploadDialog.test.tsx:109)
+- 구현: VideoUploadDialog.tsx:56–63, 80–83, VideoUploadService.java:48–58, 68–73, VideoQuotaService.java:72–79, V40__video_upload.sql:1, VideoMapper.xml:27–46, 291–292, VideoCleanup.java:35–54
+- 근거: 동시 시작은 201과 409 한 번씩이다. 서비스 밖에서 두 번째 행을 넣어도 중복 키로 거절된다. 화면은 교체 버튼을 누르면 replacePrevious를 보낸다. 서버는 기존 3바이트 객체가 있는 상태에서 새 4바이트 업로드를 발급하고 삭제 작업 뒤 이전 객체와 행을 없애 4바이트만 남긴다. 1바이트 부족할 때는 이전 행을 유지한다. 중복 완료 두 건은 202이고 선점은 한 번이다. 1초 뒤 다시 알려도 최초 시각을 유지한다. 취소 먼저면 완료 404, 완료 먼저면 뒤늦은 삭제 UPDATE가 0행이다. 첫 검증에서 빠졌던 교체 성공과 순서별 단언을 추가해 확인했다.
+
+### AC 8 — Given 올리는 중, When 취소하거나 화면을 닫는다, Then 1분 안에 자리가 비고 새로 올릴 수 있다. 연결이 끊겨 취소가 오지 못했으면 1시간 10분 뒤 자리가 빈다. 어느 쪽이든 올라간 파일은 24시간 안에 지워진다
+
+⚠️ 부분 충족
+- 테스트: `should abort the transfer and send one keepalive DELETE when the user closes the dialog or pagehide fires` (VideoUploadDialog.test.tsx:53), `queuedCancellation`, `cancelActive`, `timeout`, `beforeDeadline`, `late` (VideoUploadServiceTest.java:485, 502, 519, 537, 554)
+- 구현: VideoUploadDialog.tsx:27–48, videoUpload.ts:42–44, VideoUploadService.java:77–78, VideoMapper.xml:24–25, 49–50, 146–148, VideoScheduler.java:48–50, 64–75, VideoWorker.java:31–50, VideoCleanup.java:35–54, 64–72, 112–113, ReplayProcessor.java:146–153, S3VideoStore.java:65–69
+- 근거: 취소 버튼과 pagehide 각각 전송 중단 한 번, keepalive DELETE 한 번, 완료 통지 0건을 확인했다. 기존 삭제 12건이 앞서도 10초마다 작업을 직접 실행하면 60초에 취소 행이 사라지고 다시 시작된다. 4199초에는 유지하고 4200초에 만료 처리와 삭제를 차례로 직접 호출하면 재시작된다. 두 방식 모두 늦은 PUT이 3시간 및 86399초에 정리된다. 실제 정리는 2시간 지난 고아 객체를 매시간 지운다.
+- 남은 갭: 실제 저장 작업은 한 건이 끝난 뒤 10초를 기다린다. 두 서버가 모두 60초 넘게 걸리는 다시보기 저장 중이면 취소 우선순위가 있어도 그동안 새 삭제를 선점하지 못한다. 다시보기 변환은 5분, 저장소 PUT은 10분까지 기다린다. 만료 회차도 별도 주기로 DELETING만 설정하며 삭제 전까지 용량에 포함된다. `rg -n 'VideoScheduler|VideoWorker|runOnce\(|queuedCancellation|timeout\(' backend/src/test/java/com/livestream/video -g '*Test.java'`에서 해당 테스트는 VideoUploadServiceTest.java:485, 519였다. 두 테스트 모두 작업이 비어 있는 시각에 직접 실행했다. 취소·만료 회수에 별도 실행 경로를 두고 저장 중에도 기한 내 재시작되는지 검증한다.
+
+### AC 9 — Given 확인하는 동안 저장소가 멈췄다, When 저절로 다시 해도 5번 실패한다, Then "저장하지 못했습니다. 다시 시도해 주세요"가 보이고 24시간 안에 "다시 시도"로 끝낼 수 있다
+
+✅ 충족
+- 테스트: `probeOffline`, `retry`, `window` (VideoUploadServiceTest.java:595, 735, 575), `should show public retryable failure and both recording limit messages when the studio opens` 및 `should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry` (StudioVideosPage.test.tsx:117, 158)
+- 구현: Mp4Inspection.java:33–43, 89–99, UploadProcessor.java:83–103, VideoWorker.java:38–45, StudioVideoService.java:36–37, 86–89, VideoMapper.xml:263–264, 295–296, StudioVideosPage.tsx:24, 50–53, 80–94, 149–150
+- 근거: 실제 MP4의 크기와 범위 조회는 성공하고 ffprobe 요청에만 로컬 서버가 503을 반환했다. 0·60·180·420·900초에 실패 5건, STORE_FAILED, 재시도 가능, 객체와 용량 유지를 확인했다. 주소를 복구해 재시도하면 READY다. 크기 조회 장애도 복구 뒤 공개된다. ffprobe의 잘못된 입력만 즉시 거절하고 이 전송 오류는 저장 작업에서 재시도한다. 최초 완료 후 86399초에 허용하고 86400초에 409다. 화면에서 지정 문구, 중복 클릭 한 번 전송, 만료 시 버튼 제거를 확인했다.
+
+### 요약
+
+AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `delete` — should free the full reservation by 60 seconds when both workers are still saving replays
+- [ ] [경계] `expireUploads` — should permit restart at 4200 seconds when the cancellation request is lost and the save cycle is busy
+
+### 가짜 테스트 목록
+
+발견하지 않았다. AC 8의 직접 작업 호출은 작업 간 대기와 실행 시간을 검증하지 않는다.
+
+### 장치에 기대는 테스트
+
+- should reject a second UPLOADING row for the same channel even when both inserts bypass the service — V40__video_upload.sql:1 채널별 유일 인덱스
+- should preserve the first completion timestamp and reject completion after cancellation when both orders are forced — VideoMapper.xml:41 완료 상태 조건
+- should leave PROCESSING untouched when cancellation reaches the update after completion — VideoMapper.xml:292 삭제 상태 조건
+- should free the reserved bytes by 60 seconds even with earlier deletions waiting when a full upload is cancelled — VideoMapper.xml:147 취소 우선순위
+
+- should return one 201 and one 409 VIDEO_UPLOAD_IN_PROGRESS when two starts race for one channel — VideoQuotaService.java:74–76 진행 중 확인, V40__video_upload.sql:1 채널별 유일 인덱스
+- should allocate one exact fit and return 409 VIDEO_STORAGE_FULL without evicting existing videos when two channels race for the last slot — VideoQuotaService.java:73 UPLOAD 기준 행 잠금
+- should preserve the previous upload and reject replacement when pending deletion leaves the reservation one byte short — VideoUploadService.java:48–54 대체와 신규 예약을 묶는 트랜잭션
+- should return 202 twice and create one video when two completion notifications race — VideoMapper.xml:39–43 상태 조건부 변경
+- should prevent publication after cancellation and keep a single processing job if completion wins when cancellation races with completion — VideoMapper.xml:39–43 완료 상태 조건과 deleteVideo의 상태 조건
+- should allow the tenth start and reject the eleventh with 429 VIDEO_UPLOAD_LIMITED when cancelled and failed starts fall within 24 hours — UploadRateLimiter.java:23–25 Redis Lua 판정과 기록
+
+### 변이 검사
+
+추가 장치만 임시 사본에서 한 묶음으로 바꿨다. 실행 전 지정한 다섯 테스트만 실패했고 나머지 31건은 통과했다.
+
+| 변경 | 실패 예상 | 실제 실패 |
+| --- | --- | --- |
+| 유일 인덱스를 일반 인덱스로 변경 | uniqueChannel | 257행, 두 번째 삽입 성공 |
+| 완료 UPDATE에서 UPLOADING 조건 제거 | firstCompletion | 424행, 최초 시각이 1초 뒤로 변경 |
+| 삭제 UPDATE에서 상태 조건 제거 | staleDelete | 436행, 변경 0행 대신 1행 |
+| 취소 우선순위 제거 | queuedCancellation | 496행, 60초에 취소 행 1건 잔존 |
+| ffprobe의 오류 코드 판별 제거 | probeOffline | 624행, 5회 대신 1회 실패 후 종료 |
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 재검증 규칙 확인.
+2. `rg -n "^## "`으로 시나리오 절, `rg -n "②"`로 test-scenarios 경계 규칙, `rg --files | rg`로 대상 경로 확인. `git status --short --branch`, `Get-Date -Format yyyy-MM-dd` → feat/video/issue-196, 2026-12-29.
+3. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-196.md | Select-Object -Skip 120` → 첫 판정과 추가 장치 확인.
+4. `rg -n`으로 VideoUploadServiceTest.java, VideoUploadDialog.test.tsx의 테스트 이름과 VideoMapper.xml의 상태 조건, `rg --files | rg`로 마이그레이션·검사·화면 파일 확인.
+5. `Get-Content -Encoding UTF8`으로 VideoUploadServiceTest.java 107–271·272–636행, V40__video_upload.sql, Mp4Inspection.java, 시나리오 43–103행, TestcontainersConfiguration.java, VideoUploadServiceTest.java 55–105행, VideoUploadDialog.test.tsx 49–119행 → 추가 8건과 테스트 전용 저장소 확인.
+6. `Get-Content -Encoding UTF8`으로 videoUpload.ts, VideoUploadService.java, VideoCleanup.java 33–122행, VideoUploadDialog.tsx 1–85행, VideoScheduler.java 40–92행, VideoMapper.xml 27–51·139–157·290–299행 → 교체·취소·정리 조건 확인.
+7. `rg -n`으로 video.md, VideoQuotaService.java, application.yml, StudioVideosPage.tsx 및 테스트, StudioVideoService.java 확인. `git diff --name-only main...HEAD | rg 'Video|video|Mp4|Upload'`, `Get-Content -Encoding UTF8`으로 VideoWorker.java와 UploadProcessor.java 54–115행, `Get-Command ffprobe,ffmpeg,tar,node` → 대상 변경과 도구 확인.
+8. `Join-Path $env:TEMP`와 `New-Item -ItemType Directory` → 샌드박스 임시 경로 접근 거절. 로컬 Temp에 임시 폴더 생성 후 `git archive --format=tar --output="$checkRoot/archive.tar" HEAD backend infra/nginx/nginx.conf`, `tar -xf "$checkRoot/archive.tar" -C $checkRoot` → 사본 준비.
+9. 사본에서 `Get-Content -Raw -Encoding UTF8`, `[IO.File]::ReadAllBytes`, `[IO.File]::WriteAllText`로 위 5개 변경 후 `.\gradlew.bat --offline test --tests 'VideoUploadServiceTest*' --console=plain` → 36건 중 예상한 5건만 실패. `Get-ChildItem build/test-results/test -Filter 'TEST*VideoUploadServiceTest*xml'`과 XML 확인 후 `[IO.File]::WriteAllBytes`로 복원.
+10. `git diff --stat` → 변경 없음. `Get-Content -Encoding UTF8`으로 StudioVideosPage.test.tsx 158–180행, VideoUploadServiceTest.java 734–753행, application.yml 26–29행 대조. `Get-ChildItem`과 XML 확인 → 빈 상위 스위트 1개 포함 11개 파일. 초기 PowerShell 객체 개수 37 대신 스위트별 tests 합계를 사용했다. `Get-Content -Raw -Encoding UTF8`으로 줄바꿈을 맞춰 사본과 원본 3파일 대조 → 전부 동일.
+11. `.\gradlew.bat --offline test --tests 'VideoUploadServiceTest*' --console=plain --rerun-tasks` → 복원 후 성공. frontend에서 `npm test -- VideoUploadDialog.test.tsx StudioVideosPage.test.tsx` → 15건 통과.
+12. `rg -n`으로 StudioVideosPage.tsx, Mp4References.java, 시나리오, VideoMapper.xml, VideoScheduler.java, S3VideoStore.java 확인. `Get-ChildItem`과 `Get-Content -Raw -Encoding UTF8`으로 XML의 tests를 `Measure-Object -Sum` → 36건 통과.
+13. `rg -n`으로 ReplayProcessor.java, VideoConfiguration.java, S3VideoStore.java, spec-fixed.md, VideoMapper.xml, 동영상 테스트의 작업 경로 검색. `Get-Content -Encoding UTF8`으로 ReplayProcessor.java 142–161행, S3VideoStore.java 60–81행, VideoMapper.xml 24–26행 → 저장 작업 시간과 삭제 전 용량 포함 확인.
+14. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-196.md | Select-Object -Skip 200 -First 11` → Green의 장치 목록 10건 대조.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+### 갭 판단
+
+- AC 8의 두 서버 동시 장기 저장 중 취소·만료 회수는 PRD VD2의 서버마다 한 번에 한 작업이라는 결정에 따라 별도 실행 경로를 추가하는 범위 밖이다. 작업자가 10초마다 실행 가능한 경우에는 60초 이내 반환을 확인했다. 두 작업자가 동시에 막혀도 1분을 보장하려면 취소·만료에 독립 처리 경로를 허용하는 설계 변경이 필요하다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ 채널별 UPLOADING 유일 인덱스 — V40__video_upload.sql:1
+- ✅ 서명 조건 미지원 시 복사본과 원본을 함께 추적하는 열(시그니처의 복사 경로) — V40__video_upload.sql:3, VideoMapper.xml
+- ✅ 채널별 24시간 시작 횟수와 거절분 반환 — UploadRateLimiter.java, VideoUploadService.java
+- ✅ 앱 출처의 GET·PUT 및 허용 헤더 — compose.yml, application.yml, S3VideoStore.java
+- ✅ POST /api/studio/videos/uploads 201 및 POST /api/studio/videos/{id}/complete 202 — VideoUploadController.java, UploadRequest.java, UploadTicket.java, VideoUploadService.java
+- ✅ DELETE /api/studio/videos/{id}의 UPLOADING 취소 — StudioVideoService.java, VideoMapper.java, VideoMapper.xml
+- ✅ VIDEO_TOO_LARGE 400, VIDEO_STORAGE_FULL·VIDEO_UPLOAD_IN_PROGRESS 409, VIDEO_UPLOAD_LIMITED 429, VIDEO_STORE_UNAVAILABLE 503 — ErrorCode.java
+- ✅ #193 저장 작업과 저장소 클라이언트, #194 한도·삭제·정리 — VideoWorker.java, VideoScheduler.java, VideoCleanup.java, VideoQuotaService.java, VideoMapper.java, VideoMapper.xml, S3VideoStore.java, VideoStore.java, application.yml
+- ✅ 업로드 검사 및 대표 이미지 — UploadProcessor.java, Mp4Inspection.java, Mp4References.java
+- ✅ 스튜디오 진입·전송·상태 문구와 업로드 카드 — StudioVideosPage.tsx, StudioDashboardPage.tsx, VideoCard.tsx, VideoUploadDialog.tsx, videoUpload.ts
+- ❌ 목록 밖: 기존 스튜디오 목록 스타일에 헤더 버튼 최소 높이 추가 — frontend/src/pages/StudioVideosPage.module.css:18
+- ✅ 데모 파일 생성 및 업로드 — demo/setup.mjs, demo/prepareVideo.mjs
+- ✅ 기존 작업자 생성자에 처리기 주입, 기존 단언 유지 — VideoIntegrationTest.java:127,507
+- ✅ 기존 테스트에 거절 사유와 재시도 버튼 부재 사례 추가 — StudioVideosPage.test.tsx:51
+- ✅ 이번 이슈의 테스트 준비에서 CORS 출처, 이전 공개 영상의 완료 시각, 대기 Promise 변경. 단언·테스트 이름·입력 상황 유지 — VideoUploadServiceTest.java:72,488, VideoUploadDialog.test.tsx:51
+- ✅ 신규 업로드·데모 테스트 — VideoUploadServiceTest.java, VideoUploadDialog.test.tsx, prepareVideo.test.ts
+
+### 🔴 1 — 분할된 정상 MP4를 형식 오류로 지운다
+- 위치: `backend/src/main/java/com/livestream/video/Mp4References.java:17,29–31`, `UploadProcessor.java:90–93,99–107`
+- 상황: 1초 단위로 300개 조각을 만든 5분짜리 무음 H.264 MP4를 올린다. 각 조각에 moof와 mdat가 하나씩 있으면 정상 영상도 INVALID_FORMAT으로 거절되고 파일이 삭제된다.
+- 근거: scan은 모든 상자에 하나의 512개 한도를 적용한다. 조각 부분만 600개다. 513번째에서 ffprobe 전에 예외를 던진다. VD6의 형식·길이 조건을 만족해도 같은 결과다. 외부 참조 검사를 유지하면서 상자 수만으로 형식을 판정하지 않도록 읽기 범위를 조정한다.
+- 제안 시나리오: - [ ] [경계] `process` — should publish a silent five minute H264 MP4 when the file contains 300 one second moof and mdat pairs
+
+### 🔴 2 — 객체가 없다는 실패를 기록한 뒤 도착한 파일이 정리에서 계속 빠진다
+- 위치: `backend/src/main/resources/mapper/video/VideoMapper.xml:52–55,226–241`, `backend/src/main/java/com/livestream/video/VideoCleanup.java:70–73,102–113`, `UploadProcessor.java:104–105`
+- 상황: PUT을 보류하고 완료를 먼저 알린다. 작업자가 UPLOAD_MISSING과 0바이트를 기록한 뒤 1시간 안에 처음 PUT을 끝낸다. 24시간 후에도 실제 파일이 용량 집계 밖에 남는다.
+- 근거: rejectUpload는 실패 사유를 남기면서 object_name을 유지한다. retainedFiles가 모든 행의 이름을 반환하므로 purgeOrphans는 그 객체를 매번 건너뛴다. expiredFiles는 STORE_FAILED만 고른다. 사양 12절의 미완료 파일 정리와 VD3의 용량 계산을 지키려면 재시도할 수 없는 0바이트 실패 행의 파일을 정리 대상에 넣는다.
+- 제안 시나리오: - [ ] [경계] `sweep` — should remove the late object and retain UPLOAD_MISSING when the first signed PUT finishes after rejection and the clock advances by 24 hours
+
+### 🔴 3 — 거절 파일을 지운 직후 중단되면 실패 사유가 바뀐다
+- 위치: `backend/src/main/java/com/livestream/video/UploadProcessor.java:90–93,99–107`, `VideoWorker.java:40–45`, `backend/src/main/resources/mapper/video/VideoMapper.xml:52–55,150–154`
+- 상황: 30분을 넘는 MP4를 확인해 지운 직후 앱이 종료된다. 선점 만료 뒤 다른 앱이 이어받으면 스튜디오에 크기·시간 초과 대신 올리지 못했다는 문구가 나온다.
+- 근거: 삭제가 끝날 때까지 거절 이유는 메모리에만 있다. 다음 작업은 크기 조회에서 MissingObject를 받아 UPLOAD_MISSING을 기록한다. VD2의 재개와 VD6의 사유를 함께 지키려면 삭제 전에 거절 이유를 기록하고, 삭제를 마친 뒤 예약을 해제한다.
+- 제안 시나리오: - [ ] [예외] `process` — should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds
+
+### 🔴 4 — 완료 응답만 유실되면 화면에서 같은 파일을 다시 올려 두 번 공개할 수 있다
+- 위치: `frontend/src/pages/VideoUploadDialog.tsx:57–85,131–133`, `backend/src/main/resources/mapper/video/VideoMapper.xml:39–46,290–293`
+- 상황: 첫 완료 요청을 서버가 반영한 뒤 응답만 끊는다. 화면에서 같은 파일로 다시 올리기를 누르면 별도 영상이 생기고 두 건 모두 공개된다.
+- 근거: catch는 전송 실패와 완료 응답 유실을 똑같이 처리해 기존 식별자를 버리고 삭제를 보낸다. PROCESSING은 삭제 조건에서 빠지고 다음 제출은 새 시작 요청이다. 이미 완료한 식별자에 대한 재통지는 서버가 허용하므로 완료 응답이 불확실할 때 같은 식별자로 재확인한다.
+- 제안 시나리오: - [ ] [예외] `VideoUploadDialog` — should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries
+
+### 🟡 1 — 교체 시작에서 같은 한도 행을 두 번 잠근다
+- `backend/src/main/java/com/livestream/video/VideoUploadService.java:48–54`, `VideoQuotaService.java:71–78,93–95` / VD3의 한도 확인과 기존 행 전환이 두 서비스에 나뉜다. 하나의 트랜잭션에서 UPLOAD 잠금을 한 번 잡고 교체와 합계 검사를 순서대로 실행한다.
+
+### ⚪ 1 — 두 작업자가 장기 저장 중일 때의 취소·만료 회수
+- `VideoScheduler.java:48–51,72–74`, `VideoMapper.xml:48–50,144–149`, `VideoCleanup.java:35–42` / AC 8 재검증의 갭 판단을 따른다. 만료 회차가 DELETING으로 바꿔도 실제 공간은 삭제 작업이 끝나야 빈다. 양쪽 작업자가 모두 막힌 동안의 시간 보장은 VD2의 앱당 한 작업과 함께 설계에서 판단할 사항이다. 별도 실행 경로는 이번 범위 밖이다.
+
+### 요약
+🔴 4 / 🟡 1 / ⚪ 1 · 범위 ❌ 1
+
+### 판단하지 않은 것
+- AC 전체 충족과 실측 시간은 AC 검증 담당이다. 위 재현은 코드에서 추론했고 실행하지 않았다.
+- 비밀값·의존성 취약점·로그 개인정보는 보안 점검 범위다. 실제 R2는 이슈에서 제외했다.
+- 새 테스트의 품질과 변경 밖 동작은 리뷰 범위 밖이다. 기존 테스트의 변경과 준비 코드만 대조했다.
+
+### 실행한 명령 목록
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` → 판정과 기록 규칙 확인.
+- `git diff main...HEAD --stat`, `git branch --show-current`, `Get-Date -Format yyyy-MM-dd` → 36개 파일, feat/video/issue-196, 2026-12-29 확인.
+- `rg -n '^## |^### .*VD|준비 코드만 고칠 때'`를 issue-196.md, video.md, conventions.md, tdd-green/SKILL.md에 각각 실행 → 필요한 절 위치와 기존 리뷰 절 부재 확인.
+- `Get-Content -Encoding UTF8`와 `Select-Object -Skip … -First …` → issue-196.md 9–42·113–120·151–162행, video.md 63–178행, conventions.md 5–98행, tdd-green/SKILL.md 114–129행에서 범위·위험·결정·준비 코드 기준 확인.
+- `git diff --diff-filter=M main...HEAD -- backend/src/test frontend/src/**/*.test.tsx`, `git log --oneline main..HEAD`, `rg -n`으로 issue-196.md의 준비 코드와 VD2 검색 → 기존 단언과 준비 코드 수정 커밋 확인.
+- `git show --format=short e432a31 d17007d 1f3ff7e -- backend/src/test frontend/src/pages/VideoUploadDialog.test.tsx` → CORS, Promise, 완료 시각 준비 변경 확인.
+- `git diff main...HEAD --`로 application.yml·compose.yml·ErrorCode.java 및 StudioVideosPage.module.css·StudioVideosPage.tsx·StudioDashboardPage.tsx·VideoCard.tsx를 각각 대조 → 5개 오류, 저장소 설정, 기존 CSS 수정 확인.
+- `Get-Content -Encoding UTF8`로 파일별 행 번호 확인 → VideoUploadService, VideoUploadController, UploadRequest, UploadTicket, UploadRateLimiter, StudioVideoService, VideoQuotaService, VideoStore, VideoWorker, VideoScheduler, VideoCleanup의 예약·회수 흐름 확인.
+- 같은 명령으로 UploadProcessor, Mp4Inspection, Mp4References, S3VideoStore → 검사 제한과 삭제 순서 확인.
+- 같은 명령으로 VideoMapper.java, VideoMapper.xml, V40__video_upload.sql → 상태 조건·파일 보존·인덱스 확인.
+- 같은 명령으로 VideoUploadDialog.tsx, videoUpload.ts, StudioVideosPage.tsx, videoFormat.ts, prepareVideo.mjs, VideoPatch.java → 완료 실패·재제출·문구·데모·제목 처리 확인.
+- `rg -n`으로 DB 마이그레이션의 영상 제약 검색, `git diff main...HEAD -- demo/setup.mjs`, `rg -n`으로 setup.mjs의 호출·화면 시간·client.ts 오류·spec-fixed.md 업로드 검색 → 데모 진입과 응답 처리 확인. PowerShell에서 Video* 경로 검색이 실패해 다음 검색에서 -g로 수정.
+- `Get-Content -Encoding UTF8`로 issue-196.md 43–103행 → 기존 재현 시나리오 확인.
+- `rg -n`으로 frontend/src/pages의 Video*.tsx, WatchHistoryService.java, client.ts, backend/src/main의 스케줄러, issue-196.md의 데모 검색 및 `git diff main...HEAD -- backend/src/main/resources/mapper/video/VideoMapper.xml` → 시간 표시 및 SQL 변경 대조.
+- `Get-Content -Encoding UTF8`로 spec-fixed.md 636–659행 → 업로드·저장·실패 규칙 확인.
+- `rg -n`으로 issue-196.md의 검사·취소, application.yml의 스케줄링, ReplayProcessor.java와 VideoPage.tsx의 길이, video.md의 작은 결정 검색 → 기존 검증과 분할 파일 조건 확인.
+- `Get-Content -Encoding UTF8`로 issue-196.md 374–385행 → 재검증 제안 확인.
+- `rg -n`으로 issue-196.md의 파일 목록, V36·V37의 제약과 기준 행, VideoObjectLock.java, StudioVideosPage.module.css와 VideoUploadDialog.tsx, common/security의 스튜디오 경로 검색 → 실제 변경 파일과 권한 대조.
+- `Get-Content -Encoding UTF8`로 issue-196.md 428–445행 → AC 8 갭 판단과 문서 끝 확인.
+- `Add-Content -Encoding UTF8`로 issue-196.md에 코드 리뷰 기록을 추가한다.
+
+### 범위 판단
+
+- StudioVideosPage.module.css의 새 업로드 버튼 최소 높이는 목록 진입점의 버튼 정렬에 직접 필요한 변경으로 유지한다.
