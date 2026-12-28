@@ -111,6 +111,11 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 - [x] [예외] `VideoUploadDialog` — should allow a fresh upload instead of repeating completion when the first completion fails offline and the retry returns VIDEO_NOT_FOUND after automatic cancellation
 - [x] [예외] `process` — should keep TOO_LARGE without retry and release the reservation when four size checks fail and the fifth worker stops after deleting a 1801 second MP4 before rejectUpload and another worker runs after 301 seconds
 
+### 취소·만료 회수 분리
+
+- [ ] [경계] `reclaimUploads` — should free the full reservation within sixty seconds when both servers are saving other videos and the user cancels
+- [ ] [경계] `reclaimUploads` — should free the full reservation within sixty seconds when both servers are saving other videos and the upload expires
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 - [정상] `start` — should start a replacement and delete the previous object when both reservations fit
