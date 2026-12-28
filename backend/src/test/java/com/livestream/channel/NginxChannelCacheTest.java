@@ -210,6 +210,50 @@ class NginxChannelCacheTest {
     @Nested
     @DisplayName("nginx channel cache")
     class ChannelCache {
+        @Test
+        @DisplayName("should separate results by channel category and sort when the cache is warm")
+        void separateVideoLists() throws Exception {
+            var paths = List.of("/api/videos", "/api/videos?sort=popular", "/api/videos?categoryId=1",
+                    "/api/videos?categoryId=2", "/api/channels/9101/videos", "/api/channels/9102/videos",
+                    "/api/channels/9101/videos?sort=popular");
+            var answers = new java.util.HashSet<String>();
+            for (String path : paths) {
+                String answer = get(path).body();
+                assertThat(get(path).body()).isEqualTo(answer);
+                assertThat(answers.add(answer)).isTrue();
+            }
+        }
+
+        @Test
+        @DisplayName("should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes")
+        void videoExpiry() throws Exception {
+            for (String path : List.of("/api/videos?categoryId=27&sort=latest", "/api/channels/9110/videos?sort=popular")) {
+                var cached = get(path);
+                assertThat(cached.statusCode()).isEqualTo(200);
+                assertThat(get(path).body()).isEqualTo(cached.body());
+                assertThat(springCalls("GET", path, 1)).isEqualTo(1);
+                awaitCacheExpiry(cached);
+                assertThat(get(path).body()).isNotEqualTo(cached.body());
+                assertThat(springCalls("GET", path, 2)).isEqualTo(2);
+            }
+        }
+
+        @Test
+        @DisplayName("should bypass the cache when invalid unknown duplicate or later page parameters are sent")
+        void videoBypass() throws Exception {
+            for (String path : List.of("/api/videos?sort=unknown", "/api/videos?categoryId=0",
+                    "/api/videos?sort=latest&sort=latest", "/api/videos?categoryId=1&categoryId=2",
+                    "/api/videos?offset=20", "/api/videos?x=1", "/api/channels/9120/videos?categoryId=1",
+                    "/api/channels/9120/videos?offset=20", "/api/me/following/videos", "/api/videos/12",
+                    "/api/me/watch-history")) {
+                var first = get(path);
+                assertThat(first.statusCode()).isEqualTo(200);
+                assertThat(get(path).body()).isNotEqualTo(first.body());
+                assertThat(springCalls("GET", path, 2)).isEqualTo(2);
+            }
+            assertThat(get("/api/videos?categoryId=33").body()).isEqualTo(get("/api/videos?categoryId=33").body());
+        }
+
 
         @Test
         @DisplayName("should answer a second request for the same channel within 1 second without asking Spring again")

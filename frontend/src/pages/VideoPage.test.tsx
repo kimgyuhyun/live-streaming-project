@@ -11,7 +11,8 @@ import VideoPage from './VideoPage.tsx'
 vi.mock('../api/videos.ts')
 vi.mock('../api/follows.ts')
 
-const detail: VideoDetail = {
+const detail: VideoDetail & { resumeSeconds: number } = {
+  resumeSeconds: 0,
   video: {
     id: 12, channel: { id: 9, name: '테스트채널', profileImage: null },
     title: '방송 다시보기', kind: 'REPLAY', durationSeconds: 120, views: 0,
@@ -182,7 +183,7 @@ describe('ChannelVideos', () => {
     fireEvent.click(screen.getByRole('button', { name: '전체보기' }))
     fireEvent.click(screen.getByRole('button', { name: '더보기' }))
     await screen.findByText('영상1')
-    expect(fetchChannelVideos).toHaveBeenLastCalledWith(9, 20)
+    expect(fetchChannelVideos).toHaveBeenLastCalledWith(9, 20, 'latest')
     expect(screen.getAllByText('영상2')).toHaveLength(1)
     expect(screen.getAllByRole('article')).toHaveLength(21)
   })
@@ -194,7 +195,8 @@ describe('ChannelVideos', () => {
     openPage('/channels/9')
     await screen.findByText('영상1')
     expect(screen.getAllByRole('article')).toHaveLength(4)
-    expect(screen.queryByText(/인기순|최신순/)).toBeNull()
+    expect(screen.getByRole('button', { name: '최신순' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '인기순' })).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: '더보기' }))
     expect(screen.getAllByRole('article')).toHaveLength(8)
     fireEvent.click(screen.getByRole('button', { name: '전체보기' }))
@@ -202,7 +204,7 @@ describe('ChannelVideos', () => {
     fireEvent.click(screen.getByRole('button', { name: '더보기' }))
     await screen.findByText('영상21')
     expect(screen.getAllByRole('article')).toHaveLength(21)
-    expect(fetchChannelVideos).toHaveBeenLastCalledWith(9, 20)
+    expect(fetchChannelVideos).toHaveBeenLastCalledWith(9, 20, 'latest')
     expect(screen.getByText('영상21').closest('a')?.getAttribute('href')).toBe('/videos/21')
   })
 })

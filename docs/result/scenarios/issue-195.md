@@ -98,7 +98,9 @@ VD7은 조회수 쓰기를 1분 단위로 모으고 회원별 시청 위치는 �
 
 ## 기대값이 바뀌는 기존 테스트
 
-없음. frontend/src/pages/FollowingPage.test.tsx:94–104는 영역 순서만 검사한다. 예시 제목을 직접 단언하지 않으므로 순서는 유지한다. sampleAccount.test.ts:5의 날짜 단언도 표시 함수와 함께 옮긴다.
+- `frontend/src/pages/VideoPage.test.tsx`의 기존 채널 목록 테스트 두 개는 다음 조회의 인자에 기본 정렬 `latest`를 추가한다. 21개 재생 목록 테스트는 정렬 버튼 부재 대신 최신순·인기순 표시를 확인한다(AC 4). 4→8→20→21개와 링크 검증은 유지한다.
+
+frontend/src/pages/FollowingPage.test.tsx:94–104는 영역 순서만 검사한다. 예시 제목을 직접 단언하지 않으므로 순서는 유지한다. sampleAccount.test.ts:5의 날짜 단언도 표시 함수와 함께 옮긴다.
 
 ## 준비 코드만 바뀌는 기존 테스트
 
@@ -137,3 +139,57 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 | 비공개 항목 때문에 페이지 누락 | 시나리오 | [경계] `list` — should return only visible items in pages of twenty when twenty one visible records surround a private record |
 
 위 위험은 AC에 보강할 항목이다. 근거는 PRD와 사양 12절이다.
+
+## Red 기록
+
+### 기존 구현으로 통과
+없음
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
+
+### Gradle 종료 코드 1 (38개 중 24개 실패)
+- 1. should add exactly three views within one minute when one member starts three times across devices and two guests each start once — 응답 상태 단언 실패
+- 2. should return 204 without counting when the owner plays a public or private video — 응답 상태 단언 실패
+- 15. should keep owner playback in history without counting a view when the channel owner watches — 응답 상태 단언 실패
+- 18. should accept a valid twenty two character browser number when a guest starts playback — 응답 상태 단언 실패
+- 23. should return 204 for both deletes when the record or entire history is already absent — 응답 상태 단언 실패
+- 27. should return 404 VIDEO_NOT_FOUND when the caller cannot watch the video — 응답 상태 단언 실패
+- 28. should return 400 when the browser number is missing or has 21 or 23 characters or illegal symbols — 응답 상태 단언 실패
+- 29. should return 204 without stopping playback when Redis is unavailable — 응답 상태 단언 실패
+- 35. should reject minus one with 400 and inaccessible videos with 404 when a member submits a position — 응답 상태 단언 실패
+- 19. should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp — 목록 응답 단언 실패
+- 31. should return 401 when a guest requests followed videos — 목록 응답 단언 실패
+- 8. should separate results by channel category and sort when the cache is warm — nginx 캐시 응답 단언 실패
+- 20. should hit the app once before one second and again on expiry when identical first pages are requested through nginx on both public routes — nginx 캐시 응답 단언 실패
+- 33. should bypass the cache when invalid unknown duplicate or later page parameters are sent — nginx 캐시 응답 단언 실패
+- 10. should move the existing video to the front without duplicates when two devices save the same video in sequence — 미구현 예외
+- 11. should hide a private video then restore its position when visibility toggles off and on — 미구현 예외
+- 12. should erase all related history before removing the video when deletion finishes — 미구현 예외
+- 13. should erase only the callers one position then all remaining positions and restart playback when two members share the same videos — 미구현 예외
+- 16. should apply the accumulated delta only once when both apps drain the same minute concurrently — 미구현 예외
+- 17. should retain only video specific digests through second 86399 then expire and count again at 86400 when a member or guest replays — 미구현 예외
+- 22. should keep all one hundred then evict only the oldest including hidden records when item one hundred and one arrives — 미구현 예외
+- 24. should accept zero and 600 and clamp 601 and 700 to 600 when duration is 600 seconds — 미구현 예외
+- 25. should preserve at most one hundred records and one row per video when concurrent saves meet at the history limit — 미구현 예외
+- 26. should return only visible items in pages of twenty when twenty one visible records surround a private record — 미구현 예외
+
+### Vitest 종료 코드 1 (37개 중 14개 실패)
+- 3. should show four then eight then nine in place sorted by views with newest first on ties when popular is selected for nine public videos — 화면 요소 단언 실패
+- 4. should reset pagination and show only matching videos in popularity order when category and sort change — 화면 요소 단언 실패
+- 5. should show the newest five on 전체 and all six on 최근 동영상 excluding unfollowed channels when six followed videos exist — 화면 요소 단언 실패
+- 6. should show only my public videos in pages of twenty when my channel has twenty one public and one private video — 화면 요소 단언 실패
+- 7. should show 아직 동영상이 없습니다 in each video section when channel following lives and my channel have no public videos — 화면 요소 단언 실패
+- 9. should show thirty percent and resume at 180 seconds on a second device when a member watched three minutes of a ten minute video — 화면 요소 단언 실패
+- 21. should resume at 589 seconds but restart at 590 and keep the actual progress bar when a 600 second video has eleven or ten seconds left — 화면 요소 단언 실패
+- 32. should isolate the error and reload only the failed section when each of the four video lists fails in turn — 화면 요소 단언 실패
+- 36. should hide the previous account history and resume position when the active member changes — 화면 요소 단언 실패
+- 14. should send one view and save on start at thirty seconds but not twenty nine on pause seek and exit when a member plays a video — 재생 알림·기록 호출 단언 실패
+- 30. should keep playback running when a history save fails — 재생 알림·기록 호출 단언 실패
+- 34. should send no guest history and return 401 on direct list save or delete requests when playback is anonymous — 재생 알림·기록 호출 단언 실패
+- 기존 채널 테스트 2개는 최신순 인자와 정렬 버튼이 없어 실패했다.
+
+`check-scenarios.mjs 195 main`에서 시나리오 36개, 추가 테스트 36개, 불일치 0개를 확인했다.
