@@ -387,6 +387,16 @@ class StreamerApplicationReviewIntegrationTest {
                 }
 
                 @Override
+                public ReplaySetting replaySetting(long id) {
+                    return channelMapper.replaySetting(id);
+                }
+
+                @Override
+                public void updateReplaySetting(long memberId, ReplaySetting setting) {
+                    channelMapper.updateReplaySetting(memberId, setting);
+                }
+
+                @Override
                 public void updateTitle(long id, String title) {
                     channelMapper.updateTitle(id, title);
                 }
