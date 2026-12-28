@@ -1,6 +1,16 @@
 # 이슈 #198 — 다시보기에서 방송 때의 채팅이 영상에 맞춰 흐른다
 ## Red 기록
 
+
+### 검증 후 추가
+
+- [예외] `move` — should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred
+- [경계] `reconcile` — should process an existing broadcast within the first minute without another start notification
+- [경계] `move` — should trim only above eight and forty MiB and warn once for one lost entry after normal cleanup while login and chat work
+- [경계] `restrict` — should hide chat and donations through the cutoff after immediate release and show both one millisecond later
+- [경계] `delete` — should skip a pending batch after deletion is marked and reject direct inserts after the video is gone
+- [경계] `chat` — should advance to the end at one thousand tied messages and by one millisecond at one thousand and one
+- [정상] `handleTextMessage` — should deliver two hundred Korean characters and replay the original nickname after a change
 - 백엔드 종료 1. 방송 교체·종료 직후 스트림이 사라졌고 10,000개 대신 100개였다. 4,001바이트도 전송됐다. ReplayChatTest 16개는 저장·조회·회차 미구현, 저장 대기 지점 미도달 또는 음수 위치의 400 대신 401로 실패했다. 기존 테스트 26개 통과.
 - 프런트 종료 1. 영상 조회 호출 0회, 두 제한 안내 부재로 6개 실패, 기존 25개 통과.
 - check-scenarios.mjs 26개 일치, 누락 0.
@@ -125,9 +135,24 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 - [x] [예외] `move` — should resume after a committed batch and a database outage without duplicating messages or stopping delivery
 - [x] [예외] `VideoPage` — should keep visible chat on failure and retry from the current position with history
 
+### 검증 후 추가
+
+- [ ] [예외] `move` — should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred
+- [ ] [경계] `reconcile` — should process an existing broadcast within the first minute without another start notification
+- [ ] [경계] `move` — should trim only above eight and forty MiB and warn once for one lost entry after normal cleanup while login and chat work
+- [ ] [경계] `restrict` — should hide chat and donations through the cutoff after immediate release and show both one millisecond later
+- [ ] [경계] `delete` — should skip a pending batch after deletion is marked and reject direct inserts after the video is gone
+- [ ] [경계] `chat` — should advance to the end at one thousand tied messages and by one millisecond at one thousand and one
+- [ ] [정상] `handleTextMessage` — should deliver two hundred Korean characters and replay the original nickname after a change
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
-없음
+- [예외] `move` — should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred
+- [경계] `move` — should trim only above eight and forty MiB and warn once for one lost entry after normal cleanup while login and chat work
+- [경계] `restrict` — should hide chat and donations through the cutoff after immediate release and show both one millisecond later
+- [경계] `delete` — should skip a pending batch after deletion is marked and reject direct inserts after the video is gone
+- [경계] `chat` — should advance to the end at one thousand tied messages and by one millisecond at one thousand and one
+- [정상] `handleTextMessage` — should deliver two hundred Korean characters and replay the original nickname after a change
 
 ## 기대값이 바뀌는 기존 테스트
 
@@ -170,4 +195,222 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 
 ## 수동 확인
 
-전체 스택에서 시계가 보이는 영상을 1분 이상 송출하고 채팅과 후원 시각을 기록한다. 종료 뒤 공개 다시보기를 비로그인으로 재생하며 두 항목이 작성 시각에서 3초를 뺀 화면과 3초 이내에 나오는지 확인한다. 일시정지와 앞뒤 이동도 확인한다. 실제 영상과 시계 비교는 미확인이다.
+별도 로컬 전체 스택(api-1·api-2, Oracle, Redis, MediaMTX, 영상 저장소, nginx)에서 FFmpeg로 초 단위 시계를 넣은 80초 영상을 송출했다. 공개 다시보기 77초를 새 Chrome 프로필에서 비로그인으로 재생했다. 송출 시작부터 전송까지의 경과 시간에서 3초를 뺀 값과 각 항목이 처음 보인 화면의 시계를 비교했다.
+
+| 항목 | 전송 | 목표 | 화면 | 차이 |
+| --- | --- | --- | --- | --- |
+| 채팅 | 10.119초 | 7.119초 | 8.367초 | 1.248초 |
+| 100P 후원 | 17.628초 | 14.628초 | 16.133초 | 1.505초 |
+
+6.198초에 1초간 일시정지하자 재생 위치와 채팅이 유지됐다. 21초로 옮기면 두 항목, 3초로 돌아가면 빈 목록, 12초로 옮기면 채팅만 보였다. 50개와 늦은 응답은 자동 테스트에서 확인한다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 1 — 시계가 보이는 방송에서 채팅과 후원을 보내고 비로그인으로 재생하면 송신 시점보다 3초 앞선 화면과 3초 이내로 동기화되고 정지·탐색·늦은 응답을 처리한다
+
+✅ 충족
+
+- 테스트: `mixed`, `edges`, `before` (ReplayChatTest.java:183,203,250), `should show chat and donations at playback time and freeze them while paused`, `should replace history on forward and backward seeks and ignore stale responses` (VideoPage.test.tsx:74,89).
+- 구현: ReplayChatService.java:28–38, ChatReplayMapper.xml:29–36,61–63, application.yml:57, ReplayChat.tsx:29–95.
+- 근거: 5초에 쓴 채팅·후원은 2초에 채팅부터 나온다. 탐색 직전 50개에 후원을 포함하고 다음 조회에는 붙이지 않는다. 정지 중 후원이 안 보이고 재생하면 나타난다. 앞뒤 이동 후 늦게 도착한 첫 응답은 버린다.
+- 수동 확인 ✅ 시나리오 171행의 전체 스택 송출과 비로그인 재생 기록에서 채팅 1.248초, 후원 1.505초 차이로 각각 3초 이내다. 정지와 세 번의 이동 결과도 있다. 기록으로 판정했다.
+
+### AC 2 — 1,200개를 두 앱이 옮기거나 중단·DB 복구를 겪어도 한 번씩 저장하고 최근 100개와 실시간 전달을 유지한다
+
+⚠️ 부분 충족
+
+- 테스트: `competing`, `recover`, `snapshot` (ReplayChatTest.java:348,361,492).
+- 구현: ChatLogRound.java:76–92,115–145, ChatArchive.java:18–32, V41__replay_chat.sql:9, ChatService.java:60–68,220–227.
+- 근거: 두 번째 회차를 먼저 마치고 1,200개 순번 전체와 Redis 100개 및 첫 글을 대조한다. 커밋 뒤 중단과 다음 저장 실패를 모의하고 복구 뒤 1,201행과 새 한글 글을 확인한다. 기본 키를 빼면 1,800행, 마지막 번호 조회를 빼면 500행으로 실패한다. 처리 끝 번호를 무시하면 1,201행, 정리 범위를 풀면 100개로 `snapshot`이 실패한다.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/video/ReplayChatTest.java` 366–381행에서 저장 호출에만 오류를 넣고 수신자가 받은 글을 확인하지 않는다. 실제 DB 장애 때 캐시가 비어 있으면 ChatService.java:220–227에서 DB를 읽는다. 새 접속자의 전달과 복구 후 순번 전체를 확인해야 한다.
+
+### AC 3 — 비녹화·녹화 중단 뒤 채팅은 저장하지 않고 최근 글을 유지하며, 종료 후 정리하고 기존 방송은 1분 안에 회차에 넣는다
+
+⚠️ 부분 충족
+
+- 테스트: `recordingWindow`, `completed` (ReplayChatTest.java:385,404), `replacesStream`, `closesStream`, `restoresMissingLiveChatKeyDuringReconcile` (BroadcastIntegrationTest.java:297,318,768).
+- 구현: ChatLogRound.java:51–63,115–138, BroadcastService.java:30–46,252–259, BroadcastReconciler.java:27–30, VideoScheduler.java:45–47.
+- 근거: 비녹화 101개에서 100개가 남고 DB는 비어 있다. 녹화 중단 뒤 9,999·10,000·10,001ms 중 앞 두 글만 저장한다. 종료 후 1,200행과 스트림 삭제 및 교체 방송 보존을 확인한다.
+- `rg -n "reconcile|saveChat|initialDelay|@Scheduled" backend/src/main/java/com/livestream/video/VideoScheduler.java backend/src/main/java/com/livestream/broadcast/BroadcastReconciler.java` 결과 최초 대조는 1분 뒤이고 채팅 회차는 별도 10초 간격이다. 첫 대조가 끝나기 전에 회차가 돌면 1분을 넘길 수 있다. 기존 방송 테스트는 방송 시작 알림을 다시 보내거나 직접 대조해 키만 확인한다. 시작 직후 등록과 첫 회차 진입 시각을 함께 검증해야 한다.
+
+### AC 4 — DB 장애 중 10,000개·8MiB·합계 40MiB 초과 시 오래된 글부터 버리고 개인정보 없이 건수를 경고하며 채팅과 로그인을 유지한다
+
+⚠️ 부분 충족
+
+- 테스트: `memory` (ReplayChatTest.java:449), `trimsStream` (ChatWebSocketIntegrationTest.java:533).
+- 구현: ChatService.java:60, ChatLogRound.java:22–63,80–108.
+- 근거: 10,000번째와 10,001번째에서 첫·끝 글을 대조한다. MAXLEN을 빼면 10,001개로 실패했다. 7개 스트림을 채워 절반 이하로 줄고 경고에 방송 번호와 1,250이 있으며 닉네임·본문이 빠지는지 확인한다.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/video/ReplayChatTest.java` 451–480행은 기존 세션 조회와 새 글 저장만 확인한다. 정확한 용량 경계, 합계 상한, 실제 로그인, 건수 초과 뒤 경고, 정상 정리와 유실이 섞인 경우가 빠졌다. 정상 삭제 건수 기록과 유실 계산의 차감을 각각 제거해도 `memory`가 통과했다. 정상 정리 뒤 유실만 세는 검증을 추가해야 한다.
+
+### AC 5 — 제한 전 채팅·후원을 모든 다시보기에서 가리고 해제 후에도 유지하며 이후 글과 다른 채널 글은 보이고 두 화면에 경고한다
+
+⚠️ 부분 충족
+
+- 테스트: `hide` (ReplayChatTest.java:298), `should warn about irreversible replay hiding before restricting a viewer` (RestrictMemberModal.test.tsx:28), `should warn about irreversible replay hiding before restricting a viewer in studio` (StudioRestrictionsPage.test.tsx:78).
+- 구현: ChatRestrictionService.java:63–75,86–93, ChatRestrictionMapper.xml:4–12, ChatReplayMapper.xml:37–42,54–58, RestrictMemberModal.tsx:37, StudioRestrictionsPage.tsx:164.
+- 근거: 제한과 해제 뒤 Redis에 있던 글을 저장해도 두 영상의 이전 글과 후원은 사라지고 다른 채널 글은 남는다. 기준 시각을 과거로 돌리거나 채팅·후원 제외 조건을 각각 무력화하면 `hide`가 실패했다. 두 안내 문구도 일치한다.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/mapper/chat/ChatRestrictionMapper.xml` 7행은 DB 시각에 10초를 더한다. `ReplayChatTest.java` 317–320행은 20초 뒤 글만 검사한다. 즉시 해제 뒤 10초 안에 쓴 글도 가려진다. PRD C9에 명시된 예외와 이슈의 해제 후 노출 조건을 맞추고 기준 시각 양쪽을 확인해야 한다.
+
+### AC 6 — 직접 삭제·한도·짧은 영상·실패 후 24시간 및 저장 경합에서 채팅 행이 남지 않는다
+
+⚠️ 부분 충족
+
+- 테스트: `deletion`, `delete` (ReplayChatTest.java:416,437), `fit` (StudioVideoServiceTest.java:847), 59초·60초 경계 (VideoIntegrationTest.java:775).
+- 구현: ChatArchive.java:18–38, ChatReplayMapper.xml:15–19, V41__replay_chat.sql:10, VideoCleanup.java:37–42,79–84, ReplayProcessor.java:98–101, VideoMapper.xml:239–243.
+- 근거: 1,200행 직접 삭제, 한도 1바이트 초과의 가장 오래된 영상, 59초 삭제와 60초 보존, 실패 후 정확히 24시간에 0행을 확인한다.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/video/ReplayChatTest.java` 420–427행은 영상 삭제 완료 뒤 저장을 재개하고 다음 회차 뒤에만 확인한다. 잠금 조회를 무조건 성공시키거나 외래 키를 빼도 각각 통과했다. 잠금 없이 저장하면 외래 키가 막고, 외래 키 없이 저장하면 영상 조회가 막는다. 영상 행이 살아 있는 삭제 중간과 이미 지운 뒤의 삽입을 각각 검증해야 한다.
+
+### AC 7 — 비공개·저장 중·없는 영상은 외부인에게 404이고 주인은 비공개 글을 보며 회원 번호는 제외한다
+
+✅ 충족
+
+- 테스트: `visibility`, `mixed` (ReplayChatTest.java:263,183).
+- 구현: SecurityConfig.java:67, ReplayChatController.java:20–25, ReplayChatService.java:22, ChatReplayMapper.xml:21–24, ReplayChatItem.java:3.
+- 근거: 주인에게 비공개 글이 나오고 외부인에게 READY 비공개와 PROCESSING이 모두 404 `VIDEO_NOT_FOUND`다. 없는 영상도 같은 응답이고 비로그인 혼합 목록의 모든 항목에 회원 번호가 없다.
+
+### AC 8 — 60초 안의 2,500개는 중복·누락 없이 이어지고 같은 시각 1,000개 초과에도 전진하며 음수는 400이다
+
+⚠️ 부분 충족
+
+- 테스트: `pages`, `tied`, `visibility` (ReplayChatTest.java:220,239,263).
+- 구현: ReplayChatService.java:21,29–50, ChatReplayMapper.xml:36,61–63.
+- 근거: 999개 뒤 동점 묶음을 다음 페이지로 넘겨 2,500개 순서를 모두 대조한다. 같은 위치 1,200개에서는 PRD에 따라 1,000개를 보내고 2,001ms로 전진한다. -1은 400이고 0은 조회된다.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/video/ReplayChatTest.java` 220–246행에는 같은 위치에서 분기가 갈리는 1,000개와 1,001개가 없다. 정확히 1,000개일 때는 60초 끝까지 진행하고 하나 더 있을 때만 1ms 전진하는지 확인해야 한다.
+
+### AC 9 — 빈 영상·이전 영상·업로드·영상 뒤 후원을 구분하고 실패 시 기존 글을 유지해 현재 위치에서 재시도한다
+
+✅ 충족
+
+- 테스트: `oldReplay`, `edges` (ReplayChatTest.java:282,203), `should show an empty state for empty replays and omit chat for uploads`, `should keep visible chat on failure and retry from the current position with history` (VideoPage.test.tsx:121,106).
+- 구현: ReplayChatService.java:25–32,52–54, ChatReplayMapper.xml:22,52–53, VideoPage.tsx:137–143, ReplayChat.tsx:42–62,111–130.
+- 근거: 과거 영상은 후원만 반환하고 종료 위치에 해당하는 후원만 남기면 `hasAny=false`다. 빈 문구와 업로드 조회 생략, 실패 후 첫 글 보존, 50초부터 앞의 글을 포함해 재시도하고 중복 없이 표시하는 것을 확인한다.
+
+### AC 10 — 4,000바이트 초과는 안내하고 거절하며 한글 200자를 전달·저장하고 닉네임을 바꿔도 당시 이름을 표시한다
+
+⚠️ 부분 충족
+
+- 테스트: `limitsBodyBytes` (ChatWebSocketHandlerTest.java:168), `recover`, `mixed` (ReplayChatTest.java:361,183).
+- 구현: ChatWebSocketHandler.java:139–150, ChatService.java:49–52,151–156, ChatLogRound.java:138–140, ChatArchive.java:29–30, ChatReplayMapper.xml:32–34.
+- 근거: 4,000바이트와 한글 200자는 전송 호출을 확인하고 4,001바이트는 호출 없이 지정 문구를 확인한다. 한글 200자 DB 저장과 당시 이름 반환도 확인했다.
+- `rg -n "nickname|닉네임|chat_message" backend/src/test/java/com/livestream/video/ReplayChatTest.java` 결과 이름을 직접 심어 조회한다. 실제 이름 변경 후 다시보기와 한글 200자 수신을 함께 확인할 필요가 있다. ChatWebSocketIntegrationTest.java:1078의 수신 사례는 영문 200자다.
+
+### 요약
+
+AC 10개 중 — ✅ 3 / ⚠️ 7 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [예외] `move` — 저장 DB가 멈춘 동안 기존 접속자와 새 접속자가 받은 글을 대조하고 복구 후 순번 전체와 최근 100개를 확인한다.
+- [ ] [경계] `reconcile` — 등록 목록이 비어 있는 진행 중 방송에서 시작 알림 없이 앱 기동 후 60초 안에 첫 채팅 회차가 처리하는지 확인한다.
+- [ ] [경계] `move` — 각각 8MiB와 40MiB 이하 및 1바이트 초과를 대조하고 정상 정리 뒤 10,001번째 글로 유실 경고가 1건만 나오는지 확인한다. 새 로그인과 채팅 수신도 확인한다.
+- [ ] [경계] `restrict` — 즉시 해제 뒤 기준 시각과 그 다음 1ms의 채팅·후원을 조회해 확정된 노출 조건을 확인한다.
+- [ ] [경계] `delete` — 삭제 표시 뒤 영상 행 제거 전 저장을 재개하고, 별도로 삭제 완료 뒤 직접 삽입하여 외래 키 거절을 확인한다.
+- [ ] [경계] `chat` — 같은 위치 1,000개와 1,001개를 조회해 각각 60초 끝과 해당 위치 다음 1ms로 이어지는지 확인한다.
+- [ ] [정상] `handleTextMessage` — 한글 200자를 다른 접속자가 받은 뒤 회원 이름을 변경하고 회차를 돌려 다시보기에서 전송 당시 이름과 전체 글을 확인한다.
+
+### 가짜 테스트 목록
+
+해당 없음. `recover`, `memory`, `deletion`의 약한 단언은 각 AC 판정에 반영했다.
+
+### 실행한 명령 목록
+
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인.
+- `rg -n "^##" docs/result/scenarios/issue-198.md` → 절 위치.
+- `rg -n "②|^## 6" C:\tdd-harness\skills\test-scenarios\SKILL.md` → 경계 원칙 ②.
+- `Get-Command bash` → Windows bash 위치.
+- `git status --short --branch` → 이슈 브랜치와 시나리오 변경.
+- `git diff --name-only main` → main 대비 변경 파일.
+- `Get-Date -Format yyyy-MM-dd` → 2026-12-29.
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-198.md` → AC 대조 10개와 수동 기록.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/video/ReplayChatTest.java` → 16개 본문.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ChatLogRound.java` → 회차 범위와 유실 계산.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V41__replay_chat.sql` → 기본 키와 외래 키.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/mapper/video/ChatReplayMapper.xml` → 잠금과 조회 조건.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/mapper/chat/ChatRestrictionMapper.xml` → 기준 시각.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ChatArchive.java` → 저장·삭제.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ReplayChatService.java` → 구간 분기.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatService.java` → 상한과 전달.
+- `rg -n "chat|회차|REPLAY" backend/src/main/java/com/livestream/{broadcast,video} -g "BroadcastService.java" -g "VideoScheduler.java" -g "VideoCleanup.java" -g "ReplayProcessor.java"` → PowerShell 중괄호 구문 오류.
+- `rg -n "mutation|mutate|변이" C:/tdd-harness/scripts` → 변이 규칙.
+- `rg -n "trimsStream|4000|4_000|4001|too long|byte|ten thousand|200 Korean|한글" backend/src/test/java/com/livestream/chat` → 바이트와 개수 테스트.
+- `rg -n "reuse|Oracle|reuse|docker" backend/src/test/java/com/livestream/TestcontainersConfiguration.java` → 테스트 컨테이너 재사용.
+- `Get-Item backend/gradlew.bat,backend/gradle/wrapper/gradle-wrapper.jar,~/.jdks/liberica-21.0.7/bin/java.exe` → Gradle과 JDK 21.
+- `docker compose ps --services` → Docker 접근 거절.
+- `Get-Command git,java,gradle,python,sh -ErrorAction SilentlyContinue | Select-Object Name,Source` → Git 실행 경로.
+- `rg -n "chat|회차|REPLAY" backend/src/main/java/com/livestream -g "BroadcastService.java" -g "VideoScheduler.java" -g "VideoCleanup.java" -g "ReplayProcessor.java"` → 회차 및 등록 위치.
+- `rg -n "ReplayChat|재생|채팅|후원|seek|stale|retry" frontend/src/pages/VideoPage.test.tsx` → 영상 테스트 위치.
+- `rg -n "MAX|4000|4_000|길|200|INVALID_MESSAGE" backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java` → 본문 조건.
+- `Get-Content -Encoding UTF8 backend/build.gradle.kts` → Gradle 설정.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java | Select-Object -Skip 529 -First 31` → 10,000개 단언.
+- `Get-Item "C:/Program Files/Git/bin/bash.exe"` → Git Bash 경로.
+- `rg -n "chat|기존 방송|시각|10초|1000" docs/result/prd/chat.md | Select-Object -Last 20` → PRD 조회 규칙.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketHandlerTest.java | Select-Object -Skip 166 -First 23` → 4,000바이트 단언.
+- `$env:JAVA_HOME = "$HOME/.jdks/liberica-21.0.7" / Set-Location backend / .\gradlew.bat test --tests "ReplayChatTest*" --tests "BroadcastIntegrationTest*" --tests "VideoIntegrationTest*" --tests "StudioVideoServiceTest*" --tests "ChatWebSocketHandlerTest*" --tests "ChatWebSocketIntegrationTest*" --console=plain` → 백엔드 종료 0, 종료 중 Redis 예외 로그.
+- `rg -n "chat|[Cc]hat|move" backend/src/main/java/com/livestream/video/VideoScheduler.java` → 채팅 회차.
+- `rg -n "지난 다시보기|should warn" frontend/src/components/RestrictMemberModal* frontend/src/pages/StudioRestrictionsPage*` → 와일드카드 경로 오류.
+- `rg -n "ReplayChat|player|kind|videoRef" frontend/src/pages/VideoPage.tsx` → 재생 화면 연결.
+- `rg -n "chat:logs|openChat|closeChat|chat:log:|chat:live:" backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java` → 방송 테스트.
+- `rg -n "archive|Archive|delete\(|deleteBatch|deleteVideo|deleteReplay|24|86400|60" backend/src/main/java/com/livestream/video/-g VideoWorker.java -g VideoCleanup.java -g ReplayProcessor.java` → 경로 오류.
+- `rg -n "chat|ReplayChat" backend/src/main/java/com/livestream/video/ReplayChatController.java backend/src/main/java/com/livestream/common/security/SecurityConfig.java` → 공개 GET.
+- `rg -n "hide\(|restrict\(|release\(" backend/src/main/java/com/livestream/chat/ChatRestrictionService.java` → 제한 호출.
+- `rg -n "chat-delay|chat-log|chat-logs|video" backend/src/main/resources/application.yml` → 3,000ms.
+- `Get-Content -Encoding UTF8 frontend/src/pages/ReplayChat.tsx` → 정지·탐색·재시도.
+- `rg -n "trimsStream|competing|recover|deletion|hide|memory|snapshot" backend/build/test-results/test -g "TEST-*.xml" -m 1 | Select-Object -First 10` → 테스트 결과 위치.
+- `rg -n "chat_message|60|59|quota" backend/src/test/java/com/livestream/video -g VideoIntegrationTest.java -g StudioVideoServiceTest.java | Select-Object -Last 20` → 한도 관련 단언.
+- `Get-Content -Encoding UTF8 frontend/src/pages/VideoPage.test.tsx | Select-Object -Skip 54 -First 80` → 영상 테스트 본문.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ReplayChatItem.java` → 응답 필드.
+- `rg -n "지난 다시보기|should warn" frontend/src -g "RestrictMemberModal*" -g "StudioRestrictionsPage*"` → 두 경고와 단언.
+- `rg -n "archive|Archive|delete\(|deleteBatch|deleteVideo|deleteReplay|24|86400|60" backend/src/main/java/com/livestream/video -g VideoWorker.java -g VideoCleanup.java -g ReplayProcessor.java` → 삭제 경로.
+- `rg -n "Scheduled|saveChat" backend/src/main/java/com/livestream/video/VideoScheduler.java` → 회차 주기.
+- `rg -n "chat_message|59 seconds|60 seconds|full minute|one minute|short" backend/src/test/java/com/livestream/video/VideoIntegrationTest.java` → 59초·60초.
+- `git ls-files backend/gradle* backend/*.kts infra/nginx/nginx.conf` → 빌드 입력.
+- `rg -n "chat:logs|openChat|restoreChat" backend/src/main/java` → 등록 경로.
+- `rg -n "TEST-|testsuite" backend/build/test-results/test -g "TEST-*.xml" -m 1 --no-filename | Measure-Object` → 47개 결과 파일.
+- `rg -n "chat:logs|OPEN_CHAT|openChat|closeChat|CHAT_LIVE|recover|schedule" backend/src/main/java/com/livestream/broadcast/BroadcastService.java` → 기존 방송 대조.
+- `rg -n "chat|기록|10초|8MB|40MB" docs/result/prd/chat.md | Select-Object -Skip 40 -First 15` → PRD 검색.
+- `rg -n "refresh|sync|reconcile|scheduled|Schedule|cleanup" backend/src/main/java/com/livestream/broadcast` → 첫 대조 1분.
+- `rg -n "expire|24|86400|failed" backend/src/main/resources/mapper/video/VideoMapper.xml` → 만료 쿼리.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/broadcast/BroadcastService.java | Select-Object -Skip 248 -First 53` → 기존 방송 등록.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCleanup.java | Select-Object -Skip 65 -First 27` → 실패 영상 정리.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/chat/ChatRestrictionService.java | Select-Object -Skip 46 -First 51` → 제한 해제 경로.
+- `Get-Content -Encoding UTF8 docs/result/prd/chat.md | Select-Object -Skip 175 -First 44` → C6·C7.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java | Select-Object -Skip 291 -First 44` → 방송 교체와 종료 단언.
+- `Get-ChildItem backend/build/test-results/test/TEST-*.xml | ForEach-Object { ([xml](Get-Content -Raw -Encoding UTF8 $_.FullName)).testsuite.tests } | Measure-Object -Sum` → 190개.
+- `Set-Location frontend / npx vitest run VideoPage.test.tsx RestrictMemberModal.test.tsx StudioRestrictionsPage.test.tsx` → 프런트 31개 통과.
+- `git ls-files backend/src backend/gradle backend/gradle.lockfile backend/gradlew.bat backend/settings.gradle.kts backend/build.gradle.kts infra/nginx/nginx.conf`와 `[IO.File]::Copy` → 임시 빌드 복사본 소스 526개.
+- 임시 복사본에서 `Get-Content -Encoding UTF8`, `[IO.File]::WriteAllLines`, `.\gradlew.bat test --console=plain --tests <선택한 메서드>`, `Get-ChildItem build/test-results/test/TEST-*.xml`, `[IO.File]::Copy`로 각 묶음 실행 후 복원했다. 기본 키·기준 시각·유실 차감·MAXLEN 묶음은 인덱스 구성 테이블의 기본 키 제거로 Flyway 초기화 실패. 마지막 번호·채팅 제외 묶음은 두 테스트 모두 실패. 영상 잠금·후원 제외와 외래 키·처리 범위 묶음은 각각 삭제만 통과. 정리 범위 단독은 실패, 정상 삭제 건수 기록 단독은 통과.
+- `rg -n "chat|기준|시간" docs/result/scenarios/issue-198.md -m 1` → 시나리오 제목 확인.
+- `git diff --stat -- backend/src/main frontend/src` → 작업 트리 운영 코드 차이 없음.
+- `Get-Content -Encoding UTF8 docs/result/prd/chat.md | Select-Object -Skip 169 -First 6` → C6 회차.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/broadcast/BroadcastService.java | Select-Object -Skip 27 -First 23` → 등록 스크립트.
+- `rg -n "class RecentChat|class .*Chat|@Nested|@DisplayName" backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java | Select-Object -Last 26` → 중첩 테스트 이름.
+- `Get-Content -Encoding UTF8 backend/src/main/resources/mapper/video/VideoMapper.xml | Select-Object -Skip 236 -First 14` → 만료 조건.
+- 같은 명령으로 단독 재검사했다. 기본 키와 인덱스 구성 옵션을 함께 제거하면 1,800행으로 실패했다. 기준 시각, MAXLEN, 처리 범위, 후원 제외는 각각 해당 테스트가 실패했다. MAXLEN은 `--tests "*ChatWebSocketIntegrationTest*RecentChat*"`로 실행해 12개 중 대상만 실패했다. 유실 차감, 영상 잠금, 외래 키는 각각 통과했다.
+- `rg -n "reconcile\(|reconciler|restore|live key|repair|marker" backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java` → 기존 방송 테스트.
+- `git diff --exit-code -- backend/src/main frontend/src` → 운영 코드 차이 없음.
+- `rg -n "nickname|닉네임|chat_message" backend/src/test/java/com/livestream/video/ReplayChatTest.java` → 닉네임 단언.
+- `rg -n "replay|채팅|chat" frontend/src/api/replayChat.ts` → 요청 경로.
+- `rg -n "1,000|1000|초과|초" docs/result/prd/chat.md | Select-Object -Skip 31 -First 6` → PRD 검색.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/video/StudioVideoServiceTest.java | Select-Object -Skip 838 -First 33` → 한도 1바이트 경계.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoScheduler.java | Select-Object -Skip 40 -First 48` → 채팅 회차 간격.
+- `rg -n "should|rejects.toThrow\(\)|await|assert" frontend/src/pages/VideoPage.test.tsx | Select-Object -First 10` → 비동기 단언.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/chat/ChatWebSocketIntegrationTest.java | Select-Object -Skip 1075 -First 17` → 영문 200자 수신.
+- `rg -n "reconcile|saveChat|initialDelay|@Scheduled" backend/src/main/java/com/livestream/video/VideoScheduler.java backend/src/main/java/com/livestream/broadcast/BroadcastReconciler.java` → 최초 대조와 회차 간격.
+- `rg -n "replay|nickname" frontend/src/components/ChatAuthor.tsx` → 닉네임 표시.
+- `rg -n "chat|broadcast" backend/src/main/java/com/livestream/broadcast/BroadcastReconciler.java` → 대조 호출.
+- `git status --short --branch` → 시나리오만 변경.
+- `Get-Content -Encoding UTF8 docs/result/prd/chat.md | Select-Object -Skip 263 -First 10` → 조회 한도.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ChatReplayMapper.java` → 커서 타입.
+- `Get-Content -Encoding UTF8 backend/src/test/java/com/livestream/broadcast/BroadcastIntegrationTest.java | Select-Object -Skip 765 -First 17` → 대조 테스트 본문.
+- `rg -n "getByText\(|queryByText\(" frontend/src/components/RestrictMemberModal.test.tsx frontend/src/pages/StudioRestrictionsPage.test.tsx | Select-Object -First 12` → 경고 단언.
+- `rg -n "send\(|nickname|text" backend/src/main/java/com/livestream/chat/ChatWebSocketHandler.java | Select-Object -First 15` → 본문 검증.
+- `Resolve-Path -LiteralPath backend/build/ac198-1798497905317` → 경로 비교 불일치로 중단.
+- `Resolve-Path -LiteralPath backend/build/ac198-1798497905317` → 경로 비교 불일치로 중단.
+- `(Resolve-Path -LiteralPath 'backend/build/ac198-1798497905317').Path` → 임시 경로 확인.
+- `Resolve-Path -LiteralPath backend/build/ac198-1798497905317`와 `Get-FileHash`, `Remove-Item -LiteralPath $root -Recurse -Force` → 해시 일치 후 임시 복사본 정리.
+- `$env:JAVA_HOME = "$HOME/.jdks/liberica-21.0.7" / Set-Location backend / .\gradlew.bat test --tests "ReplayChatTest*" --tests "ChatWebSocketIntegrationTest*RecentChat*" --console=plain / $result = $LASTEXITCODE / Get-ChildItem build/test-results/test/TEST-*.xml | ForEach-Object { ([xml](Get-Content -Raw -Encoding UTF8 $_.FullName)).testsuite.tests } | Measure-Object -Sum / exit $result` → 원본 재실행 성공, 종료 중 Redis 재접속 경고.
+- `Get-ChildItem backend/build/test-results/test/TEST-*.xml | ForEach-Object { ([xml](Get-Content -Raw -Encoding UTF8 $_.FullName)).testsuite.tests } | Measure-Object -Sum` → 28개.
