@@ -66,6 +66,7 @@ class VideoDiscoveryTest {
 
     @AfterEach
     void clean() {
+        db.update("DELETE FROM watch_history WHERE member_id IN (?,?)", owner, viewer);
         db.update("DELETE FROM follow WHERE member_id=?", viewer);
         db.update("DELETE FROM video WHERE channel_id IN (SELECT id FROM channel WHERE member_id IN (?,?))", owner, viewer);
         db.update("DELETE FROM channel WHERE member_id IN (?,?)", owner, viewer);
@@ -237,8 +238,10 @@ class VideoDiscoveryTest {
         @Test
         @DisplayName("should return twenty then one unique public videos with stable ties when twenty one videos share the same timestamp")
         void stableOrder() throws Exception {
+            // JSONPath는 작은 정수 ID를 Integer로 읽는다.
+            int id = Math.toIntExact(VideoDiscoveryTest.this.id);
             var ids = LongStream.concat(LongStream.of(id), LongStream.range(0, 20).map(i -> video(channel, 1, 2, 0)))
-                    .boxed().toList().reversed();
+                    .mapToInt(Math::toIntExact).boxed().toList().reversed();
             video(channel, 0, 2, 90);
             db.update("INSERT INTO follow(member_id,channel_id) VALUES(?,?)", viewer, channel);
             long unfollowed = video(channel(viewer), 1, 3, 20);
