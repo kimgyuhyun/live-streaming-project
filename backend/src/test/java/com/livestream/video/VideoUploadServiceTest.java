@@ -70,6 +70,7 @@ class VideoUploadServiceTest {
         properties.add("app.video.endpoint", () -> "http://" + storage.getHost() + ":" + storage.getMappedPort(8333));
         properties.add("app.video.browser-endpoint", () -> "http://127.0.0.1:" + storage.getMappedPort(8333));
         properties.add("app.video.bucket", () -> "videos");
+        properties.add("app.video.local-cors-origin", () -> ORIGIN);
         properties.add("app.video.access-key", () -> "check193");
         properties.add("app.video.secret-key", () -> "check193-pass");
         properties.add("app.video.recordings", () -> root.resolve("recordings"));
