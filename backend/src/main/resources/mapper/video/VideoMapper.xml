@@ -143,7 +143,9 @@
     </sql>
     <select id="next" resultType="long">
         SELECT id FROM video WHERE <include refid="due"/>
-        ORDER BY CASE WHEN status='DELETING' THEN 0 ELSE 1 END,next_attempt_at,id FETCH FIRST 1 ROW ONLY
+        ORDER BY CASE
+            WHEN status='DELETING' AND kind='UPLOAD' AND processing_base_at IS NULL THEN 0
+            WHEN status='DELETING' THEN 1 ELSE 2 END,next_attempt_at,id FETCH FIRST 1 ROW ONLY
     </select>
     <update id="acquire" timeout="5">
         UPDATE video SET claim_token=#{claim.token},claim_expires_at=#{claim.expiresAt},

@@ -92,14 +92,14 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 
 ### 검증 후 추가
 
-- [ ] [정상] `start` — should start a replacement and delete the previous object when both reservations fit
-- [ ] [경계] `insertUpload` — should reject a second UPLOADING row for the same channel even when both inserts bypass the service
-- [ ] [경계] `complete` — should preserve the first completion timestamp and reject completion after cancellation when both orders are forced
-- [ ] [경계] `deleteVideo` — should leave PROCESSING untouched when cancellation reaches the update after completion
-- [ ] [정상] `VideoUploadDialog` — should abort the transfer and send one keepalive DELETE when the user closes the dialog or pagehide fires
-- [ ] [경계] `delete` — should free the reserved bytes by 60 seconds even with earlier deletions waiting when a full upload is cancelled
-- [ ] [경계] `sweep` — should remove a late PUT before 24 hours elapse when the upload was cancelled or expired
-- [ ] [예외] `process` — should preserve the object and offer retry after five storage failures when ffprobe loses the connection after the size check
+- [x] [정상] `start` — should start a replacement and delete the previous object when both reservations fit
+- [x] [경계] `insertUpload` — should reject a second UPLOADING row for the same channel even when both inserts bypass the service
+- [x] [경계] `complete` — should preserve the first completion timestamp and reject completion after cancellation when both orders are forced
+- [x] [경계] `deleteVideo` — should leave PROCESSING untouched when cancellation reaches the update after completion
+- [x] [정상] `VideoUploadDialog` — should abort the transfer and send one keepalive DELETE when the user closes the dialog or pagehide fires
+- [x] [경계] `delete` — should free the reserved bytes by 60 seconds even with earlier deletions waiting when a full upload is cancelled
+- [x] [경계] `sweep` — should remove a late PUT before 24 hours elapse when the upload was cancelled or expired
+- [x] [예외] `process` — should preserve the object and offer retry after five storage failures when ffprobe loses the connection after the size check
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -181,6 +181,8 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 ## Green 기록
 
+- 검증 후 추가 8건 포함 시나리오 41건. 백엔드 동영상 패키지 140건과 프런트 VideoUploadDialog 4건 통과. 기존 시청 기록의 정렬 테스트 2건이 한 번 실패했으나 해당 클래스와 패키지 재실행은 통과했다. check-green-tests.mjs 종료 0. 취소 대기 우선순위를 조정하고 ffprobe의 입력 형식 오류만 즉시 거절한다.
+
 - 33개 시나리오 통과. 백엔드 동영상 패키지 133건, 프런트 동영상·대시보드·데모 36건 통과. 프런트 타입 검사와 변경 파일 oxlint 통과. 전체 검증은 6단계에서 한 번 실행한다. 커버리지 명령은 미설정이다.
 - SeaweedFS 4.59에서 최초 PUT과 재전송, 서명한 길이, CORS, 부분 GET을 확인했다. 2분 유음·무음 MP4와 1800·1801초 경계를 ffmpeg로 만들어 검사했다. 브라우저 재생은 4단계에서 확인한다.
 - 1차 실패는 MP4 참조 이름을 읽고 버퍼 위치를 넘기지 않은 문제, 복사 시 MyBatis의 단일 인자 이름 누락, 파일 선택 시 브라우저 기본 검증과 제출 조건 중복이었다. 수정 후 동영상 카드의 업로드 영상 길이를 스튜디오와 같은 분·초 형식으로 맞췄다.
@@ -195,6 +197,11 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 - VideoUploadDialog.test.tsx:51 진행률에서 멈추는 Promise를 프로젝트의 ES2023에 맞췄다.
 
 ### 장치에 기대는 테스트
+
+- should reject a second UPLOADING row for the same channel even when both inserts bypass the service — V40__video_upload.sql:1 채널별 유일 인덱스
+- should preserve the first completion timestamp and reject completion after cancellation when both orders are forced — VideoMapper.xml:41 완료 상태 조건
+- should leave PROCESSING untouched when cancellation reaches the update after completion — VideoMapper.xml:292 삭제 상태 조건
+- should free the reserved bytes by 60 seconds even with earlier deletions waiting when a full upload is cancelled — VideoMapper.xml:147 취소 우선순위
 
 - should return one 201 and one 409 VIDEO_UPLOAD_IN_PROGRESS when two starts race for one channel — VideoQuotaService.java:74–76 진행 중 확인, V40__video_upload.sql:1 채널별 유일 인덱스
 - should allocate one exact fit and return 409 VIDEO_STORAGE_FULL without evicting existing videos when two channels race for the last slot — VideoQuotaService.java:73 UPLOAD 기준 행 잠금

@@ -20,6 +20,8 @@ class Mp4Inspection {
         }
     }
 
+    // ffprobe -show_error의 AVERROR_INVALIDDATA. 전송 실패는 저장 작업에서 재시도한다.
+    private static final int INVALID_DATA = -1094995529;
     private final ObjectMapper json;
     private final Path images;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
@@ -32,7 +34,7 @@ class Mp4Inspection {
 
     double duration(String url, long size) {
         new Mp4References(client, url).check(size);
-        var command = new ArrayList<>(List.of("ffprobe", "-v", "error", "-show_entries",
+        var command = new ArrayList<>(List.of("ffprobe", "-v", "error", "-show_error", "-show_entries",
                 "format=duration:format_tags=major_brand:stream=codec_type,codec_name", "-of", "json"));
         command.addAll(input(url));
         JsonNode metadata;
@@ -90,8 +92,13 @@ class Mp4Inspection {
         Process process = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         try {
             if (!process.waitFor(30, TimeUnit.SECONDS)) throw new IOException("영상 확인 시간 초과");
-            if (process.exitValue() != 0) throw new Rejected("UNREADABLE");
-            return process.getInputStream().readAllBytes();
+            byte[] output = process.getInputStream().readAllBytes();
+            if (process.exitValue() == 0) return output;
+            if (command.getFirst().equals("ffprobe")
+                    && json.readTree(output).path("error").path("code").asInt() == INVALID_DATA) {
+                throw new Rejected("UNREADABLE");
+            }
+            throw new IOException("영상 읽기 실패");
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IOException("영상 확인 중단");
