@@ -243,7 +243,7 @@ class StudioVideoServiceTest {
 
     private Claim claim(long id) {
         Claim claim = new Claim(id, UniqueSuffix.next(), now.plusSeconds(300));
-        assertThat(mapper.acquire(claim, now)).isEqualTo(1);
+        assertThat(mapper.acquire(claim, now, StudioVideoService.cutoff(now))).isEqualTo(1);
         return claim;
     }
 
