@@ -192,6 +192,7 @@ class ChannelServiceTest {
         @DisplayName("should return the channel of the member when the member owns one")
         void returnsOwnChannel() {
             given(channelMapper.findByMemberId(OWNER_ID)).willReturn(Optional.of(savedChannel("소개")));
+            given(channelMapper.replaySetting(CHANNEL_ID)).willReturn(ReplaySetting.AUTO);
 
             assertThat(channelService.findMine(OWNER_ID))
                     .isEqualTo(new ChannelResponse(CHANNEL_ID, "방송채널", "소개", false, "방송채널의 방송", false, 0, 0, null, List.of(), List.of(),

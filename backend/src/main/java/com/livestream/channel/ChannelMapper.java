@@ -23,6 +23,9 @@ public interface ChannelMapper {
 
     void update(@Param("id") long id, @Param("name") String name, @Param("description") String description);
 
+    ReplaySetting replaySetting(long id);
+    void updateReplaySetting(long memberId, ReplaySetting setting);
+
     void updateTitle(@Param("id") long id, @Param("title") String title);
 
     void updateCategory(@Param("id") long id, @Param("categoryId") Long categoryId);
