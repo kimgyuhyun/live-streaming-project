@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deleteVideo, fetchStudioVideos, type StudioVideo } from '../api/videos.ts'
+import { deleteVideo, fetchStudioVideos, retryVideo, type StudioVideo } from '../api/videos.ts'
 import StudioVideosPage from './StudioVideosPage.tsx'
 
 vi.mock('../api/videos.ts', () => ({
@@ -65,7 +65,35 @@ describe('StudioVideosPage', () => {
   })
 })
 
+describe('list', () => {
+  it('should show public retryable failure and both recording limit messages when the studio opens', async () => {
+    const failed = { ...video, status: 'FAILED' as const, failureReason: 'RECORDING_LIMIT' }
+    open([
+      { ...video, isPublic: true },
+      { ...failed, id: 2, failureReason: 'STORE_FAILED', retryable: true },
+      { ...failed, id: 3 },
+      { ...failed, id: 4 },
+    ])
+    expect(await screen.findByText('공개')).toBeDefined()
+    expect(screen.getByText('저장하지 못했습니다. 다시 시도해 주세요')).toBeDefined()
+    expect(screen.getAllByText('동시에 녹화할 수 있는 방송 수를 넘어 저장하지 못했습니다')).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: '다시 시도' })).toHaveLength(1)
+  })
+})
+
 describe('delete', () => {
+  it('should send one delete request and immediately hide the row when the owner confirms and the list refetch is pending', async () => {
+    open([video])
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
+    vi.mocked(fetchStudioVideos).mockImplementation(() => new Promise(() => {}))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
+    expect(await screen.findByText('아직 동영상이 없습니다')).toBeDefined()
+    expect(deleteVideo).toHaveBeenCalledTimes(1)
+    expect(deleteVideo).toHaveBeenCalledWith(1)
+    expect(fetchStudioVideos).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('저녁 방송')).toBeNull()
+  })
+
   it('should retain the video when the owner dismisses confirmation', async () => {
     open([video])
     fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
@@ -79,6 +107,28 @@ describe('delete', () => {
 })
 
 describe('retry', () => {
+  it('should hide the retry button at expiry without reloading a failed-only list and send only one request on a double click before expiry', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-01-01T23:59:59Z') })
+    const failure = {
+      ...video, status: 'FAILED' as const, failureReason: 'STORE_FAILED', retryable: true,
+      retryUntil: '2026-01-02T00:00:00Z',
+    }
+    open([failure])
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const button = screen.getByRole('button', { name: '다시 시도' })
+    vi.mocked(retryVideo).mockImplementation(() => new Promise(() => {}))
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await act(() => vi.advanceTimersByTimeAsync(999))
+    expect(retryVideo).toHaveBeenCalledTimes(1)
+    expect(retryVideo).toHaveBeenCalledWith(1)
+    expect(screen.getByRole('button', { name: '다시 시도' })).toBeDefined()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByText('저장하지 못했습니다')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+    expect(fetchStudioVideos).toHaveBeenCalledTimes(1)
+  })
+
   it('should show the correct failure message without retry when recording was missing or the slot limit was reached', async () => {
     const failure = { ...video, status: 'FAILED' as const }
     open([

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +72,7 @@ class StudioVideoServiceTest {
     @MockitoBean VideoStore store;
     @MockitoBean Clock clock;
     @MockitoSpyBean VideoMapper mapper;
+    @Autowired org.mybatis.spring.SqlSessionTemplate session;
 
     private static final String LIST = "/api/studio/videos";
     private static final String SETTING = "/api/studio/replay-setting";
@@ -217,6 +219,28 @@ class StudioVideoServiceTest {
         assertThat(objects.values().stream().mapToLong(Long::longValue).sum()).isLessThanOrEqualTo(100000);
     }
 
+    private void contendForQuota(String kind) {
+        VideoMapper real = session.getMapper(VideoMapper.class);
+        var attempts = new CyclicBarrier(2);
+        var bothRead = new CountDownLatch(2);
+        doAnswer(call -> {
+            attempts.await(5, TimeUnit.SECONDS);
+            return real.lockQuota(kind);
+        }).when(mapper).lockQuota(kind);
+        org.mockito.stubbing.Answer<Object> pauseAfterRead = call -> {
+            Object result = kind.equals("REPLAY") ? real.usage(call.getArgument(0)) : real.occupiedSlots();
+            bothRead.countDown();
+            // 잠금이 없으면 두 트랜잭션 모두 같은 합계를 읽고 나서 쓰기 시작한다.
+            bothRead.await(1, TimeUnit.SECONDS);
+            return result;
+        };
+        if (kind.equals("REPLAY")) {
+            doAnswer(pauseAfterRead).when(mapper).usage(anyLong());
+        } else {
+            doAnswer(pauseAfterRead).when(mapper).occupiedSlots();
+        }
+    }
+
     private Claim claim(long id) {
         Claim claim = new Claim(id, UniqueSuffix.next(), now.plusSeconds(300));
         assertThat(mapper.acquire(claim, now)).isEqualTo(1);
@@ -225,6 +249,29 @@ class StudioVideoServiceTest {
 
     @Nested
     class ListVideos {
+        @Test
+        @DisplayName("should return the broadcast end plus twenty four hours only for a retryable failure when the studio opens")
+        void deadline() throws Exception {
+            failed(0);
+            replay(channel, "READY", 1);
+            now = now.plusSeconds(86399);
+            mvc.perform(mine(get(LIST))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].retryUntil").doesNotExist())
+                    .andExpect(jsonPath("$.items[1].retryUntil").value("2026-01-02T12:00:00Z"));
+        }
+
+        @Test
+        @DisplayName("should order by creation time before id and show public and retryable failure labels when newer videos have smaller ids")
+        void order() {
+            long newest = replay(channel, "READY", 1);
+            long older = failed(0);
+            db.update("UPDATE video SET created_at=? WHERE id=?", Timestamp.from(now.minusSeconds(1)), older);
+            var items = studio.list(owner, 0).items();
+            assertThat(items).extracting(StudioVideo::id).containsExactly(newest, older);
+            assertThat(items.getFirst().isPublic()).isTrue();
+            assertThat(items.getLast().retryable()).isTrue();
+        }
+
         @Test
         @DisplayName("should show only own processing public private and failed rows with metadata and status messages newest first when the studio opens")
         void own() throws Exception {
@@ -523,6 +570,17 @@ class StudioVideoServiceTest {
         }
 
         @Test
+        @DisplayName("should reject a nonfailed row with a retained STORE_FAILED reason when the status predicate alone distinguishes it from a failed row")
+        void nonfailed() throws Exception {
+            long id = failed(0);
+            db.update("UPDATE video SET status='DELETING' WHERE id=?", id);
+            mvc.perform(mine(post(LIST + "/" + id + "/retry"))).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("VIDEO_NOT_RETRYABLE"));
+            assertThat(field(id, "status")).isEqualTo("DELETING");
+            assertThat(field(id, "attempts")).isEqualTo("5");
+        }
+
+        @Test
         @DisplayName("should hide retry return 409 VIDEO_NOT_RETRYABLE and clean the folder on sweep when exactly 24 hours have elapsed since broadcast end")
         void expired() throws Exception {
             long id = failed(0);
@@ -539,6 +597,30 @@ class StudioVideoServiceTest {
 
     @Nested
     class ReserveReplay {
+        @Test
+        @DisplayName("should serialize two reservations that fit separately but exceed the limit together and check both sums after each commit when the oldest row has a larger id")
+        void serialize() throws Exception {
+            long keep = replay(channel, "READY", 99900);
+            long oldest = replay(channel, "READY", 40);
+            db.update("UPDATE video SET created_at=? WHERE id=?", Timestamp.from(now.minusSeconds(1)), oldest);
+            var first = claim(replay(channel, "PROCESSING", 0));
+            var second = claim(replay(channel(register()), "PROCESSING", 0));
+            contendForQuota("REPLAY");
+            Runnable reserveFirst = () -> {
+                quota.reserveReplay(first, 50);
+                checkQuota();
+            };
+            Runnable reserveSecond = () -> {
+                quota.reserveReplay(second, 50);
+                checkQuota();
+            };
+            race(reserveFirst, reserveSecond);
+            assertThat(field(oldest, "status")).isEqualTo("DELETING");
+            assertThat(field(keep, "status")).isEqualTo("READY");
+            assertThat(List.of(field(first.videoId(), "size_bytes"), field(second.videoId(), "size_bytes")))
+                    .containsExactlyInAnyOrder("50", "0");
+        }
+
         @Test
         @DisplayName("should keep both row and object sums within quota throughout and finish both saves when two workers compete near capacity through more than five waits")
         void concurrent() throws Exception {
@@ -666,6 +748,20 @@ class StudioVideoServiceTest {
 
     @Nested
     class ReserveRecording {
+        @Test
+        @DisplayName("should block the second quota read until the first commits when five slots are occupied and show the limit message for each rejected broadcast at six slots")
+        void serialize() throws Exception {
+            for (int i = 0; i < 5; i++) replay(channel, "PROCESSING", 0);
+            long first = channel(register());
+            long second = channel(register());
+            contendForQuota("RECORDING");
+            race(() -> broadcasts.onAvailable("live/" + first), () -> broadcasts.onAvailable("live/" + second));
+            assertThat(mapper.occupiedSlots()).isEqualTo(6);
+            assertThat(db.queryForList("SELECT status FROM video WHERE channel_id IN (?,?)", String.class, first, second))
+                    .containsExactlyInAnyOrder("RECORDING", "FAILED");
+            verify(media, times(1)).startRecording(anyLong(), anyLong());
+        }
+
         @Test
         @DisplayName("should start one recording only when two broadcasts compete with five occupied slots including pending saves and retryable failures")
         void last() throws Exception {
