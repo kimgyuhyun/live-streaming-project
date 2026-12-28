@@ -83,6 +83,7 @@ class VideoUploadServiceTest {
     @Autowired MemberService members;
     @Autowired VideoUploadService uploads;
     @Autowired VideoWorker worker;
+    @Autowired ReplayProcessor replays;
     @Autowired UploadProcessor processor;
     @Autowired VideoCleanup cleanup;
     @Autowired VideoQueryService videos;
@@ -476,6 +477,78 @@ class VideoUploadServiceTest {
             assertThat(bytes(id)).isOne();
         }
 
+    }
+
+    @Nested
+    class ReclaimUploads {
+        @Test
+        @DisplayName("should free the full reservation within sixty seconds when both servers are saving other videos and the user cancels")
+        void cancelled() throws Exception {
+            reclaim(false);
+        }
+
+        @Test
+        @DisplayName("should free the full reservation within sixty seconds when both servers are saving other videos and the upload expires")
+        void expired() throws Exception {
+            reclaim(true);
+        }
+
+        private VideoScheduler server() {
+            var saver = new VideoWorker(mapper, replays, clock, cleanup, processor);
+            return new VideoScheduler(mock(VideoViewService.class), mock(RecordingService.class),
+                    saver, redis, store, cleanup, clock, uploads);
+        }
+
+        private void reclaim(boolean expire) throws Exception {
+            var pending = ticket(3);
+            assertThat(putBytes(pending, new byte[3])).isEqualTo(200);
+            String object = key(pending.videoId());
+            if (expire) now = base.plusSeconds(4199);
+            for (int i = 0; i < 2; i++) {
+                long id = uploads.start(other, new UploadRequest("저장 중", null, null, 1, false)).videoId();
+                uploads.complete(other, id);
+            }
+            occupy(999999995);
+            var started = new java.util.concurrent.CountDownLatch(1);
+            var saving = new java.util.concurrent.CountDownLatch(2);
+            var release = new java.util.concurrent.CountDownLatch(1);
+            doAnswer(call -> {
+                started.countDown();
+                saving.countDown();
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+                return call.callRealMethod();
+            }).when(store).size(anyString());
+            var first = server();
+            var second = server();
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var one = pool.submit(first::save);
+                try {
+                    assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+                    var two = pool.submit(second::save);
+                    assertThat(saving.await(10, TimeUnit.SECONDS)).isTrue();
+                    assertThat(count("PROCESSING")).isEqualTo(2);
+                    if (expire) now = base.plusSeconds(4200);
+                    else cancel(pending.videoId());
+                    Instant deadline = now.plusSeconds(60);
+                    while (now.isBefore(deadline) && mapper.uploadBytes() == 1000000000) {
+                        now = now.plusSeconds(10);
+                        race(() -> { first.reclaimUploads(); return "ok"; },
+                                () -> { second.reclaimUploads(); return "ok"; });
+                    }
+                    assertThat(one.isDone()).isFalse();
+                    assertThat(two.isDone()).isFalse();
+                    assertThat(mapper.uploadBytes()).isEqualTo(999999997);
+                    assertThat(store.list()).doesNotContainKey(object);
+                    assertThat(ticket(3).videoId()).isNotEqualTo(pending.videoId());
+                    verify(store, times(1)).delete(object);
+                    release.countDown();
+                    two.get(10, TimeUnit.SECONDS);
+                } finally {
+                    release.countDown();
+                }
+                one.get(10, TimeUnit.SECONDS);
+            }
+        }
     }
 
     @Nested

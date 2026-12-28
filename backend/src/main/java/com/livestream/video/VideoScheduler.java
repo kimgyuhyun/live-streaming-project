@@ -46,8 +46,12 @@ class VideoScheduler {
     }
 
     @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
-    void reconcile() {
+    void reclaimUploads() {
         uploads.expireUploads(clock.instant());
+    }
+
+    @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
+    void reconcile() {
         if (!store.configured()) return;
         String owner = UUID.randomUUID().toString();
         try {
