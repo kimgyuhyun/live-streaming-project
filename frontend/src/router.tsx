@@ -4,6 +4,7 @@ import RootLayout from './layouts/RootLayout.tsx'
 import StudioLayout from './layouts/StudioLayout.tsx'
 import CategoriesPage from './pages/CategoriesPage.tsx'
 import ChannelManagePage from './pages/ChannelManagePage.tsx'
+import VideoPage from './pages/VideoPage.tsx'
 import ChannelPage from './pages/ChannelPage.tsx'
 import FollowingPage from './pages/FollowingPage.tsx'
 import HomePage from './pages/HomePage.tsx'
@@ -59,6 +60,7 @@ export const router = createBrowserRouter([
         ],
       },
       // flush: 메인 칸의 안쪽 여백 없이 너비·높이를 다 쓰는 화면(RootLayout이 읽는다)
+      { path: 'videos/:videoId', element: <VideoPage /> },
       { path: 'channels/:channelId', element: <ChannelPage />, handle: { flush: true } },
       { path: '*', element: <NotFoundPage /> },
     ],

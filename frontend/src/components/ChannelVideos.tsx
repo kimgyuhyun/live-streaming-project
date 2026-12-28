@@ -1,75 +1,60 @@
+import { useInfiniteQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { SAMPLE_VIDEOS } from '../pages/sampleVideos.ts'
+import { fetchChannelVideos } from '../api/videos.ts'
+import { errorMessage } from '../api/client.ts'
 import styles from './ChannelVideos.module.css'
-import { ChevronDownIcon, ChevronRightIcon, RefreshIcon } from './icons.tsx'
+import { ChevronDownIcon, RefreshIcon } from './icons.tsx'
 import VideoCard from './VideoCard.tsx'
 
-type Sort = 'latest' | 'popular'
-
-// 처음 보이는 수, 더보기를 한 번 누른 뒤 보이는 수. 그다음은 전체보기(내 채널 동영상 탭)로 넘긴다
-const FIRST = 4
-const MORE = 8
-
-// 방송 화면 아래 "이 채널의 동영상". 지금은 예시 데이터(sampleVideos.ts)다. 새로고침은 모양만 있다
-function ChannelVideos() {
-  const [sort, setSort] = useState<Sort>('latest')
-  const [expanded, setExpanded] = useState(false)
-
-  const sorted = [...SAMPLE_VIDEOS].sort((a, b) =>
-    sort === 'latest' ? b.publishedAt.localeCompare(a.publishedAt) : b.views - a.views,
-  )
-  const shown = sorted.slice(0, expanded ? MORE : FIRST)
-
+function ChannelVideos({ channelId }: { channelId: number }) {
+  const [limit, setLimit] = useState(4)
+  const query = useInfiniteQuery({
+    queryKey: ['channelVideos', channelId],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => fetchChannelVideos(channelId, pageParam),
+    getNextPageParam: (last, pages) => last.hasMore ? pages.length * 20 : undefined,
+  })
+  const items = query.data?.pages.flatMap((page) => page.items) ?? []
+  const videos = [...new Map(items.map((video) => [video.id, video])).values()]
+  const more = () => {
+    if (limit === 4) setLimit(8)
+    else if (limit === 8) setLimit(Infinity)
+    else void query.fetchNextPage()
+  }
   return (
     <section className={styles.section}>
       <div className={styles.head}>
         <h2 className={styles.title}>이 채널의 동영상</h2>
-        <button className={styles.refresh} type="button" aria-label="새로고침">
+        <button className={styles.refresh} type="button" aria-label="새로고침" onClick={() => void query.refetch()}>
           <RefreshIcon className={styles.refreshIcon} />
         </button>
-        <div className={styles.sort}>
-          <button
-            className={`${styles.sortButton} ${sort === 'latest' ? styles.sortActive : ''}`}
-            type="button"
-            aria-pressed={sort === 'latest'}
-            onClick={() => setSort('latest')}
-          >
-            최신순
-          </button>
-          <span aria-hidden="true">·</span>
-          <button
-            className={`${styles.sortButton} ${sort === 'popular' ? styles.sortActive : ''}`}
-            type="button"
-            aria-pressed={sort === 'popular'}
-            onClick={() => setSort('popular')}
-          >
-            인기순
-          </button>
-        </div>
       </div>
-
+      {query.isPending && <p>불러오는 중입니다</p>}
+      {query.isSuccess && !videos.length && <p>아직 동영상이 없습니다</p>}
       <ul className={styles.grid}>
-        {shown.map((video) => (
+        {videos.slice(0, limit).map((video) => (
           <li key={video.id}>
-            <VideoCard video={video} />
+            <Link to={`/videos/${video.id}`}><VideoCard video={video} /></Link>
           </li>
         ))}
       </ul>
-
-      <div className={styles.more}>
-        {expanded ? (
-          <Link className={styles.moreButton} to="/me?tab=동영상">
-            전체보기
-            <ChevronRightIcon className={styles.moreIcon} />
-          </Link>
-        ) : (
-          <button className={styles.moreButton} type="button" onClick={() => setExpanded(true)}>
-            더보기
+      {query.isError ? (
+        <div role="alert">
+          {errorMessage(query.error)}
+          <button type="button" className={styles.moreButton}
+            onClick={() => void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())}>
+            다시 시도
+          </button>
+        </div>
+      ) : (videos.length > limit || query.hasNextPage) && (
+        <div className={styles.more}>
+          <button className={styles.moreButton} type="button" disabled={query.isFetching} onClick={more}>
+            {limit === 8 ? '전체보기' : '더보기'}
             <ChevronDownIcon className={styles.moreIcon} />
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   )
 }

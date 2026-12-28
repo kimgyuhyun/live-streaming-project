@@ -37,10 +37,17 @@ x-api: &api
     # MediaMTX API를 부를 때 싣는 내부 비밀번호. MediaMTX가 API 호출마다 키 확인 엔드포인트로 되물어 Spring이 맞춰 본다.
     # 같은 내부망의 다른 컨테이너는 이 값을 모르므로 API를 부를 수 없다(#26). mediamtx에는 넣지 않는다
     MEDIAMTX_API_PASSWORD: ${MEDIAMTX_API_PASSWORD:?.env에 MEDIAMTX_API_PASSWORD가 필요합니다}
+    VIDEO_ENDPOINT: ${VIDEO_ENDPOINT:-}
+    VIDEO_BROWSER_ENDPOINT: ${VIDEO_BROWSER_ENDPOINT:-}
+    VIDEO_BUCKET: ${VIDEO_BUCKET:-}
+    VIDEO_ACCESS_KEY: ${VIDEO_ACCESS_KEY:-}
+    VIDEO_SECRET_KEY: ${VIDEO_SECRET_KEY:-}
     JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
   volumes:
     - thumbnails:/thumbnails
     - channel-images:/channel-images
+    - recordings:/recordings
+    - video-images:/video-images
   # MediaMTX가 키 확인을 보낼 내부 이름. api-1·api-2가 같은 이름을 나눠 가져 한 대가 죽어도 다른 대가 받는다(PRD channel)
   networks:
     default:
@@ -97,10 +104,38 @@ services:
   api-1: *api
   api-2: *api
 
+  video-store:
+    image: chrislusf/seaweedfs:4.59
+    pull_policy: missing
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:noexec,nosuid,nodev"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${VIDEO_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${VIDEO_SECRET_KEY:-}
+      S3_BUCKET: ${VIDEO_BUCKET:-}
+    # 자격 증명이 없는 로컬 설정에서 익명 저장소를 열지 않는다.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        [ -n "$$AWS_ACCESS_KEY_ID" ] && [ -n "$$AWS_SECRET_ACCESS_KEY" ] && [ -n "$$S3_BUCKET" ] || exit 0
+        exec /entrypoint.sh mini -dir=/data -master.telemetry=false -s3.allowedOrigins=http://localhost:8000
+    volumes:
+      - video-store:/data
+    ports:
+      - "127.0.0.1:8333:8333"
+    mem_limit: 256m
+    cpus: 0.5
+    restart: on-failure
+
   mediamtx:
     # 훅(runOnAvailable·runOnUnavailable)이 셸과 wget을 쓴다. 기본 이미지에는 둘 다 없다(PRD channel C2)
     image: bluenviron/mediamtx:1.21.4-ffmpeg
+    user: "10001:10001"
     volumes:
+      - recordings:/recordings
       - ./infra/mediamtx/mediamtx.yml:/mediamtx.yml:ro
     ports:
       - "127.0.0.1:1935:1935"
@@ -135,6 +170,7 @@ services:
     volumes:
       - thumbnails:/thumbnails:ro
       - channel-images:/channel-images:ro
+      - video-images:/video-images:ro
     depends_on:
       - api-1
       - api-2
@@ -149,6 +185,9 @@ volumes:
   thumbnails:
   # 채널이 올린 이미지(#177). DB의 이름이 가리키는 원본이라 지우면 되살릴 수 없다
   channel-images:
+  recordings:
+  video-images:
+  video-store:
 
 networks:
   default:
