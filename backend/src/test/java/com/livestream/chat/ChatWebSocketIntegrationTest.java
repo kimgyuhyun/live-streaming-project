@@ -5,7 +5,6 @@ import com.livestream.follow.FollowMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -65,6 +64,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
@@ -254,7 +254,7 @@ class ChatWebSocketIntegrationTest {
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, long memberId, String sessionId)
             throws Exception {
-        redis.opsForValue().set("chat:live:" + channelId, "true");
+        redis.opsForValue().setIfAbsent("chat:live:" + channelId, Long.toString(channelId));
         WebSocketSession session = mock(WebSocketSession.class);
         when(session.getId()).thenReturn(UUID.randomUUID().toString());
         when(session.getAttributes()).thenReturn(Map.of(
@@ -273,7 +273,7 @@ class ChatWebSocketIntegrationTest {
     }
 
     private SessionCapture open(ChatWebSocketHandler handler, long channelId, Long memberId) throws Exception {
-        redis.opsForValue().set("chat:live:" + channelId, "true");
+        redis.opsForValue().setIfAbsent("chat:live:" + channelId, Long.toString(channelId));
         SessionCapture capture = session(handler, channelId, memberId);
         handler.afterConnectionEstablished(capture.session());
         openedSessions.add(capture);
@@ -742,7 +742,7 @@ class ChatWebSocketIntegrationTest {
             long channelId = liveChannel();
             Donor donor = donorWithPoints(1000);
             doThrow(new RedisConnectionFailureException("test publish failure"))
-                    .when(redis).convertAndSend(eq("chat:" + channelId), anyString());
+                    .when(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)), any(Object[].class));
 
             donate(channelId, donor, UUID.randomUUID().toString()).andExpect(status().isCreated());
 

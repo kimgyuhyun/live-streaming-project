@@ -220,7 +220,7 @@ class ChatRestrictionIntegrationTest {
 
     private void goLive(long channel) {
         broadcastService.onAvailable("live/" + channel);
-        redis.opsForValue().set("chat:live:" + channel, "1");
+        redis.opsForValue().setIfAbsent("chat:live:" + channel, Long.toString(channel));
     }
 
     @SuppressWarnings("unchecked")
@@ -269,7 +269,8 @@ class ChatRestrictionIntegrationTest {
     }
 
     private JsonNode hide(long memberId) throws Exception {
-        var latest = redis.opsForStream().reverseRange("chat:log:1",
+        String broadcast = redis.opsForValue().get("chat:live:" + channelId);
+        var latest = redis.opsForStream().reverseRange("chat:log:" + broadcast,
                 org.springframework.data.domain.Range.unbounded(), org.springframework.data.redis.connection.Limit.limit().count(1));
         assertThat(latest).hasSize(1);
         String id = latest.getFirst().getId().getValue();
@@ -1852,12 +1853,12 @@ class ChatRestrictionIntegrationTest {
         @DisplayName("should succeed and reject the next chat when publishing HIDE fails")
         void succeedsWithoutHide() {
             doThrow(new RedisConnectionFailureException("test publish failure"))
-                    .when(redis).convertAndSend(eq("chat:" + channelId), anyString());
+                    .when(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)), any(Object[].class));
 
             ChatRestrictionItem item = restrict(RestrictionDuration.TEN_MINUTES);
 
             assertThat(item.memberId()).isEqualTo(viewer.id());
-            verify(redis).convertAndSend(eq("chat:" + channelId), anyString());
+            verify(redis).execute(any(RedisScript.class), eq(List.of("chat:live:" + channelId)), any(Object[].class));
             assertThat(chat(firstChatService)).isEqualTo("RESTRICTED");
         }
 
