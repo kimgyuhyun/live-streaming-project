@@ -111,6 +111,10 @@ VD7은 조회수 쓰기를 1분 단위로 모으고 회원별 시청 위치는 �
 - [ ] [예외] `WatchHistoryPage` — should hide all previous titles and progress when both member and history refetches return 401 after the initial history has loaded
 - [ ] [예외] `MyChannelPage` — should retry the channel lookup and show its videos when the first channel request fails with 503 before a video list can load
 
+### 재리뷰 후 추가
+
+- [ ] [예외] `WatchHistoryPage` — should keep the video deleted when the pause save commits but its response is held through a seek and navigation to history and released after the delete request starts
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 최초 36개는 없음. 검증 후 추가 중 38~43번은 기존 구현의 동작을 검증한다. 37번은 이전 분 잠금이 살아 있어도 새 회차를 실행해야 하는 결함 재현이다.
@@ -627,3 +631,71 @@ AC 5개 중 — ✅ 5 / ⚠️ 0 / ❌ 0
 - 🔴 2 고침. 시청 기록 요청과 인증 회원이 다르면 403을 반환해 다른 회원의 60초를 보존한다.
 - 🔴 3 고침. 회원이나 기록 재조회가 401이면 로그인 링크를 보이고 제목과 진행률을 숨긴다.
 - 🔴 4 고침. 채널 조회가 503이면 동영상 칸에서 다시 시도해 영상을 표시한다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-28)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-28). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 시청 기록 조회·저장·한 건 삭제·전체 삭제에 회원 확인 헤더를 추가하고 인증 회원과 다르면 403 반환 — WatchHistoryController.java, frontend/src/api/videos.ts
+- ✅ 재생별 위치 저장 순서와 계정 확인 — VideoPage.tsx
+- ✅ 회원 조회 401과 기록 조회 401·403에서 이전 제목과 진행률 숨김 — WatchHistoryPage.tsx
+- ✅ 내 채널 정보 조회 실패 시 동영상 칸에서 다시 시도 — MyChannelPage.tsx
+- ✅ 회원 교체 시 저장 거절 사례 추가. 정리 순서·정수 ID와 contains로 기존 목록의 순서·개수 확인 유지 — VideoDiscoveryTest.java
+- ✅ 채널 조회 503 사례 추가. 모의 함수와 화면별 키만 바꾸고 기존 입력·단언 유지 — VideoDiscovery.test.tsx
+- ✅ 회원 조회 모의 응답, 재생기와 순차 저장 대기, 회원 번호 1 추가. 영상 12의 180·210·215·300·317초, 실패 뒤 180·195초, 29초까지 저장 1회와 조회 알림 1회 단언 유지 — WatchHistoryPage.test.tsx
+- ✅ 승인된 기본 정렬 인자 두 곳과 정렬 버튼 단언 변경. 4·8·20·21개와 링크 검증 유지 — VideoPage.test.tsx
+- ✅ 팔로잉 동영상 모의 응답만 추가. 영역 순서 유지 — FollowingPage.test.tsx
+- ✅ 날짜 단언 유지, import만 변경 — sampleAccount.test.ts → videoFormat.test.ts
+
+목록에 있으나 바뀌지 않음:
+- 재리뷰 기준점 이후에는 조회수 집계, 목록 API와 캐시, 저장 구조, 동영상 삭제, 예시 데이터 제거 등 선행 구현을 다시 수정하지 않았다.
+
+### 이전 결함 확인
+
+- 1. 같은 재생에서 저장할 초를 이벤트 시점에 복사하고 앞 요청이 끝난 뒤 전송한다. 이전 요청이 실패해도 다음 저장을 진행한다. 정지 180초가 탐색 300초를 뒤늦게 덮는 순서는 막혔다.
+- 2. 재생을 연 회원 번호가 헤더에 실리고 서버는 인증된 회원 번호와 대조한 뒤 저장한다. 다른 탭에서 계정을 바꿔도 이전 회원의 위치가 새 회원의 기록을 덮지 않는다.
+- 3. 회원이나 기록 조회가 401이면 카드보다 먼저 로그인 링크를 반환한다. 회원 번호 불일치로 기록 조회가 403일 때도 같다.
+- 4. 채널 데이터가 없는 첫 조회에서 503이 오면 오류와 다시 시도 버튼이 보인다. 버튼은 채널을 다시 읽고 성공하면 그 채널의 영상 목록을 불러온다.
+
+### 🔴 1 — 지운 시청 기록을 대기 중인 탐색 저장이 다시 만든다
+
+- 위치: `frontend/src/pages/VideoPage.tsx:42`, `frontend/src/pages/WatchHistoryPage.tsx:27`, `backend/src/main/resources/mapper/video/VideoMapper.xml:249`
+- 상황: 180초 정지 저장이 DB에 반영된 뒤 응답만 지연된다. 300초로 옮기고 최근 시청 영상으로 돌아가 해당 기록을 지운다. 삭제 완료 뒤 정지 응답이 도착하면 이미 떠난 영상의 300초 기록이 다시 생긴다. 다시 재생하면 처음 대신 300초부터 시작한다.
+- 근거: 탐색과 이탈 저장은 앞 응답이 올 때까지 재생 컴포넌트의 Promise에 남는다. 화면을 떠난 뒤에도 실행된다. 기록 삭제는 이 대기를 건너뛰고 즉시 전송되며, 뒤늦게 전송된 PUT은 MERGE로 행을 다시 넣는다. 사양 12절의 삭제 결과를 보장하려면 같은 회원의 해당 영상에 대해 삭제보다 앞선 저장을 먼저 끝내거나 무효화해야 한다. 전체 삭제에도 같은 순서가 적용된다.
+- 제안 시나리오: - [ ] [예외] `WatchHistoryPage` — should keep the video deleted when the pause save commits but its response is held through a seek and navigation to history and released after the delete request starts
+
+**요약** — 🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+**판단하지 않은 것**
+
+- 기준점 이전의 운영 코드와 기존 🟡 1은 이번 수정 범위 밖이다. 기존 테스트는 범위 확인에 필요한 변경만 비교했다.
+- AC 충족, 보안 점검과 실제 실행은 별도 단계다. 이번 판정은 코드와 테스트 diff를 읽은 결과다.
+
+**실행한 명령 목록**
+
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 재리뷰와 기록 규칙 확인.
+- `git diff 00ce435...HEAD --stat`, `git status --short --branch` — 변경 9개와 브랜치, 별도 미추적 문서 확인.
+- `rg -n "^## |^### " docs/result/scenarios/issue-195.md`, `rg -n "^## |^### " docs/result/prd/video.md`, `rg -n "^## |^### " docs/conventions.md`, `rg -n "준비 코드만 고칠 때" C:\tdd-harness\skills\tdd-green\SKILL.md` — 필요한 절 위치 확인.
+- `(Get-Content -Encoding UTF8 docs/result/scenarios/issue-195.md)[…]` — 9~43, 107~127, 150~161, 227~232, 467~525, 613~635줄을 각각 읽어 승인 범위, 위험, 이전 결함과 수정 기록 확인.
+- `(Get-Content -Encoding UTF8 docs/result/prd/video.md)[178..242]` — VD7, API, 이어 보기 저장 규칙 확인.
+- `(Get-Content -Encoding UTF8 docs/conventions.md)[4..37]`, `(Get-Content -Encoding UTF8 docs/conventions.md)[77..85]` — 트래픽 경로와 계층·회원별 조회 키 확인.
+- `(Get-Content -Encoding UTF8 C:\tdd-harness\skills\tdd-green\SKILL.md)[113..132]` — 테스트 준비 코드 기준 확인.
+- `git diff 00ce435...HEAD -- backend/src/main frontend/src/api/videos.ts frontend/src/pages/VideoPage.tsx frontend/src/pages/MyChannelPage.tsx frontend/src/pages/WatchHistoryPage.tsx` — 운영 코드 5개 확인.
+- `git diff 00ce435...HEAD -- backend/src/test frontend/src/pages/*.test.tsx`, `git diff 00ce435...HEAD -- docs/result/scenarios/issue-195.md`, `git log --oneline -15` — 테스트와 시나리오 변경, 최초 Red 기준 확인.
+- `git log --oneline -5 901882e^` — 선행 이슈 머지 기준 3822182 확인.
+- `Get-Content -Encoding UTF8`로 `frontend/src/pages/VideoPage.tsx`, `frontend/src/api/client.ts`, `frontend/src/pages/WatchHistoryPage.tsx`, `frontend/src/pages/MyChannelPage.tsx`, `backend/src/main/java/com/livestream/member/LoginMember.java` 각각 확인. `rg -n "X-Member-Id|expectedMemberId" backend/src/main/java/com/livestream frontend/src` — 회원 번호 비교와 헤더 전달 경로 확인.
+- `rg -n "시청 기록|보던 곳|기기|화면을 떠날 때" docs/result/spec-fixed.md` — 삭제·이어 보기 기준 확인.
+- `git diff 3822182...HEAD -- frontend/src/pages/FollowingPage.test.tsx frontend/src/pages/VideoPage.test.tsx frontend/src/pages/sampleAccount.test.ts frontend/src/pages/videoFormat.test.ts` — 기존 단언과 승인된 변경 확인.
+- `git diff 901882e...HEAD -- backend/src/test/java/com/livestream/video/VideoDiscoveryTest.java frontend/src/pages/VideoDiscovery.test.tsx frontend/src/pages/WatchHistoryPage.test.tsx` — 최초 Red와 기존 검증 비교.
+- `rg -n "시청 기록|이어 볼|기기" docs/result/prd/member.md`, `rg -n "savePosition\(|fetchHistory\(|clearHistory\(|removeHistory\(" frontend/src` — 회원 규칙과 호출 인자 확인.
+- `Get-Content -Encoding UTF8 frontend/src/pages/WatchHistoryPage.test.tsx` — 저장 초·횟수 검증 확인.
+- `rg -n "queryKey: .(me|watchHistory)|queryClient|staleTime|refetchOnWindowFocus|defaultOptions" frontend/src/main.tsx frontend/src/RootLayout.tsx frontend/src/api/enterAsMember.ts frontend/src/api/auth.ts` — 조회 설정 확인. RootLayout 경로는 찾지 못했다.
+- `rg -n "시청 기록|20초|초마다" docs/result/spec-fixed.md -C 3`, `rg -n "watchHistory|watch-history|VideoPage|WatchHistoryPage" frontend/src -g "!*.test.tsx"` — 기록 키와 화면 이동 경로 확인.
+- `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/WatchHistoryService.java` — 저장과 삭제 처리 확인.
+- `rg -n "watchHistory|me/history|최근 시청" frontend/src -g "!*.test.tsx"`, `rg -n "watch_history|lockMember" backend/src/main/resources/mapper/video/VideoMapper.xml -C 3`, `rg -n "FORBIDDEN\(" backend/src/main/java/com/livestream/common/error/ErrorCode.java`, `git diff 00ce435...HEAD --name-only` — 메뉴 이동, 삭제 후 MERGE, 403, 변경 파일 확인.
+- `(Get-Content -Encoding UTF8 docs/result/spec-fixed.md)[694..702]` — 지우면 보던 곳도 사라지는 규칙 확인.
+- `git diff --check 00ce435...HEAD` — 공백 오류 없음.
