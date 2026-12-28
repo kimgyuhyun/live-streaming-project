@@ -48,6 +48,8 @@ class ReplayChatTest {
     @Autowired JdbcTemplate db;
     @Autowired MockMvc mvc;
     @Autowired MemberService members;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    com.livestream.member.MemberMapper memberMapper;
     @Autowired StringRedisTemplate redis;
     @Autowired SessionRepository<? extends Session> sessions;
     @Autowired ReplayChatService service;
@@ -225,6 +227,76 @@ class ReplayChatTest {
     }
 
     @Nested
+    class Send {
+        @Test
+        @DisplayName("should keep cached chat flowing and reject unverified first senders until the database recovers")
+        void cachedDelivery() throws Exception {
+            startRecording();
+            String session = viewerLogin();
+            String firstSession = login();
+            long firstSender = member();
+            chat.send(channel, viewer, session, "준비", false);
+            doThrow(new DataAccessResourceFailureException("offline")).when(memberMapper).findById(anyLong());
+            doThrow(new DataAccessResourceFailureException("offline")).doAnswer(delegatesTo(saved))
+                    .when(archive).save(eq(video), anyList());
+            round.move();
+            assertThat(count()).isZero();
+            try (var receiver = new Receiver()) {
+                chat.send(channel, viewer, session, "장애 중", false);
+                receiver.expect("장애 중");
+                var sender = mock(WebSocketSession.class);
+                when(sender.getId()).thenReturn(UUID.randomUUID().toString());
+                when(sender.getAttributes()).thenReturn(Map.of("channelId", channel, "memberId", firstSender,
+                        "sessionId", firstSession));
+                handler.handleMessage(sender, new TextMessage("{\"text\":\"미확인\"}"));
+                var rejected = org.mockito.ArgumentCaptor.forClass(TextMessage.class);
+                verify(sender).sendMessage(rejected.capture());
+                assertThat(json.readTree(rejected.getValue().getPayload()).path("code").asText()).isEqualTo("CHECK_FAILED");
+            }
+            assertThat(redis.opsForStream().size(stream)).isEqualTo(2L);
+            round.move();
+            assertThat(db.queryForList("SELECT text FROM chat_message WHERE video_id=? ORDER BY sent_ms,seq",
+                    String.class, video)).containsExactly("준비", "장애 중");
+        }
+    }
+
+    @Nested
+    class Login {
+        @Test
+        @DisplayName("should retain the active session but require a database check for a new login during overflow")
+        void sessionDuringOverflow() throws Exception {
+            startRecording();
+            String session = viewerLogin();
+            String email = db.queryForObject("SELECT email FROM member WHERE id=?", String.class, viewer);
+            seed(10000);
+            doThrow(new DataAccessResourceFailureException("offline")).when(archive).save(eq(video), anyList());
+            doThrow(new DataAccessResourceFailureException("offline")).when(memberMapper).findByEmail(email);
+            chat.send(channel, viewer, session, "초과", false);
+            round.move();
+            assertThat(redis.opsForStream().size(stream)).isEqualTo(10000L);
+            assertThat(sessions.findById(session)).isNotNull();
+            assertThatThrownBy(() -> members.login(new com.livestream.member.LoginRequest(email, "abcd1234"), "127.0.0.1"))
+                    .isInstanceOf(DataAccessResourceFailureException.class).hasMessageContaining("offline");
+            assertThat(sessions.findById(session)).isNotNull();
+        }
+    }
+
+    @Nested
+    class Sweep {
+        @Test
+        @DisplayName("should preserve failed replay chat at 86399 seconds and remove it at 86400 seconds")
+        void retention() {
+            archive.save(video, List.of(message(5000, 1)));
+            db.update("UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',processing_base_at=? WHERE id=?",
+                    Timestamp.from(start.minusSeconds(86400)), video);
+            cleanup.sweep(start.minusSeconds(1));
+            assertThat(count()).isEqualTo(1);
+            cleanup.sweep(start);
+            assertThat(count()).isZero();
+        }
+    }
+
+    @Nested
     class HandleTextMessage {
         @Test
         @DisplayName("should deliver two hundred Korean characters and replay the original nickname after a change")
@@ -232,8 +304,9 @@ class ReplayChatTest {
             startRecording();
             String nickname = db.queryForObject("SELECT nickname FROM member WHERE id=?", String.class, viewer);
             String text = "한".repeat(200);
+            String session = viewerLogin();
             var sender = mock(WebSocketSession.class);
-            when(sender.getAttributes()).thenReturn(Map.of("channelId", channel, "memberId", viewer, "sessionId", viewerLogin()));
+            when(sender.getAttributes()).thenReturn(Map.of("channelId", channel, "memberId", viewer, "sessionId", session));
             try (var receiver = new Receiver()) {
                 handler.handleMessage(sender, new TextMessage(json.writeValueAsString(Map.of("text", text))));
                 receiver.expect(text);

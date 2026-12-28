@@ -1,6 +1,10 @@
 # 이슈 #198 — 다시보기에서 방송 때의 채팅이 영상에 맞춰 흐른다
 ## Red 기록
 
+### 재검증 후 추가
+
+세 시나리오는 기존 동작 확인이다. 패키지 전용 반환값 대신 소켓 응답을 검증했다. 소켓 ID를 넣고 로그인 호출을 모의 객체 설정 전에 마쳐 ReplayChatTest 25개가 통과했다.
+
 ### AC 검증 후 추가
 
 관련 63개 중 최초 4건 실패. 수신용 소켓을 열린 상태로 준비하고 9,900개를 실제 채팅으로 넣었다. 다시 실행해 기존 구현 6건 통과. `firstReconcile`은 최초 대조와 다음 저장까지 최대 70초로 60초 제한을 넘었다. 시나리오와 테스트 33개 일치.
@@ -156,9 +160,9 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 - [x] [경계] `delete` — should skip a pending batch after deletion is marked and reject direct inserts after the video is gone
 - [x] [경계] `chat` — should advance to the end at one thousand tied messages and by one millisecond at one thousand and one
 - [x] [정상] `handleTextMessage` — should deliver two hundred Korean characters and replay the original nickname after a change
-- [ ] [예외] `send` — should keep cached chat flowing and reject unverified first senders until the database recovers
-- [ ] [예외] `login` — should retain the active session but require a database check for a new login during overflow
-- [ ] [경계] `sweep` — should preserve failed replay chat at 86399 seconds and remove it at 86400 seconds
+- [x] [예외] `send` — should keep cached chat flowing and reject unverified first senders until the database recovers
+- [x] [예외] `login` — should retain the active session but require a database check for a new login during overflow
+- [x] [경계] `sweep` — should preserve failed replay chat at 86399 seconds and remove it at 86400 seconds
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
