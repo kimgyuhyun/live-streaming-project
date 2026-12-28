@@ -8,7 +8,7 @@ function newNumber(): string {
 }
 
 // 브라우저마다 하나. 저장소가 막혀 있으면 저장하지 못한 새 번호를 쓴다 — 통계 때문에 영상이 멈추지 않게 한다
-function viewerNumber(): string {
+export function viewerNumber(): string {
   try {
     const stored = localStorage.getItem(VIEWER_NUMBER_KEY)
     if (stored !== null && NUMBER.test(stored)) return stored

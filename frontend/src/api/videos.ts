@@ -27,6 +27,10 @@ export interface VideoPage {
   hasMore: boolean
 }
 
+export function recordView(id: number, browserId: string): Promise<void> {
+  return api<void>(`/videos/${id}/views`, { method: 'POST', body: JSON.stringify({ browserId }) })
+}
+
 export function fetchVideo(id: number): Promise<VideoDetail> {
   return api<VideoDetail>(`/videos/${id}`)
 }

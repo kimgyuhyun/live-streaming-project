@@ -26,14 +26,22 @@ class VideoScheduler {
     private final StringRedisTemplate redis;
     private final VideoStore store;
 
-    VideoScheduler(RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,
+    private final VideoViewService views;
+
+    VideoScheduler(VideoViewService views, RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,
                    VideoCleanup cleanup, java.time.Clock clock) {
+        this.views = views;
         this.cleanup = cleanup;
         this.clock = clock;
         this.recording = recording;
         this.worker = worker;
         this.redis = redis;
         this.store = store;
+    }
+
+    @Scheduled(cron = "0 * * * * *")
+    void flushViews() {
+        views.flush();
     }
 
     @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)

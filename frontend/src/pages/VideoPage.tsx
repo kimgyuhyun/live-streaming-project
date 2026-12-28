@@ -3,7 +3,8 @@ import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
-import { fetchVideo } from '../api/videos.ts'
+import { fetchVideo, recordView } from '../api/videos.ts'
+import { viewerNumber } from './watchUrl.ts'
 import ProfileImage from '../components/ProfileImage.tsx'
 import FollowButton from './FollowButton.tsx'
 import { formatDuration } from './sampleVideos.ts'
@@ -17,6 +18,7 @@ export default function VideoPage() {
 function Playback({ id }: { id: number }) {
   const position = useRef(0)
   const renewed = useRef(false)
+  const counted = useRef(false)
   const [failed, setFailed] = useState(false)
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
   const query = useQuery({
@@ -53,7 +55,14 @@ function Playback({ id }: { id: number }) {
         src={playbackUrl}
         poster={video.imageName ? `/video-images/${video.imageName}` : undefined}
         onLoadedMetadata={(event) => { event.currentTarget.currentTime = position.current }}
-        onPlaying={() => { renewed.current = false }}
+        onPlaying={() => {
+          renewed.current = false
+          if (!counted.current) {
+            counted.current = true
+            // 조회수 전송 실패와 관계없이 재생을 계속한다.
+            void recordView(id, viewerNumber()).catch(() => {})
+          }
+        }
         onError={(event) => {
           if (renewed.current) {
             setFailed(true)

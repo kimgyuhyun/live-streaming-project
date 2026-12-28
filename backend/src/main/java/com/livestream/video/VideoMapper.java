@@ -67,6 +67,9 @@ interface VideoMapper {
     Integer lockOwned(Claim claim);
     int deleteShort(Claim claim);
 
+    Optional<Long> watchableOwner(long videoId, @Param("memberId") Long memberId);
+    int addViews(long videoId, long delta);
+
     record Row(long id, long channelId, String channelName, String profileImage, String title, VideoKind kind,
                Integer durationSeconds, long views, Instant publishedAt, String tags, String imageName,
                boolean partial, Long liveViewers, Long categoryId, String categoryName, String objectName) {}
