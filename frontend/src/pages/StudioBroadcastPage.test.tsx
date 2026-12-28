@@ -1081,6 +1081,27 @@ describe('StudioBroadcastPage', () => {
     expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined()
   })
 
+  it('should show NONE after both saves settle when a deferred tag response cancels the channel refetch started by saving NONE before the next polling tick', async () => {
+    const tag = pendingChannel()
+    const lookup = pendingChannel()
+    const tagged = { ...CHANNEL, tags: ['노래'] }
+    const saved = { ...tagged, replaySetting: 'NONE' as const }
+    vi.mocked(updateTags).mockReturnValueOnce(tag.promise)
+    vi.mocked(saveReplaySetting).mockResolvedValueOnce(saved)
+    const client = new QueryClient()
+    renderPage(false, client)
+    await enterTag('노래')
+    fireEvent.click(addTagButton())
+    await waitFor(() => expect(updateTags).toHaveBeenCalledWith(['노래']))
+    fetchMyChannelMock.mockReturnValueOnce(lookup.promise).mockResolvedValue(saved)
+    fireEvent.click(screen.getByRole('radio', { name: '다시보기 없음' }))
+    await waitFor(() => expect(fetchMyChannelMock).toHaveBeenCalledTimes(2))
+    await act(async () => { tag.resolve(tagged) })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(screen.getByRole('button', { name: '노래 태그 삭제' })).toBeDefined()
+    expect(screen.getByRole('radio', { name: '다시보기 없음', checked: true })).toBeDefined()
+  })
+
   it('should persist all three settings without a two day deletion notice when the owner reloads', async () => {
     let saved = CHANNEL
     fetchMyChannelMock.mockImplementation(async () => saved)

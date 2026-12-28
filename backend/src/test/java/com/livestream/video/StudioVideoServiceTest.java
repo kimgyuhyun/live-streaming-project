@@ -608,6 +608,76 @@ class StudioVideoServiceTest {
     @Nested
     class RunOnce {
         @Test
+        @DisplayName("should save both replays without consuming the fifth attempt on lock contention when a latch holds the first PUT and the second worker claims a video thirty two ids apart before release")
+        void collidingSlot() throws Exception {
+            long first = replay(channel, "PROCESSING", 0);
+            for (int i = 0; i < 31; i++) replay(channel, "READY", 0);
+            long second = replay(channel, "PROCESSING", 0);
+            assertThat(second - first).isEqualTo(32);
+            db.update("UPDATE video SET attempts=4 WHERE id=?", second);
+            clip(first);
+            clip(second);
+            var writing = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            doAnswer(call -> {
+                writing.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                objects.put(call.getArgument(0), Files.size(call.getArgument(1)));
+                return null;
+            }).when(store).put(any(), any());
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var original = pool.submit(worker::runOnce);
+                try {
+                    assertThat(writing.await(5, TimeUnit.SECONDS)).isTrue();
+                    worker.runOnce();
+                    assertThat(field(second, "status")).isEqualTo("PROCESSING");
+                    assertThat(field(second, "attempts")).isEqualTo("4");
+                } finally {
+                    release.countDown();
+                }
+                original.get(10, TimeUnit.SECONDS);
+            }
+            now = now.plusSeconds(10);
+            worker.runOnce();
+            assertThat(field(first, "status")).isEqualTo("READY");
+            assertThat(field(second, "status")).isEqualTo("READY");
+            assertThat(objects).containsOnlyKeys(field(first, "object_name"), field(second, "object_name"));
+            checkQuota();
+        }
+
+        @Test
+        @DisplayName("should mark the replay failed and retain its reservation before lease expiry when a latch pauses the size check until the clock reaches twenty four hours after a claim ten seconds earlier")
+        void expiredDuringPut() throws Exception {
+            long id = replay(channel, "PROCESSING", 0);
+            clip(id);
+            now = now.plusSeconds(86390);
+            var checking = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            String key = field(id, "object_name");
+            when(store.size(key)).thenAnswer(call -> {
+                checking.countDown();
+                assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                return objects.get(key);
+            });
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var original = pool.submit(worker::runOnce);
+                try {
+                    assertThat(checking.await(5, TimeUnit.SECONDS)).isTrue();
+                    now = now.plusSeconds(10);
+                } finally {
+                    release.countDown();
+                }
+                original.get(10, TimeUnit.SECONDS);
+            }
+            assertThat(field(id, "status")).isEqualTo("FAILED");
+            assertThat(field(id, "claim_token")).isNull();
+            assertThat(field(id, "failure_reason")).isEqualTo("STORE_FAILED");
+            assertThat(objects).containsKey(key);
+            assertThat(field(id, "size_bytes")).isEqualTo(objects.get(key).toString());
+            deleteVideo(id);
+        }
+
+        @Test
         @DisplayName("should keep stored bytes within quota when a latch blocks the fifth PUT before writing and the lease expires before deletion and a replacement save finish")
         void latePut() throws Exception {
             long id = replay(channel, "PROCESSING", 0);
@@ -654,6 +724,34 @@ class StudioVideoServiceTest {
 
     @Nested
     class ReserveReplay {
+        @Test
+        @DisplayName("should keep the oldest replay ready when a latch pauses a claimed job before reservation and the clock crosses twenty four hours with the quota full before release")
+        void expiresBeforeReservation() throws Exception {
+            long oldest = replay(channel, "READY", 100000);
+            long id = replay(channel, "PROCESSING", 0);
+            now = now.plusSeconds(86390);
+            var claim = claim(id);
+            var paused = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                var result = pool.submit(() -> {
+                    paused.countDown();
+                    assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
+                    return quota.reserveReplay(claim, 1);
+                });
+                try {
+                    assertThat(paused.await(5, TimeUnit.SECONDS)).isTrue();
+                    now = now.plusSeconds(10);
+                } finally {
+                    release.countDown();
+                }
+                assertThat(result.get(10, TimeUnit.SECONDS)).isFalse();
+            }
+            assertThat(field(oldest, "status")).isEqualTo("READY");
+            assertThat(field(id, "status")).isEqualTo("FAILED");
+            assertThat(objects).containsOnlyKeys(field(oldest, "object_name"));
+        }
+
         @Test
         @DisplayName("should preserve the second oldest replay when a latch pauses after the usage query and the owner commits deletion of the oldest replay before victim selection")
         void manualDelete() throws Exception {
