@@ -63,7 +63,7 @@ describe('VideoUploadDialog', () => {
     await waitFor(() => expect(onComplete).toHaveBeenCalledWith(42))
     expect(startUpload).toHaveBeenCalledTimes(1)
     expect(putVideo).toHaveBeenCalledTimes(1)
-    expect(completeUpload.mock.calls).toEqual([[42], [42]])
+    expect(vi.mocked(completeUpload).mock.calls).toEqual([[42], [42]])
     expect(request).not.toHaveBeenCalled()
   })
   it('should abort the transfer and send one keepalive DELETE when the user closes the dialog or pagehide fires', async () => {

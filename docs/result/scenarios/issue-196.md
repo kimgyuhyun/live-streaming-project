@@ -199,6 +199,8 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 ### 준비 코드 수정
 
+- VideoUploadDialog.test.tsx:66 목 호출 목록을 vi.mocked로 타입 지정해 TS2339를 해결했다. 호출 목록과 기대값은 같다.
+
 - VideoUploadServiceTest.java:488 기존 공개 영상 12건의 완료 시각을 채워 실제 READY 행과 일치시켰다. 누락 시 12건도 미완료 취소로 분류됐다. 단언은 그대로다.
 
 - VideoIntegrationTest.java:127,507 동시 작업자의 생성자에 업로드 처리기를 추가했다.
