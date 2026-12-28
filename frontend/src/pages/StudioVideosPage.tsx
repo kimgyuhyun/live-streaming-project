@@ -6,7 +6,7 @@ import type { MemberResponse } from '../api/members.ts'
 import { deleteVideo, fetchStudioVideos, retryVideo, type StudioVideo, type StudioVideoPage } from '../api/videos.ts'
 import ConfirmModal from '../components/ConfirmModal.tsx'
 import { BroadcastIcon } from '../components/icons.tsx'
-import { formatDuration } from './sampleVideos.ts'
+import { formatDuration } from './videoFormat.ts'
 import VideoEditDialog from './VideoEditDialog.tsx'
 import styles from './StudioVideosPage.module.css'
 

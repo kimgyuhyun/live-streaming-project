@@ -197,7 +197,7 @@
         LEFT JOIN category cat ON cat.id=v.category_id
     </sql>
     <sql id="item">
-        <include refid="itemColumns"/>,v.object_name
+        <include refid="itemColumns"/>,v.object_name,NULL AS position_seconds,NULL AS watched_at
         <include refid="itemTables"/>
         WHERE v.status='READY'
     </sql>
@@ -238,12 +238,76 @@
         UPDATE video SET status='PROCESSING',failure_reason=NULL,attempts=0,next_attempt_at=#{now},updated_at=SYSTIMESTAMP
         WHERE id=#{id} AND status='FAILED' AND failure_reason='STORE_FAILED' AND processing_base_at > #{cutoff}
     </update>
+    <select id="lockMember" resultType="long" timeout="6">
+        SELECT id FROM member WHERE id=#{memberId} FOR UPDATE WAIT 5
+    </select>
+    <select id="watchableDuration" resultType="int" timeout="6">
+        SELECT v.duration_seconds FROM video v JOIN channel c ON c.id=v.channel_id
+        WHERE v.id=#{videoId} AND v.status='READY' AND (v.is_public=1 OR c.member_id=#{memberId})
+        FOR UPDATE OF v.status WAIT 5
+    </select>
+    <update id="savePosition" timeout="5">
+        MERGE INTO watch_history h
+        USING (SELECT #{memberId} AS member_id,#{videoId} AS video_id FROM dual) target
+        ON (h.member_id=target.member_id AND h.video_id=target.video_id)
+        WHEN MATCHED THEN UPDATE SET position_seconds=#{seconds},watched_at=SYSTIMESTAMP
+        WHEN NOT MATCHED THEN INSERT(member_id,video_id,position_seconds,watched_at)
+            VALUES(target.member_id,target.video_id,#{seconds},SYSTIMESTAMP)
+    </update>
+    <delete id="trimHistory" timeout="5">
+        DELETE FROM watch_history WHERE member_id=#{memberId} AND video_id IN (
+            SELECT video_id FROM watch_history WHERE member_id=#{memberId}
+            ORDER BY watched_at DESC,video_id DESC OFFSET 100 ROWS
+        )
+    </delete>
+    <select id="history" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="itemColumns"/>,v.object_name,h.position_seconds,h.watched_at
+        <include refid="itemTables"/>
+        JOIN watch_history h ON h.video_id=v.id
+        WHERE h.member_id=#{memberId} AND v.status='READY' AND v.is_public=1
+        ORDER BY h.watched_at DESC,h.video_id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
+    </select>
+    <delete id="removeHistory" timeout="5">
+        DELETE FROM watch_history WHERE member_id=#{memberId} AND video_id=#{videoId}
+    </delete>
+    <delete id="clearHistory" timeout="5">
+        DELETE FROM watch_history WHERE member_id=#{memberId}
+    </delete>
+    <delete id="deleteHistory" timeout="5">
+        DELETE FROM watch_history WHERE video_id=#{videoId}
+    </delete>
+
+    <select id="watchableOwner" resultType="long">
+        SELECT c.member_id FROM video v JOIN channel c ON c.id=v.channel_id
+        WHERE v.id=#{videoId} AND v.status='READY'
+          AND (v.is_public=1 OR c.member_id=#{memberId,jdbcType=NUMERIC})
+    </select>
+    <update id="addViews" timeout="5">
+        UPDATE video SET views=views+#{delta},updated_at=SYSTIMESTAMP WHERE id=#{videoId} AND status='READY'
+    </update>
+    <sql id="publicOrder">
+        ORDER BY <if test="sort == @com.livestream.video.VideoSort@popular">v.views DESC,</if>
+            v.published_at DESC,v.id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
+    </sql>
+    <select id="all" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="item"/> AND v.is_public=1
+        <if test="categoryId != null">AND v.category_id=#{categoryId}</if>
+        <include refid="publicOrder"/>
+    </select>
     <select id="channel" resultType="com.livestream.video.VideoMapper$Row">
         <include refid="item"/> AND v.channel_id=#{channelId} AND v.is_public=1
+        <include refid="publicOrder"/>
+    </select>
+    <select id="following" resultType="com.livestream.video.VideoMapper$Row">
+        <include refid="item"/> AND v.is_public=1
+        AND EXISTS (SELECT 1 FROM follow f WHERE f.member_id=#{memberId} AND f.channel_id=v.channel_id)
         ORDER BY v.published_at DESC,v.id DESC OFFSET #{offset} ROWS FETCH NEXT 21 ROWS ONLY
     </select>
     <select id="detail" resultType="com.livestream.video.VideoMapper$Row">
-        <include refid="item"/> AND v.id=#{videoId}
+        <include refid="itemColumns"/>,v.object_name,h.position_seconds,h.watched_at
+        <include refid="itemTables"/>
+        LEFT JOIN watch_history h ON h.video_id=v.id AND h.member_id=#{memberId,jdbcType=NUMERIC}
+        WHERE v.status='READY' AND v.id=#{videoId}
         AND (v.is_public=1 OR c.member_id=#{memberId,jdbcType=NUMERIC})
     </select>
 </mapper>

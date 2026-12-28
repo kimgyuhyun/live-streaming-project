@@ -67,9 +67,24 @@ interface VideoMapper {
     Integer lockOwned(Claim claim);
     int deleteShort(Claim claim);
 
+    Optional<Long> watchableOwner(long videoId, @Param("memberId") Long memberId);
+    int addViews(long videoId, long delta);
+
     record Row(long id, long channelId, String channelName, String profileImage, String title, VideoKind kind,
                Integer durationSeconds, long views, Instant publishedAt, String tags, String imageName,
-               boolean partial, Long liveViewers, Long categoryId, String categoryName, String objectName) {}
-    List<Row> channel(long channelId, int offset);
+               boolean partial, Long liveViewers, Long categoryId, String categoryName, String objectName,
+               Integer positionSeconds, Instant watchedAt) {}
+    long lockMember(long memberId);
+    Optional<Integer> watchableDuration(long videoId, long memberId);
+    int savePosition(long memberId, long videoId, int seconds);
+    int trimHistory(long memberId);
+    List<Row> history(long memberId, int offset);
+    int removeHistory(long memberId, long videoId);
+    int clearHistory(long memberId);
+    int deleteHistory(long videoId);
+
+    List<Row> all(VideoFilter filter);
+    List<Row> channel(long channelId, VideoSort sort, int offset);
+    List<Row> following(long memberId, int offset);
     Optional<Row> detail(long videoId, @Param("memberId") Long memberId);
 }

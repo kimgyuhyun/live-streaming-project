@@ -16,6 +16,7 @@ export interface VideoItem {
 }
 
 export interface VideoDetail {
+  resumeSeconds: number
   video: VideoItem
   category: Category | null
   playbackUrl: string
@@ -27,12 +28,67 @@ export interface VideoPage {
   hasMore: boolean
 }
 
+export function recordView(id: number, browserId: string): Promise<void> {
+  return api<void>(`/videos/${id}/views`, { method: 'POST', body: JSON.stringify({ browserId }) })
+}
+
 export function fetchVideo(id: number): Promise<VideoDetail> {
   return api<VideoDetail>(`/videos/${id}`)
 }
 
-export function fetchChannelVideos(channelId: number, offset: number): Promise<VideoPage> {
-  return api<VideoPage>(`/channels/${channelId}/videos?offset=${offset}`)
+export type VideoSort = 'latest' | 'popular'
+
+export interface VideoFilter {
+  categoryId?: number
+  sort: VideoSort
+  offset: number
+}
+
+export function fetchVideos({ categoryId, sort, offset }: VideoFilter): Promise<VideoPage> {
+  const params = new URLSearchParams({ sort, offset: String(offset) })
+  if (categoryId !== undefined) params.set('categoryId', String(categoryId))
+  return api<VideoPage>(`/videos?${params}`)
+}
+
+export function fetchChannelVideos(channelId: number, offset: number, sort: VideoSort): Promise<VideoPage> {
+  return api<VideoPage>(`/channels/${channelId}/videos?sort=${sort}&offset=${offset}`)
+}
+
+export function fetchFollowingVideos(offset: number): Promise<VideoPage> {
+  return api<VideoPage>(`/me/following/videos?offset=${offset}`)
+}
+
+export interface HistoryItem extends VideoItem {
+  watchedAt: string
+  positionSeconds: number
+}
+
+export interface HistoryPage {
+  items: HistoryItem[]
+  hasMore: boolean
+}
+
+function historyHeaders(memberId: number) {
+  return { 'X-Member-Id': String(memberId) }
+}
+
+export function fetchHistory(offset: number, memberId: number): Promise<HistoryPage> {
+  return api<HistoryPage>(`/me/watch-history?offset=${offset}`, { headers: historyHeaders(memberId) })
+}
+
+export function savePosition(id: number, seconds: number, memberId: number): Promise<void> {
+  return api<void>(`/me/watch-history/${id}`, {
+    headers: historyHeaders(memberId),
+    method: 'PUT', body: JSON.stringify({ positionSeconds: seconds }), keepalive: true,
+  })
+}
+
+export function removeHistory(id: number, memberId: number): Promise<void> {
+  return api<void>(`/me/watch-history/${id}`, { method: 'DELETE', headers: historyHeaders(memberId) })
+}
+
+export function clearHistory(memberId: number): Promise<void> {
+  return api<void>('/me/watch-history', { method: 'DELETE', headers: historyHeaders(memberId) })
 }
 
 export interface StudioVideo extends VideoItem {

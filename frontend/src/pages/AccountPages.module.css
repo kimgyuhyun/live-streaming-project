@@ -57,58 +57,22 @@
   }
 }
 
-.videoCard {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.thumbnail {
-  position: relative;
+.historyHead {
   display: flex;
   align-items: center;
-  justify-content: center;
-  aspect-ratio: 16 / 9;
-  margin-bottom: var(--space-2);
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-.thumbnailIcon {
-  width: 2rem;
-  height: 2rem;
+.page button {
+  min-height: var(--filter-control-height);
+  padding: 0 var(--space-3);
   color: var(--color-text-muted);
-}
-
-/* 영상 길이: 썸네일 오른쪽 아래에 덮는다(docs/design.md 1절 예외) */
-.duration {
-  position: absolute;
-  right: var(--space-2);
-  bottom: var(--space-2);
-  padding: 0.0625rem var(--space-1);
   border-radius: var(--radius-sm);
-  background: var(--color-overlay);
-  color: var(--color-primary-text);
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 
-/* 제목은 두 줄까지 */
-.videoTitle {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: var(--font-size-md);
-  font-weight: 700;
-  line-height: 1.4;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.channelName,
-.meta {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+.page button:hover,
+.page button:focus-visible {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
 }

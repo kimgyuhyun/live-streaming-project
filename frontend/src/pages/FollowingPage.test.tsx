@@ -4,9 +4,12 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
 import { fetchFollowing, type FollowingChannel } from '../api/follows.ts'
+import { fetchFollowingVideos } from '../api/videos.ts'
 import FollowingPage from './FollowingPage.tsx'
 
 vi.mock('../api/follows.ts', () => ({ fetchFollowing: vi.fn() }))
+
+vi.mock('../api/videos.ts', () => ({ fetchFollowingVideos: vi.fn() }))
 
 const fetchFollowingMock = vi.mocked(fetchFollowing)
 
@@ -46,6 +49,7 @@ function itemOf(name: string): HTMLElement {
 
 beforeEach(() => {
   fetchFollowingMock.mockReset()
+  vi.mocked(fetchFollowingVideos).mockResolvedValue({ items: [], hasMore: false })
 })
 
 afterEach(cleanup)

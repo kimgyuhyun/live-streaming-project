@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
+import { fetchVideos, type VideoSort } from '../api/videos.ts'
+import { VideoList, VideoOrder } from '../components/ChannelVideos.tsx'
 import { fetchCategories, type Category } from '../api/categories.ts'
 import form from '../styles/form.module.css'
 import { fetchBroadcastExplore, fetchBroadcasts, type BroadcastListResponse, type BroadcastSort } from '../api/broadcasts.ts'
@@ -20,6 +22,7 @@ function parseCategoryId(value: string | null): number | undefined {
 }
 
 function LivesPage() {
+  const [videoSort, setVideoSort] = useState<VideoSort>('latest')
   const [tab, setTab] = useState<Tab>('live')
   const [categories, setCategories] = useState<Category[]>()
   const [categoryError, setCategoryError] = useState(false)
@@ -57,6 +60,7 @@ function LivesPage() {
   }
 
   useEffect(() => {
+    if (tab !== 'live') return
     const controller = new AbortController()
     const { signal } = controller
     const { previous } = request
@@ -76,7 +80,7 @@ function LivesPage() {
       setLoading(false)
     })
     return () => controller.abort()
-  }, [categoryId, tags, sort, request])
+  }, [categoryId, tags, sort, request, tab])
 
   function changeTags(next: string[]) {
     setTagError('')
@@ -188,7 +192,25 @@ function LivesPage() {
         </div>
       ) : (
         <div className={styles.panel} role="tabpanel" aria-label="동영상">
-          <p className={styles.empty}>아직 동영상이 없습니다.</p>
+          <div className={styles.filters}>
+            {categoryError ? (
+              <button className={styles.loadMoreButton} type="button" onClick={() => {
+                setCategoryError(false)
+                loadCategories()
+              }}>카테고리 다시 시도</button>
+            ) : (
+              <select className={form.input} aria-label="카테고리" value={categoryId ?? ''} onChange={(event) => {
+                const { value } = event.target
+                setSearchParams(value ? { categoryId: value } : {}, { replace: true })
+              }}>
+                <option value="">전체</option>
+                {categories?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            )}
+            <VideoOrder sort={videoSort} onChange={setVideoSort} />
+          </div>
+          <VideoList queryKey={['videos', categoryId, videoSort]}
+            fetchPage={(offset) => fetchVideos({ categoryId, sort: videoSort, offset })} />
         </div>
       )}
     </div>

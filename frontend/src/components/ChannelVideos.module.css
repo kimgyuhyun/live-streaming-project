@@ -4,7 +4,13 @@
   container-type: inline-size;
 }
 
+.list {
+  container-type: inline-size;
+  min-width: 0;
+}
+
 .head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -17,6 +23,10 @@
 }
 
 .refresh {
+  min-height: var(--filter-control-height);
+  min-width: var(--filter-control-height);
+  align-items: center;
+  justify-content: center;
   display: flex;
   padding: 0;
   border: 0;
@@ -42,6 +52,7 @@
 }
 
 .sortButton {
+  min-height: var(--filter-control-height);
   padding: 0;
   border: 0;
   background: none;
@@ -100,7 +111,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: 2rem;
+  min-height: var(--filter-control-height);
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
