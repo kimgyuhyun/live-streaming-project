@@ -32,9 +32,7 @@ class VideoCleanup {
         this.clock = clock;
     }
 
-    void delete(Claim claim) {
-        var row = mapper.deletion(claim).orElse(null);
-        if (row == null) return;
+    void delete(Claim claim, VideoMapper.Removal row) {
         try {
             removeFiles(row);
             tx.executeWithoutResult(status -> {

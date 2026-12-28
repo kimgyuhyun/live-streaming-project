@@ -31,7 +31,8 @@ class VideoWorker {
             try (var heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
                 var renewal = heartbeat.scheduleAtFixedRate(() -> renew(claim), 1, 1, TimeUnit.MINUTES);
                 try {
-                    if (mapper.deletion(claim).isPresent()) cleanup.delete(claim);
+                    var deletion = mapper.deletion(claim);
+                    if (deletion.isPresent()) cleanup.delete(claim, deletion.get());
                     else processor.process(claim);
                 } catch (RuntimeException failure) {
                     log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
