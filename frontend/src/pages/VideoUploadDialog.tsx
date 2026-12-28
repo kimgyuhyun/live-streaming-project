@@ -78,6 +78,13 @@ export default function VideoUploadDialog({ onClose, onComplete }: Props) {
       if (!closed.current) onComplete(ticket.videoId)
     } catch (failure) {
       if (closed.current) return
+      if (sent && failure instanceof ApiError && failure.status === 404) {
+        active.current = null
+        setRetrying(false)
+        setError('올리기 시간이 지났습니다. 다시 올려 주세요')
+        setProgress(null)
+        return
+      }
       if (sent) {
         setRetrying(true)
         setError('완료를 확인하지 못했습니다. 다시 시도해 주세요')

@@ -154,13 +154,15 @@
     <update id="acquire" timeout="5">
         UPDATE video SET claim_token=#{claim.token},claim_expires_at=#{claim.expiresAt},
             attempts=attempts+1,updated_at=SYSTIMESTAMP
-        WHERE id=#{claim.videoId} AND (status='DELETING' OR (attempts &lt; 5 AND processing_base_at > #{cutoff}))
+        WHERE id=#{claim.videoId} AND (status='DELETING' OR failure_reason IS NOT NULL
+            OR (attempts &lt; 5 AND processing_base_at > #{cutoff}))
           AND <include refid="due"/>
     </update>
     <update id="expire" timeout="5">
         UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',claim_token=NULL,
             claim_expires_at=NULL,next_attempt_at=NULL,updated_at=SYSTIMESTAMP
-        WHERE id=#{id} AND status='PROCESSING' AND (attempts >= 5 OR processing_base_at &lt;= #{cutoff})
+        WHERE id=#{id} AND status='PROCESSING' AND failure_reason IS NULL
+          AND (attempts >= 5 OR processing_base_at &lt;= #{cutoff})
           AND <include refid="due"/>
     </update>
     <sql id="owned">
@@ -220,7 +222,7 @@
     </update>
     <update id="failExpired" timeout="5">
         UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',next_attempt_at=NULL,updated_at=SYSTIMESTAMP
-        WHERE status='PROCESSING' AND processing_base_at &lt;= #{cutoff}
+        WHERE status='PROCESSING' AND failure_reason IS NULL AND processing_base_at &lt;= #{cutoff}
     </update>
     <update id="failExpiredClaim" timeout="5">
         UPDATE video SET status='FAILED',failure_reason='STORE_FAILED',claim_token=NULL,claim_expires_at=NULL,

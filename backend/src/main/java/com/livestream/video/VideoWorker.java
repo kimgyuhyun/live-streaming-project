@@ -40,6 +40,10 @@ class VideoWorker {
                 } catch (RuntimeException failure) {
                     log.warn("영상 저장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
                     mapper.job(claim).ifPresent(job -> {
+                        if (job.failureReason() != null) {
+                            mapper.fail(claim, job.failureReason(), clock.instant().plusSeconds(600));
+                            return;
+                        }
                         Instant next = job.attempts() >= 5 ? null :
                                 clock.instant().plusSeconds(60L << (job.attempts() - 1));
                         mapper.fail(claim, next == null ? "STORE_FAILED" : null, next);

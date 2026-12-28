@@ -108,8 +108,8 @@ BusinessException 기준 400 INVALID_INPUT·CATEGORY_NOT_FOUND·TAG_DUPLICATED �
 - [x] [예외] `process` — should keep TOO_LARGE and release the reservation when the first worker stops after deleting a 1801 second MP4 before rejectUpload and another claims it after 301 seconds
 - [x] [예외] `VideoUploadDialog` — should retry completion for the original video without another start or PUT when the first completion commits but its response is lost and the user retries
 
-- [ ] [예외] `VideoUploadDialog` — should allow a fresh upload instead of repeating completion when the first completion fails offline and the retry returns VIDEO_NOT_FOUND after automatic cancellation
-- [ ] [예외] `process` — should keep TOO_LARGE without retry and release the reservation when four size checks fail and the fifth worker stops after deleting a 1801 second MP4 before rejectUpload and another worker runs after 301 seconds
+- [x] [예외] `VideoUploadDialog` — should allow a fresh upload instead of repeating completion when the first completion fails offline and the retry returns VIDEO_NOT_FOUND after automatic cancellation
+- [x] [예외] `process` — should keep TOO_LARGE without retry and release the reservation when four size checks fail and the fifth worker stops after deleting a 1801 second MP4 before rejectUpload and another worker runs after 301 seconds
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -194,6 +194,8 @@ AC는 GitHub 순서다. 테스트 번호는 위 체크박스의 문서 순서(1�
 
 
 ## Green 기록
+
+- 재리뷰 후 추가 2건 포함 시나리오 47건. 백엔드 VideoUploadServiceTest 40건, 프런트 VideoUploadDialog 6건, 타입 검사와 변경 파일 oxlint 통과. check-green-tests.mjs 종료 0. 재선점에서 거절 사유 조건을 빼면 interruptedFifthAttempt가 실패했다. 조건을 복원했다.
 
 - 리뷰 후 추가 4건 포함 시나리오 45건. 백엔드 동영상 패키지 143건, 프런트 18건, 타입 검사와 변경 파일 oxlint 통과. check-green-tests.mjs 종료 0.
 
@@ -596,3 +598,8 @@ AC 3개 중 — ✅ 2 / ⚠️ 1 / ❌ 0
 - `rg -n`으로 VIDEO_NOT_FOUND와 두 업로드 테스트의 조건을 확인했다. `git diff 2e6b7e1...HEAD --check -- backend/src/main frontend/src` → 공백 오류 없음.
 - `Get-Content -Encoding UTF8`로 시나리오 문서의 끝, `git rev-parse --short HEAD`로 12b3363 확인. `rg -n`으로 VideoScheduler와 VideoUploadService의 만료 시각, UploadProcessor와 VideoMapper.xml의 거절 사유, StudioVideosPage의 완료 처리를 확인했다.
 - `rg -n`으로 S3VideoStore의 삭제와 시나리오 기록을 확인했다. StudioVideo*.java 경로 검색은 실패해 `-g 'StudioVideo*.java'`로 재검색했다. `rg -n`으로 다섯 번째 시도와 만료 테스트, `git status --short --branch`로 기록 전 작업 상태를 확인했다.
+
+### 결함 처리
+
+- 🔴 1 고침 / 만료 404는 파일과 제목 입력을 다시 열고 새 업로드를 시작할 수 있다.
+- 🔴 2 고침 / 기록된 거절 사유가 있으면 다섯 번째 선점 만료 뒤에도 삭제와 예약 해제를 이어 간다.
