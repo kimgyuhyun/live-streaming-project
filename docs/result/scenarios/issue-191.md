@@ -158,6 +158,15 @@
 
 - [x] [경계] `VideoComments` — should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion
 
+### 리뷰 후 추가
+
+- [ ] [경계] `VideoComments` — should hide the last reply and author when the viewer expands it then another root edit refreshes the parent with no replies
+- [ ] [경계] `VideoComments` — should retain version three for display and draft resubmission when a deferred conflict lookup returns version two after a new root refresh shows version three
+- [ ] [예외] `VideoComments` — should hide editing but keep deletion on expanded replies when a rejected root submission refreshes the list with an active restriction
+- [ ] [경계] `VideoComments` — should keep both unsent drafts independently dismissible when two pending replies receive parent deletion errors in sequence after both submits
+- [ ] [경계] `VideoComments` — should retain the reply draft and uncertain key when a lost reply response on the twentieth root is followed by a new root refresh and loading the displaced root again
+- [ ] [예외] `create` — should reject without storing or counting a change when a post or edit contains only a nonbreaking space
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -487,3 +496,157 @@ AC 2개 중 — ✅ 1 / ⚠️ 0 / ❌ 1
 7. `git status -sb`, `rg -n`(VideoPage.tsx, PRD video.md:252,257), `Get-Content -Encoding UTF8`(VideoComments.test.tsx:389–401) → 변이 잔여 없음, 삭제 자리와 충돌 후 단건 조회 순서 대조.
 
 나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## AC 검증 (2차 재검증 2026-12-29)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 14 — 댓글 조회 실패·영상 이동·삭제 응답과 늦은 조회가 겹쳐도 읽던 상태를 유지하고 삭제된 글을 숨긴다
+
+✅ 충족
+- 테스트: `frontend/src/pages/VideoComments.test.tsx`의 `should retry only the failed list…`(147–174), `should show 아직 댓글이 없습니다…`(292–296), `should discard the old threads…`(320–341), `should keep a confirmed deletion hidden…`(343–356), `should remove stale text and author…`(514–528). 즉시 삭제(245–262), 원댓글 삭제 확인 뒤 재조회 실패(402–425), `should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion`(427–448)도 확인했다.
+- 구현: `frontend/src/pages/VideoPage.tsx:84–92,137–145`에서 재생기와 다시보기 채팅을 댓글과 별도로 둔다. `frontend/src/pages/VideoComments.tsx:30–52,104–105,127–147`에서 영상·회원·원댓글별 조회를 분리하고 입력을 초기화한다. 목록 실패 시 기존 글을 그리면서 실패한 목록에서만 재시도한다.
+- 근거: 답글 다음 페이지가 실패하면 같은 커서만 재요청하고 기존 두 글, 같은 재생기와 재생 위치, 채팅 글이 남는다. 영상 이동 뒤 이전 목록이 끝나도 글과 입력이 섞이지 않는다. 삭제 성공이나 다른 창의 삭제 확인 시 이전 목록 조회를 취소하고 재조회 전 본문·작성자를 가린다(55–82,88–93,238–240,267–273행). 직전 재검증에서 발견한 단건 조회 경합은 68행이 이미 삭제된 항목을 그대로 두므로 254–255행의 늦은 응답으로 복구되지 않는다. 새 테스트는 삭제 안내가 나타난 뒤 단건 응답을 끝내고 기존 답글을 펼쳐 삭제 전 본문·닉네임이 없고 삭제 안내·답글·미전송 입력이 남는지 확인한다.
+
+### 요약
+
+AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+AC 14에서 발견하지 못했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 재검증 범위와 기록 형식 확인.
+2. `git status -sb`, `rg -n '^## |^\| 14 |^### AC 14' docs/result/scenarios/issue-191.md` → feat/video/issue-191, 대조표와 이전 검증 위치 확인.
+3. `rg -n '②|^## 6' C:\tdd-harness\skills\test-scenarios\SKILL.md` → 경계 판정 기준 확인.
+4. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md` 200–205, 460–473행 → 대조표 5건과 이전 단건 조회 경합 확인.
+5. `rg --files frontend/src | rg 'VideoComments|VideoPage'` → 관련 화면·테스트·스타일 파일 6개 확인.
+6. `Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.tsx` 1–300행 → 목록 분리·삭제 처리와 늦은 단건 응답 차단 확인.
+7. `Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.test.tsx` 1–174, 245–529행 → 실제 화면 단언과 응답 순서 확인.
+8. `Get-Content -Encoding UTF8 frontend/src/pages/VideoPage.tsx` 80–149행 → 영상·회원 전달과 재생기·채팅 연결 확인.
+9. `Set-Location frontend; npx.cmd vitest run VideoComments.test.tsx` → 1개 파일 24건 통과, 종료 코드 0. 변이 검사 대상 없음.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ 댓글·요청 기록 테이블, 시퀀스와 등록 번호 조건부 고유 인덱스 — backend/src/main/resources/db/migration/V42__video_comment.sql
+- ✅ 목록·단건 GET, POST, PATCH, DELETE와 응답 — backend/src/main/java/com/livestream/video/VideoCommentController.java, VideoCommentService.java
+- ✅ 커서·오류·저장·만료 정리 — backend/src/main/java/com/livestream/video/CommentCursor.java, InvalidCommentException.java, VideoCommentMapper.java, VideoCommentCleanup.java, backend/src/main/resources/mapper/video/VideoCommentMapper.xml
+- ✅ VD8에서 정한 회원·영상 잠금과 VD3 영구 삭제 — backend/src/main/java/com/livestream/video/VideoCommentService.java, VideoCleanup.java
+- ✅ 비회원 조회와 댓글 오류·제한 안내 — backend/src/main/java/com/livestream/common/security/SecurityConfig.java, common/error/ErrorCode.java, common/error/GlobalExceptionHandler.java
+- ✅ 제한 조회와 종료 시각 재현 — backend/src/main/java/com/livestream/chat/ChatRestrictionService.java, ActiveRestriction.java
+- ✅ 댓글 API·입력·목록·스타일과 재생 화면 연결 — frontend/src/api/videoComments.ts, frontend/src/pages/VideoComments.tsx, VideoComments.module.css, VideoPage.tsx, VideoPage.module.css
+- ✅ 활동 제한 안내 — frontend/src/components/RestrictMemberModal.tsx, frontend/src/pages/StudioRestrictionsPage.tsx
+- ✅ 승인한 제한 안내 기대값과 테스트 이름 변경 — frontend/src/components/RestrictMemberModal.test.tsx:28, frontend/src/pages/StudioRestrictionsPage.test.tsx:78
+- ✅ 빈 댓글 목록 목만 추가, 기존 입력·이름·단언 유지 — frontend/src/pages/VideoPage.test.tsx:13, frontend/src/pages/WatchHistoryPage.test.tsx:10
+- ✅ Oracle 준비 SQL에서 같은 부모 번호의 숫자 타입 지정 및 UTC 현재 시각 표현만 변경, 단언 유지 — backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java:212,222
+- ✅ 승인한 ORA-01407 예외 타입과 본문 p 대기 조건, AC13·14 추가 시나리오 — backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java:840,847, frontend/src/pages/VideoComments.test.tsx:183
+
+목록에 있으나 바뀌지 않음:
+- 없음
+
+### 🔴 1 — 마지막 답글이 사라진 것을 확인한 뒤에도 본문과 작성자가 남는다
+- 위치: `frontend/src/pages/VideoComments.tsx:44,153-185`
+- 상황: A 창에서 유일한 답글을 펼친 뒤 B 창에서 그 답글을 지운다. A에서 다른 원댓글을 수정해 원댓글 목록을 다시 받으면 해당 원댓글에 이제 답글이 없다고 온다. 그래도 A의 펼친 목록에는 지운 답글과 닉네임이 남는다.
+- 근거: 원댓글의 `hasReplies`가 false로 바뀌어도 기존 답글 배열이 보기 버튼을 유지한다. 펼친 목록도 그대로 그린다. 답글 조회는 자동 실행되지 않는다. 단순히 false이면 항상 숨기면 방금 첫 답글을 등록한 경우도 사라진다. 원댓글을 새로 조회해 답글이 사라졌음을 확인했을 때만 기존 답글 조회를 취소하고 해당 목록을 비우거나 재조회한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should hide the last reply and author when the viewer expands it then another root edit refreshes the parent with no replies
+
+### 🔴 2 — 늦은 수정 충돌 조회가 더 최신인 본문과 재저장 버전을 덮는다
+- 위치: `frontend/src/pages/VideoComments.tsx:62-78,252-257`
+- 상황: 1판 수정이 충돌해 2판을 단건 조회하고 그 응답을 보류한다. 다른 창이 3판을 저장하고 이 화면에서 별도 원댓글을 등록해 목록에 3판이 보이게 한다. 이제 2판 응답을 풀면 본문이 2판으로 돌아가고 재저장도 2판으로 보내 다시 충돌한다.
+- 근거: 삭제 여부만 확인한 뒤 단건 응답으로 무조건 교체한다. 편집 상태에도 같은 버전을 넣는다. 더 높은 버전이 이미 있으면 본문과 재저장 기준 모두 그 버전을 유지하고 내 초안만 보존한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should retain version three for display and draft resubmission when a deferred conflict lookup returns version two after a new root refresh shows version three
+
+### 🔴 3 — 현재 활동 제한이 확인돼도 펼친 답글에 수정 버튼이 남는다
+- 위치: `frontend/src/pages/VideoComments.tsx:88-93,124-128,153-158,289-302`
+- 상황: 본인 답글을 펼쳐 둔 회원이 제한을 받은 뒤 원댓글을 등록한다. 403 이후 새 원댓글 목록에 제한 기간이 표시되지만 기존 답글에는 수정이 계속 보인다. 누르면 수정 폼이 열리고 저장은 다시 403이다.
+- 근거: 원댓글 등록에서 거절되면 원댓글 목록만 갱신한다. 답글의 수정은 예전 답글 데이터의 `canEdit`만 사용한다. 반대로 답글 목록에서 처음 온 `restrictionMessage`도 표시하지 않는다. 영상 전체의 최신 제한 상태를 작성·수정 표시와 안내에 반영하고 허용된 삭제는 유지한다. 삭제된 원댓글 아래의 개별 `canWrite=false`는 영상 전체 제한에서 제외한다.
+- 제안 시나리오: - [ ] [예외] `VideoComments` — should hide editing but keep deletion on expanded replies when a rejected root submission refreshes the list with an active restriction
+
+### 🔴 4 — 다른 글의 거절 안내가 닫지 않은 답글 초안을 지운다
+- 위치: `frontend/src/pages/VideoComments.tsx:90-93,108-122`
+- 상황: 다른 창에서 삭제된 두 원댓글에 각각 답글을 보내고 응답을 잠시 보류한다. 첫 409를 받아 원댓글 둘이 목록에서 사라지고 첫 초안은 상단에 남는다. 이 초안을 닫기 전에 두 번째 409를 풀면 첫 초안이 없어진다.
+- 근거: 한 개의 `notice`를 모든 글이 공유해 후속 거절이 기존 초안을 덮는다. 거절된 입력은 개별적으로 복사·닫기가 가능하도록 보관하고 단순 제한 안내와 구분한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should keep both unsent drafts independently dismissible when two pending replies receive parent deletion errors in sequence after both submits
+
+### 🔴 5 — 목록 경계에서 밀린 답글의 입력과 재시도 번호가 사라진다
+- 위치: `frontend/src/pages/VideoComments.tsx:50-52,137-139,173-178,190-210`
+- 상황: 원댓글 20개를 읽은 상태에서 20번째에 답글을 보내고 응답이 끊긴다. 같은 화면에서 새 원댓글을 등록하면 첫 20개 재조회로 이전 20번째가 빠진다. 더보기로 다시 찾아 답글을 열어도 입력이 없다. 처음 요청이 서버에서 성공했다면 사용자가 같은 글을 재입력해 보내는 순간 새 번호로 중복 등록된다.
+- 근거: 입력과 불확실한 요청 번호가 화면에서 빠지는 `Composer`에만 저장된다. 같은 영상·회원·원댓글에서는 페이지 경계가 바뀌어도 초안과 번호를 함께 보존하고, 입력 변경·취소·성공 시 해제한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should retain the reply draft and uncertain key when a lost reply response on the twentieth root is followed by a new root refresh and loading the displaced root again
+
+### 🔴 6 — 줄 바꿈 방지 공백만 붙여 넣어도 빈 글이 등록된다
+- 위치: `backend/src/main/java/com/livestream/video/VideoCommentService.java:204-211`
+- 상황: 웹에서 복사한 줄 바꿈 방지 공백(U+00A0) 한 글자를 본문으로 등록하거나 수정한다. 본문이 비어 보이지만 저장되고 성공 횟수도 하나 늘어난다.
+- 근거: Java의 `strip()`은 U+00A0을 제거하지 않는다. 빈 문자열 검사를 통과하고 `MessageText.visibleLength`는 한 글자로 센다. 앞뒤 공백 정리 시 `Character.isSpaceChar`에 해당하는 공백도 처리하고 안쪽 줄바꿈은 유지한다.
+- 제안 시나리오: - [ ] [예외] `create` — should reject without storing or counting a change when a post or edit contains only a nonbreaking space
+
+### 🟡 1 — 작성과 수정이 회원별 한도를 따로 비교한다
+- 위치: `backend/src/main/java/com/livestream/video/VideoCommentService.java:165,188`
+- 근거와 방향: VD8이 정한 하나의 회원별 한도 5를 같은 조회와 비교식으로 두 번 쓴다. 한도 판정식을 한곳에 두고 등록 거절만 기록하는 분기는 유지한다.
+
+### 요약
+
+🔴 6 / 🟡 1 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+- AC 충족 여부와 전체 테스트의 통과 여부는 앞 단계 담당이다. 이번 리뷰에서는 코드를 읽어 판정했고 제안 시나리오는 실행하지 않았다.
+- 비밀값·의존성 취약점·로그의 개인정보는 별도 보안 점검 대상이다.
+- 기존 공통 코드 자체는 이번 변경과의 연결 부분만 확인했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 판정·기록 형식 확인, 문서 끝에 판정만 기록
+2. `git status --short --branch; Get-Date -Format yyyy-MM-dd; git diff main...HEAD --stat` — 브랜치·날짜와 변경 파일 확인, feat/video/issue-191, 2026-12-29, 28개 파일
+3. `rg -n '^## ' docs/result/scenarios/issue-191.md` — 필요한 절 위치 확인, 기존 리뷰 절 없음
+4. `rg -n '^## ' docs/result/prd/video.md` — 필요한 절 위치 확인, 기술 결정 42행
+5. `rg -n '^## ' docs/conventions.md` — 필요한 절 위치 확인, 트래픽 5행·백엔드 13행·프론트 78행
+6. `rg -n '준비 코드만 고칠 때' C:\tdd-harness\skills\tdd-green\SKILL.md -A 15` — 기존 테스트 준비 코드 변경 판정 기준 확인, 입력·단언 불변 기준
+7. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 8 -First 63` — 시그니처·범위 확인, 잠금 순서와 입력·권한 계약
+8. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 168 -First 14` — 승인된 단언·준비 변경 확인, 제한 안내와 목록 목 변경 허용
+9. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 205 -First 12` — 잠금·응답 순서 등 위험 확인, 회원별 격리·버전·본문 표시
+10. `rg -n '^### ' docs/result/prd/video.md` — VD3·VD8 구간 확인, VD3 105행·VD8 208행
+11. `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 104 -First 21` — VD3 영상 삭제 정책 확인, 영상 행 제거 전 댓글 삭제
+12. `Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 207 -First 98` — VD8 요청 처리·목록·화면·API 정책 확인, 제한·삭제·입력 유지 기준
+13. `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 94` — 트래픽 경로·계층·프론트 규칙 확인, 회원별 키와 오래된 응답 취소 기준
+14. `git log --oneline main..HEAD; git diff --diff-filter=M main...HEAD -- "*test.tsx" "*Test.java"` — 기존 테스트 4개 변경과 Red 이후 커밋 확인, 안내 2개와 준비 2개
+15. `git diff 3af8599..HEAD -- "*VideoCommentIntegrationTest.java" "*VideoComments.test.tsx"` — Red 이후 잠금 대기 분리·승인된 예외와 추가 시나리오 확인, 준비·승인 변경 외 기존 단언 변경 없음
+16. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCommentService.java | ForEach-Object { $n++; "${n} $_" }` — 등록·버전·잠금·제한·멱등 처리 확인, 공백 처리 결함과 한도 중복
+17. `$n=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/video/VideoCommentMapper.xml | ForEach-Object { $n++; "${n} $_" }` — 목록 권한·횟수·삭제·정리 SQL 확인, 목록에서 권한 재확인, 삭제 순서 일치
+18. `$n=0; Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V42__video_comment.sql | ForEach-Object { $n++; "${n} $_" }` — 조건부 인덱스 및 FK 확인, 키 없는 성공 행 허용
+19. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCommentMapper.java | ForEach-Object { $n++; "${n} $_" }` — 매퍼 파라미터·반환 타입 확인, 회원·소유자 비교 타입 확인
+20. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCommentController.java | ForEach-Object { $n++; "${n} $_" }` — HTTP 매핑·인증 입력 확인, GET 둘, 변경 셋
+21. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/CommentCursor.java | ForEach-Object { $n++; "${n} $_" }` — 커서 형식 검증 확인, 영상·원댓글·시간·번호 포함
+22. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/InvalidCommentException.java | ForEach-Object { $n++; "${n} $_" }` — 입력 오류 구분 확인, 별도 400 안내
+23. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCommentCleanup.java | ForEach-Object { $n++; "${n} $_" }` — 만료 정리 주기·행 제한 확인, 매시간 1,000행 단위
+24. `git diff --diff-filter=M main...HEAD -- backend/src/main frontend/src ":(exclude)*.test.tsx"` — 기존 서버·화면 변경, 공개 경로와 삭제 경계 확인, 조회만 공개, 삭제 트랜잭션에 댓글 포함
+25. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.tsx | ForEach-Object { $n++; "${n} $_" }` — 입력·목록·충돌·삭제·오류 처리 및 늦은 응답 순서 확인, 화면 결함 5건
+26. `$n=0; Get-Content -Encoding UTF8 frontend/src/api/videoComments.ts | ForEach-Object { $n++; "${n} $_" }` — 요청 번호 및 성공 응답 처리 확인, POST 키 전달
+27. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.module.css | ForEach-Object { $n++; "${n} $_" }` — 본문 줄바꿈과 레이아웃 확인, pre-wrap 적용
+28. `$n=0; Get-Content -Encoding UTF8 frontend/src/api/client.ts | ForEach-Object { $n++; "${n} $_" }` — 응답 본문 유실과 ApiError 분기 확인, 비성공 응답을 ApiError로 전달
+29. `rg -n 'FLOAT_AS_INT|float-as-int|FloatAsInt|ACCEPT_FLOAT|[Cc]oercion|Jackson2ObjectMapper|ObjectMapperBuilder|LongDeserializer' backend/src/main` — 소수 번호·버전을 거부하는 공통 Jackson 설정 유무 확인, accept-float-as-int 비활성
+30. `rg -n '^## |댓글 칸|원댓글|댓글 작성' docs/result/spec-fixed.md` — 사양 14절의 삭제·제한·목록 갱신 규칙 위치 확인, 816행부터
+31. `Get-Content -Encoding UTF8 docs/result/spec-fixed.md | Select-Object -Index (830,832,833,834,835,843,845,846,847,848,849,850,851,852,853,856,857,858,859,860,862,863,864,865,866,867)` — 답글 갱신 범위와 입력 실패·제한 안내·글자 수 규칙 확인, 미확정 등록·임시 실패 및 삭제 표시 정책
+32. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/common/text/MessageText.java | ForEach-Object { $n++; "${n} $_" }` — 보이는 글자 수 및 공백 판정 확인, BreakIterator 사용
+33. `rg -n '재시도|재조회|갱신|실패|제한|답글' docs/result/scenarios/issue-191.md -g '*.md' | Where-Object { $_ -match '^(7[2-9]|[89]\d|1[0-5]\d|160):' }` — 대상 시나리오의 명시적 제한·재시도 규칙 확인, 102행의 범위 밖 안내
+34. `rg -n 'lockMember|lockWatch|FOR UPDATE WAIT 5' backend/src/main/resources/mapper/video/VideoMapper.xml -C 2` — 재사용한 회원 잠금의 최대 대기 확인, WAIT 5
+35. `rg -n 'ChannelRestrictedException|requireNotRestricted\(' backend/src/main/java` — 기존 오류 응답에 미치는 범위 확인, 기존 후원과 댓글에서 사용
+36. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Index ((71..100)+(102..159))` — 기존 테스트 이름과 겹치지 않는 결함 재현 조건 검토, 기존 늦은 응답 시나리오와 추가 제안 구분
+
+37. `Add-Content -LiteralPath docs/result/scenarios/issue-191.md -Encoding UTF8` — 따옴표로 감싼 원문을 리뷰 절로 덧붙임
+38. `rg -n '^## 코드 리뷰|^### 🔴|^### 🟡|^🔴 6|^36\. ' docs/result/scenarios/issue-191.md` — 532행부터 리뷰 절과 판정 수 확인
+39. `git diff --check -- docs/result/scenarios/issue-191.md` — 명령 기록 뒤 빈 줄을 확인해 이 기록을 이어 적음
