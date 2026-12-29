@@ -424,6 +424,29 @@ describe('VideoComments', () => {
     expect(screen.getByText('본문2')).toBeTruthy()
   })
 
+  it('should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion', async () => {
+    const lookup = pending<VisibleComment>()
+    current.mockReturnValueOnce(lookup.promise)
+    edit.mockRejectedValueOnce(new ApiError(409, { code: 'VIDEO_COMMENT_CONFLICT', message: '수정 충돌' }))
+    send.mockRejectedValueOnce(new ApiError(409, { code: 'VIDEO_COMMENT_PARENT_DELETED', message: '삭제된 댓글에는 답글을 쓸 수 없습니다' }))
+    read.mockResolvedValueOnce(page([row(1, { hasReplies: true })]))
+      .mockResolvedValueOnce(page([deleted]))
+      .mockResolvedValue(page([row(2)], null, false))
+    open()
+    await screen.findByText('본문1')
+    save('수정 초안')
+    await waitFor(() => expect(current).toHaveBeenCalledWith(12, 1))
+    reply('답글 초안')
+    await screen.findByText(gone)
+    await act(async () => lookup.finish(row(1, { body: '삭제 전 조회', version: 2, hasReplies: true })))
+    click('답글 보기')
+    await screen.findByText('본문2')
+    expect(screen.queryByText('삭제 전 조회')).toBeNull()
+    expect(screen.queryByText('회원1')).toBeNull()
+    expect(screen.getByText(gone)).toBeTruthy()
+    expect(screen.getByDisplayValue('답글 초안')).toBeTruthy()
+  })
+
   it('should retain a dismissible draft and refusal above the list without resending when the parent disappears during submission', async () => {
     const message = '삭제된 댓글에는 답글을 쓸 수 없습니다'
     send.mockRejectedValueOnce(new ApiError(409,{ code:'VIDEO_COMMENT_PARENT_DELETED',message }))
