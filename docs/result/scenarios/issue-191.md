@@ -167,12 +167,12 @@
 - [x] [경계] `VideoComments` — should retain the reply draft and uncertain key when a lost reply response on the twentieth root is followed by a new root refresh and loading the displaced root again
 - [x] [예외] `create` — should reject without storing or counting a change when a post or edit contains only a nonbreaking space
 
-- [ ] [경계] `VideoComments` — should reuse the second reply key when the first success is held across displacement and reopening of the twentieth root then released after the second reply loses its response
-- [ ] [예외] `VideoComments` — should offer a reply list retry without posting twice when the first reply succeeds but its initial refresh fails
-- [ ] [경계] `VideoComments` — should keep a newly displayed first reply when a root refresh triggered by editing another root is held with no replies and released after the reply refresh
-- [ ] [경계] `VideoComments` — should hide the expanded last reply and author when another window deletes it and edits the root before a conflict lookup returns the newer root with no replies
-- [ ] [경계] `VideoComments` — should retain the active restriction and hide reply editing when an unrestricted reply fetch is held until a rejected root submission refreshes the restriction
-- [ ] [경계] `VideoComments` — should restore root and reply writing when an initially restricted member opens a writable reply list after the restriction expires
+- [x] [경계] `VideoComments` — should reuse the second reply key when the first success is held across displacement and reopening of the twentieth root then released after the second reply loses its response
+- [x] [예외] `VideoComments` — should offer a reply list retry without posting twice when the first reply succeeds but its initial refresh fails
+- [x] [경계] `VideoComments` — should keep a newly displayed first reply when a root refresh triggered by editing another root is held with no replies and released after the reply refresh
+- [x] [경계] `VideoComments` — should hide the expanded last reply and author when another window deletes it and edits the root before a conflict lookup returns the newer root with no replies
+- [x] [경계] `VideoComments` — should retain the active restriction and hide reply editing when an unrestricted reply fetch is held until a rejected root submission refreshes the restriction
+- [x] [경계] `VideoComments` — should restore root and reply writing when an initially restricted member opens a writable reply list after the restriction expires
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -316,6 +316,8 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 ### 리뷰 후 추가 Green
 
 - 서버 413개, 화면 847개 통과. 시나리오 80개와 테스트 수 일치. 준비 코드와 단언 변경 없음. 커버리지 명령 없음.
+
+- 재리뷰 후 화면 853개·타입 검사·린트 통과. 시나리오 86개와 테스트 수 일치.
 
 ### 장치에 기대는 테스트
 
@@ -763,3 +765,12 @@ AC 14에서 발견하지 못했다.
 - `$i=113; Get-Content -Encoding UTF8 C:\tdd-harness\skills\tdd-green\SKILL.md | Select-Object -Skip 113 -First 14 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 단언·입력·테스트 이름 유지 기준 확인.
 - `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md -Tail 9` — 기존 결함 처리 기록 보존 위치 확인.
 - `Add-Content -Encoding UTF8`와 `Select-String -Encoding UTF8` — 시나리오 문서에 재리뷰를 추가하고 기존 리뷰와 재리뷰 제목 확인.
+
+### 결함 처리
+
+- 🔴 1 고침 — 자신이 보낸 요청 번호가 현재 초안에 남아 있을 때만 등록 결과를 적용한다.
+- 🔴 2 고침 — 첫 답글 조회가 실패해도 목록 다시 시도를 표시한다.
+- 🔴 3 고침 — 원댓글 조회보다 늦게 시작한 답글 조회는 이전 원댓글 응답으로 초기화하지 않는다.
+- 🔴 4 고침 — 충돌 후 채택한 단건 조회 결과로 마지막 답글 삭제를 확인하면 목록도 비운다.
+- 🔴 5 고침 — 이전에 시작한 답글 조회가 더 최근 확인한 제한을 뒤집지 않는다.
+- 🔴 6 고침 — 답글 목록에서 제한 해제와 작성 가능을 확인하면 원댓글·답글 입력도 허용한다.

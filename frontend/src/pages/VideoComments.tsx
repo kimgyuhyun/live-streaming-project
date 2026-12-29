@@ -13,11 +13,14 @@ import styles from './VideoComments.module.css'
 type Props = { videoId: number; memberId?: number }
 type Notice = { message: string; draft?: string }
 type Draft = { body: string; key?: string }
+type Access = { order: number; restriction: string | null; canWrite: boolean }
 type Scope = Props & {
   close: () => void
   notify: (notice: Notice) => void
-  restriction: string | null
-  setRestriction: (message: string | null) => void
+  access: Access
+  observe: (order: number, page: CommentPage, parentId?: number) => void
+  nextRead: () => number
+  replyReads: Map<number, number>
   drafts: Map<number | undefined, Draft>
 }
 type Pages = InfiniteData<CommentPage, string | undefined>
@@ -33,18 +36,24 @@ function useComments(scope: Scope, parentId?: number) {
   const client = useQueryClient()
   const rootKey = ['videoComments', videoId, memberId]
   const queryKey = [...rootKey, parentId]
+
+  function reconcileReplies(item: CommentItem, order: number) {
+    if (item.hasReplies || (scope.replyReads.get(item.id) ?? 0) > order) return
+    void client.resetQueries({ queryKey: [...rootKey, item.id], exact: true })
+  }
+
   const query = useInfiniteQuery({
     queryKey,
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
       try {
+        const order = scope.nextRead()
+        if (parentId !== undefined) scope.replyReads.set(parentId, order)
         const page = await fetchComments(videoId, { parentId, cursor: pageParam }, signal)
         if (signal.aborted) return page
-        scope.setRestriction(page.restrictionMessage)
+        scope.observe(order, page, parentId)
         if (parentId === undefined) {
-          for (const item of page.items) {
-            if (!item.hasReplies) void client.resetQueries({ queryKey: [...rootKey, item.id], exact: true })
-          }
+          for (const item of page.items) reconcileReplies(item, order)
         }
         return page
       } catch (error) {
@@ -85,17 +94,18 @@ function useComments(scope: Scope, parentId?: number) {
     }))
   }
 
-  async function change(id: number, latest?: VisibleComment) {
+  async function change(id: number, lookup?: { latest: VisibleComment; order: number }) {
     await client.cancelQueries({ queryKey, exact: true })
-    const updated = updateCachedPost(queryKey, id, latest)
-    if (latest) {
+    const updated = updateCachedPost(queryKey, id, lookup?.latest)
+    if (lookup) {
       const saved = updated?.pages.flatMap(page => page.items).find(item => item.id === id)
-      return saved && !saved.deleted ? saved.version : latest.version
+      if (parentId === undefined && saved && !saved.deleted && saved.version === lookup.latest.version) {
+        reconcileReplies(saved, lookup.order)
+      }
+      return saved && !saved.deleted ? saved.version : lookup.latest.version
     }
-    if (!latest) {
-      await refresh()
-      if (parentId !== undefined) await refreshRoots()
-    }
+    await refresh()
+    if (parentId !== undefined) await refreshRoots()
   }
 
   async function failure(error: unknown, draft?: string) {
@@ -124,12 +134,23 @@ export default function VideoComments(props: Props) {
 function Section(props: Props) {
   const [closed, setClosed] = useState(false)
   const [notices, setNotices] = useState<Notice[]>([])
-  const [restriction, setRestriction] = useState<string | null>(null)
+  const [access, setAccess] = useState<Access>({ order: 0, restriction: null, canWrite: false })
+  const [nextRead] = useState(() => {
+    let order = 0
+    return () => ++order
+  })
+  const [replyReads] = useState(() => new Map<number, number>())
+  function observe(order: number, page: CommentPage, parentId?: number) {
+    // 삭제된 원댓글의 답글 작성 금지는 영상 전체의 제한이 아니다.
+    if (parentId !== undefined && !page.canWrite && !page.restrictionMessage) return
+    setAccess(previous => previous.order > order ? previous
+      : { order, restriction: page.restrictionMessage, canWrite: page.canWrite })
+  }
   const [drafts] = useState(() => new Map<number | undefined, Draft>())
   function notify(notice: Notice) {
     setNotices(previous => [...previous.filter(item => item.draft !== undefined), notice])
   }
-  const list = useComments({ ...props, close: () => setClosed(true), notify, restriction, setRestriction, drafts })
+  const list = useComments({ ...props, close: () => setClosed(true), notify, access, observe, nextRead, replyReads, drafts })
   const first = list.query.data?.pages[0]
   if (closed) return <p role="alert">볼 수 없는 동영상입니다</p>
   return (
@@ -143,8 +164,8 @@ function Section(props: Props) {
         </div>
       ))}
       {!props.memberId ? <Link to="/login">로그인</Link>
-        : restriction ? <p>{restriction}</p>
-        : first?.canWrite && <Composer list={list} />}
+        : access.restriction ? <p>{access.restriction}</p>
+        : access.canWrite && <Composer list={list} />}
       {first?.items.length === 0 && <p>아직 댓글이 없습니다</p>}
       <Rows list={list} />
     </section>
@@ -176,7 +197,7 @@ function Thread({ item, list }: { item: CommentItem; list: List }) {
   const [writing, setWriting] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [registered, setRegistered] = useState<number>()
-  const canReply = !item.deleted && !list.scope.restriction && list.query.data?.pages[0].canWrite && replies.query.data?.pages[0].canWrite !== false
+  const canReply = !item.deleted && list.scope.access.canWrite && replies.query.data?.pages[0].canWrite !== false
   const outside = registered !== undefined && !replies.query.data?.pages.some(
     page => page.items.some(reply => reply.id === registered))
   return (
@@ -198,7 +219,7 @@ function Thread({ item, list }: { item: CommentItem; list: List }) {
           setExpanded(true)
         }} />
       )}
-      {expanded && (item.hasReplies || replies.query.data) && (
+      {expanded && (item.hasReplies || replies.query.data || replies.query.isError) && (
         <div className={styles.replies}>
           {outside && replies.query.hasNextPage && <p role="status">답글을 등록했습니다</p>}
           <Rows list={replies} />
@@ -222,11 +243,13 @@ function Composer({ list, cancel, posted }: { list: List; cancel?: () => void; p
     scope.drafts.set(parentId, { body: draft, key })
     try {
       const { id } = await createComment(scope.videoId, { body: draft, parentId }, key)
+      if (scope.drafts.get(parentId)?.key !== key) return
       setDraft('')
       scope.drafts.delete(parentId)
       await list.refresh()
       posted?.(id)
     } catch (cause) {
+      if (scope.drafts.get(parentId)?.key !== key) return
       if (code(cause) === 'VIDEO_COMMENT_PARENT_DELETED') scope.drafts.delete(parentId)
       else if (cause instanceof ApiError && cause.status < 500) scope.drafts.set(parentId, { body: draft })
       setError(await list.failure(cause, draft))
@@ -263,7 +286,7 @@ function Post({ item, list }: { item: VisibleComment; list: List }) {
   const [error, setError] = useState<string>()
   const { id } = item
   const { videoId } = list.scope
-  const canEdit = item.canEdit && !list.scope.restriction
+  const canEdit = item.canEdit && list.scope.access.canWrite
 
   async function denied(cause: unknown) {
     if (code(cause) === 'VIDEO_COMMENT_NOT_FOUND') await list.change(id)
@@ -281,8 +304,9 @@ function Post({ item, list }: { item: VisibleComment; list: List }) {
     } catch (cause) {
       if (code(cause) === 'VIDEO_COMMENT_CONFLICT') {
         try {
+          const order = list.scope.nextRead()
           const latest = await fetchComment(videoId, id)
-          const version = await list.change(id, latest)
+          const version = await list.change(id, { latest, order })
           setEditing({ body: editing.body, version: version ?? latest.version })
           setError(errorMessage(cause))
         } catch (lookup) {
