@@ -12,9 +12,13 @@ import styles from './VideoComments.module.css'
 
 type Props = { videoId: number; memberId?: number }
 type Notice = { message: string; draft?: string }
+type Draft = { body: string; key?: string }
 type Scope = Props & {
   close: () => void
   notify: (notice: Notice) => void
+  restriction: string | null
+  setRestriction: (message: string | null) => void
+  drafts: Map<number | undefined, Draft>
 }
 type Pages = InfiniteData<CommentPage, string | undefined>
 
@@ -34,7 +38,15 @@ function useComments(scope: Scope, parentId?: number) {
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
       try {
-        return await fetchComments(videoId, { parentId, cursor: pageParam }, signal)
+        const page = await fetchComments(videoId, { parentId, cursor: pageParam }, signal)
+        if (signal.aborted) return page
+        scope.setRestriction(page.restrictionMessage)
+        if (parentId === undefined) {
+          for (const item of page.items) {
+            if (!item.hasReplies) void client.resetQueries({ queryKey: [...rootKey, item.id], exact: true })
+          }
+        }
+        return page
       } catch (error) {
         if (!signal.aborted && code(error) === 'VIDEO_NOT_FOUND') scope.close()
         throw error
@@ -60,13 +72,13 @@ function useComments(scope: Scope, parentId?: number) {
   }
 
   function updateCachedPost(key: typeof queryKey, id: number, latest?: VisibleComment) {
-    client.setQueryData<Pages>(key, previous => previous && ({
+    return client.setQueryData<Pages>(key, previous => previous && ({
       ...previous,
       pages: previous.pages.map(page => ({
         ...page,
         items: page.items.flatMap((item): CommentItem[] => {
           if (item.id !== id || item.deleted) return [item]
-          if (latest) return [latest]
+          if (latest) return [item.version > latest.version ? item : latest]
           return item.hasReplies ? [{ id, deleted: true, hasReplies: true }] : []
         }),
       })),
@@ -75,7 +87,11 @@ function useComments(scope: Scope, parentId?: number) {
 
   async function change(id: number, latest?: VisibleComment) {
     await client.cancelQueries({ queryKey, exact: true })
-    updateCachedPost(queryKey, id, latest)
+    const updated = updateCachedPost(queryKey, id, latest)
+    if (latest) {
+      const saved = updated?.pages.flatMap(page => page.items).find(item => item.id === id)
+      return saved && !saved.deleted ? saved.version : latest.version
+    }
     if (!latest) {
       await refresh()
       if (parentId !== undefined) await refreshRoots()
@@ -107,22 +123,27 @@ export default function VideoComments(props: Props) {
 
 function Section(props: Props) {
   const [closed, setClosed] = useState(false)
-  const [notice, notify] = useState<Notice>()
-  const list = useComments({ ...props, close: () => setClosed(true), notify })
+  const [notices, setNotices] = useState<Notice[]>([])
+  const [restriction, setRestriction] = useState<string | null>(null)
+  const [drafts] = useState(() => new Map<number | undefined, Draft>())
+  function notify(notice: Notice) {
+    setNotices(previous => [...previous.filter(item => item.draft !== undefined), notice])
+  }
+  const list = useComments({ ...props, close: () => setClosed(true), notify, restriction, setRestriction, drafts })
   const first = list.query.data?.pages[0]
   if (closed) return <p role="alert">볼 수 없는 동영상입니다</p>
   return (
     <section className={styles.section} aria-label="댓글">
       <h2>댓글</h2>
-      {notice && (
-        <div role="alert" className={styles.notice}>
+      {notices.map((notice, index) => (
+        <div key={index} role="alert" className={styles.notice}>
           {notice.message}
           {notice.draft !== undefined && <textarea aria-label="보내지 못한 답글" className={form.input} readOnly value={notice.draft} />}
-          <button type="button" onClick={() => notify(undefined)}>닫기</button>
+          <button type="button" onClick={() => setNotices(items => items.filter(item => item !== notice))}>닫기</button>
         </div>
-      )}
+      ))}
       {!props.memberId ? <Link to="/login">로그인</Link>
-        : first?.restrictionMessage ? <p>{first.restrictionMessage}</p>
+        : restriction ? <p>{restriction}</p>
         : first?.canWrite && <Composer list={list} />}
       {first?.items.length === 0 && <p>아직 댓글이 없습니다</p>}
       <Rows list={list} />
@@ -155,7 +176,7 @@ function Thread({ item, list }: { item: CommentItem; list: List }) {
   const [writing, setWriting] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [registered, setRegistered] = useState<number>()
-  const canReply = !item.deleted && list.query.data?.pages[0].canWrite && replies.query.data?.pages[0].canWrite !== false
+  const canReply = !item.deleted && !list.scope.restriction && list.query.data?.pages[0].canWrite && replies.query.data?.pages[0].canWrite !== false
   const outside = registered !== undefined && !replies.query.data?.pages.some(
     page => page.items.some(reply => reply.id === registered))
   return (
@@ -177,7 +198,7 @@ function Thread({ item, list }: { item: CommentItem; list: List }) {
           setExpanded(true)
         }} />
       )}
-      {expanded && (
+      {expanded && (item.hasReplies || replies.query.data) && (
         <div className={styles.replies}>
           {outside && replies.query.hasNextPage && <p role="status">답글을 등록했습니다</p>}
           <Rows list={replies} />
@@ -189,8 +210,7 @@ function Thread({ item, list }: { item: CommentItem; list: List }) {
 
 function Composer({ list, cancel, posted }: { list: List; cancel?: () => void; posted?: (id: number) => void }) {
   const { parentId, scope } = list
-  const [draft, setDraft] = useState('')
-  const [requestKey, setRequestKey] = useState<string>()
+  const [draft, setDraft] = useState(() => scope.drafts.get(parentId)?.body ?? '')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
 
@@ -198,15 +218,17 @@ function Composer({ list, cancel, posted }: { list: List; cancel?: () => void; p
     if (busy) return
     setBusy(true)
     setError(undefined)
-    const key = requestKey ?? crypto.randomUUID()
+    const key = scope.drafts.get(parentId)?.key ?? crypto.randomUUID()
+    scope.drafts.set(parentId, { body: draft, key })
     try {
       const { id } = await createComment(scope.videoId, { body: draft, parentId }, key)
       setDraft('')
-      setRequestKey(undefined)
+      scope.drafts.delete(parentId)
       await list.refresh()
       posted?.(id)
     } catch (cause) {
-      setRequestKey(cause instanceof ApiError && cause.status < 500 ? undefined : key)
+      if (code(cause) === 'VIDEO_COMMENT_PARENT_DELETED') scope.drafts.delete(parentId)
+      else if (cause instanceof ApiError && cause.status < 500) scope.drafts.set(parentId, { body: draft })
       setError(await list.failure(cause, draft))
     } finally {
       setBusy(false)
@@ -217,10 +239,17 @@ function Composer({ list, cancel, posted }: { list: List; cancel?: () => void; p
     <form className={styles.composer} onSubmit={event => { event.preventDefault(); void submit() }}>
       <textarea className={form.input} aria-label={parentId ? '답글 입력' : '댓글 입력'}
         placeholder={parentId ? '답글을 입력해 주세요' : '댓글을 입력해 주세요'} value={draft} disabled={busy}
-        onChange={event => { setDraft(event.target.value); setRequestKey(undefined); setError(undefined) }} />
+        onChange={event => {
+          setDraft(event.target.value)
+          scope.drafts.set(parentId, { body: event.target.value })
+          setError(undefined)
+        }} />
       {error && <p role="alert" className={form.error}>{error}</p>}
       <div className={styles.actions}>
-        {cancel && <button type="button" disabled={busy} onClick={cancel}>취소</button>}
+        {cancel && <button type="button" disabled={busy} onClick={() => {
+          scope.drafts.delete(parentId)
+          cancel()
+        }}>취소</button>}
         <button className={form.button} disabled={busy}>{parentId ? '답글 등록' : '등록'}</button>
       </div>
     </form>
@@ -234,6 +263,7 @@ function Post({ item, list }: { item: VisibleComment; list: List }) {
   const [error, setError] = useState<string>()
   const { id } = item
   const { videoId } = list.scope
+  const canEdit = item.canEdit && !list.scope.restriction
 
   async function denied(cause: unknown) {
     if (code(cause) === 'VIDEO_COMMENT_NOT_FOUND') await list.change(id)
@@ -252,8 +282,8 @@ function Post({ item, list }: { item: VisibleComment; list: List }) {
       if (code(cause) === 'VIDEO_COMMENT_CONFLICT') {
         try {
           const latest = await fetchComment(videoId, id)
-          await list.change(id, latest)
-          setEditing({ body: editing.body, version: latest.version })
+          const version = await list.change(id, latest)
+          setEditing({ body: editing.body, version: version ?? latest.version })
           setError(errorMessage(cause))
         } catch (lookup) {
           await denied(lookup)
@@ -286,7 +316,7 @@ function Post({ item, list }: { item: VisibleComment; list: List }) {
       </header>
       <p className={styles.text}>{item.body}</p>
       {error && <p className={form.error} role="alert">{error}</p>}
-      {item.canEdit && editing ? (
+      {canEdit && editing ? (
         <form className={styles.composer} onSubmit={event => { event.preventDefault(); void save() }}>
           <textarea aria-label="수정 입력" value={editing.body} className={form.input} disabled={busy}
             onChange={event => setEditing({ ...editing, body: event.target.value })} />
@@ -297,7 +327,7 @@ function Post({ item, list }: { item: VisibleComment; list: List }) {
         </form>
       ) : (
         <div className={styles.actions}>
-          {item.canEdit && <button type="button" disabled={busy}
+          {canEdit && <button type="button" disabled={busy}
             onClick={() => setEditing({ body: item.body, version: item.version })}>수정</button>}
           {item.canDelete && <button type="button" disabled={busy} onClick={() => setConfirm(true)}>삭제</button>}
         </div>

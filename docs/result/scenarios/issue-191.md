@@ -160,12 +160,12 @@
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `VideoComments` — should hide the last reply and author when the viewer expands it then another root edit refreshes the parent with no replies
-- [ ] [경계] `VideoComments` — should retain version three for display and draft resubmission when a deferred conflict lookup returns version two after a new root refresh shows version three
-- [ ] [예외] `VideoComments` — should hide editing but keep deletion on expanded replies when a rejected root submission refreshes the list with an active restriction
-- [ ] [경계] `VideoComments` — should keep both unsent drafts independently dismissible when two pending replies receive parent deletion errors in sequence after both submits
-- [ ] [경계] `VideoComments` — should retain the reply draft and uncertain key when a lost reply response on the twentieth root is followed by a new root refresh and loading the displaced root again
-- [ ] [예외] `create` — should reject without storing or counting a change when a post or edit contains only a nonbreaking space
+- [x] [경계] `VideoComments` — should hide the last reply and author when the viewer expands it then another root edit refreshes the parent with no replies
+- [x] [경계] `VideoComments` — should retain version three for display and draft resubmission when a deferred conflict lookup returns version two after a new root refresh shows version three
+- [x] [예외] `VideoComments` — should hide editing but keep deletion on expanded replies when a rejected root submission refreshes the list with an active restriction
+- [x] [경계] `VideoComments` — should keep both unsent drafts independently dismissible when two pending replies receive parent deletion errors in sequence after both submits
+- [x] [경계] `VideoComments` — should retain the reply draft and uncertain key when a lost reply response on the twentieth root is followed by a new root refresh and loading the displaced root again
+- [x] [예외] `create` — should reject without storing or counting a change when a post or edit contains only a nonbreaking space
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -303,6 +303,10 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 - 답글 등록이 원댓글 삭제로 거절되면 진행 중인 원댓글 조회를 취소하고 해당 원댓글을 즉시 가린 뒤 다시 읽는다. 화면 api·components·pages 841개 통과. 서버는 잠금 테스트만 추가해 원본 댓글 48개 통과. 시나리오 73개와 테스트 수 일치. 커버리지 명령 없음.
 
 - 삭제 표시가 된 원댓글에는 수정 충돌 후 늦게 온 단건 응답을 반영하지 않는다. 답글 열람과 초안 보존을 포함해 화면 842개 통과. 시나리오 74개와 테스트 수 일치.
+
+### 리뷰 후 추가 Green
+
+- 서버 413개, 화면 847개 통과. 시나리오 80개와 테스트 수 일치. 준비 코드와 단언 변경 없음. 커버리지 명령 없음.
 
 ### 장치에 기대는 테스트
 
@@ -655,3 +659,12 @@ AC 14에서 발견하지 못했다.
 37. `Add-Content -LiteralPath docs/result/scenarios/issue-191.md -Encoding UTF8` — 따옴표로 감싼 원문을 리뷰 절로 덧붙임
 38. `rg -n '^## 코드 리뷰|^### 🔴|^### 🟡|^🔴 6|^36\. ' docs/result/scenarios/issue-191.md` — 532행부터 리뷰 절과 판정 수 확인
 39. `git diff --check -- docs/result/scenarios/issue-191.md` — 명령 기록 뒤 빈 줄을 확인해 이 기록을 이어 적음
+
+### 결함 처리
+
+- 🔴 1 고침 — 원댓글 목록에서 답글이 없음을 확인하면 해당 답글 캐시와 진행 중인 조회를 초기화한다.
+- 🔴 2 고침 — 충돌 응답과 목록 중 최신 버전으로 표시하고 초안의 재저장 버전도 맞춘다.
+- 🔴 3 고침 — 목록에서 확인한 활동 제한을 영상 전체에 반영하고 기존 답글의 삭제는 유지한다.
+- 🔴 4 고침 — 거절된 답글의 초안은 닫기 전까지 각각 보관한다.
+- 🔴 5 고침 — 영상·회원별 화면에서 대상마다 초안과 미확정 번호를 함께 보관하고 수정·취소·성공 때 번호를 해제한다.
+- 🔴 6 고침 — 본문 양끝에 줄 바꿈 방지 공백도 제거한다. 공백만 보낸 작성과 수정은 저장과 횟수 반영 없이 거절한다.

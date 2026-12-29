@@ -202,13 +202,22 @@ class VideoCommentService {
     }
 
     private static String body(String raw) {
-        String text = raw == null ? "" : raw.replace("\r\n", "\n").replace('\r', '\n').strip();
+        String value = raw == null ? "" : raw.replace("\r\n", "\n").replace('\r', '\n');
+        int start = 0;
+        int end = value.length();
+        while (start < end && space(value.charAt(start))) start++;
+        while (end > start && space(value.charAt(end - 1))) end--;
+        String text = value.substring(start, end);
         if (text.isEmpty()) throw new InvalidCommentException("본문을 입력해 주세요");
         if (MessageText.visibleLength(text) > 500) throw new InvalidCommentException("500자까지 입력할 수 있습니다");
         if (text.getBytes(StandardCharsets.UTF_8).length > 4000) {
             throw new InvalidCommentException("4,000바이트까지 입력할 수 있습니다");
         }
         return text;
+    }
+
+    private static boolean space(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private static String fingerprint(long videoId, CreateComment command) {
