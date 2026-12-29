@@ -52,14 +52,15 @@ function useComments(scope: Scope, parentId?: number) {
     return (await query.refetch()).data
   }
 
-  async function refreshRoots() {
-    await client.cancelQueries({ queryKey: [...rootKey, undefined], exact: true })
-    await client.refetchQueries({ queryKey: [...rootKey, undefined], exact: true })
+  async function refreshRoots(deletedId?: number) {
+    const roots = [...rootKey, undefined]
+    await client.cancelQueries({ queryKey: roots, exact: true })
+    if (deletedId !== undefined) updateCachedPost(roots, deletedId)
+    await client.refetchQueries({ queryKey: roots, exact: true })
   }
 
-  async function change(id: number, latest?: VisibleComment) {
-    await client.cancelQueries({ queryKey, exact: true })
-    client.setQueryData<Pages>(queryKey, previous => previous && ({
+  function updateCachedPost(key: typeof queryKey, id: number, latest?: VisibleComment) {
+    client.setQueryData<Pages>(key, previous => previous && ({
       ...previous,
       pages: previous.pages.map(page => ({
         ...page,
@@ -70,6 +71,11 @@ function useComments(scope: Scope, parentId?: number) {
         }),
       })),
     }))
+  }
+
+  async function change(id: number, latest?: VisibleComment) {
+    await client.cancelQueries({ queryKey, exact: true })
+    updateCachedPost(queryKey, id, latest)
     if (!latest) {
       await refresh()
       if (parentId !== undefined) await refreshRoots()
@@ -81,8 +87,9 @@ function useComments(scope: Scope, parentId?: number) {
     if (reason === 'VIDEO_NOT_FOUND') scope.close()
     else if (reason === 'VIDEO_COMMENT_PARENT_DELETED' || reason === 'CHANNEL_RESTRICTED'
       || reason === 'VIDEO_COMMENT_CLOSED') {
-      scope.notify({ message: errorMessage(error), draft: reason === 'VIDEO_COMMENT_PARENT_DELETED' ? draft : undefined })
-      await refreshRoots()
+      const parentDeleted = reason === 'VIDEO_COMMENT_PARENT_DELETED'
+      scope.notify({ message: errorMessage(error), draft: parentDeleted ? draft : undefined })
+      await refreshRoots(parentDeleted ? parentId : undefined)
       if (parentId !== undefined && query.data) await refresh()
     } else {
       return errorMessage(error)

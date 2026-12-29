@@ -152,9 +152,9 @@
 
 ### 검증 후 추가
 
-- [ ] [경계] `create` — should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds
-- [ ] [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds
-- [ ] [예외] `VideoComments` — should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails
+- [x] [경계] `create` — should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds
+- [x] [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds
+- [x] [예외] `VideoComments` — should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -280,7 +280,14 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 
 영상 두 경우의 글 수는 영구 삭제 직전이다. 삭제 후에는 글과 영상에 연결된 요청 각 0건, 회원 번호와 성공 시각만 4건이다.
 
+### 검증 후 추가 Green
+
+- 답글 등록이 원댓글 삭제로 거절되면 진행 중인 원댓글 조회를 취소하고 해당 원댓글을 즉시 가린 뒤 다시 읽는다. 화면 api·components·pages 841개 통과. 서버는 잠금 테스트만 추가해 원본 댓글 48개 통과. 시나리오 73개와 테스트 수 일치. 커버리지 명령 없음.
+
 ### 장치에 기대는 테스트
+
+- should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds — 회원 잠금 대기 `VideoMapper.xml:313`
+- should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds — 영상 잠금 대기 `VideoCommentMapper.xml:8`
 
 - should return 401 when a guest posts edits or deletes — 비로그인 변경 인증 `SecurityConfig.java:76` (댓글 변경 경로만 허용해 확인)
 - should enforce required values references and member key uniqueness while allowing multiple unkeyed successes when rows reach Oracle — 필수 열·외래 키와 조건부 고유 인덱스 `V42__video_comment.sql:5-12,21-27,36-39`
