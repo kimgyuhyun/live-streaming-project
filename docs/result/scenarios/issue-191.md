@@ -781,6 +781,18 @@ AC 14에서 발견하지 못했다.
 - 포기한 것과 테스트가 없어 보류한 대상 없음. 변경된 운영 파일 21개 범위에서 리뷰 지적을 반영했다.
 - 기준선: 직전 서버 413개·화면 853개 통과. 변경 뒤 VideoCommentIntegrationTest 49개 통과.
 
+## 보안 점검
+
+- security-scope: 인증 경로 변경으로 스캔. Java 운영·테스트 컴파일, TypeScript 검사 통과. npm audit 0건, Trivy는 대장 적용 후 0건.
+- 🔴 즉시 수정 0. 🟡 권장 수정 0. 운영 소스와 perf의 비밀값 패턴, 브랜치와 작업 트리의 .env 변경, 브라우저 노출 접두사를 검사했다. 새 개인정보 로그 없음. 기존 console 출력은 perf의 측정용이다.
+- ⚪ 무시 가능 14건은 backend/.trivyignore.yaml 기존 예외다. 테스트 전용 commons-compress 2건과 대장에 명시한 실행 경로가 없는 Spring·Log4j·Reactor 관련 12건이다. 예외가 3건을 넘으며 2027-03-10 또는 해당 기능 도입 전에 재검토하고 패치 적용 후 제거한다. 새 예외는 없다.
+- SecurityConfig.java:67,76의 공개 대상은 댓글 GET뿐이다. VideoCommentController.java:23–55는 세션에서 회원을 읽고 조회 응답을 저장하지 않게 한다. VideoCommentService.java:111–131,180–219에서 영상 접근·등록 번호·버전·본문을 확인한다. 오류에는 제한 안내나 검증 사유만 추가한다. 비밀번호와 세션 설정 변경 없음(BCrypt, HttpOnly, SameSite=Lax). 배포 환경 Secure 쿠키는 실측하지 않았다.
+
+- 전체 서버 빌드와 테스트 1,921개 통과(건너뜀 0). 화면 전체 858개, 린트·빌드와 perf lint 통과. 기본 병렬 실행 두 번은 StudioVideosPage.test.tsx:74에서 9,999ms에 “저장 중”을 찾지 못해 1개 실패했다. 해당 파일 단독 11개 통과. 테스트·설정 파일 변경 없이 VITEST_MAX_WORKERS=2로 전체 검증을 다시 실행했다. 서버는 같은 코드의 Gradle 성공 결과를 재사용했다. 가상 시계가 자동 진행되는 기존 테스트이며 원인은 확정하지 않았다.
+- MyPointsPage.tsx:148,159의 effect 경고 2개와 PostCSS from 옵션·500kB 초과 번들 경고가 남았다. E2E는 설정이 없어 실행하지 않았다.
+
+전체 검증: {verify} 통과, 코드 지문 717e9b252d40697c420d199387b37ad99f17ec54
+
 ## 🟡 처리
 
 - 코드 리뷰 🟡 1: 고침
