@@ -73,82 +73,82 @@
 
 ### 정상
 
-- [ ] [정상] `VideoPage` — should show twenty then one root and reply below the channel with a login link when a guest expands each public replay and upload list
-- [ ] [정상] `create` — should return 201 with only an id and read the current nickname and creation time when a member posts a root and a reply then renames
-- [ ] [정상] `VideoComments` — should show a new root first once with name and time when registration succeeds
-- [ ] [정상] `VideoComments` — should open target replies and refresh only the first or already expanded pages when a reply is posted
-- [ ] [정상] `create` — should store trimmed plain text with inner LF when posts and edits contain CRLF and CR
-- [ ] [정상] `VideoComments` — should display literal markup and line breaks when rendering multiline text
-- [ ] [정상] `create` — should reuse the original id and success count when a lost response is retried with equivalent normalized text
-- [ ] [정상] `create` — should create separate posts when a member changes keys or another member uses the same key
-- [ ] [정상] `edit` — should return 204 and advance version one to two without reordering when the author edits a root or reply
-- [ ] [정상] `VideoComments` — should mark the row 수정됨 in place when a save succeeds
-- [ ] [정상] `delete` — should return 204 twice and retain the last text author and first deletion time when the author or channel owner removes a root or reply
-- [ ] [정상] `VideoComments` — should offer only permitted actions and hide the post immediately on confirmation when deletion succeeds
-- [ ] [정상] `list` — should allow existing reply reads edits and deletion but no new writes when a deleted root still has replies
-- [ ] [정상] `VideoComments` — should drop the deleted root placeholder when its last visible reply is removed
-- [ ] [정상] `list` — should show timed and permanent limits without reasons but allow reading self deletion and other channel writes when restricted
-- [ ] [정상] `create` — should accept a fresh key when a restriction is released or expires
-- [ ] [정상] `VideoComments` — should replace writing and editing with timed or permanent notices and keep allowed deletes when the viewer is restricted
-- [ ] [정상] `RestrictMemberModal` — should warn about irreversible replay chat and donation hiding and retained comments when restricting a viewer
-- [ ] [정상] `StudioRestrictionsPage` — should warn about irreversible replay chat and donation hiding and retained comments when restricting a viewer in studio
-- [ ] [정상] `list` — should allow only owner reads and deletes and restore remaining posts on reopening when a video becomes private
-- [ ] [정상] `VideoComments` — should show 아직 댓글이 없습니다 when the root list is empty
+- [x] [정상] `VideoPage` — should show twenty then one root and reply below the channel with a login link when a guest expands each public replay and upload list
+- [x] [정상] `create` — should return 201 with only an id and read the current nickname and creation time when a member posts a root and a reply then renames
+- [x] [정상] `VideoComments` — should show a new root first once with name and time when registration succeeds
+- [x] [정상] `VideoComments` — should open target replies and refresh only the first or already expanded pages when a reply is posted
+- [x] [정상] `create` — should store trimmed plain text with inner LF when posts and edits contain CRLF and CR
+- [x] [정상] `VideoComments` — should display literal markup and line breaks when rendering multiline text
+- [x] [정상] `create` — should reuse the original id and success count when a lost response is retried with equivalent normalized text
+- [x] [정상] `create` — should create separate posts when a member changes keys or another member uses the same key
+- [x] [정상] `edit` — should return 204 and advance version one to two without reordering when the author edits a root or reply
+- [x] [정상] `VideoComments` — should mark the row 수정됨 in place when a save succeeds
+- [x] [정상] `delete` — should return 204 twice and retain the last text author and first deletion time when the author or channel owner removes a root or reply
+- [x] [정상] `VideoComments` — should offer only permitted actions and hide the post immediately on confirmation when deletion succeeds
+- [x] [정상] `list` — should allow existing reply reads edits and deletion but no new writes when a deleted root still has replies
+- [x] [정상] `VideoComments` — should drop the deleted root placeholder when its last visible reply is removed
+- [x] [정상] `list` — should show timed and permanent limits without reasons but allow reading self deletion and other channel writes when restricted
+- [x] [정상] `create` — should accept a fresh key when a restriction is released or expires
+- [x] [정상] `VideoComments` — should replace writing and editing with timed or permanent notices and keep allowed deletes when the viewer is restricted
+- [x] [정상] `RestrictMemberModal` — should warn about irreversible replay chat and donation hiding and retained comments when restricting a viewer
+- [x] [정상] `StudioRestrictionsPage` — should warn about irreversible replay chat and donation hiding and retained comments when restricting a viewer in studio
+- [x] [정상] `list` — should allow only owner reads and deletes and restore remaining posts on reopening when a video becomes private
+- [x] [정상] `VideoComments` — should show 아직 댓글이 없습니다 when the root list is empty
 
 ### 경계
 
-- [ ] [경계] `list` — should page tied roots newest first and replies oldest first in twenty plus one when a cursor row is deleted and earlier rows are inserted
-- [ ] [경계] `list` — should return no cursor for twenty visible rows and a precise cursor for twenty one when deleted rows and fractional times are interleaved
-- [ ] [경계] `VideoComments` — should show 답글을 등록했습니다 and 더보기 when a new reply is beyond the expanded range
-- [ ] [경계] `create` — should accept one and five hundred visible characters and four thousand bytes when creating and editing
-- [ ] [경계] `create` — should return the same 201 id twice with one post and one success when two apps concurrently submit one key
-- [ ] [경계] `create` — should return only the initial id without resurrection when the post or its parent was deleted before retry
-- [ ] [경계] `VideoComments` — should ignore extra clicks and reuse only an uncertain key when retrying before changing input or target or starting a new post
-- [ ] [경계] `VideoCommentMapper` — should enforce required values references and member key uniqueness while allowing multiple unkeyed successes when rows reach Oracle
-- [ ] [경계] `create` — should commit five changes and reject one with 429 when two apps race six roots replies and edits across videos
-- [ ] [경계] `create` — should deny a sixth success just before sixty seconds and admit it at exactly sixty when an earlier post was deleted
-- [ ] [경계] `create` — should count only committed changes when rejections replays and failed writes precede the fifth success
-- [ ] [경계] `edit` — should commit one edit and return one 409 without text or author when two windows race the same version
-- [ ] [경계] `edit` — should return 404 before restriction then 403 before conflict and 409 before 429 when multiple edit checks fail
-- [ ] [경계] `edit` — should never revive or disclose a removed post when an edit races deletion in either order
-- [ ] [경계] `create` — should keep a masked root with its reply when the reply commits before concurrent root deletion
-- [ ] [경계] `create` — should return 409 without counting a reply when root deletion commits first during concurrent registration
-- [ ] [경계] `delete` — should purge visible and deleted threads and linked requests while retaining only recent member success times when direct video deletion races a write
-- [ ] [경계] `delete` — should leave no threads or linked requests and retain recent counts when quota eviction races a replay write
-- [ ] [경계] `VideoCommentCleanup` — should purge expired counts at sixty seconds and denials at twenty four hours in hourly batches of one thousand when live registrations and younger rows coexist
-- [ ] [경계] `create` — should replay 404 409 403 and 429 just before twenty four hours and reevaluate at expiry when cleanup has not run
-- [ ] [경계] `create` — should replay the original end or permanent notice when the current restriction has changed
-- [ ] [경계] `VideoPage` — should discard the old threads drafts and late responses when changing the video or member
-- [ ] [경계] `VideoComments` — should keep a confirmed deletion hidden when a previous list request finishes late
+- [x] [경계] `list` — should page tied roots newest first and replies oldest first in twenty plus one when a cursor row is deleted and earlier rows are inserted
+- [x] [경계] `list` — should return no cursor for twenty visible rows and a precise cursor for twenty one when deleted rows and fractional times are interleaved
+- [x] [경계] `VideoComments` — should show 답글을 등록했습니다 and 더보기 when a new reply is beyond the expanded range
+- [x] [경계] `create` — should accept one and five hundred visible characters and four thousand bytes when creating and editing
+- [x] [경계] `create` — should return the same 201 id twice with one post and one success when two apps concurrently submit one key
+- [x] [경계] `create` — should return only the initial id without resurrection when the post or its parent was deleted before retry
+- [x] [경계] `VideoComments` — should ignore extra clicks and reuse only an uncertain key when retrying before changing input or target or starting a new post
+- [x] [경계] `VideoCommentMapper` — should enforce required values references and member key uniqueness while allowing multiple unkeyed successes when rows reach Oracle
+- [x] [경계] `create` — should commit five changes and reject one with 429 when two apps race six roots replies and edits across videos
+- [x] [경계] `create` — should deny a sixth success just before sixty seconds and admit it at exactly sixty when an earlier post was deleted
+- [x] [경계] `create` — should count only committed changes when rejections replays and failed writes precede the fifth success
+- [x] [경계] `edit` — should commit one edit and return one 409 without text or author when two windows race the same version
+- [x] [경계] `edit` — should return 404 before restriction then 403 before conflict and 409 before 429 when multiple edit checks fail
+- [x] [경계] `edit` — should never revive or disclose a removed post when an edit races deletion in either order
+- [x] [경계] `create` — should keep a masked root with its reply when the reply commits before concurrent root deletion
+- [x] [경계] `create` — should return 409 without counting a reply when root deletion commits first during concurrent registration
+- [x] [경계] `delete` — should purge visible and deleted threads and linked requests while retaining only recent member success times when direct video deletion races a write
+- [x] [경계] `delete` — should leave no threads or linked requests and retain recent counts when quota eviction races a replay write
+- [x] [경계] `VideoCommentCleanup` — should purge expired counts at sixty seconds and denials at twenty four hours in hourly batches of one thousand when live registrations and younger rows coexist
+- [x] [경계] `create` — should replay 404 409 403 and 429 just before twenty four hours and reevaluate at expiry when cleanup has not run
+- [x] [경계] `create` — should replay the original end or permanent notice when the current restriction has changed
+- [x] [경계] `VideoPage` — should discard the old threads drafts and late responses when changing the video or member
+- [x] [경계] `VideoComments` — should keep a confirmed deletion hidden when a previous list request finishes late
 
 ### 예외
 
-- [ ] [예외] `list` — should return 400 when a cursor is malformed or belongs to another video or parent
-- [ ] [예외] `create` — should return 404 when replying to another video or to a reply
-- [ ] [예외] `create` — should return 400 with a reason and no writes when post or edit text is missing blank five hundred one characters or four thousand one bytes
-- [ ] [예외] `VideoComments` — should show the specific reason by the retained input when blank text or character and byte limits reject a post or edit
-- [ ] [예외] `VideoCommentController` — should return 401 when a guest posts edits or deletes
-- [ ] [예외] `create` — should return 422 without changing the first record when reusing a key for a different body parent or video
-- [ ] [예외] `create` — should return 400 without recording a request when the key is missing or malformed
-- [ ] [예외] `VideoComments` — should show 잠시 후 다시 시도해 주세요 with the draft when a post or edit exceeds the limit
-- [ ] [예외] `edit` — should return 404 even for the channel owner when editing a post by someone else or targeting a missing or foreign post
-- [ ] [예외] `edit` — should return 400 without changes when the version is missing or zero
-- [ ] [예외] `VideoComments` — should fetch one latest post and retain the draft for resubmission when an edit conflicts
-- [ ] [예외] `delete` — should return 404 without changes when a stranger operator or root author deletes a reply by another member or targets another video
-- [ ] [예외] `list` — should omit removed replies and childless roots and return 404 without author or body on single reads when posts are deleted
-- [ ] [예외] `VideoComments` — should retain a dismissible draft and refusal above the list without resending when the parent disappears during submission
-- [ ] [예외] `create` — should reject posts and edits with 403 and the correct end or permanent notice when the channel restricts the member
-- [ ] [예외] `VideoComments` — should show the returned denial and refresh current permissions when a post retry or edit reports a restriction
-- [ ] [예외] `create` — should reject owner writes with 403 and other access with 404 including retries when a public video turns private
-- [ ] [예외] `list` — should return VIDEO_NOT_FOUND to the owner on every route when the video is saving failed deleting or missing
-- [ ] [예외] `VideoComments` — should clear the whole thread and drafts when a request reports VIDEO_NOT_FOUND
-- [ ] [예외] `create` — should return 503 with no changes or request records when member or video lock waits time out on create or edit
-- [ ] [예외] `create` — should return 503 without writes when restriction lookup fails on create or edit
-- [ ] [예외] `list` — should keep reads and authorized deletion but disable writing and editing with retry advice when only restriction lookup fails
-- [ ] [예외] `list` — should return 503 without posts when video access cannot be checked
-- [ ] [예외] `VideoComments` — should retain the draft and retry with the same registration key when a temporary failure leaves the result uncertain
-- [ ] [예외] `VideoPage` — should retry only the failed list and preserve loaded rows playback and replay chat when a page fails
-- [ ] [예외] `VideoComments` — should remove stale text and author when another window confirms deletion on refresh or after a conflict
+- [x] [예외] `list` — should return 400 when a cursor is malformed or belongs to another video or parent
+- [x] [예외] `create` — should return 404 when replying to another video or to a reply
+- [x] [예외] `create` — should return 400 with a reason and no writes when post or edit text is missing blank five hundred one characters or four thousand one bytes
+- [x] [예외] `VideoComments` — should show the specific reason by the retained input when blank text or character and byte limits reject a post or edit
+- [x] [예외] `VideoCommentController` — should return 401 when a guest posts edits or deletes
+- [x] [예외] `create` — should return 422 without changing the first record when reusing a key for a different body parent or video
+- [x] [예외] `create` — should return 400 without recording a request when the key is missing or malformed
+- [x] [예외] `VideoComments` — should show 잠시 후 다시 시도해 주세요 with the draft when a post or edit exceeds the limit
+- [x] [예외] `edit` — should return 404 even for the channel owner when editing a post by someone else or targeting a missing or foreign post
+- [x] [예외] `edit` — should return 400 without changes when the version is missing or zero
+- [x] [예외] `VideoComments` — should fetch one latest post and retain the draft for resubmission when an edit conflicts
+- [x] [예외] `delete` — should return 404 without changes when a stranger operator or root author deletes a reply by another member or targets another video
+- [x] [예외] `list` — should omit removed replies and childless roots and return 404 without author or body on single reads when posts are deleted
+- [x] [예외] `VideoComments` — should retain a dismissible draft and refusal above the list without resending when the parent disappears during submission
+- [x] [예외] `create` — should reject posts and edits with 403 and the correct end or permanent notice when the channel restricts the member
+- [x] [예외] `VideoComments` — should show the returned denial and refresh current permissions when a post retry or edit reports a restriction
+- [x] [예외] `create` — should reject owner writes with 403 and other access with 404 including retries when a public video turns private
+- [x] [예외] `list` — should return VIDEO_NOT_FOUND to the owner on every route when the video is saving failed deleting or missing
+- [x] [예외] `VideoComments` — should clear the whole thread and drafts when a request reports VIDEO_NOT_FOUND
+- [x] [예외] `create` — should return 503 with no changes or request records when member or video lock waits time out on create or edit
+- [x] [예외] `create` — should return 503 without writes when restriction lookup fails on create or edit
+- [x] [예외] `list` — should keep reads and authorized deletion but disable writing and editing with retry advice when only restriction lookup fails
+- [x] [예외] `list` — should return 503 without posts when video access cannot be checked
+- [x] [예외] `VideoComments` — should retain the draft and retry with the same registration key when a temporary failure leaves the result uncertain
+- [x] [예외] `VideoPage` — should retry only the failed list and preserve loaded rows playback and replay chat when a page fails
+- [x] [예외] `VideoComments` — should remove stale text and author when another window confirms deletion on refresh or after a conflict
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -226,3 +226,56 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 없음
 
 시나리오 대조 — 시나리오 70 · 더한 테스트 70 · 시나리오에만 0 · 테스트에만 0 · 개수 불일치 0.
+
+## Green 기록
+
+- 서버 video·chat·common/error·common/security 410개 통과, 건너뜀 0개. 화면 api·components·pages 840개 통과, 건너뜀 0개. 댓글 시나리오 70개(서버 46, 화면 24) 모두 실행·통과했다. `check-scenarios`의 시나리오·추가 테스트·수집 수가 70으로 일치했다.
+- 프론트 타입 검사와 댓글 API·부품·테스트의 Oxlint 검사 통과. 설정에 coverage 명령이 없어 코드 커버리지는 측정하지 않았다. 전체 검증은 보안 점검 단계에서 한다.
+- V42는 외래 키 인덱스(댓글의 영상·원댓글·회원, 요청의 영상·회원·댓글)와 등록 번호가 있는 행의 조건부 고유 인덱스만 추가했다. 영상·회원 외래 키 인덱스의 뒷열에 VD8의 목록·성공 시각을 포함했다. 별도 조회용 인덱스는 없어 전후 실행 계획 측정 대상이 없다.
+- 영상 삭제는 기존 `VideoMapper.deleteVideo`와 한도 초과 시 쓰는 `evict`부터 실제 `VideoCleanup.delete`까지 요청과 겹쳐 확인했다. 저장 한도 계산 자체는 이 경합의 대상에서 제외했다.
+
+### 검증 중 수정
+
+- 1차에 서버 6개, 화면 1개가 실패했다. 원댓글 대상 null의 형식과 성공 시각의 시간대를 바로잡고, 필수 열 오류 유형과 댓글 본문 대기 대상을 승인된 범위로 수정했다. 실패 파일 재실행은 서버 46개·화면 22개 모두 통과했다.
+- 같은 영역 재실행에서 기존 `StudioVideosPage.test.tsx:74`가 9,999ms 시점에 “저장 중”을 찾지 못했다. 자동 진행되는 가상 시계를 쓰는 기존 테스트다. 코드·대기 시간을 바꾸지 않고 단독 11개, 이어 화면 영역 840개 모두 통과했다. 재현되지 않아 원인은 확정하지 않았다.
+
+### 준비 코드 수정
+
+- `frontend/src/pages/VideoPage.test.tsx:13` — 재생 확인 중 새 댓글 호출이 실제 네트워크를 쓰지 않도록 빈 목록 응답을 준비했다.
+- `frontend/src/pages/WatchHistoryPage.test.tsx:10` — 시청 기록에서 이동한 영상에도 빈 댓글 목록 응답을 준비했다.
+- `backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java:212,222` — 원댓글 parent_id의 null에 NUMERIC을 지정해 ORA-17004를 피하고, 시간대 없는 UTC 시각을 시간대 있는 열에 넣을 때 성공이 60초 범위에서 빠지던 준비 SQL에 UTC 시간대를 명시했다. 운영 코드와 판정 경계는 바꾸지 않았다.
+
+### 별도 승인받은 테스트 수정
+
+- `VideoCommentIntegrationTest.java:840,847` — 필수 열을 NULL로 바꾸는 두 검사에서 Oracle의 ORA-01407을 그대로 검사하고 Spring 예외 유형은 실제 나온 UncategorizedSQLException으로 변경했다. 외래 키·고유 제약의 단언은 그대로다.
+- `frontend/src/pages/VideoComments.test.tsx:183` — 새 글과 입력칸의 문구가 같아 목록 갱신 전에 단언하던 검사를 댓글 본문 p가 나타날 때까지 기다리도록 바꿨다. 맨 위 한 건·닉네임·시각·전송 내용 단언은 그대로다.
+
+### 동시성·중복 재현
+
+실제 Testcontainers Oracle에서 같은 요청을 서로 다른 서비스·컨트롤러 인스턴스와 독립 연결로 보냈다. 앱 프로세스 두 대를 따로 띄우지는 않았다. 첫 회는 회원·영상 잠금과 등록 번호 고유 인덱스 및 수정 조건을 넣기 전이다. 다음은 같은 테스트에 방어를 적용한 결과다. 겹침은 첫 변경을 확정하기 전 두 번째 요청이 도착하게 했다. ms는 테스트에서 출발해 결과를 모을 때까지의 시간으로 서비스 응답 시간 측정값과 구분한다.
+
+| 요청 | 방어 전 | 방어 후 | 잘못 반영된 건수 전 → 후 |
+| --- | --- | --- | --- |
+| 같은 번호 동시 등록 2건 | 201 두 번, 다른 번호, 글 2·성공 2, 23ms | 201 두 번, 같은 번호, 글 1·성공 1, 34ms | 1 → 0 |
+| 두 영상에 원댓글·답글·수정 6건 | 201 네 번·204 두 번, 6회 성공, 39ms | 201 세 번·204 두 번·429 한 번, 5회 성공, 60ms | 1 → 0 |
+| 같은 버전 수정 2건 | 204 두 번, 두 번 반영, 17ms | 204·409, 한 번 반영, 17ms | 1 → 0 |
+| 삭제와 수정 2건, 삭제 먼저 | 수정 204, 삭제 후 수정 1, 510ms | 수정 404, 삭제 후 수정 0, 514ms | 1 → 0 |
+| 원댓글 삭제와 답글 등록 2건, 등록 먼저 | 삭제 204, 답글 1, 22ms | 삭제 204, 답글 1, 523ms | 0 → 0 |
+| 원댓글 삭제와 답글 등록 2건, 삭제 먼저 | 등록 201, 글·성공 각 1, 20ms | 등록 409, 글·성공 각 0, 515ms | 1 → 0 |
+| 영상 직접 삭제와 쓰기 2건 | 등록 201, 글 4·성공 5, 87ms | 등록 404, 글 3·성공 4, 529ms | 1 → 0 |
+| 다시보기 자동 삭제와 쓰기 2건 | 등록 201, 글 4·성공 5, 26ms | 등록 404, 글 3·성공 4, 513ms | 1 → 0 |
+
+영상 두 경우의 글 수는 영구 삭제 직전이다. 삭제 후에는 글과 영상에 연결된 요청 각 0건, 회원 번호와 성공 시각만 4건이다.
+
+### 장치에 기대는 테스트
+
+- should return 401 when a guest posts edits or deletes — 비로그인 변경 인증 `SecurityConfig.java:76` (댓글 변경 경로만 허용해 확인)
+- should enforce required values references and member key uniqueness while allowing multiple unkeyed successes when rows reach Oracle — 필수 열·외래 키와 조건부 고유 인덱스 `V42__video_comment.sql:5-12,21-27,36-39`
+- should return the same 201 id twice with one post and one success when two apps concurrently submit one key — 등록 번호 고유 인덱스 `V42__video_comment.sql:36-39`와 번호 선점 `VideoCommentService.java:147`
+- should commit five changes and reject one with 429 when two apps race six roots replies and edits across videos — 회원 잠금 `VideoCommentService.java:119` (영상 잠금이 있어도 두 영상에서 같은 회원이 겹친다)
+- should commit one edit and return one 409 without text or author when two windows race the same version — 버전 대조 `VideoCommentService.java:186`와 버전 조건 `VideoCommentMapper.xml:71` (두 곳이 같은 충돌을 막는다)
+- should never revive or disclose a removed post when an edit races deletion in either order — 영상 잠금 `VideoCommentService.java:120`
+- should return 409 without counting a reply when root deletion commits first during concurrent registration — 영상 잠금 `VideoCommentService.java:120`
+- should purge visible and deleted threads and linked requests while retaining only recent member success times when direct video deletion races a write — 영상 잠금 `VideoCommentService.java:120`
+- should leave no threads or linked requests and retain recent counts when quota eviction races a replay write — 영상 잠금 `VideoCommentService.java:120`
+- should return 503 with no changes or request records when member or video lock waits time out on create or edit — 회원·영상 잠금 `VideoCommentService.java:119-120` (5초 상한 `VideoMapper.xml:313`, `VideoCommentMapper.xml:8`)

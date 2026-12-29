@@ -1,5 +1,7 @@
 package com.livestream.common.error;
 
+import com.livestream.chat.ChannelRestrictedException;
+import com.livestream.video.InvalidCommentException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -11,6 +13,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
+
+    @ExceptionHandler({ChannelRestrictedException.class, InvalidCommentException.class})
+    ResponseEntity<ErrorResponse> handleNotice(BusinessException e) {
+        return ResponseEntity.status(e.getCode().getStatus())
+                .body(new ErrorResponse(e.getCode().name(), e.getMessage()));
+    }
 
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {

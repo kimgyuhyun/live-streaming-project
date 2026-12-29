@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.video.VideoCommentMapper">
+    <sql id="visible">
+        v.id=#{videoId} AND v.status='READY' AND (v.is_public=1 OR c.member_id=#{memberId,jdbcType=NUMERIC})
+    </sql>
+    <select id="lockVideo" resultType="long" timeout="6" flushCache="true">
+        SELECT id FROM video WHERE id=#{videoId} FOR UPDATE WAIT 5
+    </select>
+    <select id="findAccess" resultType="com.livestream.video.VideoCommentMapper$Access">
+        SELECT v.channel_id, c.member_id AS owner_id, v.is_public AS published
+        FROM video v JOIN channel c ON c.id=v.channel_id WHERE <include refid="visible"/>
+    </select>
+    <select id="findParentDeleted" resultType="boolean">
+        SELECT CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END
+        FROM video_comment WHERE video_id=#{videoId} AND id=#{parentId} AND parent_id IS NULL
+    </select>
+
+    <sql id="replies">
+        EXISTS(SELECT 1 FROM video_comment r WHERE r.video_id=p.video_id AND r.parent_id=p.id AND r.deleted_at IS NULL)
+    </sql>
+    <sql id="row">
+        SELECT p.id,p.member_id,m.nickname,p.body,p.created_at,p.edited_at,p.version,
+               CASE WHEN p.parent_id IS NULL AND <include refid="replies"/> THEN 1 ELSE 0 END AS has_replies,
+               CASE WHEN p.deleted_at IS NULL THEN 0 ELSE 1 END AS deleted
+        FROM video_comment p JOIN member m ON m.id=p.member_id
+        JOIN video v ON v.id=p.video_id JOIN channel c ON c.id=v.channel_id
+        WHERE <include refid="visible"/> AND p.video_id=#{videoId}
+    </sql>
+    <select id="list" resultType="com.livestream.video.VideoCommentMapper$Row">
+        <include refid="row"/>
+        <choose>
+            <when test="parentId == null">
+                AND p.parent_id IS NULL AND (p.deleted_at IS NULL OR <include refid="replies"/>)
+                <if test="cursor != null">
+                    AND (p.created_at &lt; #{cursor.createdAt} OR (p.created_at = #{cursor.createdAt} AND p.id &lt; #{cursor.id}))
+                </if>
+                ORDER BY p.created_at DESC, p.id DESC
+            </when>
+            <otherwise>
+                AND p.parent_id=#{parentId} AND p.deleted_at IS NULL
+                <if test="cursor != null">
+                    AND (p.created_at &gt; #{cursor.createdAt} OR (p.created_at = #{cursor.createdAt} AND p.id &gt; #{cursor.id}))
+                </if>
+                ORDER BY p.created_at, p.id
+            </otherwise>
+        </choose>
+        FETCH FIRST 21 ROWS ONLY
+    </select>
+    <select id="find" resultType="com.livestream.video.VideoCommentMapper$Row">
+        <include refid="row"/> AND p.id=#{commentId} AND p.deleted_at IS NULL
+    </select>
+    <select id="findVersion" resultType="long">
+        SELECT version FROM video_comment
+        WHERE video_id=#{videoId} AND member_id=#{memberId} AND id=#{commentId} AND deleted_at IS NULL
+    </select>
+
+    <select id="now" resultType="java.time.Instant" flushCache="true">
+        SELECT SYSTIMESTAMP AT TIME ZONE 'UTC' FROM dual
+    </select>
+    <insert id="insertComment">
+        INSERT INTO video_comment(video_id,parent_id,member_id,body,created_at)
+        VALUES(#{videoId},#{parentId,jdbcType=NUMERIC},#{memberId},#{body},#{now})
+    </insert>
+    <select id="currentId" resultType="long">
+        SELECT video_comment_seq.CURRVAL FROM dual
+    </select>
+    <update id="edit" timeout="5">
+        UPDATE video_comment SET body=#{edit.body}, edited_at=#{now}, version=version+1
+        WHERE video_id=#{videoId} AND id=#{edit.commentId} AND member_id=#{memberId}
+          AND version=#{edit.version} AND deleted_at IS NULL
+    </update>
+    <update id="delete" timeout="5">
+        UPDATE video_comment SET deleted_at=COALESCE(deleted_at,SYSTIMESTAMP AT TIME ZONE 'UTC')
+        WHERE video_id=#{videoId} AND id=#{commentId}
+          AND (member_id=#{memberId} OR EXISTS(SELECT 1 FROM video v JOIN channel c ON c.id=v.channel_id
+                                              WHERE v.id=#{videoId} AND c.member_id=#{memberId}))
+    </update>
+
+    <select id="countSuccesses" resultType="int">
+        SELECT COUNT(*) FROM video_comment_request WHERE member_id=#{memberId}
+          AND success_at &gt; CAST(#{now} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+          AND success_at &lt;= #{now}
+    </select>
+    <insert id="recordEdit">
+        INSERT INTO video_comment_request(member_id,video_id,processed_at,success_at)
+        VALUES(#{memberId},#{videoId},#{now},#{now})
+    </insert>
+    <sql id="expiredDenial">
+        success_at IS NULL AND processed_at &lt;= CAST(#{now} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' DAY
+    </sql>
+    <delete id="expire" timeout="5">
+        DELETE FROM video_comment_request WHERE member_id=#{memberId} AND request_key=#{key}
+          AND <include refid="expiredDenial"/>
+    </delete>
+    <select id="findResult" resultType="com.livestream.video.VideoCommentMapper$Result">
+        SELECT member_id,video_id,processed_at,request_key,fingerprint,result_code,comment_id,restriction_end
+        FROM video_comment_request WHERE member_id=#{memberId} AND request_key=#{key}
+    </select>
+    <insert id="claim" timeout="5">
+        INSERT INTO video_comment_request(member_id,video_id,processed_at,request_key,fingerprint)
+        VALUES(#{memberId},#{videoId},#{processedAt},#{requestKey},#{fingerprint})
+    </insert>
+    <update id="complete" timeout="5">
+        UPDATE video_comment_request SET result_code=#{resultCode},comment_id=#{commentId,jdbcType=NUMERIC},
+            restriction_end=#{restrictionEnd,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+            success_at=<choose><when test="commentId != null">#{processedAt}</when><otherwise>NULL</otherwise></choose>
+        WHERE member_id=#{memberId} AND request_key=#{requestKey} AND result_code IS NULL
+    </update>
+    <delete id="purgeExpired" timeout="5">
+        DELETE FROM video_comment_request WHERE ROWNUM &lt;= 1000 AND
+            ((request_key IS NULL AND success_at &lt;= CAST(#{now} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE)
+             OR (<include refid="expiredDenial"/>))
+    </delete>
+    <update id="detachRecent" timeout="5">
+        UPDATE video_comment_request SET video_id=NULL,processed_at=NULL,request_key=NULL,fingerprint=NULL,
+                                         result_code=NULL,comment_id=NULL,restriction_end=NULL
+        WHERE video_id=#{videoId}
+          AND success_at &gt; CAST(#{now} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+    </update>
+    <delete id="deleteRequests" timeout="5">
+        DELETE FROM video_comment_request WHERE video_id=#{videoId}
+    </delete>
+    <delete id="deleteReplies" timeout="5">
+        DELETE FROM video_comment WHERE video_id=#{videoId} AND parent_id IS NOT NULL
+    </delete>
+    <delete id="deleteRoots" timeout="5">
+        DELETE FROM video_comment WHERE video_id=#{videoId} AND parent_id IS NULL
+    </delete>
+</mapper>

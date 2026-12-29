@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 export type VisibleComment = {
   id: number
   nickname: string
@@ -19,18 +21,33 @@ export type CommentPage = {
   restrictionMessage: string | null
 }
 
-export async function fetchComments(videoId: number, query: { parentId?: number; cursor?: string }, signal?: AbortSignal): Promise<CommentPage> {
-  throw new Error('not implemented')
+function path(videoId: number) {
+  return `/videos/${videoId}/comments`
 }
-export async function fetchComment(videoId: number, commentId: number): Promise<VisibleComment> {
-  throw new Error('not implemented')
+
+export function fetchComments(videoId: number, query: { parentId?: number; cursor?: string }, signal?: AbortSignal): Promise<CommentPage> {
+  const params = new URLSearchParams()
+  if (query.parentId !== undefined) params.set('parentId', String(query.parentId))
+  if (query.cursor) params.set('cursor', query.cursor)
+  return api(path(videoId) + (params.size ? '?' + params : ''), { signal })
 }
-export async function createComment(videoId: number, input: { body: string; parentId?: number }, requestKey: string): Promise<{ id: number }> {
-  throw new Error('not implemented')
+
+export function fetchComment(videoId: number, commentId: number): Promise<VisibleComment> {
+  return api(`${path(videoId)}/${commentId}`)
 }
-export async function editComment(videoId: number, commentId: number, input: { body: string; version: number }): Promise<void> {
-  throw new Error('not implemented')
+
+export function createComment(videoId: number, input: { body: string; parentId?: number }, requestKey: string): Promise<{ id: number }> {
+  return api(path(videoId), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': requestKey },
+    body: JSON.stringify(input),
+  })
 }
-export async function deleteComment(videoId: number, commentId: number): Promise<void> {
-  throw new Error('not implemented')
+
+export function editComment(videoId: number, commentId: number, input: { body: string; version: number }): Promise<void> {
+  return api(`${path(videoId)}/${commentId}`, { method: 'PATCH', body: JSON.stringify(input) })
+}
+
+export function deleteComment(videoId: number, commentId: number): Promise<void> {
+  return api(`${path(videoId)}/${commentId}`, { method: 'DELETE' })
 }
