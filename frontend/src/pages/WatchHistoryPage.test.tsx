@@ -7,6 +7,9 @@ import { ApiError } from '../api/client.ts'
 import VideoPage from './VideoPage.tsx'
 import WatchHistoryPage from './WatchHistoryPage.tsx'
 
+vi.mock('../api/videoComments.ts', () => ({
+  fetchComments: async () => ({ items: [], nextCursor: null, canWrite: false, restrictionMessage: null }),
+}))
 vi.mock('../api/videos.ts', () => ({
   fetchHistory: vi.fn(), fetchVideo: vi.fn(), recordView: vi.fn(), savePosition: vi.fn(),
   clearHistory: vi.fn(), removeHistory: vi.fn(),

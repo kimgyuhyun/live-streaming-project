@@ -10,6 +10,9 @@ import VideoPage from './VideoPage.tsx'
 
 import { fetchReplayChat, type ReplayChatPage } from '../api/replayChat.ts'
 
+vi.mock('../api/videoComments.ts', () => ({
+  fetchComments: async () => ({ items: [], nextCursor: null, canWrite: false, restrictionMessage: null }),
+}))
 vi.mock('../api/replayChat.ts')
 vi.mock('../api/videos.ts')
 vi.mock('../api/follows.ts')
