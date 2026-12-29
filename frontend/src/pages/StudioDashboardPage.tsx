@@ -31,7 +31,7 @@ const BROADCAST_GUIDE: { title: string; description: string; Icon: ComponentType
 ]
 
 // 스튜디오 첫 화면. 방송하기·채팅 설정·금칙어 설정·방송 관리 > 설정만 이동한다.
-// 기념일은 아직 기능이 없어 모양만 있다. 공지사항은 아직 데이터(API)가 없다
+// 공지사항은 아직 데이터(API)가 없다
 function StudioDashboardPage() {
   const [uploading, setUploading] = useState(false)
   const navigate = useNavigate()
@@ -80,19 +80,6 @@ function StudioDashboardPage() {
             </Link>
             <button className={styles.secondaryButton} type="button" onClick={() => setUploading(true)}>
               동영상 올리기
-            </button>
-          </section>
-
-          <section className={styles.card}>
-            <h2 className={styles.cardTitle}>
-              <span className={styles.accent}>기념일</span> 설정 안내
-            </h2>
-            <p className={styles.lead}>
-              생일과 첫 방송일을 모두 함께 축하할 수 있도록 <span className={styles.accent}>기념일 정보</span>를
-              입력해 주세요!
-            </p>
-            <button className={styles.primaryButton} type="button">
-              기념일 등록하기
             </button>
           </section>
         </div>
