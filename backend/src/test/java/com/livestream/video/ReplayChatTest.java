@@ -284,6 +284,20 @@ class ReplayChatTest {
     @Nested
     class Sweep {
         @Test
+        @DisplayName("should remove archived chat when a recording has no source files, the worker marks it NO_RECORDING and the cleanup round runs after 24 hours")
+        void missingRecording() {
+            archive.save(video, List.of(message(5000, 1)));
+            db.update("UPDATE video SET status='PROCESSING',duration_seconds=NULL,recorded_from=NULL,next_attempt_at=? WHERE id=?",
+                    Timestamp.from(start), video);
+            worker.runOnce();
+            assertThat(db.queryForObject("SELECT failure_reason FROM video WHERE id=?", String.class, video))
+                    .isEqualTo("NO_RECORDING");
+            assertThat(count()).isEqualTo(1);
+            cleanup.sweep(start.plusSeconds(120 + 86400));
+            assertThat(count()).isZero();
+        }
+
+        @Test
         @DisplayName("should preserve failed replay chat at 86399 seconds and remove it at 86400 seconds")
         void retention() {
             archive.save(video, List.of(message(5000, 1)));
@@ -504,6 +518,18 @@ class ReplayChatTest {
 
     @Nested
     class Move {
+        @Test
+        @DisplayName("should keep only the newest hundred entries without archiving when a live broadcast has no video row and receives 101 chats before the round")
+        void noVideoRow() {
+            db.update("DELETE FROM video WHERE id=?", video);
+            db.update("UPDATE broadcast SET ended_at=NULL WHERE id=?", broadcast);
+            seed(101);
+            round.move();
+            assertThat(count()).isZero();
+            assertThat(redis.opsForStream().range(stream, org.springframework.data.domain.Range.unbounded()))
+                    .hasSize(100).extracting(row -> row.getValue().get("text")).startsWith("글2").endsWith("글101");
+        }
+
         @Test
         @DisplayName("should deliver to existing and new viewers during an archive outage and recover every sequence with the latest hundred")
         void deliveryDuringOutage() throws Exception {
