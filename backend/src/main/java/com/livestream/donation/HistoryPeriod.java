@@ -20,6 +20,10 @@ record HistoryPeriod(LocalDateTime startAt, LocalDateTime endAt, Long beforeId) 
         return new HistoryPeriod(utcStart(selected), utcStart(selected.plusMonths(1)), beforeId);
     }
 
+    static HistoryPeriod ofYear(int year) {
+        return new HistoryPeriod(of(year, 1, null).startAt(), of(year, 12, null).endAt(), null);
+    }
+
     // Oracle 컨테이너의 UTC 시각을 저장한 created_at(TIMESTAMP)에 바로 비교한다.
     private static LocalDateTime utcStart(YearMonth month) {
         return month.atDay(1).atStartOfDay(KOREA).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();

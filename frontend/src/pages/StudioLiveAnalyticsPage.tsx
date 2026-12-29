@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { errorMessage } from '../api/client.ts'
 import { fetchLiveAnalytics, type LiveAnalyticsBroadcast, type LiveAnalyticsResponse } from '../api/liveAnalytics.ts'
 import { type DateRange, liveAnalyticsDefaultRange } from './analyticsRange.ts'
+import { downloadCsv } from './downloadCsv.ts'
 import { formatDuration, liveAnalyticsCsv, ONGOING } from './liveAnalyticsCsv.ts'
 import { AnalyticsHeader, EmptyTable, StatGrid, type AnalyticsTableRow, type Stat } from './StudioAnalytics.tsx'
 import styles from './StudioAnalytics.module.css'
@@ -81,15 +82,8 @@ function broadcastRow(row: LiveAnalyticsBroadcast): AnalyticsTableRow {
   }
 }
 
-function downloadCsv({ from, to }: DateRange, broadcasts: LiveAnalyticsBroadcast[]) {
-  const url = URL.createObjectURL(new Blob([liveAnalyticsCsv(broadcasts)], { type: 'text/csv;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `live-analytics_${from}_${to}.csv`
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+function downloadBroadcasts({ from, to }: DateRange, broadcasts: LiveAnalyticsBroadcast[]) {
+  downloadCsv(`live-analytics_${from}_${to}.csv`, liveAnalyticsCsv(broadcasts))
 }
 
 // 스튜디오 > 분석 > 라이브 분석
@@ -129,7 +123,7 @@ function StudioLiveAnalyticsPage() {
         title="라이브 스트리밍 분석"
         initialRange={initialRange}
         onQuery={query}
-        onDownload={result && (() => downloadCsv(result.range, result.data.broadcasts))}
+        onDownload={result && (() => downloadBroadcasts(result.range, result.data.broadcasts))}
       />
       <div className={styles.card}>
         {error && <p role="alert">{error}</p>}

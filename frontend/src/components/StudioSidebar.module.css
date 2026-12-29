@@ -190,3 +190,11 @@
     display: none;
   }
 }
+
+@media print {
+  .sidebar,
+  .sidebar.toggled,
+  .backdrop {
+    display: none;
+  }
+}

@@ -29,6 +29,7 @@ import StudioLiveAnalyticsPage from './pages/StudioLiveAnalyticsPage.tsx'
 import StudioObsGuidePage from './pages/StudioObsGuidePage.tsx'
 import StudioRestrictionsPage from './pages/StudioRestrictionsPage.tsx'
 import StudioSettingsPage from './pages/StudioSettingsPage.tsx'
+import StudioSettlementsPage from './pages/StudioSettlementsPage.tsx'
 import StudioVideosPage from './pages/StudioVideosPage.tsx'
 import WatchHistoryPage from './pages/WatchHistoryPage.tsx'
 
@@ -78,6 +79,7 @@ export const router = createBrowserRouter([
       { path: 'viewers/restrictions', element: <StudioRestrictionsPage /> },
       { path: 'content/videos', element: <StudioVideosPage /> },
       { path: 'revenue/donations', element: <StudioDonationsPage /> },
+      { path: 'revenue/settlements', element: <StudioSettlementsPage /> },
       { path: 'guide/obs', element: <StudioObsGuidePage /> },
     ],
   },
