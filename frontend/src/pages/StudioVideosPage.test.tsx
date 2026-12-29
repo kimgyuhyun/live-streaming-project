@@ -17,11 +17,11 @@ const video: StudioVideo = {
   createdAt: '2026-01-01T00:00:00Z', category: null,
 }
 
-function open(items: StudioVideo[]) {
+function open(items: StudioVideo[], path = '/') {
   vi.mocked(fetchStudioVideos).mockResolvedValue({ items, hasMore: false })
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={<Outlet context={{ id: 10 }} />}>
             <Route index element={<StudioVideosPage />} />
@@ -39,6 +39,15 @@ afterEach(() => {
 })
 
 describe('StudioVideosPage', () => {
+  it('should open the upload dialog from the create link and keep the list on cancel', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    open([video], '/?upload=1')
+    const dialog = screen.getByRole('dialog', { name: '동영상 올리기' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(await screen.findByText('저녁 방송')).toBeDefined()
+  })
+
   it('should show the oldest replay deletion warning and hide upload and pin controls when management opens', async () => {
     open([video])
     expect(await screen.findByText('저녁 방송')).toBeDefined()
