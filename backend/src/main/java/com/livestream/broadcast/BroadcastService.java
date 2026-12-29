@@ -29,10 +29,10 @@ public class BroadcastService {
     // 라이브 값은 방송 ID다. 중복 시작은 두 번째 초기화를 하지 않는다.
     private static final RedisScript<Long> START_CHAT = RedisScript.of("""
             local current = redis.call('GET', KEYS[1])
+            redis.call('SADD', 'chat:logs', ARGV[3] .. ':' .. ARGV[1])
             if current == ARGV[1] or (tonumber(current) or 0) > tonumber(ARGV[1]) then
                 return 0
             end
-            if current then redis.call('DEL', 'chat:log:' .. current) end
             -- 이전 버전의 라이브 값은 'true'다. 이미 진행 중인 방송은 참여자를 유지한다.
             if current ~= 'true' or ARGV[2] == 'true' then
                 redis.call('DEL', KEYS[2])
@@ -43,7 +43,7 @@ public class BroadcastService {
 
     private static final RedisScript<Long> END_CHAT = RedisScript.of("""
             if redis.call('GET', KEYS[1]) == ARGV[1] then
-                return redis.call('DEL', KEYS[1], KEYS[2], 'chat:log:' .. ARGV[1])
+                return redis.call('DEL', KEYS[1], KEYS[2])
             end
             return 0
             """, Long.class);
@@ -230,7 +230,7 @@ public class BroadcastService {
 
     private void openChat(long channelId, long broadcastId, boolean started) {
         redis.execute(START_CHAT, List.of(CHAT_LIVE_KEY_PREFIX + channelId, ChatService.participantsKey(channelId)),
-                String.valueOf(broadcastId), String.valueOf(started));
+                String.valueOf(broadcastId), String.valueOf(started), String.valueOf(channelId));
     }
 
     private void closeChat(long channelId, String generation) {

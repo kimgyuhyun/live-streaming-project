@@ -34,6 +34,7 @@ function RestrictMemberModal({ memberId, nickname, onClose }: RestrictMemberModa
       <p>
         <strong>{nickname}</strong>님의 채팅과 후원을 막습니다.
       </p>
+      <p>지난 다시보기의 글도 가려지며 되돌릴 수 없습니다</p>
       <fieldset className={styles.durations}>
         <legend className={styles.legend}>제한 기간</legend>
         {RESTRICTION_DURATIONS.map(({ value, label }) => (

@@ -27,9 +27,11 @@ class VideoScheduler {
     private final VideoStore store;
     private final VideoViewService views;
     private final VideoUploadService uploads;
+    private final ChatLogRound chatLogs;
 
     VideoScheduler(VideoViewService views, RecordingService recording, VideoWorker worker, StringRedisTemplate redis, VideoStore store,
-                   VideoCleanup cleanup, java.time.Clock clock, VideoUploadService uploads) {
+                   VideoCleanup cleanup, java.time.Clock clock, VideoUploadService uploads, ChatLogRound chatLogs) {
+        this.chatLogs = chatLogs;
         this.uploads = uploads;
         this.views = views;
         this.cleanup = cleanup;
@@ -38,6 +40,11 @@ class VideoScheduler {
         this.worker = worker;
         this.redis = redis;
         this.store = store;
+    }
+
+    @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
+    void saveChat() {
+        chatLogs.move();
     }
 
     @Scheduled(cron = "0 * * * * *")

@@ -6,6 +6,58 @@
   gap: var(--space-3);
   overflow-wrap: anywhere;
 }
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.page {
+  flex: 1;
+}
+
+.replay {
+  min-width: 0;
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  align-self: stretch;
+}
+
+.replay button {
+  min-height: var(--filter-control-height);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-sm);
+}
+
+.replay button:hover,
+.replay button:focus-visible {
+  background: var(--color-surface-raised);
+}
+
+.messages {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  padding-block: var(--space-2);
+}
+
+@media (min-width: 1024px) {
+  .layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .chatBody:not([hidden]) {
+    width: var(--chat-width);
+    max-width: 32vw;
+  }
+
+  .messages {
+    height: 65vh;
+    max-height: 65vh;
+  }
+}
 
 .player {
   width: 100%;

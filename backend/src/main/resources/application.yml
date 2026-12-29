@@ -25,7 +25,7 @@ spring:
   task:
     scheduling:
       pool:
-        size: 6
+        size: 7
   # RestClient(MediaMTX API 호출). MediaMTX가 응답하지 않아도 키 재발급 요청이 묶이지 않게
   http:
     client:
@@ -54,6 +54,7 @@ mybatis:
 
 app:
   video:
+    chat-delay-ms: 3000
     endpoint: ${VIDEO_ENDPOINT:}
     browser-endpoint: ${VIDEO_BROWSER_ENDPOINT:}
     bucket: ${VIDEO_BUCKET:}

@@ -156,6 +156,7 @@ class VideoIntegrationTest {
         fixtures.restore();
         db.update("UPDATE broadcast SET ended_at=SYSTIMESTAMP WHERE channel_id=? AND ended_at IS NULL", channel);
         if (db.queryForObject("SELECT COUNT(*) FROM user_tables WHERE table_name='VIDEO'", Integer.class) > 0) {
+            db.update("DELETE FROM chat_message WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", channel);
             db.update("DELETE FROM video_tag WHERE video_id IN (SELECT id FROM video WHERE channel_id=?)", channel);
             db.update("DELETE FROM video WHERE channel_id=?", channel);
         }
@@ -774,13 +775,19 @@ class VideoIntegrationTest {
         @DisplayName("should remove the row and folder at 59 seconds and publish at 60 when remux duration straddles one minute")
         void minLength() throws Exception {
             prepare(59);
+            long shortId = Long.parseLong(field("id"));
+            db.update("INSERT INTO chat_message VALUES(?,1,1,?,'시청자','글',0)", shortId, owner);
             worker.runOnce();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM chat_message WHERE video_id=?", Integer.class, shortId)).isZero();
             assertThat(field("COUNT(*)")).isEqualTo("0");
             assertThat(folder()).doesNotExist();
             prepare(60);
+            long fullId = Long.parseLong(field("id"));
+            db.update("INSERT INTO chat_message VALUES(?,1,1,?,'시청자','글',0)", fullId, owner);
             worker.runOnce();
             assertThat(field("status")).isEqualTo("READY");
             assertThat(field("duration_seconds")).isEqualTo("60");
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM chat_message WHERE video_id=?", Integer.class, fullId)).isEqualTo(1);
         }
 
         @Test

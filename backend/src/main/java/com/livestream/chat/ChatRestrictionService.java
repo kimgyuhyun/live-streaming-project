@@ -89,6 +89,7 @@ public class ChatRestrictionService {
         } catch (DuplicateKeyException alreadyRestricted) {
             restrictionMapper.merge(channelId, memberId, duration, reason);
         }
+        restrictionMapper.hide(channelId, memberId);
         return restrictionMapper.findItem(channelId, memberId).orElseThrow();
     }
 

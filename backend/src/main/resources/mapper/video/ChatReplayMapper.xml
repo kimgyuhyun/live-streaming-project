@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.video.ChatReplayMapper">
+    <select id="target" resultType="com.livestream.video.ChatReplayMapper$Target">
+        SELECT b.id AS broadcast_id,v.id AS video_id,b.ended_at,COALESCE(v.recording_stopped_at,b.ended_at) AS stopped_at
+        FROM broadcast b
+        LEFT JOIN video v ON v.broadcast_id=b.id AND v.recording_started_at IS NOT NULL
+            AND v.status NOT IN ('DELETING','FAILED')
+        WHERE b.id=#{broadcastId}
+    </select>
+    <select id="last" resultType="com.livestream.video.ChatReplayMapper$Cursor">
+        SELECT sent_ms,seq FROM chat_message WHERE video_id=#{videoId}
+        ORDER BY sent_ms DESC,seq DESC FETCH FIRST 1 ROW ONLY
+    </select>
+    <select id="lockForSave" resultType="int" timeout="6">
+        SELECT 1 FROM video WHERE id=#{videoId} AND status NOT IN ('DELETING','FAILED') FOR UPDATE WAIT 5
+    </select>
+    <delete id="deleteBatch" timeout="10">
+        DELETE FROM chat_message WHERE video_id=#{videoId} AND ROWNUM &lt;= 1000
+    </delete>
+    <select id="replay" resultType="com.livestream.video.ChatReplayMapper$Replay">
+        SELECT v.id AS video_id,v.channel_id,CASE WHEN v.kind='REPLAY' THEN v.broadcast_id END AS broadcast_id,v.recorded_from,NVL(v.duration_seconds,0)*1000 AS duration_ms
+        FROM video v JOIN channel c ON c.id=v.channel_id
+        WHERE v.id=#{videoId} AND v.status='READY' AND (v.is_public=1 OR c.member_id=#{viewerId,jdbcType=NUMERIC})
+    </select>
+
+    <!-- 시각 비교는 원래 시각으로 한다. 화면에서 0으로 합쳐지는 글도 쓴 순서를 유지한다. -->
+    <select id="items" resultType="com.livestream.video.ReplayChatItem">
+        SELECT item_id AS id, GREATEST(0,sent_ms-#{originMs}-#{delayMs}) AS at_ms,
+               item_type AS type,nickname,text,badge,amount
+        FROM (
+            SELECT 'c'||m.sent_ms||'-'||m.seq AS item_id,m.sent_ms,0 AS source_order,m.seq AS sequence_no,
+                   'CHAT' AS item_type,m.nickname,m.text,CASE WHEN m.streamer=1 THEN 'STREAMER' END AS badge,
+                   CAST(NULL AS NUMBER) AS amount
+            FROM chat_message m
+            WHERE m.video_id=#{replay.videoId} AND m.sent_ms &gt;= #{startMs} AND m.sent_ms &lt; #{endMs}
+              AND NOT EXISTS (
+                  SELECT 1 FROM chat_hidden h
+                  WHERE h.channel_id=#{replay.channelId} AND h.member_id=m.member_id
+                    AND h.hidden_until &gt;= TIMESTAMP '1970-01-01 00:00:00'
+                        + NUMTODSINTERVAL(m.sent_ms/1000,'SECOND')
+              )
+            UNION ALL
+            SELECT 'd'||d.id,EXTRACT(DAY FROM elapsed)*86400000 + EXTRACT(HOUR FROM elapsed)*3600000
+                   + EXTRACT(MINUTE FROM elapsed)*60000 + FLOOR(EXTRACT(SECOND FROM elapsed)*1000),
+                   1,d.id,'DONATION',d.donor_nickname,d.message,NULL,d.amount
+            FROM (
+                SELECT d.id,d.donor_nickname,d.message,d.amount,
+                       d.created_at - TIMESTAMP '1970-01-01 00:00:00' AS elapsed
+                FROM donation d
+                WHERE d.broadcast_id=#{replay.broadcastId} AND d.channel_id=#{replay.channelId}
+                  AND d.created_at &gt;= TIMESTAMP '1970-01-01 00:00:00' + NUMTODSINTERVAL(#{startMs}/1000,'SECOND')
+                  AND d.created_at &lt; TIMESTAMP '1970-01-01 00:00:00' + NUMTODSINTERVAL(#{endMs}/1000,'SECOND')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM chat_hidden h
+                      WHERE h.channel_id=d.channel_id AND h.member_id=d.donor_member_id
+                        AND h.hidden_until &gt;= d.created_at
+                  )
+            ) d
+        )
+        ORDER BY sent_ms <if test="before">DESC</if>,source_order <if test="before">DESC</if>,
+                 sequence_no <if test="before">DESC</if>
+        FETCH FIRST #{limit} ROWS ONLY
+    </select>
+</mapper>

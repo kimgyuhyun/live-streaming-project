@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { restrictMember } from '../api/chatRestrictions.ts'
 import { ApiError } from '../api/client.ts'
 import RestrictMemberModal from './RestrictMemberModal.tsx'
-
 vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn() }))
 
 const restrictMemberMock = vi.mocked(restrictMember)
@@ -26,6 +25,11 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('RestrictMemberModal', () => {
+  it('should warn about irreversible replay hiding before restricting a viewer', () => {
+    renderModal()
+    expect(screen.getByText('지난 다시보기의 글도 가려지며 되돌릴 수 없습니다')).toBeTruthy()
+  })
+
   it('should send the member id with the chosen duration and reason and close when confirmed', async () => {
     restrictMemberMock.mockResolvedValue({
       memberId: 31, nickname: '영희', reason: '도배', restrictedAt: '2026-12-24T00:00:00Z', expiresAt: null,
