@@ -167,6 +167,13 @@
 - [x] [경계] `VideoComments` — should retain the reply draft and uncertain key when a lost reply response on the twentieth root is followed by a new root refresh and loading the displaced root again
 - [x] [예외] `create` — should reject without storing or counting a change when a post or edit contains only a nonbreaking space
 
+- [ ] [경계] `VideoComments` — should reuse the second reply key when the first success is held across displacement and reopening of the twentieth root then released after the second reply loses its response
+- [ ] [예외] `VideoComments` — should offer a reply list retry without posting twice when the first reply succeeds but its initial refresh fails
+- [ ] [경계] `VideoComments` — should keep a newly displayed first reply when a root refresh triggered by editing another root is held with no replies and released after the reply refresh
+- [ ] [경계] `VideoComments` — should hide the expanded last reply and author when another window deletes it and edits the root before a conflict lookup returns the newer root with no replies
+- [ ] [경계] `VideoComments` — should retain the active restriction and hide reply editing when an unrestricted reply fetch is held until a rejected root submission refreshes the restriction
+- [ ] [경계] `VideoComments` — should restore root and reply writing when an initially restricted member opens a writable reply list after the restriction expires
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -668,3 +675,89 @@ AC 14에서 발견하지 못했다.
 - 🔴 4 고침 — 거절된 답글의 초안은 닫기 전까지 각각 보관한다.
 - 🔴 5 고침 — 영상·회원별 화면에서 대상마다 초안과 미확정 번호를 함께 보관하고 수정·취소·성공 때 번호를 해제한다.
 - 🔴 6 고침 — 본문 양끝에 줄 바꿈 방지 공백도 제거한다. 공백만 보낸 작성과 수정은 저장과 횟수 반영 없이 거절한다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-29)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+- ✅ 등록·수정 공백 정리 — backend/src/main/java/com/livestream/video/VideoCommentService.java
+- ✅ 답글 갱신·수정 충돌·제한 안내·초안과 요청 번호 보관 — frontend/src/pages/VideoComments.tsx
+- ✅ 재리뷰 범위에 테스트 변경 없음. 이전 준비 변경도 빈 목록 목만 추가해 이름·입력·단언 유지 — frontend/src/pages/VideoPage.test.tsx:13, frontend/src/pages/WatchHistoryPage.test.tsx:10
+- ✅ 이전 준비 변경은 같은 부모 번호의 숫자 바인딩과 UTC 시각 표현에 한정, 입력·단언 유지 — backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java:212,222
+- ✅ 별도 승인된 예외 타입 변경은 ORA-01407 단언 유지, 목록 본문 대기는 p로 한정 — backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java:840,847, frontend/src/pages/VideoComments.test.tsx:183
+
+목록에 있으나 바뀌지 않음:
+- dc79454 이후에는 저장 구조, API 경로·응답, 컨트롤러·매퍼·정리 작업, 보안·오류·활동 제한 공통 코드와 제한 안내 화면, 재생 페이지·스타일·댓글 API, 관련 테스트가 바뀌지 않았다.
+
+### 🔴 1 — 이전 등록의 늦은 응답이 새 답글의 재시도 번호를 지워 중복 등록할 수 있다
+- 위치: `frontend/src/pages/VideoComments.tsx:128,159,211-232,242-245`
+- 상황: 20번째 원댓글에 A를 등록하고 성공 응답만 보류한다. 새 원댓글을 등록해 20번째를 화면 밖으로 밀고 더보기로 다시 연다. 같은 원댓글의 답글 입력을 B로 바꿔 등록하고, 서버에서 B가 저장된 뒤 응답이 끊긴다. 이제 A의 성공 응답을 풀고 B를 재시도하면 새 번호로 B가 한 번 더 저장된다.
+- 근거: 다시 열린 입력칸의 busy는 false다. 새 입력칸과 예전 요청은 부모별 Map을 공유한다. A의 성공 처리가 현재 보관된 번호를 확인하지 않고 B의 항목을 지운다. B의 입력은 새 입력칸에 그대로 남고 다음 등록에서 새 번호를 만든다. 성공·거절 응답이 자기 번호에 해당하는 항목만 지우거나 바꾸도록 한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should reuse the second reply key when the first success is held across displacement and reopening of the twentieth root then released after the second reply loses its response
+
+### 🔴 2 — 첫 답글 등록 직후 조회가 실패하면 오류와 재시도 버튼이 사라진다
+- 위치: `frontend/src/pages/VideoComments.tsx:62-65,161-166,187-205,224-228`
+- 상황: 답글이 없는 글에 첫 답글 등록은 201로 성공하고 이어지는 답글 목록만 503으로 실패한다. 등록 폼은 닫히고 답글도 조회 실패 안내도 보이지 않는다.
+- 근거: 이전 원댓글의 hasReplies는 false이고 첫 조회가 실패해 답글 data도 없다. expanded가 true여도 새 조건이 Rows를 그리지 않아 다시 시도할 수 없다. 조회 오류일 때도 해당 목록의 재시도 UI를 유지한다.
+- 제안 시나리오: - [ ] [예외] `VideoComments` — should offer a reply list retry without posting twice when the first reply succeeds but its initial refresh fails
+
+### 🔴 3 — 늦게 도착한 원댓글 목록이 방금 저장하고 확인한 첫 답글을 지운다
+- 위치: `frontend/src/pages/VideoComments.tsx:39-49,62-65,187-205,224-228`
+- 상황: 다른 원댓글을 수정한 뒤 시작된 원댓글 재조회에서 대상 글에 답글이 없는 응답을 보류한다. 대상 글에 첫 답글을 등록해 답글 목록에서 확인한 뒤 보류한 응답을 푼다. 새 답글과 답글 보기 버튼이 모두 사라진다.
+- 근거: 등록 후에는 답글 조회만 취소·갱신하므로 앞선 원댓글 조회의 signal은 살아 있다. 과거의 hasReplies=false가 해당 답글 목록을 무조건 초기화한다. 원댓글 조회 시작 후 갱신된 답글은 오래된 목록으로 초기화하지 말고 필요하면 새로 확인한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should keep a newly displayed first reply when a root refresh triggered by editing another root is held with no replies and released after the reply refresh
+
+### 🔴 4 — 충돌 후 단건 조회로 마지막 답글 삭제를 확인해도 작성자와 본문이 남는다
+- 위치: `frontend/src/pages/VideoComments.tsx:43-48,74-93,187-205,282-287`
+- 상황: 유일한 답글을 펼친 상태에서 다른 창이 그 답글을 삭제하고 원댓글을 수정한다. 이 창이 같은 원댓글을 수정해 409를 받고 단건 조회로 새 버전과 hasReplies=false를 받는다. 원댓글은 바뀌지만 지워진 답글과 닉네임이 계속 보인다.
+- 근거: 답글을 비우는 동작은 목록 조회에만 있다. 충돌 처리에서 최신 원댓글을 채택해도 기존 답글 data가 있으면 계속 그린다. 채택된 단건 응답에도 목록과 같은 시점 비교 및 답글 정리를 적용한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should hide the expanded last reply and author when another window deletes it and edits the root before a conflict lookup returns the newer root with no replies
+
+### 🔴 5 — 제한 전 시작한 답글 조회가 늦게 오면 현재 제한 안내가 사라지고 수정이 다시 열린다
+- 위치: `frontend/src/pages/VideoComments.tsx:39-46,67-72,104-109,145-147,266,330`
+- 상황: 본인 답글이 있는 글에서 답글 보기를 눌러 제한 전 응답을 보류한다. 그사이 회원이 제한되고 원댓글 등록이 403으로 거절돼 원댓글 재조회로 제한을 확인한다. 거절 안내를 닫고 보류한 답글 응답을 풀면 현재 제한 문구가 사라지고 본인 답글에 수정 버튼이 생긴다.
+- 근거: 원댓글 재조회는 해당 답글이 여전히 존재하면 이전 답글 조회를 취소하지 않는다. 다른 목록에서 온 예전 null도 공통 제한 상태를 덮어쓴다. 제한 확인 시점보다 오래된 응답이 공통 쓰기 권한을 바꾸지 않게 한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should retain the active restriction and hide reply editing when an unrestricted reply fetch is held until a rejected root submission refreshes the restriction
+
+### 🔴 6 — 제한 해제를 새로 확인해도 원댓글과 답글을 쓸 수 없다
+- 위치: `frontend/src/pages/VideoComments.tsx:43,133,145-147,179,266`
+- 상황: 활동 제한 중인 회원이 영상을 연 뒤 제한이 만료된다. 삭제되지 않은 원댓글의 답글 보기를 눌러 canWrite=true와 제한 없음 응답을 받는다. 안내만 사라지고 원댓글 입력칸과 해당 답글 작성 버튼은 모두 없다.
+- 근거: 공통 안내는 새 응답을 쓰지만 두 입력칸은 제한 중 받은 원댓글 첫 페이지의 canWrite=false에 계속 막힌다. 제한 해제를 확인하면 이전 권한이 남은 목록을 갱신한다. 삭제된 원댓글 아래의 작성 금지는 별개로 유지한다.
+- 제안 시나리오: - [ ] [경계] `VideoComments` — should restore root and reply writing when an initially restricted member opens a writable reply list after the restriction expires
+
+**요약** — 🔴 6 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+**판단하지 않은 것**
+- dc79454 이전 운영 코드와 첫 리뷰의 구조 항목은 수정 diff 밖이다. 테스트는 지시된 범위 대조만 했다.
+- AC 충족 여부와 보안 점검은 별도 단계다. 위 상황은 코드 경로에 따른 판정이며 테스트 실행으로 재현하지 않았다.
+
+**실행한 명령 목록**
+- `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 범위와 출력 형식 확인.
+- `git status --short --branch; git diff dc79454...HEAD --stat; git log --oneline dc79454..HEAD` — 수정 브랜치와 범위 확인. 1968e45 한 커밋, 운영 파일 2개와 시나리오 문서다.
+- `rg -n '^## ' docs/result/scenarios/issue-191.md` — 시그니처·위험·첫 리뷰 위치 확인.
+- `$i=8; Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 8 -First 55 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — VD8과 화면 입력 보존 규칙 확인.
+- `$i=214; Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 214 -First 12 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 계정 격리·입력·저장 위험 확인.
+- `$i=549; Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 549 -First 60 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 첫 리뷰의 여섯 결함과 수정 대상 확인.
+- `rg -n '^## |^### .*VD[38]' docs/result/prd/video.md` — 댓글 기술 결정 위치 확인.
+- `$i=207; Get-Content -Encoding UTF8 docs/result/prd/video.md | Select-Object -Skip 207 -First 98 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — VD8의 응답·권한·실패·재시도 규칙 확인.
+- `rg -n '^## |계층|Controller' docs/conventions.md` — 계층·트래픽 규칙 위치 확인.
+- `$i=4; Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 94 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 서비스 규칙과 화면 조회 취소 원칙 확인.
+- `git diff dc79454...HEAD -- backend/src/main/java/com/livestream/video/VideoCommentService.java` — 공백 정리와 검증 경계 확인.
+- `git diff dc79454...HEAD -- frontend/src/pages/VideoComments.tsx` — 제한·초안·답글 초기화·버전 비교 변경 확인.
+- `$i=0; Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.tsx | Select-Object -Skip 0 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 응답 순서와 화면 표시 분기 추적.
+- `git diff --diff-filter=M dc79454...HEAD -- backend/src/test 'frontend/src/*.test.*'; git log --oneline -10` — 재리뷰 구간 테스트 변경 없음과 이전 커밋 확인.
+- `git diff -U1 main...HEAD -- frontend/src/pages/VideoPage.test.tsx` — 재생 페이지의 빈 목록 목만 추가.
+- `git diff -U1 main...HEAD -- frontend/src/pages/WatchHistoryPage.test.tsx` — 시청 기록의 빈 목록 목만 추가.
+- `git diff -U2 e96b346^ e96b346 -- backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java` — 운영 구현 커밋에는 통합 테스트 변경이 없었다.
+- `git log --oneline -12 -- backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java; git log --oneline -6 e96b346` — 준비와 승인된 예외 변경 커밋 식별.
+- `git diff -U2 3af8599 c7f3c29 -- backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java` — 부모 번호·UTC 준비 변경과 ORA-01407 단언 유지 확인.
+- `git diff -U1 3af8599 c7f3c29 -- frontend/src/pages/VideoComments.test.tsx` — 승인된 p 대기 한정 확인.
+- `$i=27; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCommentService.java | Select-Object -Skip 27 -First 108 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 조회 권한, 삭제된 원댓글과 제한 안내의 차이 확인.
+- `$i=177; Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md | Select-Object -Skip 177 -First 14 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 승인 목록과 기존 테스트 준비 범위 확인.
+- `rg -n '^## |준비 코드만 고칠 때' C:\tdd-harness\skills\tdd-green\SKILL.md` — 준비 코드 기준 위치 확인.
+- `$i=113; Get-Content -Encoding UTF8 C:\tdd-harness\skills\tdd-green\SKILL.md | Select-Object -Skip 113 -First 14 | ForEach-Object { '{0}: {1}' -f (++$i), $_ }` — 단언·입력·테스트 이름 유지 기준 확인.
+- `Get-Content -Encoding UTF8 docs/result/scenarios/issue-191.md -Tail 9` — 기존 결함 처리 기록 보존 위치 확인.
+- `Add-Content -Encoding UTF8`와 `Select-String -Encoding UTF8` — 시나리오 문서에 재리뷰를 추가하고 기존 리뷰와 재리뷰 제목 확인.
