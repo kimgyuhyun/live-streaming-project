@@ -150,6 +150,12 @@
 - [x] [예외] `VideoPage` — should retry only the failed list and preserve loaded rows playback and replay chat when a page fails
 - [x] [예외] `VideoComments` — should remove stale text and author when another window confirms deletion on refresh or after a conflict
 
+### 검증 후 추가
+
+- [ ] [경계] `create` — should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds
+- [ ] [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds
+- [ ] [예외] `VideoComments` — should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -279,3 +285,142 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 - should purge visible and deleted threads and linked requests while retaining only recent member success times when direct video deletion races a write — 영상 잠금 `VideoCommentService.java:120`
 - should leave no threads or linked requests and retain recent counts when quota eviction races a replay write — 영상 잠금 `VideoCommentService.java:120`
 - should return 503 with no changes or request records when member or video lock waits time out on create or edit — 회원·영상 잠금 `VideoCommentService.java:119-120` (5초 상한 `VideoMapper.xml:313`, `VideoCommentMapper.xml:8`)
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+서버 테스트는 `backend/src/test/java/com/livestream/video/VideoCommentIntegrationTest.java`(T), 화면은 `frontend/src/pages/VideoComments.test.tsx`(F)다. 테스트명은 서버 메서드명과 화면 제목 첫 구절로 적었다. S는 `VideoCommentService.java`, Q는 `VideoCommentMapper.xml`, UI는 `VideoComments.tsx`다.
+
+### AC 1 — 공개 영상에서 비회원이 원댓글과 답글을 더 본다
+
+✅ 충족
+- 테스트: T:230 tied, 255 size, 275 cursor, F:118 should show twenty then one root and reply.
+- 구현: S:70–84, Q:30–48, CommentCursor.java:19–36, UI:117–141, VideoPage.tsx:137.
+- 근거: 두 종류 영상에서 동시각 번호순, 양방향 정렬, 20/21행 및 1µs 차이, 기준 삭제·앞쪽 삽입 후 마지막 번호, 잘못된 범위·형식의 400, 로그인 링크와 채널 아래 순서를 대조했다.
+
+### AC 2 — 등록 위치와 현재 닉네임을 확인한다
+
+✅ 충족
+- 테스트: T:414 renamed, 510 invalidParent, F:178 should show a new root first, 191 should open target replies, 214 should show 답글을 등록했습니다.
+- 구현: Q:14–16, 23–28, S:157–161, UI:150–176, 196–200, 276–277.
+- 근거: DB 시각·이름 변경 후 재조회, 다른 영상·답글 대상 404, 원댓글 맨 위 1개, 대상 답글의 기존 두 페이지 요청 순서, 범위 밖 안내·더보기를 확인했다.
+
+### AC 3 — 입력 경계와 인증을 적용한다
+
+✅ 충족
+- 테스트: T:436 normalize, 480 limits, 521 invalidText, 538 guest, F:226 should display literal markup, 358 should show the specific reason.
+- 구현: S:204–211, SecurityConfig.java:67,76, UI:211–214, 280–285, VideoComments.module.css:41.
+- 근거: 작성·수정 0/1, 500/501자, 4000/4001바이트, LF 변환·일반 텍스트, 오류 안내·입력 보존과 세 변경의 401을 확인했다. 인증을 풀면 guest가 실패했다.
+
+### AC 4 — 같은 번호를 두 앱에서 보내거나 다시 보낸다
+
+✅ 충족
+- 테스트: T:445 lost, 456 distinct, 493 deletedReplay, 546 reused, 561 badKey, 827 constraints, 941 duplicate, F:298 should ignore extra clicks.
+- 구현: S:126–153, 169–175, 214–218, V42__video_comment.sql:5–12,21–27,36–39, UI:190–213.
+- 근거: 동시 201 두 응답의 동일 번호와 DB 글·성공·요청 각 1개, 삭제 후 비노출, 번호·회원 분리, 본문·원댓글·영상 변경 422와 잘못된 번호 400을 확인했다. 고유 인덱스와 선점 각각 제거 시 실패했다.
+
+### AC 5 — 여러 영상에 걸쳐 직전 60초에 다섯 건만 허용한다
+
+✅ 충족
+- 테스트: T:617 minute, 632 failedSave, 956 six, 1077 timeout, F:375 should show 잠시 후 다시 시도해 주세요.
+- 구현: S:118–123, 133, 165, 181–190, Q:80–88,107.
+- 근거: 여섯 요청 중 429 하나, 성공 다섯과 버전 합·DB 성공 수, 삭제 후 60초 직전 1µs와 정확한 경계, 거절·재전송·실제 INSERT 후 예외의 불산입을 확인했다. 회원 잠금 제거는 timeout이 두 번 모두 검출했고 six는 단독 재실행에서 검출했다.
+
+### AC 6 — 같은 버전의 수정과 삭제가 겹친다
+
+✅ 충족
+- 테스트: T:718 edits, 741 precedence, 760 wrongTarget, 776 badVersion, 978 twoWindows, 994 editAndRemove, F:234 should mark the row, 389 should fetch one latest post.
+- 구현: S:178–192, Q:53–56,68–72, UI:236–254,278.
+- 근거: 버전 0/1, 1→2, 순서와 수정 표기, 204·409 각 하나, 성공한 본문과 최신 버전으로 초안 재전송, 작성자·제한·충돌·횟수의 우선순위 및 삭제 양쪽 순서를 확인했다.
+
+### AC 7 — 권한에 따라 삭제하고 재삭제한다
+
+✅ 충족
+- 테스트: T:305 removed, 790 twice, 810 notAllowed, 994 editAndRemove, F:245 should offer only permitted actions.
+- 구현: S:58–67,195–201, Q:34,41,51,73–78, UI:260–269,295–299.
+- 근거: 취소·확인, 작성자와 채널 주인의 204 두 번, 최초 삭제 시각과 마지막 본문·작성자 유지, 운영자·타인·원댓글 작성자 거절과 조회·충돌 응답의 비노출을 확인했다.
+
+### AC 8 — 원댓글 삭제와 답글 등록의 순서에 따라 처리한다
+
+✅ 충족
+- 테스트: T:289 survivingReply, 1014 replyFirst, 1025 removalFirst, F:264 should drop the deleted root, 402 should retain a dismissible draft.
+- 구현: S:75–84, 119–120, 157–165, UI:82–86, 110–115, 151–156.
+- 근거: 답글 먼저면 삭제 표시·작성 불가·기존 답글 변경과 마지막 자리 제거, 삭제 먼저면 409·성공 0회, 자리가 사라져도 상단 초안과 안내가 남는다. 후속 조회 실패까지 겹친 경우는 AC 14에 별도 판정했다.
+
+### AC 9 — 활동 제한 범위와 안내를 반영한다
+
+✅ 충족
+- 테스트: T:326 limited, 468 released, 570 restricted, F:279 should replace writing, 419 should show the returned denial, RestrictMemberModal.test.tsx:28, StudioRestrictionsPage.test.tsx:78.
+- 구현: S:96–107,136–138,163–165,185, UI:82–86,118–119, RestrictMemberModal.tsx:37–38, StudioRestrictionsPage.tsx:164–165.
+- 근거: 기간·영구 안내, 403 및 현재 권한 재조회, 타 채널 허용, 자기 글 읽기·삭제, 해제·만료 후 새 등록, 두 화면의 채팅·후원 알림과 기존 댓글 안내를 확인했다.
+
+### AC 10 — 비공개 전환 뒤 재시도에도 현재 권한을 적용한다
+
+✅ 충족
+- 테스트: T:345 privacy, 365 inaccessible, 587 privateRetry, F:436 should clear the whole thread.
+- 구현: Q:4–13, S:110–123,143–147,197–199, UI:39,81,106.
+- 근거: 주인 조회·삭제와 쓰기 403, 타인 404 및 입력·본문 초기화, 재공개 후 남은 글, 미완료·실패·삭제 중·없는 영상의 다섯 경로 거절을 확인했다.
+
+### AC 11 — 직접 삭제와 한도 초과 시 글과 요청을 정리한다
+
+✅ 충족
+- 테스트: T:855 Storage.expiry, 1039 direct, 1043 eviction, 1046–1074 removeVideo.
+- 구현: VideoCleanup.java:47–50, VideoCommentCleanup.java:15–20, Q:110–129, S:119–121.
+- 근거: 경합 등록 404, 영상·글·연결 요청 0건, 회원과 성공 시각만 4건 유지 후 다른 영상에서 다섯째 허용·여섯째 거절, 60초와 24시간 직전 1µs 및 정각 정리, 1001행 분할과 기존 성공 보존을 확인했다.
+
+### AC 12 — 24시간 동안 최초 거절을 재현한다
+
+✅ 충족
+- 테스트: T:653 Create.expiry, 688 originalRestriction, F:419 should show the returned denial.
+- 구현: S:135–152,172–174, Q:89–99, UI:82–86.
+- 근거: 404·409·403·429 최초 처리 시각이 24시간 1µs 전까지 불변이고 정확히 24시간에 교체된다. 최초 제한 종료 또는 영구 안내와 현재 제한 재조회를 확인했다.
+
+### AC 13 — 잠금과 제한 판정 장애에서 안전하게 실패한다
+
+⚠️ 부분 충족
+- 테스트: T:380 unknownRestriction, 395 noAccessDecision, 605 unknownRestriction, 1077 timeout, F:450 should retain the draft.
+- 구현: S:96–107,119–120,133,181–192,224–229, VideoMapper.xml:313, Q:8, UI:190–205.
+- 근거: 503·글과 요청 불변, 제한 조회만 실패할 때 읽기·삭제, 권한 불명 시 비노출, 입력·번호 유지가 확인됐다. 두 잠금은 각각 WAIT 5다. 그러나 T:1084–1090은 두 요청이 끝날 때까지 걸린 시간 하나만 검사한다. `gradlew.bat test --tests "VideoCommentIntegrationTest*ConcurrentChanges.timeout"`에서 회원만 NOWAIT, 영상만 NOWAIT 각각 BUILD SUCCESSFUL이었다. 둘 다 바꿔야 488ms로 실패했다. 한쪽이 전혀 대기하지 않아도 다른 쪽의 대기가 가린다. 요청별로 짧게 잠갔다 풀었을 때 정상 완료와 상한 초과 시 503을 분리해 확인한다.
+
+### AC 14 — 실패·이동·늦은 응답 중 삭제를 확인한 글을 숨긴다
+
+❌ 미충족
+- 테스트: F:147 should retry only the failed list, 292 should show 아직 댓글이 없습니다, 320 should discard the old threads, 343 should keep a confirmed deletion hidden, 402 should retain a dismissible draft, 466 should remove stale text.
+- 구현: UI:30–48,60–89,97–121,130–141,151–156,231–233.
+- 근거: `Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.tsx`의 82–86행에서 답글 등록이 VIDEO_COMMENT_PARENT_DELETED로 거절되면 삭제를 확인하고도 안내만 띄운 뒤 목록을 재조회한다. 이 조회가 실패하면 기존 목록을 보존하는 130–138행과 156행이 삭제된 원댓글 본문과 작성자를 계속 표시한다. 수정 대상 404 때의 즉시 숨김(232행)과 다르다. F:402–417은 재조회 성공만 다룬다. Vitest 4파일 53개 통과, 이 조합은 코드 대조 판정이며 화면 재현은 하지 않았다. 삭제가 확정된 원댓글만 먼저 가리고 나머지 목록과 초안을 유지해야 한다.
+
+### 요약
+
+AC 14개 중 — ✅ 12 / ⚠️ 1 / ❌ 1
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `create` — should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds
+- [ ] [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds
+- [ ] [예외] `VideoComments` — should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails
+
+### 가짜 테스트 목록
+
+가짜 테스트 없음. (선택) T:956–975 six는 회원 잠금 제거 시 합동 실행에서 통과하고 단독에서 실패했다. 두 영상에서 횟수를 읽는 시점을 맞춰 잘못된 구현의 재현성을 높일 수 있다. 회원 잠금 자체는 T:1088이 매번 잡았다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 절차 확인. 이슈와 설정은 전달 본문 사용.
+2. `git status -sb`, `Get-Date -Format yyyy-MM-dd`, `rg -n`(test-scenarios ②, 시나리오 절), `git diff --name-only main...HEAD` → 브랜치·날짜·경계·변경 파일 확인.
+3. `Get-Content -Encoding UTF8`로 issue-191.md:173–195, S, Q, V42, T:1–265/266–515/516–777/778–1010/1011–끝 순으로 읽음 → AC 대조표, Oracle 단언과 변이 대상 확인.
+4. `rg -n`으로 TestcontainersConfiguration, SecurityConfig, VideoMapper, dev-setup, build.gradle.kts, VideoCleanup, 시나리오 기록 확인. `Get-ChildItem backend -Name`, `Get-Command bash` → 별도 스키마와 JDK 21 Gradle 실행 경로 확인.
+5. `Copy-Item`으로 임시 복사 후 `gradlew.bat test --console=plain --tests "VideoCommentIntegrationTest*…"` 실행. 최초 실패는 `../infra/nginx/nginx.conf` 누락. `Get-Content -Encoding UTF8 backend/build.gradle.kts`로 입력 확인 후 함께 복사했다. 이하 각 묶음은 실행 전 기대 실패 메서드를 출력하고 해당 필터만 사용했다.
+6. 댓글 경로 허용 + 고유 인덱스 해제 → guest(인증 객체 없음), duplicate(번호 2와 1), constraints(예외 없음) 3/3 실패. DDL 5행 변경은 constraints 실패 후 단수형 출력 처리 오류로 중단했다.
+7. 새 복사본에서 V42 NOT NULL 5·7·8·9·12·21행, FK 5·6·7·21·22·27행을 각각 단독 제거 → constraints 12회 모두 `Expecting code to raise a throwable`. 선점 제거 → duplicate 201 대신 503.
+8. 회원 잠금 제거 → six 통과·timeout 503 대신 201. 영상 잠금 제거 → editAndRemove 404 대신 409, removalFirst 409 대신 201, direct·eviction 404 대신 201, timeout 503 대신 404로 5/5 실패.
+9. 서비스와 SQL 버전 대조 모두 제거 + 거절 만료 처리 제거 → twoWindows [204,204], Create.expiry 201 대신 403. 등록 트랜잭션 제거 → failedSave 글 2건, Create.unknownRestriction 요청 2건(각 기대 1건). 양쪽 NOWAIT → timeout 488ms 실패.
+10. `git diff --stat` → 비어 있음. 원본 `gradlew.bat test --rerun --tests "VideoCommentIntegrationTest*" --console=plain` → BUILD SUCCESSFUL.
+11. 별도 복사본에서 회원 잠금 제거 단독 재실행 → six 429 기대 1건 실제 0건, timeout 503 대신 201. 영상만 NOWAIT, 회원만 NOWAIT → 각각 timeout 통과. `git diff --stat` 빈 결과 후 같은 원본 Gradle 재실행 및 `Get-Content -Raw -Encoding UTF8` 결과 XML 집계 → 46개 통과, 건너뜀 0.
+12. `npx vitest run VideoPage.test.tsx VideoComments.test.tsx RestrictMemberModal.test.tsx StudioRestrictionsPage.test.tsx` → 4파일 53개 통과.
+13. `Get-Content -Encoding UTF8`로 UI:1–285, F:1–242/243–끝 확인, `rg -n` video.md VD8 확인 후 UI:286–끝, videoComments.ts, CommentCursor.java, VideoCommentController.java 확인 → 응답·삭제 확인 경로 대조.
+14. 제한 화면 검색은 PowerShell 중괄호 구문 오류 후 `rg -n -C 4`와 `-g`로 재실행 → 경고 두 곳과 단언 확인. `rg -n` VideoPage 및 CSS, `Get-Content -Encoding UTF8` VideoCommentCleanup.java → 배치·표시 확인.
+15. `Remove-Item -LiteralPath`로 이번 검증 전용 임시 복사본 네 곳만 정리, `Test-Path` 모두 False. `git status -sb` → 시나리오 기록 전 변경 없음.
+
