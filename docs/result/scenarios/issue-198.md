@@ -704,3 +704,50 @@ AC 3개 중 — ✅ 3 / ⚠️ 0 / ❌ 0
 21. `rg src/main/java | Select-Object -First 28` · `rg V36__create_video.sql` · `rg ReplayChat.tsx` · `rg VideoWorker.java` · `rg VideoWorker.java` → 운영 코드의 JdbcTemplate 사용, 영상 키, 재생 이벤트와 작업 실패 전환 확인.
 22. `rg -n mybatis application.yml` · `rg -n returnInstanceForEmptyRow backend/src/main` · `rg ChatReplayMapper.xml` · `rg issue-198.md` · `rg gradle.lockfile` · `rg --files --hidden --no-ignore C:/Users/USER/.gradle/caches/modules-2/files-2.1/org.mybatis/mybatis -g 'mybatis-*.jar'` · `rg ChatReplayMapper.java` · `rg issue-198.md` → 빈 행 매핑 설정, 비녹화 시나리오, MyBatis 3.5.19 고정 버전 및 로컬 JAR 확인.
 23. `javap -c -p DefaultResultSetHandler` · `javap -c -p Configuration` · `javap -c -p DefaultResultSetHandler` · `rg -n '(^  (test|mybatis)|return-instance|returnInstance|return-instance-for-empty-row)' backend/src/main/resources/application.yml backend/src/test/resources/config/application.yml` · `rg -n '^(#|\s|$)' docs/result/scenarios/issue-198.md` · `javap -c -p DefaultResultSetHandler` · `rg -n 'return-instance|returnInstance|mybatis' backend/src/test/resources/config/application.yml backend/src/main/resources/application.yml` · `rg -n '^[^ ]|^$' docs/result/scenarios/issue-198.md` → 생성자 매핑에서 열이 모두 NULL인 경우와 설정 기본값, 운영·테스트 설정 및 문서 끝 확인.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-29)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 비녹화 방송의 최근 100개 정리 — ChatReplayMapper.java, ChatReplayMapper.xml
+- ✅ 녹화 파일이 없는 다시보기의 24시간 만료 정리 — VideoMapper.xml
+
+### 수정 확인
+
+- 🔴 1 해소. `ChatReplayMapper.xml:5`의 첫 열은 방송 기본 키이고 `ChatReplayMapper.java:10`의 첫 생성자 인자와 일치한다. 진행 중인 비녹화 방송에서도 조회 결과에 방송 번호가 있어 `ChatLogRound.java:118~122`에서 저장만 건너뛰고 정리를 실행한다. 101개 중 최신 100개의 가장 오래된 번호를 기준으로 그 앞의 한 건만 지운다. 회차가 읽은 마지막 번호 뒤에 추가된 글은 다음 회차에서 처리한다.
+- 🔴 2 해소. `ReplayProcessor.java:59`에서 녹화 파일이 없어 실패하면 `VideoMapper.xml:204~208`은 선점 정보를 비우고 원본 정리 여부는 유지한다. 새 녹화의 기본값은 0이다. `VideoMapper.xml:239~247`은 종료 시각으로부터 24시간이 지난 `NO_RECORDING`을 조회와 정리 완료 양쪽에 포함한다. `VideoCleanup.java:80~86`은 채팅 삭제가 끝난 뒤 완료를 기록한다. 삭제 도중 실패하면 다음 회차에서도 대상에 남는다. `ChatReplayMapper.xml:15~17`의 행 잠금은 실패 상태로 전환된 뒤의 추가 저장을 막는다.
+
+**요약** — 🔴 0 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+**판단하지 않은 것**
+
+- 첫 리뷰의 다른 항목과 전체 이슈의 범위는 재리뷰 요청에 따라 제외했다.
+- 지정한 기존 테스트 네 파일을 포함해 이번 수정 구간에 테스트 변경이 없다. 테스트 실행은 앞 단계의 검증 기록을 따랐다.
+
+**실행한 명령 목록**
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` → 판정과 기록 형식 확인.
+2. `git diff daab222...HEAD --stat` · `git status -sb` · `git log -5 --oneline` → feat/chat/issue-198의 1ec7a25에서 운영 파일 세 개와 문서 한 개 변경 확인.
+3. `rg -n "^## "`로 issue-198.md, chat.md, conventions.md의 절 위치 확인.
+4. `git diff daab222...HEAD -- backend/src/main` · `git diff --diff-filter=M daab222...HEAD --`로 지정된 네 테스트 파일 대조 → 방송 번호 추가와 만료 조건 두 곳 변경, 테스트 차이 없음.
+5. `rg -n`으로 chat.md에서 C6·C7과 최근 100개 기준, backend/src/main에서 NO_RECORDING과 ChatReplayMapper 사용처 확인.
+6. `Get-Content -Encoding UTF8`과 `Select-Object`로 `docs/result/scenarios/issue-198.md 89~118` · `docs/result/scenarios/issue-198.md 193~206` · `docs/result/scenarios/issue-198.md 224~231` · `docs/result/prd/chat.md 162~211` · `docs/conventions.md 5~77` 확인 → 시그니처, 기존 테스트 예외, 위험, 저장 기준과 계층 규칙 대조.
+7. `rg -n`으로 VideoMapper.xml의 만료 조건, video 패키지의 expiredFiles·releaseExpired·archive.delete 호출, video.md의 24시간 기준, issue-198.md의 두 결함 확인. 첫 검색은 따옴표 처리 오류로 매퍼 전체가 출력되어 아래에서 조건을 다시 검색했다.
+8. `Get-Content -Encoding UTF8`과 `Select-Object`로 `backend/src/main/java/com/livestream/video/ChatLogRound.java 90~173` · `backend/src/main/java/com/livestream/video/ChatLogRound.java 35~66` · `backend/src/main/java/com/livestream/video/VideoCleanup.java 60~122` · `backend/src/main/resources/mapper/video/VideoMapper.xml 113~133` · `backend/src/main/resources/mapper/video/VideoMapper.xml 204~209` · `backend/src/main/java/com/livestream/video/ChatArchive.java` · `backend/src/main/resources/mapper/video/ChatReplayMapper.xml 1~20` · `backend/src/main/java/com/livestream/video/ReplayProcessor.java 39~76` 확인 → 최근 글 정리 범위, 실패 상태 전환, 채팅 삭제와 저장 잠금 확인.
+9. `rg -n`으로 마이그레이션의 source_released, StudioVideoService.java의 cutoff, backend/src의 Target 생성처, V36__create_video.sql의 방송별 유일성 확인. `git diff --diff-filter=M daab222...HEAD --name-only -- backend/src/test frontend/src` → 기존 테스트 변경 없음.
+10. `Get-Content -Encoding UTF8`과 `Select-Object`로 `backend/src/main/java/com/livestream/video/StudioVideoService.java 36~39` · `backend/src/main/resources/db/migration/V5__create_broadcast.sql 1~9` 확인. `rg -n`으로 StudioVideoService.java의 RETRY_WINDOW, V37__video_quota.sql의 초기값, issue-198.md의 리뷰 제목, 방송 키 확인.
+11. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-198.md -Tail 3` · `rg -n`으로 ChatReplayMapper.java의 target과 VideoMapper.xml의 recording_started_at·source_released·failure_reason 재확인 → 기존 리뷰 끝과 조회·정리 조건 확인.
+
+## 리팩터
+
+- 기준선은 영상 패키지 테스트 173개 통과다. 변경 파일에서 중복, 이름, 책임, 복잡도와 저장소 관례를 확인했다.
+- ChatArchive.java:21의 적재 SQL을 매퍼로 옮기는 안은 보류했다. 현재 JDBC 일괄 쓰기는 500개까지 같은 문장을 재사용한다. 기존 매퍼에 단건 삽입을 반복하면 DB 호출이 늘고, 다중 행 SQL로 바꾸면 매번 행 수에 따라 SQL이 달라진다. 이미 검증한 일괄 처리를 유지한다.
+- 운영 코드 변경이 없어 영향 테스트를 반복하지 않았다.
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 버림 — 500개 일괄 삽입에서 준비한 문장 하나를 재사용한다.
