@@ -518,6 +518,21 @@ class VideoCommentIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject without storing or counting a change when a post or edit contains only a nonbreaking space")
+        void nonbreakingSpace() throws Exception {
+            long id = root();
+            for (var request : List.of(submit(video,null,"\u00a0",key()),edit(id,"\u00a0",1L))) {
+                var response = send(author,request);
+                response.error(400,"INVALID_INPUT");
+                assertThat(response.body().path("message").asText()).contains("입력");
+            }
+            assertThat(text(id)).isEqualTo("원문");
+            assertThat(posts()).isOne();
+            assertThat(requests()).isOne();
+            assertThat(successes()).isOne();
+        }
+
+        @Test
         @DisplayName("should return 400 with a reason and no writes when post or edit text is missing blank five hundred one characters or four thousand one bytes")
         void invalidText() throws Exception {
             long id = root();
