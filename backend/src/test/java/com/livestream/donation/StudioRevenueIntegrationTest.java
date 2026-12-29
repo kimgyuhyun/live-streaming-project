@@ -42,6 +42,7 @@ class StudioRevenueIntegrationTest {
 
     private static final String EARNINGS = "/api/studio/earnings";
     private static final String DONATIONS = "/api/studio/donations";
+    private static final String MONTHLY = "/api/studio/donations/monthly";
     private static final String SUMMARY = "/api/studio/broadcast/donation-summary";
     private static final String NOVEMBER = "2026-11-12 05:00:00";
 
@@ -215,6 +216,71 @@ class StudioRevenueIntegrationTest {
     }
 
     @Nested
+    @DisplayName("monthlyDonations")
+    class MonthlyDonations {
+
+        @Test
+        @DisplayName("should total the count and points of each month in latest order when only this channel received them")
+        void totalsEachMonth() throws Exception {
+            LoginMember streamer = studioStreamer();
+            LoginMember donor = fundedDonor();
+            long channel = channel(streamer);
+            donate(donor, channel, "2026-10-01 01:00:00", 100, "");
+            donate(donor, channel, NOVEMBER, 200, "");
+            donate(donor, channel, "2026-11-20 05:00:00", 300, "");
+            donate(donor, channel(studioStreamer()), NOVEMBER, 700, "");
+
+            monthly(streamer, 2026).andExpect(status().isOk())
+                    .andExpect(content().json("""
+                            {"items":[
+                              {"month":11,"count":2,"points":500},
+                              {"month":10,"count":1,"points":100}
+                            ],"hasMore":false}
+                            """, JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should split donations at Korean midnight when the month or the year changes")
+        void usesKoreanBoundaries() throws Exception {
+            LoginMember streamer = studioStreamer();
+            LoginMember donor = fundedDonor();
+            long channel = channel(streamer);
+            donate(donor, channel, "2025-12-31 14:59:59", 100, "");
+            donate(donor, channel, "2025-12-31 15:00:00", 200, "");
+            donate(donor, channel, "2026-11-30 14:59:59", 300, "");
+            donate(donor, channel, "2026-11-30 15:00:00", 400, "");
+            donate(donor, channel, "2026-12-31 14:59:59", 500, "");
+            donate(donor, channel, "2026-12-31 15:00:00", 600, "");
+
+            monthly(streamer, 2026).andExpect(status().isOk())
+                    .andExpect(content().json("""
+                            {"items":[
+                              {"month":12,"count":2,"points":900},
+                              {"month":11,"count":1,"points":300},
+                              {"month":1,"count":1,"points":200}
+                            ],"hasMore":false}
+                            """, JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should return an empty list when the year has no donations")
+        void returnsEmptyYear() throws Exception {
+            LoginMember streamer = studioStreamer();
+            channel(streamer);
+
+            monthly(streamer, 2026).andExpect(status().isOk())
+                    .andExpect(content().json("{\"items\":[],\"hasMore\":false}", JsonCompareMode.STRICT));
+        }
+
+        @Test
+        @DisplayName("should reject year zero with bad request")
+        void rejectsInvalidYear() throws Exception {
+            monthly(studioStreamer(), 0).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+    }
+
+    @Nested
     @DisplayName("donationSummary")
     class DonationSummary {
 
@@ -341,6 +407,10 @@ class StudioRevenueIntegrationTest {
         return request(request, streamer);
     }
 
+    private ResultActions monthly(LoginMember streamer, int year) throws Exception {
+        return request(get(MONTHLY).param("year", String.valueOf(year)), streamer);
+    }
+
     private void assertPage(LoginMember streamer, int month, Long beforeId, List<Long> ids, boolean hasMore)
             throws Exception {
         byte[] body = donations(streamer, month, beforeId).andExpect(status().isOk())
@@ -355,6 +425,7 @@ class StudioRevenueIntegrationTest {
     private void assertForbidden(LoginMember member, String code) throws Exception {
         request(get(EARNINGS), member).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(code));
         donations(member, 11, null).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(code));
+        monthly(member, 2026).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(code));
     }
 
     private LoginMember member(Role role) {

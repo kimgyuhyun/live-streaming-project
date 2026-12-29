@@ -70,6 +70,15 @@ describe('StudioSidebar', () => {
     expect(screen.getByRole('link', { name: '동영상' }).getAttribute('href')).toBe('/studio/content/videos')
   })
 
+  it('should show the 후원 수익 and 정산 내역 links when 수익 관리 is opened', () => {
+    renderSidebar('/studio')
+
+    fireEvent.click(screen.getByRole('button', { name: '수익 관리' }))
+
+    expect(screen.getByRole('link', { name: '후원 수익' }).getAttribute('href')).toBe('/studio/revenue/donations')
+    expect(screen.getByRole('link', { name: '정산 내역' }).getAttribute('href')).toBe('/studio/revenue/settlements')
+  })
+
   it('should link to the existing 채널 관리 page when 채널/권한 관리 is opened', () => {
     renderSidebar('/studio')
 

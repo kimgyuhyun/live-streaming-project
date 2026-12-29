@@ -27,9 +27,17 @@ class StudioRevenueService {
     }
 
     HistoryPage<ReceivedDonationItem> donations(long memberId, HistoryPeriod period) {
-        long channelId = channelMapper.findByMemberId(memberId)
+        return HistoryPage.from(donationMapper.findReceived(channelId(memberId), period));
+    }
+
+    // 한 해는 많아야 12줄이라 다음 페이지가 없다
+    HistoryPage<MonthlyDonationItem> monthlyDonations(long memberId, HistoryPeriod year) {
+        return new HistoryPage<>(donationMapper.findReceivedMonthly(channelId(memberId), year), false);
+    }
+
+    private long channelId(long memberId) {
+        return channelMapper.findByMemberId(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.CHANNEL_NOT_FOUND))
                 .getId();
-        return HistoryPage.from(donationMapper.findReceived(channelId, period));
     }
 }

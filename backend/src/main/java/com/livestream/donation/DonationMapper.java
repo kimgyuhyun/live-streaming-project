@@ -15,5 +15,8 @@ public interface DonationMapper {
 
     List<ReceivedDonationItem> findReceived(@Param("channelId") long channelId, @Param("period") HistoryPeriod period);
 
+    List<MonthlyDonationItem> findReceivedMonthly(@Param("channelId") long channelId,
+                                                  @Param("period") HistoryPeriod period);
+
     DonationSummary findLiveSummary(long memberId);
 }

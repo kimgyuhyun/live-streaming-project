@@ -37,4 +37,10 @@ class StudioRevenueController {
                                                @RequestParam(required = false) Long beforeId) {
         return revenue.donations(member.id(), HistoryPeriod.of(year, month, beforeId));
     }
+
+    @GetMapping("/donations/monthly")
+    HistoryPage<MonthlyDonationItem> monthlyDonations(@AuthenticationPrincipal LoginMember member,
+                                                      @RequestParam int year) {
+        return revenue.monthlyDonations(member.id(), HistoryPeriod.ofYear(year));
+    }
 }

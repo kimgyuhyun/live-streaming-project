@@ -40,6 +40,13 @@ export interface ReceivedDonationItem {
   message: string | null
 }
 
+// 한국 시간의 한 달 동안 받은 후원
+export interface MonthlyDonationItem {
+  month: number
+  count: number
+  points: number
+}
+
 export interface EarningsResponse {
   earnedPoints: number
 }
@@ -72,6 +79,11 @@ export function fetchReceivedDonations(
   signal?: AbortSignal,
 ): Promise<HistoryPage<ReceivedDonationItem>> {
   return api<HistoryPage<ReceivedDonationItem>>(`/studio/donations?${historyParams(period, beforeId)}`, { signal })
+}
+
+// 후원을 받은 달만, 늦은 달부터
+export function fetchMonthlyDonations(year: number, signal?: AbortSignal): Promise<HistoryPage<MonthlyDonationItem>> {
+  return api<HistoryPage<MonthlyDonationItem>>(`/studio/donations/monthly?year=${year}`, { signal })
 }
 
 function historyParams({ year, month }: HistoryMonth, beforeId?: number) {

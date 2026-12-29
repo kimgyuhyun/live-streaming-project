@@ -77,3 +77,17 @@ body {
 html[data-overlay] body {
   background: transparent;
 }
+
+/* 종이는 흰 바탕이고 브라우저가 바탕색을 빼고 인쇄한다. 밝은 글자가 사라지지 않게 색을 뒤집는다 */
+@media print {
+  :root {
+    color-scheme: light;
+    --color-bg: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-raised: #f2f2f4;
+    --color-border: #c8c8ce;
+    --color-text: #141517;
+    --color-text-muted: #55555f;
+    --color-link: #4e41db;
+  }
+}

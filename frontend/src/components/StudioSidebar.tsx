@@ -49,7 +49,14 @@ const ITEMS: Item[] = [
     ],
   },
   { label: '콘텐츠 관리', Icon: DocumentIcon, children: [{ label: '동영상', to: '/studio/content/videos' }] },
-  { label: '수익 관리', Icon: CoinIcon, children: [{ label: '후원 내역', to: '/studio/revenue/donations' }] },
+  {
+    label: '수익 관리',
+    Icon: CoinIcon,
+    children: [
+      { label: '후원 수익', to: '/studio/revenue/donations' },
+      { label: '정산 내역', to: '/studio/revenue/settlements' },
+    ],
+  },
   { label: '채널/권한 관리', Icon: ShieldIcon, children: [{ label: '채널 관리', to: '/me/manage' }] },
   { label: '내정보', Icon: PersonIcon },
   // 새 공지 표시(N)는 공지사항 기능이 생기면 읽지 않은 공지가 있을 때만 붙인다

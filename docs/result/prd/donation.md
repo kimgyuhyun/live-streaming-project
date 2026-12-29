@@ -314,6 +314,7 @@
 | 테스트 | 동시성·같은 요청 재현은 `@SpringBootTest` + Testcontainers Oracle + 스레드 100개(테스트 메서드에 `@Transactional` 없이, 연결 풀을 스레드 수보다 크게). 서버 2개 확인은 측정 이슈에서 compose의 Spring 2개에 k6로 | `defect-repro` 함정. DB 수준 방어는 서버 수와 무관하므로 한 JVM 재현으로 증명되고, 서버 2개는 측정에서 한 번 더 본다 |
 | 측정 | k6 HTTP. 사양 성능 기준 + 한계 지점. 결과는 `perf/`에 | 사양 8절. 기준은 측정 전에 정했고 바꾸지 않는다 |
 | 후원 알림 설정 (2026-12-03, #108) | 채널마다 한 행 `donation_alert_setting`(알림 소리 켜기·볼륨, TTS 켜기·볼륨·속도). 조회 `GET /api/channels/{channelId}/alert-settings`는 비로그인, 행이 없으면 기본값(소리 켬 70, TTS 켬 70, `NORMAL`). 저장 `PUT /api/studio/alert-settings`는 로그인한 스트리머의 자기 채널만. 볼륨 0~100 정수, 속도 `NORMAL`·`FAST`·`FASTER`, 어기면 `INVALID_INPUT`. OBS 오버레이와 TTS 재생 페이지는 후원마다 설정을 조회한다(폴링·푸시 없음). 알림 소리는 오버레이가 Web Audio로, TTS는 스트리머가 크롬에 띄워 둔 TTS 재생 페이지(`/overlay/{채널ID}/tts`)가 `speechSynthesis`로 읽는다(한국어 `Google` 음성 우선) | OBS 오버레이가 비로그인이라 조회는 채널 ID로 열려야 한다. URL 쿼리에 설정을 담으면 바꿀 때마다 OBS에 URL을 다시 넣어야 한다. OBS 브라우저 소스는 `Google 한국의` 음성을 클릭 없이 읽으면 `not-allowed`로 막고 Windows 기본 음성만 내서, 한 번 클릭한 크롬 탭이 읽고 OBS가 데스크톱 오디오로 잡는다(2026-12-03 로컬 확인) |
+| 월별 후원 수익 (2026-12-30) | `GET /api/studio/donations/monthly?year=` → `{items: [{month, count, points}], hasMore: false}`. 한국 시간의 달로 묶고, 받은 달만 늦은 달부터 준다. 스튜디오 > 수익 관리 > 후원 수익의 요약내역이 쓴다. 후원 수익 = 받은 포인트 전액(수수료 없음), 지급 상태는 늘 "적립 완료"(D4: 후원과 적립이 한 트랜잭션). 정산 내역 화면은 정산을 기획하기 전까지 0원과 빈 표만 보인다 | `donation(channel_id, created_at, id)` 색인으로 한 채널의 한 해만 읽는다. 채널 주인이 열거나 조회를 누를 때만 부른다. 한 해 후원이 많은 채널에서 느려지면 색인에 `amount`를 더해 표를 읽지 않게 한다 |
 
 ## 하지 않을 것
 

@@ -45,6 +45,19 @@
         <include refid="historyWindow"/>
     </select>
 
+    <!-- created_at은 UTC다. 9시간을 더해 한국 시간의 달로 묶는다 -->
+    <select id="findReceivedMonthly" resultType="com.livestream.donation.MonthlyDonationItem">
+        SELECT month, COUNT(*) AS count, SUM(amount) AS points
+        FROM (
+            SELECT EXTRACT(MONTH FROM created_at + INTERVAL '9' HOUR) AS month, amount
+            FROM donation
+            WHERE channel_id = #{channelId}
+              AND created_at &gt;= #{period.startAt} AND created_at &lt; #{period.endAt}
+        )
+        GROUP BY month
+        ORDER BY month DESC
+    </select>
+
     <select id="findLiveSummary" resultType="com.livestream.donation.DonationSummary">
         SELECT COUNT(d.broadcast_id) AS count, NVL(SUM(d.amount), 0) AS points
         FROM channel c
