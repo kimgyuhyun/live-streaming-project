@@ -14,8 +14,6 @@ import ChatDonation from '../components/ChatDonation.tsx'
 import ChannelImagePicker from '../components/ChannelImagePicker.tsx'
 import HelpTip from '../components/HelpTip.tsx'
 import {
-  BotIcon,
-  ChartIcon,
   ChatIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -620,12 +618,10 @@ function ChatMenu({ settings }: { settings: SettingsControls }) {
 
   const current = settings.settings
   const items = [
-    { label: '클린봇', value: '켜짐', Icon: BotIcon, more: false },
     { label: '참여 범위', value: AUDIENCES.find(item => item.value === current?.audience)?.label,
-      Icon: ChatIcon, more: true, select: () => setView('audience') },
+      Icon: ChatIcon, select: () => setView('audience') },
     { label: '저속 모드', value: current && `${current.slowModeEnabled ? '사용' : '사용 안 함'} · ${current.slowModeSeconds}초`,
-      Icon: GaugeIcon, more: true, select: () => setView('slow') },
-    { label: '주간 후원 랭킹', value: '노출', Icon: ChartIcon, more: true },
+      Icon: GaugeIcon, select: () => setView('slow') },
   ]
 
   return (
@@ -673,13 +669,13 @@ function ChatMenu({ settings }: { settings: SettingsControls }) {
               <SlowModeControls settings={settings} />
             </li>
           )}
-          {view === 'main' && items.map(({ label, value, Icon, more, select }) => (
+          {view === 'main' && items.map(({ label, value, Icon, select }) => (
             <li key={label} role="none">
-              <button className={styles.menuItem} type="button" role="menuitem" onClick={select} disabled={!!select && !current}>
+              <button className={styles.menuItem} type="button" role="menuitem" onClick={select} disabled={!current}>
                 <Icon className={styles.menuIcon} />
                 <span className={styles.menuLabel}>{label}</span>
                 <span className={styles.menuValue}>{value}</span>
-                {more && <ChevronRightIcon className={styles.menuChevron} />}
+                <ChevronRightIcon className={styles.menuChevron} />
               </button>
             </li>
           ))}
