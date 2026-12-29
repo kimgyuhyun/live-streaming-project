@@ -164,6 +164,11 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 - [x] [예외] `login` — should retain the active session but require a database check for a new login during overflow
 - [x] [경계] `sweep` — should preserve failed replay chat at 86399 seconds and remove it at 86400 seconds
 
+### 리뷰 후 추가
+
+- [ ] [경계] `move` — should keep only the newest hundred entries without archiving when a live broadcast has no video row and receives 101 chats before the round
+- [ ] [예외] `sweep` — should remove archived chat when a recording has no source files, the worker marks it NO_RECORDING and the cleanup round runs after 24 hours
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 - [예외] `send` — should keep cached chat flowing and reject unverified first senders until the database recovers
@@ -544,3 +549,145 @@ AC 7개 중 — ✅ 4 / ⚠️ 3 / ❌ 0
 23. `Get-Content -Encoding UTF8 docs/result/prd/chat.md` 258–274행 → 구간 규칙. `rg -n`으로 BroadcastService.java 등록, ChatRestrictionService.java 제한, ChatArchive.java 저장과 시나리오 절 확인. `git status --short --branch` → 작업 트리 깨끗함.
 
 나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## AC 검증 (재검증 2026-12-29 2차)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 2 — 두 앱의 회차가 겹치거나 앱 중단·DB 장애 뒤 복구되면 1,200개를 한 번씩 저장하고 최근 100개와 실시간 전달을 유지한다
+
+✅ 충족
+
+- 테스트: `cachedDelivery` (ReplayChatTest.java:233–259). 기존 `deliveryDuringOutage`, `competing`, `recover`, `snapshot` (같은 파일:509,574,587,794).
+- 구현: ChatService.java:60,156,195–227, ChatWebSocketHandler.java:148–152, ChatLogRound.java:56–61,76–89,143.
+- 근거: 저장 호출과 회원 조회에 장애를 주고 첫 회차에 0행을 확인했다. 이미 확인한 발신자의 글은 수신 큐에서 본문을 대조했다. 첫 발신자는 C4에 따라 필요한 정보를 확인할 수 없어 CHECK_FAILED를 받았다. 스트림에는 두 건만 남았고 복구 뒤 DB에서 준비 글과 장애 중 글을 순서대로 한 번씩 확인했다. 1,200개 중복 방지와 최근 100개 보존은 앞선 검증 결과를 적용했다.
+
+### AC 4 — DB 장애 중 10,000개·8MiB·합계 40MiB 초과 시 오래된 글부터 버리고 개인정보 없이 건수를 경고하며 채팅과 로그인을 유지한다
+
+✅ 충족
+
+- 테스트: `sessionDuringOverflow` (ReplayChatTest.java:267–280), `viewerLogin` (같은 파일:191–197). 기존 `lossAfterCleanup`, `memory` (같은 파일:718,675), `trimsStream` (ChatWebSocketIntegrationTest.java:534).
+- 구현: ChatService.java:60,195–200, ChatLogRound.java:76–89, AuthController.java:25–29, MemberService.java:77–81.
+- 근거: 저장과 이메일 조회에 장애를 주고 10,001번째 글을 보낸 뒤 Redis에 10,000건이 남는지 확인했다. 실제 로그인으로 얻은 세션은 신규 로그인 시도 전후 모두 조회됐다. M1에 따라 회원 조회 실패가 세션 발급 전에 전파됐다. 저장만 실패할 때의 신규 로그인과 수신, 유실 1건 경고, 개수·용량 경계와 개인정보 제외는 앞선 검증 결과를 적용했다.
+
+### AC 6 — 직접 삭제·한도·1분 미만·저장 실패 후 24시간과 삭제 경합에서 채팅 행이 남지 않는다
+
+✅ 충족
+
+- 테스트: `retention` (ReplayChatTest.java:288–296). 기존 `markedForDeletion`, `deletion`, `delete` (같은 파일:535,642,663).
+- 구현: StudioVideoService.java:18,36–37, VideoCleanup.java:67–84, VideoMapper.xml:241.
+- 근거: 저장 실패 영상에 채팅 한 건을 넣고 같은 영상에 정리 회차를 두 번 실행했다. 기준 시각에서 86,399초에는 1행, 86,400초에는 0행이었다. 만료 기준은 24시간 전을 포함한다. 직접 삭제·한도·59초와 60초·삭제 경합은 앞선 검증 결과를 적용했다.
+
+### 요약
+
+AC 3개 중 — ✅ 3 / ⚠️ 0 / ❌ 0
+
+커밋 4f3b93e의 세 테스트만 실행했다. 장애는 저장과 회원 조회 호출에서 재현했다. DB 서버 전체 중단, 추가 변이 검사와 전체 검증은 이번에 실행하지 않았다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+세 테스트에서 발견된 항목 없음.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인.
+2. `git show --stat --oneline 4f3b93e`, `git status --short --branch` → 테스트와 시나리오 두 파일 변경, feat/chat/issue-198 작업 트리 깨끗함.
+3. `rg -n`으로 issue-198.md 절, test-scenarios/SKILL.md ②, chat.md C4·C6·C7·C9, member.md M1 검색 → 대조표 194행, 경계 규칙 190행, C4 106행, C6 162행, M1 27행.
+4. `Get-Content -Encoding UTF8`으로 issue-198.md 194–210·443–506행, chat.md 106–119행, member.md 27–37행 확인 → 앞선 판정과 권한·인증 조건 확인.
+5. `git show --format= 4f3b93e -- '*ReplayChatTest.java'`, `git rev-parse --short HEAD`, `rg -n 'class |@Test|void ' backend/src/test/java/com/livestream/video/ReplayChatTest.java` → HEAD 일치, 신규 세 메서드와 기존 메서드 위치 확인.
+6. backend에서 `$env:JAVA_HOME = "$HOME/.jdks/liberica-21.0.7"` 설정 후 `.\gradlew.bat test --tests 'com.livestream.video.ReplayChatTest$Send.cachedDelivery' --tests 'com.livestream.video.ReplayChatTest$Login.sessionDuringOverflow' --tests 'com.livestream.video.ReplayChatTest$Sweep.retention'` → BUILD SUCCESSFUL, 34초.
+7. `rg -n 'testsuite |testcase ' backend/build/test-results/test -g '*ReplayChatTest*.xml'` → 세 메서드 각 1건, 실패·오류·건너뜀 0건.
+8. `Get-Content -Encoding UTF8`으로 ReplayChatTest.java 175–228행과 chat.md 162–181행 확인 → 로그인 쿠키, 수신 큐, C6 상한 확인.
+9. `rg -n`으로 백엔드 회원 조회·세션·전송·정리와 VideoMapper.xml의 processing_base_at 검색 → CHECK_FAILED, 이메일 조회, 만료 조건 확인. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-198.md -Tail 4` → 기존 기록 끝 확인.
+10. `Get-Content -Encoding UTF8`으로 VideoCleanup.java 67–86행, ChatLogRound.java 47–92행, ChatService.java 207–229행, ReplayChatTest.java 718–753행 확인 → 삭제 순서, 유실 경고, 조회 조건, 저장 장애 중 로그인과 수신 확인.
+11. `rg -n`으로 회원 컨트롤러의 login·saveContext, VideoCleanup.java와 StudioVideoService.java의 cutoff·ofHours(24), ChatService.java의 MAXLEN·PUBLISH, issue-198.md의 세 시나리오 검색 → 로그인 순서, 24시간 기준, 10,000개 제한, 시나리오 163–165행 확인. `git diff --name-only HEAD` → 변경 없음.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+### 범위 판단
+
+신규 `hide` 테스트의 제한 요청은 기존 컨트롤러의 200 응답 및 회원 번호를 검증한다. 201을 기대한 최초 준비 오류를 바로잡은 범위 내 수정으로 유지한다. 기존 API와 기존 테스트의 기대값은 그대로다.
+
+> `harness:code-reviewer` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 녹화별 채팅·채널별 가리기 기준 및 기존 제한 이관 — V41__replay_chat.sql
+- ✅ 채팅 저장·조회 SQL과 자료형 — ChatReplayMapper.java, ChatReplayMapper.xml, StoredChat.java, ReplayChatItem.java, ReplayChatPage.java
+- ✅ 채팅 스트림 10,000개 상한 및 4,000바이트 초과 거절 — ChatService.java, ChatWebSocketHandler.java
+- ✅ 기존 방송 첫 회차 등록, 열기·닫기, 채팅 저장 잠금·용량·유실 집계 — BroadcastReconciler.java, BroadcastService.java, ChatLogRound.java, VideoScheduler.java, application.yml
+- ✅ 제한과 함께 가리기 기준 저장 — ChatRestrictionService.java, ChatRestrictionMapper.java, ChatRestrictionMapper.xml
+- ✅ 영상별 저장·삭제, 1분 미만 및 만료 정리 — ChatArchive.java, ReplayProcessor.java, VideoCleanup.java
+- ✅ GET /api/videos/{id}/chat 및 비로그인 조회 경로 — ReplayChatController.java, ReplayChatService.java, SecurityConfig.java
+- ✅ 채팅 조회·재생 시점 연동·화면 배치 — replayChat.ts, ReplayChat.tsx, VideoPage.tsx, VideoPage.module.css
+- ✅ 활동 제한 안내 — RestrictMemberModal.tsx, StudioRestrictionsPage.tsx
+- ✅ 승인된 스트림 보존 시점 및 상한 변경, 기존 방송 첫 대조 — BroadcastIntegrationTest.java, ChatWebSocketIntegrationTest.java
+- ✅ 기존 단언 유지 및 본문 경계·제한 안내·재생 테스트 추가 — ChatWebSocketHandlerTest.java, RestrictMemberModal.test.tsx, StudioRestrictionsPage.test.tsx, VideoPage.test.tsx
+- ✅ 생성자에 채팅 작업 목 추가, 기존 단언 유지 — VideoUploadServiceTest.java
+- ✅ 기존 단언 유지, 삭제 전 준비와 별도 채팅 단언 추가 — VideoIntegrationTest.java, StudioVideoServiceTest.java
+- ✅ 이번 이슈에서 새로 만든 저장·조회·가리기 테스트 — ReplayChatTest.java
+- ❌ 기존 테스트 기대값: ReplayChatTest.java:490
+
+위 ❌는 main 대비 신규 파일에 대한 요청별 추가 대조다. 최초 테스트 커밋 3f384ad와 HEAD를 비교하면 `hide`의 제한 요청 단언이 201에서 200과 회원 번호 확인으로 바뀌었다. StudioChatRestrictionController.java:42–45의 실제 응답은 200이다. 준비 코드만 수정하는 예외에는 들지 않으므로 이 변경을 별도로 승인할 항목으로 표시했다. 같은 테스트의 다른 채널 준비는 새 회원에서 글쓴이 본인의 채널로 바뀌었다. 나머지 기존 단언은 유지됐다.
+
+### 🔴 1 — 녹화하지 않는 진행 중 방송에서 최근 100개 정리가 건너뛰어진다
+
+- 위치: `backend/src/main/resources/mapper/video/ChatReplayMapper.xml:5`, `backend/src/main/java/com/livestream/video/ChatLogRound.java:118`
+- 상황: 녹화하지 않는 방송을 열고 101개를 보낸 뒤 방송 중에 저장 회차를 실행한다 → DB에는 글이 없지만 Redis에는 101개가 남고 이후 회차도 그대로 둔다. C6의 최근 100개 정리가 방송을 끝낼 때까지 빠진다.
+- 근거: 해당 방송에 녹화 행이 없으면 `video_id`, `ended_at`, `stopped_at`이 모두 NULL이다. MyBatis 3.5.19의 생성자 자동 매핑은 모든 값이 NULL이면 기본 설정에서 객체를 만들지 않는다. `Optional<Target>`이 비어 119행에서 반환하고 121행의 정리를 건너뛴다. 방송 ID처럼 항상 값이 있는 열을 결과에 포함해 진행 중인 비녹화 방송도 구분한다.
+- 제안 시나리오: - [ ] [경계] `move` — should keep only the newest hundred entries without archiving when a live broadcast has no video row and receives 101 chats before the round
+
+### 🔴 2 — 녹화 파일이 없는 방송에서 이미 저장한 채팅이 정리되지 않는다
+
+- 위치: `backend/src/main/java/com/livestream/video/ReplayProcessor.java:59`, `backend/src/main/resources/mapper/video/VideoMapper.xml:241`, `backend/src/main/java/com/livestream/video/VideoCleanup.java:83`
+- 상황: 녹화 자리를 잡은 방송에서 채팅이 먼저 DB에 들어간 뒤 미디어 장애로 파일이 하나도 생성되지 않는다 → 방송 종료 후 `NO_RECORDING`으로 실패하고 24시간 뒤 정리 회차가 돌아도 채팅이 남는다.
+- 근거: VD2에 따라 이 실패는 재시도할 수 없다. C7은 이런 다시보기의 채팅을 정리하도록 정했다. `expiredFiles`는 `STORE_FAILED`만 선택하고 `VideoCleanup.sweep`은 그 결과에만 채팅 삭제를 호출한다. 재시도 불가 상태로 확정된 녹화도 정리 대상으로 포함한다.
+- 제안 시나리오: - [ ] [예외] `sweep` — should remove archived chat when a recording has no source files, the worker marks it NO_RECORDING and the cleanup round runs after 24 hours
+
+### 🟡 1 — 채팅 저장 SQL이 서비스에 들어갔다
+
+- 위치: `backend/src/main/java/com/livestream/video/ChatArchive.java:21` / `docs/conventions.md` 백엔드 컨벤션의 패키지 절 / 500개 일괄 삽입과 트랜잭션 경계를 유지하면서 SQL을 매퍼로 옮긴다. 현재 삽입은 서비스의 JdbcTemplate에 있고 같은 테이블의 조회·삭제는 ChatReplayMapper.xml에 있다.
+
+**요약** — 🔴 2 / 🟡 1 / ⚪ 0 · 범위 ❌ 1
+
+**판단하지 않은 것**
+
+- AC 판정·변이·테스트 실행은 앞 단계에서 완료한 검증 범위다. 이 리뷰는 코드와 변경 이력으로 판단했다.
+- 비밀값, 의존성 취약점 및 로그의 개인정보는 보안 점검 범위다.
+- 영상 길이·재생 권한의 기존 결정, 후원 저장 방식은 이번 변경이 사용하는 조건만 확인했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` → 리뷰 범위, 분류 및 기록 형식 확인.
+2. `git diff main...HEAD --stat` → 변경 범위 40개 파일 확인.
+3. `rg -n '^## ' docs/result/scenarios/issue-198.md` · `rg -n '^## |^### .*C[679]|채팅 다시보기 조회' docs/result/prd/chat.md` · `rg -n '^## ' docs/conventions.md` · `rg -n '준비 코드만 고칠 때' C:/tdd-harness/skills/tdd-green/SKILL.md` → 시나리오·PRD·계층·준비 코드 절 위치 확인.
+4. `git status --short --branch` · `Get-Date -Format yyyy-MM-dd` → 브랜치 feat/chat/issue-198, 시나리오 문서 수정 중, 날짜 2026-12-29 확인.
+5. `(Get-Content -Encoding UTF8 docs/result/scenarios/issue-198.md)[80..115]` · `(Get-Content -Encoding UTF8 docs/result/scenarios/issue-198.md)[179..217]` · `(Get-Content -Encoding UTF8 docs/result/prd/chat.md)[161..299]` · `(Get-Content -Encoding UTF8 docs/result/prd/chat.md)[227..245]` · `(Get-Content -Encoding UTF8 docs/conventions.md)[4..97]` · `(Get-Content -Encoding UTF8 C:/tdd-harness/skills/tdd-green/SKILL.md)[113..127]` → 시그니처, 승인 범위, 위험, C6·C7·C9·조회, 계층 및 준비 코드 기준 확인. 잘린 C9 구간을 추가로 읽음.
+6. `git diff --diff-filter=M main...HEAD -- backend/src/test frontend/src/*.test.tsx 'frontend/src/**/*.test.tsx'` · `git log --oneline main..HEAD -- ReplayChatTest.java` · `rg issue-198.md` · `git diff 3f384ad..HEAD -U0 -- ReplayChatTest.java` → 기존 파일의 단언을 대조하고 새 ReplayChatTest의 최초 커밋 이후 삭제·추가 단언 확인.
+7. `git diff main...HEAD -- broadcast chat common video/ReplayProcessor.java video/VideoCleanup.java video/VideoScheduler.java application.yml` → 방송·채팅·보안·영상·스케줄 변경 확인.
+8. `Get-Content -Encoding UTF8 ChatLogRound.java` · `Get-Content -Encoding UTF8 ChatArchive.java` · `Get-Content -Encoding UTF8 ReplayChatService.java` · `Get-Content -Encoding UTF8 ReplayChatController.java` · `Get-Content -Encoding UTF8 ChatReplayMapper.java` · `Get-Content -Encoding UTF8 StoredChat.java` · `Get-Content -Encoding UTF8 ReplayChatPage.java` · `Get-Content -Encoding UTF8 ReplayChatItem.java` · `Get-Content -Encoding UTF8 ChatReplayMapper.xml` · `Get-Content -Encoding UTF8 ChatRestrictionMapper.xml` · `Get-Content -Encoding UTF8 V41__replay_chat.sql` → 저장 회차·조회·매퍼·응답 자료형과 마이그레이션 확인.
+9. `rg VideoMapper.xml` · `rg BroadcastService.java` → 기존 영상의 실패·삭제 조건과 방송 키 등록 경로 확인.
+10. `Get-Content -Encoding UTF8 src/api/replayChat.ts` · `Get-Content -Encoding UTF8 ReplayChat.tsx` · `Get-Content -Encoding UTF8 VideoPage.tsx` · `Get-Content -Encoding UTF8 src/pages/VideoPage.module.css` · `git diff main...HEAD -- frontend/src/components/RestrictMemberModal.tsx frontend/src/pages/StudioRestrictionsPage.tsx` → 조회 API·화면 상태·스타일·제한 경고 변경 확인.
+11. `rg -n startRecording RecordingService.java VideoMapper.java` · `Get-Content -Encoding UTF8 RecordingService.java` · `Get-Content -Encoding UTF8 VideoScheduler.java` · `rg -n 4096 backend/src/main/java/com/livestream/chat` · `rg src/main/resources/db/migration -g '*donation*' -g '*video*'` · `rg src -g '*Chat*.tsx' -g '*chat*.ts' -g '!*.test.*'` · `rg video.md` → 녹화 시작·중지 및 저장 시점, 수신 용량과 영상 PRD 위치 확인.
+12. `rg -n created_at mapper/donation -g '*.xml'` · `rg -n UTC compose.yml application.yml common` · `rg VideoMapper.xml` · `rg -n setTextMessageSizeLimit frontend/src backend/src/main` · `rg ChatService.java` → 후원 시각 및 시간대, 영상 상태 조건, 채팅 전송과 Redis 기록 확인.
+13. `rg VideoMapper.xml` · `rg VideoCleanup.java` · `rg ReplayChatService.java` · `rg ChatLogRound.java` · `rg ReplayChat.tsx` · `rg BroadcastService.java` → 녹화 대상·삭제 시점·페이지 경계·회차·탐색·방송 대조의 줄 번호 확인.
+14. `(Get-Content -Encoding UTF8 docs/result/prd/video.md)[62..115]` · `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/VideoCleanup.java` · `Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/video/ReplayProcessor.java` · `rg backend/src/main/java/com/livestream/video/VideoWorker.java` · `rg docs/result/scenarios/issue-198.md '*.md'` → VD2·VD3, 만료 정리, 녹화 파일 부재 처리 및 시나리오의 실패 기록 확인.
+15. `rg -n NO_RECORDING VideoMapper.xml V36__create_video.sql StudioVideoService.java` · `rg {ReplayProcessor,VideoCleanup}.java` · `rg chat.md` · `rg BroadcastService.java` → NO_RECORDING과 STORE_FAILED 조건 및 방송 등록 확인. 중괄호 경로 검색은 PowerShell 구문 오류로 아래에서 재검색.
+16. `rg -n archive ReplayProcessor.java VideoCleanup.java` · `rg ChatReplayMapper.xml` · `rg issue-198.md` · `rg ChatWebSocketHandler.java` · `rg BroadcastReconciler.java` · `rg chat.md` → 채팅 정리 호출 위치, 조회 경계, 시나리오 등록 조건, 크기 제한 및 C7 확인.
+17. `rg -n UTC backend/src/main compose.yml backend/Dockerfile` · `rg ChatReplayMapper.xml` · `rg ReplayChatService.java` · `rg VideoMapper.xml` · `rg -n 4KB docs/result/spec-fixed.md docs/result/prd/chat.md` → 시각 비교, 조회 권한, 영상 상태, 메시지 크기 규칙 확인.
+18. `git diff 3f384ad..HEAD -U4 -- ReplayChatTest.java` · `rg ChatRestrictionController.java` · `rg ReplayChatTest.java` · `rg issue-198.md` · `rg ReplayChatController.java` → 최초 테스트 커밋 이후 준비 코드와 상태 단언 대조. ChatRestrictionController.java 경로 검색 실패 후 실제 컨트롤러 검색.
+19. `rg src/main/java` · `rg VideoPage.tsx` · `rg ChatReplayMapper.xml` · `rg ReplayChatTest.java` · `rg conventions.md | Select-Object -First 10` → StudioChatRestrictionController 경로, 영상 재생, 조회 SQL과 다른 채널 준비 및 계층 확인.
+20. `rg StudioChatRestrictionController.java` · `rg -n archive ReplayChatController.java ChatArchive.java` · `rg ChatLogRound.java` · `rg chat.md` · `rg issue-198.md` → 제한 요청의 200 응답, 저장·조회·경계 조건, 시나리오 기록 확인.
+21. `rg src/main/java | Select-Object -First 28` · `rg V36__create_video.sql` · `rg ReplayChat.tsx` · `rg VideoWorker.java` · `rg VideoWorker.java` → 운영 코드의 JdbcTemplate 사용, 영상 키, 재생 이벤트와 작업 실패 전환 확인.
+22. `rg -n mybatis application.yml` · `rg -n returnInstanceForEmptyRow backend/src/main` · `rg ChatReplayMapper.xml` · `rg issue-198.md` · `rg gradle.lockfile` · `rg --files --hidden --no-ignore C:/Users/USER/.gradle/caches/modules-2/files-2.1/org.mybatis/mybatis -g 'mybatis-*.jar'` · `rg ChatReplayMapper.java` · `rg issue-198.md` → 빈 행 매핑 설정, 비녹화 시나리오, MyBatis 3.5.19 고정 버전 및 로컬 JAR 확인.
+23. `javap -c -p DefaultResultSetHandler` · `javap -c -p Configuration` · `javap -c -p DefaultResultSetHandler` · `rg -n '(^  (test|mybatis)|return-instance|returnInstance|return-instance-for-empty-row)' backend/src/main/resources/application.yml backend/src/test/resources/config/application.yml` · `rg -n '^(#|\s|$)' docs/result/scenarios/issue-198.md` · `javap -c -p DefaultResultSetHandler` · `rg -n 'return-instance|returnInstance|mybatis' backend/src/test/resources/config/application.yml backend/src/main/resources/application.yml` · `rg -n '^[^ ]|^$' docs/result/scenarios/issue-198.md` → 생성자 매핑에서 열이 모두 NULL인 경우와 설정 기본값, 운영·테스트 설정 및 문서 끝 확인.
