@@ -180,7 +180,7 @@ describe('VideoComments', () => {
     open()
     await screen.findByText('본문1')
     post('본문99')
-    await screen.findByText('본문99')
+    await screen.findByText('본문99', { selector: 'p' })
     expect(screen.getAllByText(/^본문/).map(x => x.textContent)).toEqual(['본문99','본문1'])
     expect(screen.getByText('회원99')).toBeTruthy()
     expect(document.querySelector('time')?.dateTime).toBe('2026-12-01T00:00:00Z')

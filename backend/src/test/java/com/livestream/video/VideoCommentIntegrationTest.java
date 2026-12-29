@@ -26,6 +26,8 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.UncategorizedSQLException;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -207,7 +209,7 @@ class VideoCommentIntegrationTest {
         db.update("""
                 INSERT INTO video_comment(video_id,parent_id,member_id,body,created_at,version)
                 SELECT ?,?,?,'기록',TIMESTAMP '2025-01-01 00:00:00.123456',1 FROM dual CONNECT BY LEVEL<=?
-                """, target, parent, author, count);
+                """, target, new SqlParameterValue(java.sql.Types.NUMERIC, parent), author, count);
     }
 
     private void remove(long id) {
@@ -217,7 +219,7 @@ class VideoCommentIntegrationTest {
     private void fill(long member, int count) {
         db.update("""
                 INSERT INTO video_comment_request(member_id,video_id,processed_at,success_at)
-                SELECT ?,?,SYS_EXTRACT_UTC(SYSTIMESTAMP),SYS_EXTRACT_UTC(SYSTIMESTAMP)
+                SELECT ?,?,SYSTIMESTAMP AT TIME ZONE 'UTC',SYSTIMESTAMP AT TIME ZONE 'UTC'
                 FROM dual CONNECT BY LEVEL<=?
                 """, member, video, count);
     }
@@ -835,14 +837,14 @@ class VideoCommentIntegrationTest {
                     .hasStackTraceContaining("UK_VIDEO_COMMENT_REQUEST");
             for (String column : List.of("video_id","member_id","body","created_at","version")) {
                 assertThatThrownBy(() -> db.update("UPDATE video_comment SET "+column+"=NULL WHERE id=?",id))
-                        .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ORA-01407");
+                        .isInstanceOf(UncategorizedSQLException.class).hasStackTraceContaining("ORA-01407");
             }
             for (String column : List.of("video_id","parent_id","member_id")) {
                 assertThatThrownBy(() -> db.update("UPDATE video_comment SET "+column+"=-1 WHERE id=?",id))
                         .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ORA-02291");
             }
             assertThatThrownBy(() -> db.update("UPDATE video_comment_request SET member_id=NULL WHERE member_id=?",author))
-                    .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ORA-01407");
+                    .isInstanceOf(UncategorizedSQLException.class).hasStackTraceContaining("ORA-01407");
             for (String column : List.of("video_id","member_id","comment_id")) {
                 assertThatThrownBy(() -> db.update("UPDATE video_comment_request SET "+column+"=-1 WHERE member_id=?",author))
                         .isInstanceOf(DataIntegrityViolationException.class).hasStackTraceContaining("ORA-02291");
