@@ -1,0 +1,79 @@
+.section,
+.thread,
+.post,
+.composer,
+.notice,
+.replies {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.section {
+  font-size: var(--font-size-md);
+  padding-block: var(--space-3);
+}
+
+.section h2 {
+  font-size: var(--font-size-lg);
+}
+
+.thread {
+  border-top: 1px solid var(--color-border);
+  padding-block: var(--space-3);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.actions time,
+.actions span {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.replies {
+  padding-left: var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.composer textarea,
+.notice textarea {
+  padding: var(--space-3);
+  resize: vertical;
+  min-height: 5rem;
+}
+
+.composer .actions {
+  justify-content: flex-end;
+}
+
+.section button,
+.section a {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-2);
+}
+
+.section button:not([class]):hover,
+.section button:not([class]):focus-visible {
+  background: var(--color-surface-raised);
+}
+
+.section a {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  color: var(--color-link);
+}

@@ -23,9 +23,11 @@ class VideoCleanup {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final ChatArchive archive;
+    private final VideoCommentMapper comments;
 
     VideoCleanup(VideoMapper mapper, VideoStore store, VideoConfiguration.Settings settings,
-                 TransactionTemplate tx, Clock clock, ChatArchive archive) {
+                 TransactionTemplate tx, Clock clock, ChatArchive archive, VideoCommentMapper comments) {
+        this.comments = comments;
         this.archive = archive;
         this.mapper = mapper;
         this.store = store;
@@ -42,6 +44,10 @@ class VideoCleanup {
                 archive.delete(claim.videoId());
                 mapper.deleteHistory(claim.videoId());
                 mapper.clearVideoTags(claim.videoId());
+                comments.detachRecent(claim.videoId(), comments.now());
+                comments.deleteRequests(claim.videoId());
+                comments.deleteReplies(claim.videoId());
+                comments.deleteRoots(claim.videoId());
                 mapper.remove(claim);
             });
         } catch (RuntimeException | IOException failure) {

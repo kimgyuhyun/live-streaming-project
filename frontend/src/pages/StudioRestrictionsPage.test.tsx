@@ -75,9 +75,10 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('StudioRestrictionsPage', () => {
-  it('should warn about irreversible replay hiding before restricting a viewer in studio', () => {
+  it('should warn about irreversible replay chat and donation hiding and retained comments when restricting a viewer in studio', () => {
     renderPage()
-    expect(screen.getByText('지난 다시보기의 글도 가려지며 되돌릴 수 없습니다')).toBeTruthy()
+    expect(screen.getByText('지난 다시보기의 채팅과 후원 알림은 가려지며 되돌릴 수 없습니다')).toBeTruthy()
+    expect(screen.getByText('댓글 작성과 수정이 제한됩니다. 기존 댓글은 남습니다')).toBeTruthy()
   })
 
   it('should show the empty text when nobody is restricted', async () => {

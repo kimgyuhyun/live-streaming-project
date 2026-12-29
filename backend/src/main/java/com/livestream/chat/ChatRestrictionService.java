@@ -77,9 +77,13 @@ public class ChatRestrictionService {
 
     // 후원이 포인트를 빼기 전에 부른다. 돈이 움직이는 판정이라 사본이 아니라 DB를 읽는다
     public void requireNotRestricted(long channelId, long memberId) {
-        restrictionMapper.findActive(channelId, memberId).ifPresent(restriction -> {
-            throw new ChannelRestrictedException(restriction.message());
+        findActive(channelId, memberId).ifPresent(restriction -> {
+            throw restriction.rejection();
         });
+    }
+
+    public Optional<ActiveRestriction> findActive(long channelId, long memberId) {
+        return restrictionMapper.findActive(channelId, memberId);
     }
 
     // 같은 회원을 처음 막는 요청이 동시에 오면 늦은 MERGE가 기본 키에 걸린다. 그때는 행이 있으므로 다시 하면 덮어쓴다

@@ -64,6 +64,7 @@ class SecurityConfig {
                         .requestMatchers("/api/operator/**").hasRole("OPERATOR")
                         // 채널 페이지는 비로그인 시청자도 본다. 고치기(PUT)는 로그인 + 주인 확인(ChannelService)
                         .requestMatchers(HttpMethod.POST, "/api/videos/*/views").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/videos/*/comments", "/api/videos/*/comments/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/videos", "/api/videos/*", "/api/videos/*/chat", "/api/channels/*/videos").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/channels/*", "/api/channels/*/alert-settings").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/search/channels", "/api/search/broadcasts").permitAll()

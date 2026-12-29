@@ -8,6 +8,7 @@ import { viewerNumber } from './watchUrl.ts'
 import ProfileImage from '../components/ProfileImage.tsx'
 import FollowButton from './FollowButton.tsx'
 import ReplayChat from './ReplayChat.tsx'
+import VideoComments from './VideoComments.tsx'
 import { formatDuration } from './videoFormat.ts'
 import { writeHistory } from './videoHistory.ts'
 import styles from './VideoPage.module.css'
@@ -133,6 +134,7 @@ function Playback({ id, memberId }: { id: number; memberId?: number }) {
           </Link>
           <FollowButton channelId={channel.id} channelName={channel.name} />
         </div>
+        <VideoComments videoId={id} memberId={memberId} />
       </article>
       {video.kind === 'REPLAY' && chatPlayer && (
         <aside className={styles.replay} aria-label="채팅">
