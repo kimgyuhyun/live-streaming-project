@@ -438,16 +438,6 @@ export function ImageIcon(props: IconProps) {
   )
 }
 
-// 로봇 머리(클린봇)
-export function BotIcon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect x="4" y="8" width="16" height="12" rx="3" />
-      <path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5" />
-    </Svg>
-  )
-}
-
 // 속도계(저속 모드)
 export function GaugeIcon(props: IconProps) {
   return (

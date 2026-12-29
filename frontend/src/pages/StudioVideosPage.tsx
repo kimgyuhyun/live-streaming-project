@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useOutletContext } from 'react-router'
+import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { errorMessage } from '../api/client.ts'
 import type { MemberResponse } from '../api/members.ts'
 import { deleteVideo, fetchStudioVideos, retryVideo, type StudioVideo, type StudioVideoPage } from '../api/videos.ts'
@@ -33,7 +33,14 @@ function VideoList({ memberId }: { memberId: number }) {
   const client = useQueryClient()
   const queryKey = ['studioVideos', memberId]
   const [editing, setEditing] = useState<StudioVideo | null>(null)
-  const [uploading, setUploading] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const uploading = params.get('upload') === '1'
+  function setUploading(open: boolean) {
+    const next = new URLSearchParams(params)
+    if (open) next.set('upload', '1')
+    else next.delete('upload')
+    setParams(next, { replace: true })
+  }
   const [deleting, setDeleting] = useState<StudioVideo | null>(null)
   const list = useInfiniteQuery({
     queryKey,

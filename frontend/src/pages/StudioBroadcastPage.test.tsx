@@ -752,10 +752,8 @@ describe('StudioBroadcastPage', () => {
 
     const items = within(screen.getByRole('menu', { name: '채팅 설정' })).getAllByRole('menuitem')
     expect(items.map((item) => item.textContent)).toEqual([
-      '클린봇켜짐',
       '참여 범위모든 시청자',
       '저속 모드사용 안 함 · 5초',
-      '주간 후원 랭킹노출',
     ])
   })
 
