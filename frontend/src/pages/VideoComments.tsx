@@ -65,7 +65,7 @@ function useComments(scope: Scope, parentId?: number) {
       pages: previous.pages.map(page => ({
         ...page,
         items: page.items.flatMap((item): CommentItem[] => {
-          if (item.id !== id) return [item]
+          if (item.id !== id || item.deleted) return [item]
           if (latest) return [latest]
           return item.hasReplies ? [{ id, deleted: true, hasReplies: true }] : []
         }),

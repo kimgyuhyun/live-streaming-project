@@ -156,7 +156,7 @@
 - [x] [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds
 - [x] [예외] `VideoComments` — should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails
 
-- [ ] [경계] `VideoComments` — should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion
+- [x] [경계] `VideoComments` — should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -287,6 +287,8 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 ### 검증 후 추가 Green
 
 - 답글 등록이 원댓글 삭제로 거절되면 진행 중인 원댓글 조회를 취소하고 해당 원댓글을 즉시 가린 뒤 다시 읽는다. 화면 api·components·pages 841개 통과. 서버는 잠금 테스트만 추가해 원본 댓글 48개 통과. 시나리오 73개와 테스트 수 일치. 커버리지 명령 없음.
+
+- 삭제 표시가 된 원댓글에는 수정 충돌 후 늦게 온 단건 응답을 반영하지 않는다. 답글 열람과 초안 보존을 포함해 화면 842개 통과. 시나리오 74개와 테스트 수 일치.
 
 ### 장치에 기대는 테스트
 
