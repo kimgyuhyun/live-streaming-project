@@ -748,6 +748,16 @@ AC 3개 중 — ✅ 3 / ⚠️ 0 / ❌ 0
 - ChatArchive.java:21의 적재 SQL을 매퍼로 옮기는 안은 보류했다. 현재 JDBC 일괄 쓰기는 500개까지 같은 문장을 재사용한다. 기존 매퍼에 단건 삽입을 반복하면 DB 호출이 늘고, 다중 행 SQL로 바꾸면 매번 행 수에 따라 SQL이 달라진다. 이미 검증한 일괄 처리를 유지한다.
 - 운영 코드 변경이 없어 영향 테스트를 반복하지 않았다.
 
+## 보안 점검
+
+- 🔴 즉시 수정 0건. Java 컴파일과 TypeScript 타입 검사 통과. npm audit 및 Trivy의 gradle.lockfile 검사에서 예외 적용 후 취약점 0건.
+- 🟡 권장 수정 0건. SecurityConfig.java:67은 조회만 공개하고 ReplayChatController.java:20–25가 세션 회원 번호를 전달한다. ChatReplayMapper.xml:21–24에서 공개 범위를 확인한다. 응답은 캐시하지 않는다. ChatLogRound.java:85–88의 경고는 방송 번호, 유실 개수, 예외 클래스만 남긴다. application.yml:46–48의 HttpOnly·SameSite=Lax 설정을 확인했다.
+- ⚪ 기존 대장 14건은 backend/.trivyignore.yaml의 2027-03-10 재검토 기한 내다. 테스트 전용 의존성 및 사용하지 않는 렌더링·인증·전송 경로의 예외다. perf/donation-common.js:12의 비밀번호는 실행 환경에서 읽는다. 변경 파일에 환경 파일, 비밀값, 클라이언트용 비밀 변수, 콘솔 로그가 없다.
+
+- 백엔드 테스트 1,872개, 프런트 테스트 823개 통과. 빌드와 린트 통과, perf lint 위반 0건.
+
+전체 검증: {verify} 통과, 코드 지문 951ccdcd6b915f8ecc01cc26f52bb88057474787
+
 ## 🟡 처리
 
 - 코드 리뷰 🟡 1: 버림 — 500개 일괄 삽입에서 준비한 문장 하나를 재사용한다.
