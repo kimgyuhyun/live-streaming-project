@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.livestream.video.ChatReplayMapper">
     <select id="target" resultType="com.livestream.video.ChatReplayMapper$Target">
-        SELECT v.id AS video_id,b.ended_at,COALESCE(v.recording_stopped_at,b.ended_at) AS stopped_at
+        SELECT b.id AS broadcast_id,v.id AS video_id,b.ended_at,COALESCE(v.recording_stopped_at,b.ended_at) AS stopped_at
         FROM broadcast b
         LEFT JOIN video v ON v.broadcast_id=b.id AND v.recording_started_at IS NOT NULL
             AND v.status NOT IN ('DELETING','FAILED')

@@ -41,6 +41,10 @@
 
 ## Green 기록
 
+### 리뷰 후 추가
+
+방송 번호를 조회에 포함해 영상 행이 없어도 최근 100개를 남겼다. `NO_RECORDING`도 만료 대상에 포함해 24시간 뒤 남은 채팅을 0행으로 만들었다. 영상 패키지 173개 통과, Green에서 테스트 변경 없음.
+
 ### AC 검증 후 추가
 
 첫 대조를 기동 직후로 옮기고 이후 1분 간격을 유지했다. 방송 패키지와 ReplayChatTest 463개 통과. 시나리오와 테스트 33개 일치, Green에서 테스트 파일 변경 없음. C9의 제한 해제 직후 10초까지 가리는 규칙을 적용했다. 저장 장애는 저장 호출에서, 용량 경계는 Redis가 돌려주는 바이트 수를 바꿔 재현했다.
@@ -170,8 +174,8 @@ C6·C7·C9와 채팅 다시보기 조회, VD1~3을 따른다. Redis 스트림(�
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `move` — should keep only the newest hundred entries without archiving when a live broadcast has no video row and receives 101 chats before the round
-- [ ] [예외] `sweep` — should remove archived chat when a recording has no source files, the worker marks it NO_RECORDING and the cleanup round runs after 24 hours
+- [x] [경계] `move` — should keep only the newest hundred entries without archiving when a live broadcast has no video row and receives 101 chats before the round
+- [x] [예외] `sweep` — should remove archived chat when a recording has no source files, the worker marks it NO_RECORDING and the cleanup round runs after 24 hours
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -617,6 +621,11 @@ AC 3개 중 — ✅ 3 / ⚠️ 0 / ❌ 0
 ---
 
 ## 코드 리뷰
+
+### 결함 처리
+
+- 🔴 1 고침. 비녹화 방송의 101개 중 최신 100개를 보존한다.
+- 🔴 2 고침. 녹화 파일 없는 실패 영상의 채팅을 만료 회차에서 삭제한다.
 
 ### 범위 판단
 
