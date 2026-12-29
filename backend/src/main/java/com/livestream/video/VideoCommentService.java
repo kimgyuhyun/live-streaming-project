@@ -37,6 +37,7 @@ record DeletedComment(long id, boolean deleted, boolean hasReplies) implements C
 @Service
 class VideoCommentService {
     private static final int PAGE_SIZE = 20;
+    private static final int MAX_CHANGES_PER_MINUTE = 5;
     private final VideoCommentMapper mapper;
     private final VideoMapper videos;
     private final ChatRestrictionService restrictions;
@@ -162,7 +163,7 @@ class VideoCommentService {
         if (denied == null) {
             restriction = restrictions.findActive(access.channelId(), memberId).orElse(null);
             if (restriction != null) denied = CHANNEL_RESTRICTED;
-            else if (mapper.countSuccesses(memberId, now) >= 5) denied = VIDEO_COMMENT_RATE_LIMITED;
+            else if (mapper.countSuccesses(memberId, now) >= MAX_CHANGES_PER_MINUTE) denied = VIDEO_COMMENT_RATE_LIMITED;
         }
         Long id = null;
         if (denied == null) {
@@ -185,7 +186,9 @@ class VideoCommentService {
             restrictions.requireNotRestricted(access.channelId(), memberId);
             if (version != input.version()) throw new BusinessException(VIDEO_COMMENT_CONFLICT);
             Instant now = mapper.now();
-            if (mapper.countSuccesses(memberId, now) >= 5) throw new BusinessException(VIDEO_COMMENT_RATE_LIMITED);
+            if (mapper.countSuccesses(memberId, now) >= MAX_CHANGES_PER_MINUTE) {
+                throw new BusinessException(VIDEO_COMMENT_RATE_LIMITED);
+            }
             if (mapper.edit(videoId, memberId, input, now) != 1) throw new BusinessException(VIDEO_COMMENT_CONFLICT);
             mapper.recordEdit(memberId, videoId, now);
             return null;
