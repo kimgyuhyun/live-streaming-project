@@ -1074,6 +1074,48 @@ class VideoCommentIntegrationTest {
         }
 
         @Test
+        @DisplayName("should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds")
+        void memberLock() throws Exception {
+            Runnable lock = () -> number("SELECT id FROM member WHERE id=? FOR UPDATE",author);
+            Callable<Response> create = () -> send(author,submit(video,null,"등록",key()));
+            assertLockTimeout(lock,create);
+            assertThat(posts()).isZero();
+            assertThat(requests()).isZero();
+            overlap(lock,create).expect(201);
+            assertThat(posts()).isOne();
+            assertThat(successes()).isOne();
+        }
+
+        @Test
+        @DisplayName("should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds")
+        void videoLock() throws Exception {
+            long id = root();
+            Runnable lock = () -> number("SELECT id FROM video WHERE id=? FOR UPDATE",video);
+            Callable<Response> update = () -> send(author,edit(id,"수정",1L));
+            assertLockTimeout(lock,update);
+            assertThat(text(id)).isEqualTo("원문");
+            assertThat(requests()).isOne();
+            overlap(lock,update).expect(204);
+            assertThat(text(id)).isEqualTo("수정");
+            assertThat(successes()).isEqualTo(2);
+        }
+
+        private void assertLockTimeout(Runnable lock, Callable<Response> request) {
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                tx.executeWithoutResult(status -> {
+                    lock.run();
+                    long start = System.nanoTime();
+                    try {
+                        pool.submit(request).get(9,TimeUnit.SECONDS).error(503,"SERVICE_UNAVAILABLE");
+                    } catch (Exception ex) {
+                        throw new AssertionError(ex);
+                    }
+                    assertThat(Duration.ofNanos(System.nanoTime()-start).toMillis()).isBetween(4400L,8900L);
+                });
+            }
+        }
+
+        @Test
         @DisplayName("should return 503 with no changes or request records when member or video lock waits time out on create or edit")
         void timeout() throws Exception {
             long id = root();

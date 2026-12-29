@@ -161,6 +161,8 @@
 | 시나리오 | 구현 위치 | 들어온 이슈 |
 | --- | --- | --- |
 | [예외] `VideoCommentController` — should return 401 when a guest posts edits or deletes | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:46,75`의 비인증 401과 나머지 경로 인증 요구. 같은 출처에서 정상 형식의 변경을 보낸다. | 기존 공통 설정 |
+| [경계] `create` — should wait and commit after a short member lock and return 503 without writes when that lock outlasts five seconds | VideoMapper.xml:313 WAIT 5 | #191 Green 이전부터 사용 |
+| [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds | VideoCommentMapper.xml:8 WAIT 5 | #191 Green |
 
 ## 기대값이 바뀌는 기존 테스트
 
@@ -232,6 +234,11 @@ AC 보강 제안은 회원별 등록 번호 격리와 번호 없는 여러 성�
 없음
 
 시나리오 대조 — 시나리오 70 · 더한 테스트 70 · 시나리오에만 0 · 테스트에만 0 · 개수 불일치 0.
+
+### 검증 후 추가 Red
+
+- 서버 종료 0. 두 잠금은 이미 WAIT 5다. 실제 Oracle에서 빌드 결과물의 회원 잠금만 NOWAIT로 바꾸면 memberLock이 408ms, 영상만 바꾸면 videoLock이 21ms로 각각 실패했다(각 종료 1, 기대 4400~8900ms, 다른 잠금 테스트 통과). 두 번째 실행부터 processResources를 강제 실행해 앞선 결과의 재사용을 막았다. 원본 복구 후 양쪽 모두 짧은 대기 뒤 저장 1건, 긴 대기 뒤 503과 추가 저장 0건을 확인했다.
+- 화면 종료 1. 재조회 대기 중 삭제된 본문1이 남아 VideoComments.test.tsx:417에서 실패했다. 나머지 22개 통과. 준비·단언 수정 없음.
 
 ## Green 기록
 
@@ -423,4 +430,3 @@ AC 14개 중 — ✅ 12 / ⚠️ 1 / ❌ 1
 13. `Get-Content -Encoding UTF8`로 UI:1–285, F:1–242/243–끝 확인, `rg -n` video.md VD8 확인 후 UI:286–끝, videoComments.ts, CommentCursor.java, VideoCommentController.java 확인 → 응답·삭제 확인 경로 대조.
 14. 제한 화면 검색은 PowerShell 중괄호 구문 오류 후 `rg -n -C 4`와 `-g`로 재실행 → 경고 두 곳과 단언 확인. `rg -n` VideoPage 및 CSS, `Get-Content -Encoding UTF8` VideoCommentCleanup.java → 배치·표시 확인.
 15. `Remove-Item -LiteralPath`로 이번 검증 전용 임시 복사본 네 곳만 정리, `Test-Path` 모두 False. `git status -sb` → 시나리오 기록 전 변경 없음.
-

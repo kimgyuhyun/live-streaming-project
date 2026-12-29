@@ -399,6 +399,31 @@ describe('VideoComments', () => {
     await waitFor(() => expect(edit).toHaveBeenLastCalledWith(12,1,{ body:'내 입력', version:2 }))
   })
 
+  it('should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails', async () => {
+    const message = '삭제된 댓글에는 답글을 쓸 수 없습니다'
+    const refresh = pending<CommentPage>()
+    read.mockResolvedValueOnce(page([row(), row(2)])).mockImplementationOnce(async () => {
+      await refresh.promise
+      throw new Error('offline')
+    })
+    send.mockRejectedValueOnce(new ApiError(409, { code: 'VIDEO_COMMENT_PARENT_DELETED', message }))
+    open()
+    await screen.findByText('본문1')
+    expect(screen.getByText('회원1')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: '답글' })[0])
+    type('답글 입력', '남은 입력')
+    click('답글 등록')
+    await screen.findByText(message)
+    await waitFor(() => expect(screen.queryByText('본문1')).toBeNull())
+    expect(screen.queryByText('회원1')).toBeNull()
+    refresh.finish(page([]))
+    await screen.findByRole('button', { name: '다시 시도' })
+    expect(screen.queryByText('본문1')).toBeNull()
+    expect(screen.queryByText('회원1')).toBeNull()
+    expect(screen.getByDisplayValue('남은 입력')).toBeTruthy()
+    expect(screen.getByText('본문2')).toBeTruthy()
+  })
+
   it('should retain a dismissible draft and refusal above the list without resending when the parent disappears during submission', async () => {
     const message = '삭제된 댓글에는 답글을 쓸 수 없습니다'
     send.mockRejectedValueOnce(new ApiError(409,{ code:'VIDEO_COMMENT_PARENT_DELETED',message }))
