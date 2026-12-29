@@ -156,6 +156,8 @@
 - [x] [경계] `edit` — should wait and commit after a short video lock and return 503 without writes when that lock outlasts five seconds
 - [x] [예외] `VideoComments` — should immediately hide the parent text and author but keep the draft and unrelated posts when a reply reports parent deletion and the root refresh fails
 
+- [ ] [경계] `VideoComments` — should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
@@ -437,3 +439,47 @@ AC 14개 중 — ✅ 12 / ⚠️ 1 / ❌ 1
 13. `Get-Content -Encoding UTF8`로 UI:1–285, F:1–242/243–끝 확인, `rg -n` video.md VD8 확인 후 UI:286–끝, videoComments.ts, CommentCursor.java, VideoCommentController.java 확인 → 응답·삭제 확인 경로 대조.
 14. 제한 화면 검색은 PowerShell 중괄호 구문 오류 후 `rg -n -C 4`와 `-g`로 재실행 → 경고 두 곳과 단언 확인. `rg -n` VideoPage 및 CSS, `Get-Content -Encoding UTF8` VideoCommentCleanup.java → 배치·표시 확인.
 15. `Remove-Item -LiteralPath`로 이번 검증 전용 임시 복사본 네 곳만 정리, `Test-Path` 모두 False. `git status -sb` → 시나리오 기록 전 변경 없음.
+
+---
+
+## AC 검증 (재검증 2026-12-29)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-29). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 13 — 잠금과 제한 판정 장애에서 안전하게 실패한다
+
+✅ 충족
+- 테스트: VideoCommentIntegrationTest.java:380–409,605–614,911–935,1077–1141의 unknownRestriction 두 건, noAccessDecision, memberLock, videoLock, timeout. VideoComments.test.tsx:475–489의 should retain the draft and retry with the same registration key.
+- 구현: VideoCommentService.java:53–68,96–123,133–164,181–201,224–229, VideoMapper.xml:313, VideoCommentMapper.xml:8, VideoComments.tsx:124–126,197–220,243–264.
+- 근거: 회원·영상별 잠금을 500ms 후 풀면 등록 201·수정 204로 저장되고, 유지하면 각 요청의 503과 소요 시간, 글과 기록 불변을 따로 검사한다. 각 WAIT 5를 NOWAIT로 바꾸면 해당 검사만으로 1113행에서 실패한다. 제한 조회 장애 때 읽기와 본인 삭제만 허용하고 변경은 롤백한다. 영상 접근 판정 실패 시 목록·단건 503과 비노출, 연결 단절·503 후 같은 초안과 등록 번호 재전송을 검사한다.
+
+### AC 14 — 실패·이동·늦은 응답 중 삭제를 확인한 글을 숨긴다
+
+❌ 미충족
+- 테스트: VideoComments.test.tsx:147–174,245–262,292–296,320–356,389–425,427–442,491–505. 실패한 답글 페이지만 재요청하고 재생 위치·채팅·기존 글을 유지한다. 영상·회원 이동, 빈 목록, 이전 목록의 늦은 응답, 삭제 확인 후 재조회 실패를 검사한다. 첫 검증에서 지적한 답글 거절 직후의 본문·작성자 노출은 402–425행이 잡는다.
+- 구현: VideoPage.tsx:137, VideoComments.tsx:30–48,55–94,104–148,153–179,243–264. 답글 등록이 원댓글 삭제로 거절되면 재조회 전에 해당 글을 가린다. 그러나 수정 충돌 후 단건 조회는 254행에서 목록 취소와 별개로 실행된다.
+- 근거: `Get-Content -Encoding UTF8 frontend/src/pages/VideoComments.tsx`에서 수정 저장 중에도 별도 답글 버튼을 누를 수 있다(158–175행). 기존 답글이 있는 원댓글에서 수정 충돌로 단건 조회가 시작되고, 다른 창에서 삭제한 뒤 답글 등록이 409로 거절되면 삭제 자리만 남는다(58,70,90–92행). 이때 삭제 전 단건 응답이 늦게 오면 255→76–78→68–69행이 같은 번호의 삭제 자리를 예전 글로 바꾼다. 163행에서 본문과 작성자가 다시 보인다. 삭제 자리에는 이전 단건 응답을 적용하지 않아야 한다. Vitest 23건은 통과했으나 343행은 늦은 목록, 389행은 즉시 성공한 단건, 491행은 단건 404만 다룬다. 이 조합은 코드 대조 판정이며 화면 재현은 하지 않았다.
+
+### 요약
+
+AC 2개 중 — ✅ 1 / ⚠️ 0 / ❌ 1
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `VideoComments` — should keep a deleted root masked with its existing replies when a stale single post lookup from an edit conflict finishes after a reply reports parent deletion
+
+### 가짜 테스트 목록
+
+대상에서 발견하지 못했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 검증 절차 확인. 이슈와 설정은 전달 본문 사용.
+2. `git status --short --branch`, `Get-Date -Format yyyy-MM-dd`, `rg -n`(test-scenarios ②, 시나리오 절), `rg --files` → 작업 트리, 날짜, 경계와 파일 확인.
+3. `Get-Content -Encoding UTF8`(issue-191.md:195–201,395–427), `rg -n`(테스트 이름과 WAIT 5), `Get-Content -Encoding UTF8`(VideoCommentIntegrationTest.java, VideoCommentService.java) → 대조표, 이전 판정, 실패 예상 검사와 구현 확인.
+4. `gradlew.bat processResources --rerun test --tests 'VideoCommentIntegrationTest*ConcurrentChanges.<메서드>'`를 각 변이마다 실행. 회원 NOWAIT → memberLock(중단으로 첫 출력 유실), 영상 NOWAIT → videoLock 1113행 실패. 회원 잠금 생략 → memberLock·timeout 1109·1130행 실패. 영상 잠금 생략 → videoLock·timeout 1109·1131행 실패. 각 변이 직후 원복. 중단 후 동일 세션의 종료 출력에서 `git diff --exit-code` 0, 같은 Gradle 명령으로 세 메서드 함께 BUILD SUCCESSFUL 확인.
+5. `git status --short --branch`, `Get-Date -Format yyyy-MM-dd`, `Get-Content -Encoding UTF8`(VideoComments.tsx, VideoComments.test.tsx) → 원복, 날짜, 화면 구현과 단언 확인.
+6. 회원 NOWAIT로 4번의 memberLock 재실행 → 1113행 AssertionError, 1 test completed, 1 failed. 원복 후 `git diff --exit-code -- src/main` 0. 같은 Gradle 명령에 memberLock, *unknownRestriction, *noAccessDecision 필터 → BUILD SUCCESSFUL. `npx.cmd vitest run VideoComments.test.tsx` → 23 passed.
+7. `git status -sb`, `rg -n`(VideoPage.tsx, PRD video.md:252,257), `Get-Content -Encoding UTF8`(VideoComments.test.tsx:389–401) → 변이 잔여 없음, 삭제 자리와 충돌 후 단건 조회 순서 대조.
+
+나머지 AC는 첫 검증 판정을 유지한다.
