@@ -290,6 +290,8 @@ describe('StudioDashboardPage', () => {
     await screen.findByRole('combobox', { name: '참여 범위' })
     expect(screen.getByRole('link', { name: '채팅 설정' })).toBeTruthy()
     expect(screen.getByRole('link', { name: '금칙어 설정' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '공지사항' })).toBeTruthy()
+    expect(document.body.textContent).not.toContain('기념일')
     expect(settingsPanel().getByRole('radiogroup', { name: '참여 범위' })).toBeTruthy()
     expect(openMenu().getByRole('menuitem', { name: /저속 모드/ })).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/본인인증|이모티콘 모드|첫 채팅 하이라이트|채팅 규칙|운영자|채팅 이용 권한/)

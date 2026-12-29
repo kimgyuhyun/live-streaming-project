@@ -70,6 +70,14 @@ describe('StudioSidebar', () => {
     expect(screen.getByRole('link', { name: '동영상' }).getAttribute('href')).toBe('/studio/content/videos')
   })
 
+  it('should link to the existing 채널 관리 page when 채널/권한 관리 is opened', () => {
+    renderSidebar('/studio')
+
+    fireEvent.click(screen.getByRole('button', { name: '채널/권한 관리' }))
+
+    expect(screen.getByRole('link', { name: '채널 관리' }).getAttribute('href')).toBe('/me/manage')
+  })
+
   it('should start with 방송 관리 open when the current page is 방송 관리 > 설정', () => {
     renderSidebar('/studio/broadcast/settings')
 
