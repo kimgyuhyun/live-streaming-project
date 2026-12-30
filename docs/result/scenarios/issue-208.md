@@ -221,10 +221,10 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 
 ### 리뷰 후 추가
 
-- [ ] [경계] `FollowButton` — should exclude the unfollowed channel when the first news response is held until unfollow succeeds and then released
-- [ ] [예외] `PostList` — should keep only surviving posts and offer retry when deletion returns 204 and the subsequent list read fails with 503
-- [ ] [경계] `create` — should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary
-- [ ] [경계] `create` — should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry
+- [x] [경계] `FollowButton` — should exclude the unfollowed channel when the first news response is held until unfollow succeeds and then released
+- [x] [예외] `PostList` — should keep only surviving posts and offer retry when deletion returns 204 and the subsequent list read fails with 503
+- [x] [경계] `create` — should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary
+- [x] [경계] `create` — should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry
 
 ---
 
@@ -312,6 +312,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 없음
 
 ### 실행 결과
+- 리뷰 후 보강한 서버 53건과 화면 pages 48파일 651건 통과. 잠금 전에는 거절 재시도 1건이 서버 오류, 여섯 번째 등록 1건이 성공했다. 잠금 후에는 두 건 모두 횟수 초과로 거절하고 정리와 삭제가 끝났음을 확인했다.
 - 검증 후 추가한 AC 8·9는 운영 코드 변경 없이 원본 Oracle 통합 테스트 51건 모두 통과했다. 제한 종료 1µs 전 반응 0건, 종료 시점 1건이다. 삭제 중 반응 1건은 대기 후 글 없음으로 거절되고 글과 반응은 0건이다.
 - 백엔드 종료 1. 49개 중 위 3개 통과, 46개 실패. 운영자 요청에 FORBIDDEN 대신 STUDIO_TERMS_NOT_AGREED, 나머지 45개는 not implemented.
 - 프론트 종료 1. 46개 중 기존 16개 통과, 이번 30개 실패. not implemented 또는 아직 없는 링크·문구·동작 단언 실패.
@@ -416,6 +417,8 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java:510 — 확정 사양 6절대로 영구 제한은 종료 시각과 ‘영구’라는 단어 없이 ‘이 채널에서 활동이 제한되었습니다’와 정확히 일치하는지 검사한다.
 
 ### 장치에 기대는 테스트
+- should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:58 요청 기록 잠금 FOR UPDATE WAIT 5 (Red에서 잠금 없이 실패 확인)
+- should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:58 요청 기록 잠금 FOR UPDATE WAIT 5 (Red에서 잠금 없이 실패 확인)
 - should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:44 게시글 잠금 FOR UPDATE WAIT 5
 - should return 201 with one id and store one post and success when concurrent submissions and a lost response retry share a key — backend/src/main/resources/db/migration/V44__community_post.sql:35-39 등록 번호 고유 색인 (기존 마이그레이션 파일을 편집하지 않고 검증용 임시 스키마에서만 확인)
 - should allow five successes and return one 429 when two apps race six valid creates and edits for one member — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:37 회원 잠금 FOR UPDATE WAIT 5
@@ -721,3 +724,10 @@ AC 2개 중 — ✅ 2 / ⚠️ 0 / ❌ 0
 35. `$n=0; Get-Content -Encoding UTF8 frontend/node_modules/@tanstack/query-core/src/query.ts | ForEach-Object { $n++; if ($n -ge 717 -and $n -le 731) { "$n $_" } }` — 첫 조회가 진행 중일 때 기존 요청을 반환함을 확인
 36. `rg -n 'error|failure|latest|delet|refresh|follow|account' docs/result/scenarios/issue-208.md | Where-Object { $_ -match '^(1[2-9][0-9]|2[0-2][0-3]):' }` — 관련 시나리오 제목과 새 제안 중복 대조
 37. `rg -n '^## 코드 리뷰|^## AC 검증' docs/result/scenarios/issue-208.md; git status --short --branch` — 기존 코드 리뷰 절 없음 및 작업 브랜치 재확인
+
+### 결함 처리
+
+- 🔴 1 고침 — 팔로우 변경이 저장되면 진행 중인 소식 조회를 취소한 뒤 다시 읽는다.
+- 🔴 2 고침 — 삭제 성공 또는 이미 삭제된 경우 목록에서 해당 글을 즉시 제거하고 재조회한다.
+- 🔴 3 고침 — 중복 등록을 판정하기 전에 같은 번호의 거절 기록을 잠가 만료 정리와 겹치지 않게 한다.
+- 🔴 4 고침 — 등록·수정의 기준 시각을 읽기 전에 직전 60초의 성공 기록을 잠가 삭제와 정리 중에도 횟수가 유지된다.

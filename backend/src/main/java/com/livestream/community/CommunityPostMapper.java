@@ -17,6 +17,7 @@ interface CommunityPostMapper {
 
     Instant now();
     Long lockMember(long memberId);
+    List<Long> lockWriteHistory(long memberId, String key);
     LockedPost lockPost(long id, Long ownerId);
     Long channel(long memberId);
     int successes(long memberId, Instant at);

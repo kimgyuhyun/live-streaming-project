@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import {
-  createPost, deletePost, editPost, fetchPost, fetchPosts, likePost, unlikePost, type PostItem,
+  createPost, deletePost, editPost, fetchPost, fetchPosts, likePost, unlikePost, type PostItem, type PostPage,
 } from '../api/community.ts'
 import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
@@ -27,10 +27,19 @@ export default function CommunityPage() {
   )
 }
 
-async function refresh(client: QueryClient) {
+async function refresh(client: QueryClient, deletedId?: number) {
   const queryKey = ['community']
   await client.cancelQueries({ queryKey })
   client.removeQueries({ queryKey, type: 'inactive' })
+  if (deletedId !== undefined) {
+    client.setQueriesData<InfiniteData<PostPage>>({ queryKey: ['community', 'list'] }, (list) => list && ({
+      ...list,
+      pages: list.pages.map((page) => ({
+        ...page,
+        items: page.items.filter((item) => item.id !== deletedId),
+      })),
+    }))
+  }
   await client.invalidateQueries({ queryKey })
 }
 
@@ -82,9 +91,9 @@ export function PostCard({ post, memberId, manage, detail = false }: {
   const [confirming, setConfirming] = useState(false)
   const remove = useMutation({
     mutationFn: () => deletePost(post.id),
-    onSuccess: () => refresh(client),
+    onSuccess: () => refresh(client, post.id),
     onError: (error) => {
-      if (error instanceof ApiError && error.status === 404) return refresh(client)
+      if (error instanceof ApiError && error.status === 404) return refresh(client, post.id)
     },
   })
   const content = <p className={styles.body}>{post.body}</p>

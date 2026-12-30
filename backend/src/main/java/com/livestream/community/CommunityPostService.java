@@ -89,6 +89,7 @@ class CommunityPostService {
             mapper.lockMember(author.id());
             Long channel = mapper.channel(author.id());
             if (channel == null) throw new BusinessException(COMMUNITY_POST_NOT_FOUND);
+            mapper.lockWriteHistory(author.id(), key);
             Instant at = mapper.now();
             mapper.expire(author.id(), key, at);
             try {
@@ -119,6 +120,7 @@ class CommunityPostService {
             mapper.lockMember(author.id());
             var post = lock(edit.id(), author.id());
             if (post.version() != edit.version()) throw new BusinessException(COMMUNITY_POST_CONFLICT);
+            mapper.lockWriteHistory(author.id(), null);
             Instant at = mapper.now();
             if (mapper.successes(author.id(), at) >= MAX_WRITES) throw new BusinessException(COMMUNITY_POST_RATE_LIMITED);
             if (mapper.update(author.id(), edit, at) != 1) throw new BusinessException(COMMUNITY_POST_CONFLICT);

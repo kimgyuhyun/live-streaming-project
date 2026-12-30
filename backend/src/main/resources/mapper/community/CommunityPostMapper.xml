@@ -46,6 +46,17 @@
     <select id="channel" resultType="long">
         SELECT id FROM channel WHERE member_id=#{memberId}
     </select>
+    <!-- 기준 시각을 읽기 전에 삭제·만료 정리가 판정에 필요한 기록을 지우지 못하게 한다. -->
+    <select id="lockWriteHistory" resultType="long">
+        SELECT member_id FROM community_request
+        WHERE member_id=#{memberId} AND kind='POST'
+          AND (success_at &gt; SYSTIMESTAMP - INTERVAL '1' MINUTE
+            <if test="key != null">
+                OR (request_key=#{key} AND result_code='COMMUNITY_POST_RATE_LIMITED')
+            </if>
+          )
+        FOR UPDATE WAIT 5
+    </select>
     <select id="successes" resultType="int">
         SELECT COUNT(*) FROM community_request WHERE member_id=#{memberId} AND kind='POST'
           AND success_at &gt; CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE

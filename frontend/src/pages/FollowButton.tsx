@@ -31,13 +31,15 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
   const toggle = useMutation({
     mutationFn: (next: boolean) => (next ? follow(channelId) : unfollow(channelId)),
     // 채널 조회가 1초 캐시라 다시 묻지 않고 받아 둔 값을 고친다
-    onSuccess: (_, next) => {
+    onSuccess: async (_, next) => {
       queryClient.setQueryData(['follow', channelId], { following: next, notifying: next })
-      void queryClient.invalidateQueries({ queryKey: ['community', 'following'] })
       notifications.reset()
       queryClient.setQueryData<ChannelResponse>(['channel', channelId], (channel) =>
         channel && { ...channel, followerCount: channel.followerCount + (next ? 1 : -1) },
       )
+      const queryKey = ['community', 'following']
+      await queryClient.cancelQueries({ queryKey })
+      void queryClient.invalidateQueries({ queryKey })
     },
   })
 
