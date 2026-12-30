@@ -226,6 +226,8 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - [x] [경계] `create` — should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary
 - [x] [경계] `create` — should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry
 
+- [ ] [예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
@@ -279,10 +281,10 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 | 11. 전체 팔로우에서 10/11개·동률·채널 편중·알림·팔로우 전·오프라인·둘째 페이지 | 테스트 | [경계] `following` — should include all ten from one offline muted channel beyond page one when its posts predate the follow<br>[경계] `following` — should fetch only the newest ten by date and id in one query when eleven posts span followed channels with ties |
 | 12. 채널 추가·취소·관심 카테고리와 타 회원 배제·401과 로그인 이동 | 테스트 | [정상] `following` — should reflect additions and cancellations and exclude category only broadcasts and other accounts when follows change<br>[예외] `following` — should return 401 when a guest requests following posts<br>[예외] `FollowingPage` — should redirect to login when the news request returns 401<br>[정상] `FollowButton` — should refresh news for the current account when a channel is followed or unfollowed<br>[경계] `FollowButton` — should exclude the unfollowed channel when the first news response is held until unfollow succeeds and then released |
 | 13. 카드와 상세 일치·120/121자·결합 문자·예시 및 그림 제거·원문 이동 | 테스트 | [경계] `following` — should return the full preview when the post has exactly one hundred twenty visible characters<br>[경계] `following` — should preserve emoji and combining clusters at the cutoff when a liked post has one hundred twenty one visible characters<br>[정상] `FollowingPostsSection` — should show matching channel name date preview likes and zero comments without samples or image slots when opening a card and its detail<br>[정상] `following` — should match the detail identity channel time and counts and preserve short text when returning a liked post |
-| 14. 원문 왕복·갱신·삭제 안내와 복귀·이전 응답 배제 | 테스트 | [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again<br>[정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail<br>[예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post<br>[경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post |
+| 14. 원문 왕복·갱신·삭제 안내와 복귀·이전 응답 배제 | 테스트 | [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again<br>[정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail<br>[예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post<br>[경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post<br>[예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503 |
 | 15. 채널 0건·실패와 독립된 소식 빈 상태·재시도·다른 칸 유지 | 테스트 | [경계] `FollowingPage` — should show independent empty news or real cards when the channel list is empty or fails<br>[예외] `FollowingPage` — should retry only news and keep live video offline and category views usable when news alone fails |
 
-**커버리지:** AC 15개 / 시나리오 85개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 15개 / 시나리오 86개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 뺀 경계 없음. AC 명시 조건 밖의 아래 다섯 항목은 PRD와 승인된 계약을 명확히 하므로 AC 보강을 제안한다.
 
