@@ -296,8 +296,9 @@ describe('CommunityComments', () => {
     open()
     await screen.findByText('본문1')
     reply('남은 입력')
-    const kept = await screen.findByDisplayValue('남은 입력')
     const placeholder = await screen.findByText(gone)
+    const kept = screen.getByRole('textbox', { name: '보내지 못한 답글' }) as HTMLTextAreaElement
+    expect(kept.value).toBe('남은 입력')
     expect(screen.getByText(message)).toBeTruthy()
     expect(kept.compareDocumentPosition(placeholder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText('본문1')).toBeNull()
