@@ -32,6 +32,10 @@ export async function refresh(client: QueryClient, deletedId?: number) {
   await client.cancelQueries({ queryKey })
   client.removeQueries({ queryKey, type: 'inactive' })
   if (deletedId !== undefined) {
+    client.setQueriesData<PostItem | null>({
+      queryKey: ['community', 'detail'],
+      predicate: (query) => query.queryKey[3] === deletedId,
+    }, null)
     client.setQueriesData<InfiniteData<PostPage>>({ queryKey: ['community', 'list'] }, (list) => list && ({
       ...list,
       pages: list.pages.map((page) => ({

@@ -19,7 +19,7 @@ export default function CommunityPostPage() {
     retry: false,
     gcTime: 0,
   })
-  const deleted = post.error instanceof ApiError && post.error.status === 404
+  const deleted = post.data === null || (post.error instanceof ApiError && post.error.status === 404)
   return (
     <section className={styles.community}>
       <h1>커뮤니티</h1>

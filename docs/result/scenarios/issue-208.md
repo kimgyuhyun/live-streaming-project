@@ -226,6 +226,8 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - [x] [경계] `create` — should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary
 - [x] [경계] `create` — should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry
 
+- [x] [예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
@@ -279,10 +281,10 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 | 11. 전체 팔로우에서 10/11개·동률·채널 편중·알림·팔로우 전·오프라인·둘째 페이지 | 테스트 | [경계] `following` — should include all ten from one offline muted channel beyond page one when its posts predate the follow<br>[경계] `following` — should fetch only the newest ten by date and id in one query when eleven posts span followed channels with ties |
 | 12. 채널 추가·취소·관심 카테고리와 타 회원 배제·401과 로그인 이동 | 테스트 | [정상] `following` — should reflect additions and cancellations and exclude category only broadcasts and other accounts when follows change<br>[예외] `following` — should return 401 when a guest requests following posts<br>[예외] `FollowingPage` — should redirect to login when the news request returns 401<br>[정상] `FollowButton` — should refresh news for the current account when a channel is followed or unfollowed<br>[경계] `FollowButton` — should exclude the unfollowed channel when the first news response is held until unfollow succeeds and then released |
 | 13. 카드와 상세 일치·120/121자·결합 문자·예시 및 그림 제거·원문 이동 | 테스트 | [경계] `following` — should return the full preview when the post has exactly one hundred twenty visible characters<br>[경계] `following` — should preserve emoji and combining clusters at the cutoff when a liked post has one hundred twenty one visible characters<br>[정상] `FollowingPostsSection` — should show matching channel name date preview likes and zero comments without samples or image slots when opening a card and its detail<br>[정상] `following` — should match the detail identity channel time and counts and preserve short text when returning a liked post |
-| 14. 원문 왕복·갱신·삭제 안내와 복귀·이전 응답 배제 | 테스트 | [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again<br>[정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail<br>[예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post<br>[경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post |
+| 14. 원문 왕복·갱신·삭제 안내와 복귀·이전 응답 배제 | 테스트 | [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again<br>[정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail<br>[예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post<br>[경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post<br>[예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503 |
 | 15. 채널 0건·실패와 독립된 소식 빈 상태·재시도·다른 칸 유지 | 테스트 | [경계] `FollowingPage` — should show independent empty news or real cards when the channel list is empty or fails<br>[예외] `FollowingPage` — should retry only news and keep live video offline and category views usable when news alone fails |
 
-**커버리지:** AC 15개 / 시나리오 85개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 15개 / 시나리오 86개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 뺀 경계 없음. AC 명시 조건 밖의 아래 다섯 항목은 PRD와 승인된 계약을 명확히 하므로 AC 보강을 제안한다.
 
@@ -312,6 +314,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 없음
 
 ### 실행 결과
+- 재리뷰 후 상세 삭제 상태 반영을 확인했다. 화면 pages 48개 파일 652건 통과.
 - 리뷰 후 보강한 서버 53건과 화면 pages 48파일 651건 통과. 잠금 전에는 거절 재시도 1건이 서버 오류, 여섯 번째 등록 1건이 성공했다. 잠금 후에는 두 건 모두 횟수 초과로 거절하고 정리와 삭제가 끝났음을 확인했다.
 - 검증 후 추가한 AC 8·9는 운영 코드 변경 없이 원본 Oracle 통합 테스트 51건 모두 통과했다. 제한 종료 1µs 전 반응 0건, 종료 시점 1건이다. 삭제 중 반응 1건은 대기 후 글 없음으로 거절되고 글과 반응은 0건이다.
 - 백엔드 종료 1. 49개 중 위 3개 통과, 46개 실패. 운영자 요청에 FORBIDDEN 대신 STUDIO_TERMS_NOT_AGREED, 나머지 45개는 not implemented.
@@ -404,6 +407,9 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 ### 리뷰 후 추가
 - Oracle 통합 테스트 종료 1, 53건 중 새 테스트 2건 실패. 중복 거절 재생은 prior가 null이라 NullPointerException, 삭제와 겹친 여섯 번째 쓰기는 횟수 초과 예외 없이 성공했다. 삭제 경쟁은 기존 세 요청과 동시에 출발한 네 번째 요청이 삭제 성공을 기다렸다가 수정해 404를 확인한다. 기존 단언을 유지했다.
 - 화면 테스트 종료 1, 29건 중 새 테스트 2건 실패. 팔로우 취소 후 빈 상태를 찾지 못했고 삭제한 글의 본문 요소가 남았다. 시나리오 85건과 테스트 이름 불일치 0건.
+
+### 재리뷰 후 추가
+- 화면 30건 중 새 테스트 1건 실패, 종료 1. 삭제가 완료되고 상세 재조회가 실패한 뒤 ‘삭제된 게시글입니다’를 찾지 못했다.
 
 ## Green 기록
 
@@ -731,3 +737,89 @@ AC 2개 중 — ✅ 2 / ⚠️ 0 / ❌ 0
 - 🔴 2 고침 — 삭제 성공 또는 이미 삭제된 경우 목록에서 해당 글을 즉시 제거하고 재조회한다.
 - 🔴 3 고침 — 중복 등록을 판정하기 전에 같은 번호의 거절 기록을 잠가 만료 정리와 겹치지 않게 한다.
 - 🔴 4 고침 — 등록·수정의 기준 시각을 읽기 전에 직전 60초의 성공 기록을 잠가 삭제와 정리 중에도 횟수가 유지된다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-30)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 등록·수정의 기준 시각을 읽기 전에 회원별 성공 기록과 같은 번호의 등록 거절 기록 잠금 — CommunityPostMapper.java, CommunityPostMapper.xml, CommunityPostService.java
+- ✅ 삭제 성공 또는 404 뒤 목록의 모든 페이지에서 해당 글을 제거하고 재조회 — CommunityPage.tsx
+- ✅ 팔로우 변경 성공 뒤 진행 중인 최근 소식 조회를 취소하고 재조회 — FollowButton.tsx
+- ✅ 기존 테스트 변경 없음. 준비 코드 수정 대상 여섯 파일의 단언·제목·입력 모두 기준 커밋과 동일 — FollowingPage.test.tsx, CategoryFollow.test.tsx, VideoDiscovery.test.tsx, Sidebar.test.tsx, CommunityPostIntegrationTest.java, CommunityPage.test.tsx
+
+목록에 있으나 바뀌지 않음:
+- 새 저장 구조·API·응답, 권한과 약관, 활동 제한 안내, 나머지 화면·스타일 및 테스트는 이번 수정 범위에 변경이 없다.
+
+### 기존 결함 재검토
+
+- 1·2의 재현 순서에서는 진행 중인 첫 소식 조회를 취소하고, 삭제한 글을 목록 캐시에서 먼저 제외하므로 재조회가 실패해도 목록에 남지 않는다. 삭제 중 상세로 이동하는 경우는 아래에 따로 기록한다.
+- 3·4의 재현 순서에서는 만료 정리와 삭제가 판정에 쓰이는 행을 바꾸기 전에 등록·수정이 해당 행을 잠근다. 회원 잠금과 같은 트랜잭션에서 DB 시각을 읽고 만료·횟수를 판정한다.
+
+### 🔴 1 — 삭제 처리 중 상세로 이동하면 삭제 성공 뒤 재조회 장애 때 본문이 남는다
+
+- 위치: `frontend/src/pages/CommunityPage.tsx:30-43,92-96,113`, `frontend/src/pages/CommunityPostPage.tsx:14-34`
+- 상황: 내 채널에서 삭제를 확인한다. 삭제가 처리되기 전에 아직 활성화된 본문 링크를 눌러 상세에서 글을 읽는다. 이어 삭제가 204로 끝나고 상세 재조회만 503이면 영구 삭제가 확인된 글의 본문과 좋아요 버튼이 오류 안내와 함께 남는다.
+- 근거: 삭제 성공 콜백에 글 번호를 전달하지만 `refresh`는 비활성 조회를 지운 뒤 `['community', 'list']`에서만 그 번호를 뺀다. 이미 열린 상세 조회는 활성 상태라 남는다. TanStack Query는 재조회 오류에도 이전 데이터를 유지하고 상세는 404일 때만 본문을 숨긴다. 삭제가 확정된 번호의 활성 상세에도 삭제 상태를 먼저 반영해 재조회 실패 시에도 삭제 안내와 복귀 링크를 보여야 한다.
+- 제안 시나리오: - [ ] [예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503
+
+### 요약
+
+🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- `e9424f1...2b7ba45` 밖의 기존 구현과 앞선 리뷰의 화살표 표시는 수정 대상이 아니어서 재판정하지 않았다.
+- AC 충족과 보안 점검은 별도 단계다. 테스트는 재실행하지 않았고 위 상황은 코드 경로로 확인했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 절차 및 판정 기준 확인
+2. `git status -sb; git log -4 --oneline; git diff e9424f1...HEAD --stat; rg -n '^## |^### (🔴|🟡|준비 코드)' docs/result/scenarios/issue-208.md` — 브랜치와 커밋, 변경 파일 6개 및 기존 리뷰 위치 확인
+3. `rg -n '^## ' docs/result/prd/community.md` — 기술 결정 절 위치 확인
+4. `rg -n '^## ' docs/conventions.md` — 경로·계층 규칙 위치 확인
+5. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 10 -First 108` — 요청 시각, 입력과 조회 분리 및 삭제 시 동작 확인
+6. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 242 -First 22` — 승인된 테스트 변경 범위 확인
+7. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 290 -First 10` — 만료 정리와 조회 실패 위험 확인
+8. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 625 -First 50` — 기존 결함 네 건의 재현 순서 확인
+9. `Get-Content -Encoding UTF8 docs/result/prd/community.md | Select-Object -Skip 18 -First 87` — CM2와 변경 순서, 삭제된 본문 표시 규칙 확인
+10. `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 94` — 잠금·트래픽 범위와 프론트 조회 취소 규칙 확인
+11. `git diff --diff-filter=M e9424f1...HEAD -- backend/src/test 'frontend/src/*.test.ts*' 'frontend/src/**/*.test.ts*'; git diff e9424f1...HEAD -- backend/src/main/java/com/livestream/community/CommunityPostMapper.java` — 기존 테스트 수정 없음, 기록 잠금 메서드 추가 확인
+12. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/CommunityPostService.java | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 트랜잭션 안에서 잠근 뒤 시각을 읽는 순서 확인
+13. `$n=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/community/CommunityPostMapper.xml | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 성공 기록·거절 기록 잠금 대상과 정리 SQL 확인
+14. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPage.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 삭제 완료 시 목록에서만 제거하고 삭제 중 상세 링크를 허용함을 확인
+15. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/FollowButton.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 팔로우 변경 후 첫 소식 조회를 취소하고 무효화함을 확인
+16. `git diff -U0 e9424f1...HEAD -- backend/src/main frontend/src` — 다섯 운영 파일의 변경 줄 확정
+17. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPostPage.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 상세에서 404 외 오류에 이전 본문을 렌더링함을 확인
+18. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/FollowingPostsSection.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 회원별 최근 소식 키가 취소 범위에 포함됨을 확인
+19. `git diff e9424f1...HEAD -- docs/result/scenarios/issue-208.md` — 재현 네 건과 처리 기록 대조
+20. `rg -n 'onSuccess|removeObserver|execute\(|observers|this.options.mutationFn' frontend/node_modules/@tanstack/query-core/src/mutation.ts` — 관찰자가 사라져도 변경 요청 자체의 성공 콜백이 실행되는 경로 확인
+21. `rg -n -A 18 "case 'error'" frontend/node_modules/@tanstack/query-core/src/query.ts` — 재조회 오류에서 기존 data가 보존됨을 확인
+22. `rg -n 'CommunityPostPage|CommunityPage|MyChannelPage|/posts/|path: .me' frontend/src/router.tsx` — 내 채널에서 상세로 이동하는 라우트 확인
+23. `rg -n 'PostList|CommunityPostPage|PostCard|delete|detail' docs/result/scenarios/issue-208.md | Where-Object { $_ -match '^(1[2-9][0-9]|2[01][0-9]):' }` — 기존 삭제·늦은 조회 시나리오와 새 제안의 차이 확인
+24. `git status --short --branch; rg -n '^## 코드 리뷰|^### 결함 처리' docs/result/scenarios/issue-208.md` — 같은 브랜치와 재리뷰 절 미작성 확인
+
+### 결함 처리
+
+- 🔴 1 고침 — 삭제를 확인한 글의 열린 상세 조회에도 삭제 상태를 먼저 반영한다. 상세 재조회가 503이어도 본문·좋아요를 숨기고 삭제 안내와 복귀 링크를 표시한다.
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
+
+## 보안 점검
+
+- SecurityConfig.java:66–70의 인증 경로 변경으로 검사했다. 백엔드 compileJava·compileTestJava, 화면 tsc -b 모두 종료 0이다.
+- 비밀값 패턴과 접두사, .env 변경, 클라이언트 노출 변수 및 추가된 로그를 검사했다. 일치 없음. 기존 perf 스크립트의 콘솔 출력은 변경 대상 밖이다.
+- 공개 목록과 상세는 GET만 열고 변경은 인증, 관리에는 스트리머 역할과 소유자를 확인한다. CommunityPostController.java:19–20,51 및 CommunityPostService.java의 본문·요청 번호 검사를 확인했다. 장애는 서비스 오류 코드로 응답한다. 인증값 저장·쿠키 설정 변경은 없다. application.yml:47–48에서 HttpOnly와 SameSite=Lax를 확인했으며 배포 HTTPS의 Secure 속성은 확인하지 않았다.
+- 🔴 즉시 수정 없음
+- 🟡 권장 수정 없음
+- ⚪ 기존 예외 14건 유지 — backend/.trivyignore.yaml:2 이하의 테스트 전용 의존성 또는 운영에서 사용하지 않는 기능에 한정한 예외다. 2027-03-10 재검토하며 해당 기능 도입 전 또는 패치 적용 시 다시 판단한다. npm audit 0건, Trivy 0건(예외 적용), 둘 다 종료 0이다.
+
+- 백엔드 Gradle build 통과(1,985건, 실패·건너뜀 0건). 화면 첫 실행에서 StudioVideosPage.test.tsx:83의 9,999ms ‘저장 중’ 확인이 실패했다(918/919). 코드 변경 없이 해당 파일 12건 통과 후 전체 검증을 다시 실행했다. Gradle 최신 상태, 화면 lint 및 build 종료 0, 80파일 919건 통과, perf lint 위반 0건이다. MyPointsPage.tsx:148,159의 기존 경고와 PostCSS·번들 크기 경고가 남았다.
+- E2E는 미설정으로 실행하지 않았다.
+
+전체 검증: {verify} 통과, 코드 지문 36a8fd6c08102d2206641b284d6fd8e575b9c096
