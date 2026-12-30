@@ -132,8 +132,13 @@ class CommunityPostService {
         requireStreamer(author);
         write(() -> {
             lock(id, author.id());
-            mapper.detach(id, mapper.now());
+            Instant at = mapper.now();
+            mapper.detach(id, at);
+            mapper.detachComments(id, at);
+            mapper.removeCommentRequests(id);
             mapper.removeLikes(id);
+            mapper.removeReplies(id);
+            mapper.removeRoots(id);
             requireOne(mapper.deletePost(id, author.id()));
         });
     }

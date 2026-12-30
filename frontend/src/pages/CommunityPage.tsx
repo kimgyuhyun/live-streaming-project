@@ -27,7 +27,7 @@ export default function CommunityPage() {
   )
 }
 
-async function refresh(client: QueryClient, deletedId?: number) {
+export async function refresh(client: QueryClient, deletedId?: number) {
   const queryKey = ['community']
   await client.cancelQueries({ queryKey })
   client.removeQueries({ queryKey, type: 'inactive' })

@@ -3,6 +3,7 @@ import { Link, useLocation, useParams } from 'react-router'
 import { fetchPost } from '../api/community.ts'
 import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
+import CommunityComments from './CommunityComments.tsx'
 import { PostCard } from './CommunityPage.tsx'
 import styles from './CommunityPage.module.css'
 
@@ -26,6 +27,7 @@ export default function CommunityPostPage() {
       {deleted ? <p>삭제된 게시글입니다</p> : (
         <>
           {post.data && <PostCard key={`${memberId}:${id}`} post={post.data} memberId={memberId} manage={false} detail />}
+          {post.data && <CommunityComments postId={id} memberId={memberId} />}
           {post.isError && (
             <div role="alert">
               {errorMessage(post.error)}

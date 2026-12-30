@@ -50,7 +50,7 @@ class CommunityCommentService {
 }
 ```
 
-`CommunityPostService`의 공개 메서드와 생성자는 그대로다. `CommunityPostMapper.detach`가 댓글 요청까지 정리하고, 답글·원댓글을 지우는 `removeReplies(long id)`와 `removeRoots(long id)`를 더한다.
+`CommunityPostService`의 공개 메서드와 생성자는 그대로다. `CommunityPostMapper`에 댓글 요청을 정리하는 `detachComments(long id, Instant at)`·`removeCommentRequests(long id)`와 답글·원댓글을 지우는 `removeReplies(long id)`·`removeRoots(long id)`를 더한다.
 
 ### 요청·응답과 검증
 
@@ -111,6 +111,7 @@ type CommentSource = {
   remove(commentId: number): Promise<void>
   codes: { gone: string; notFound: string; parentDeleted: string; conflict: string; closed?: string }
   goneMessage: string
+  onGone?: () => void
   onCountChange?: () => void
 }
 
@@ -144,78 +145,78 @@ CommunityComments(props: { postId: number; memberId: number | null }): React.JSX
 
 ### 정상
 
-- [ ] [정상] `list` — should return twenty then one roots newest first and replies oldest first by time and id when a guest pages twenty one tied roots and replies
-- [ ] [정상] `CommunityComments` — should append the remaining root and reply and offer a login link instead of an input when a guest expands and loads more
-- [ ] [정상] `create` — should return 201 with only an id and read the current nickname and creation time when a member posts a root and a reply then renames
-- [ ] [정상] `create` — should trim edges and keep inner line breaks as LF when posts and edits contain CRLF and CR
-- [ ] [정상] `create` — should raise the same comment count by one in the post list detail and news when each root or reply is registered
-- [ ] [정상] `community` — should send the approved comment paths methods bodies versions and registration header when reading and changing comments
-- [ ] [정상] `CommunityComments` — should show the new root first with name time line breaks and literal markup when registration succeeds
-- [ ] [정상] `CommunityComments` — should open the target replies and refresh the already expanded range when a reply is posted
-- [ ] [정상] `create` — should create separate comments when a member uses a fresh key or another member uses the same key
-- [ ] [정상] `delete` — should return 204 and leave counts of one one and zero when a root is deleted twice then its last reply is deleted by the author or channel owner
-- [ ] [정상] `delete` — should keep the last body author and first deletion time only in the database when a comment is deleted twice
-- [ ] [정상] `CommunityComments` — should offer only permitted actions and hide the comment immediately after confirmation when deletion succeeds
-- [ ] [정상] `CommunityComments` — should drop the deleted root placeholder when its last visible reply is removed
-- [ ] [정상] `create` — should accept new posts and edits when the restriction is lifted or expired or applies to another channel
-- [ ] [정상] `CommunityComments` — should replace the input and edit buttons with the timed or permanent notice but keep own deletion when the viewer is restricted
+- [x] [정상] `list` — should return twenty then one roots newest first and replies oldest first by time and id when a guest pages twenty one tied roots and replies
+- [x] [정상] `CommunityComments` — should append the remaining root and reply and offer a login link instead of an input when a guest expands and loads more
+- [x] [정상] `create` — should return 201 with only an id and read the current nickname and creation time when a member posts a root and a reply then renames
+- [x] [정상] `create` — should trim edges and keep inner line breaks as LF when posts and edits contain CRLF and CR
+- [x] [정상] `create` — should raise the same comment count by one in the post list detail and news when each root or reply is registered
+- [x] [정상] `community` — should send the approved comment paths methods bodies versions and registration header when reading and changing comments
+- [x] [정상] `CommunityComments` — should show the new root first with name time line breaks and literal markup when registration succeeds
+- [x] [정상] `CommunityComments` — should open the target replies and refresh the already expanded range when a reply is posted
+- [x] [정상] `create` — should create separate comments when a member uses a fresh key or another member uses the same key
+- [x] [정상] `delete` — should return 204 and leave counts of one one and zero when a root is deleted twice then its last reply is deleted by the author or channel owner
+- [x] [정상] `delete` — should keep the last body author and first deletion time only in the database when a comment is deleted twice
+- [x] [정상] `CommunityComments` — should offer only permitted actions and hide the comment immediately after confirmation when deletion succeeds
+- [x] [정상] `CommunityComments` — should drop the deleted root placeholder when its last visible reply is removed
+- [x] [정상] `create` — should accept new posts and edits when the restriction is lifted or expired or applies to another channel
+- [x] [정상] `CommunityComments` — should replace the input and edit buttons with the timed or permanent notice but keep own deletion when the viewer is restricted
 
 ### 경계
 
-- [ ] [경계] `list` — should neither skip nor repeat comments when the cursor row is deleted and a newer comment is added between pages
-- [ ] [경계] `list` — should return a null cursor when exactly twenty visible roots or replies remain among deleted rows
-- [ ] [경계] `create` — should accept one and five hundred visible characters and four thousand bytes when creating and editing
-- [ ] [경계] `CommunityComments` — should show 답글을 등록했습니다 and 더보기 when the new reply is beyond the expanded range
-- [ ] [경계] `CommunityPostPage` — should show the new comment count and ignore older list detail and news responses when a comment is registered or deleted
-- [ ] [경계] `create` — should return the same 201 id with one row one success and one count when two apps concurrently submit one key for a root and for a reply
-- [ ] [경계] `create` — should return only the original id without restoring the row or count when a deleted comment registration is retried
-- [ ] [경계] `create` — should return 404 even for changed text when the target post was deleted before the retry
-- [ ] [경계] `CommunityComments` — should reuse the key only for an uncertain retry and issue a new one when the input changes or a new comment follows success
-- [ ] [경계] `CommunityComments` — should discard the draft and key when the page is left or reloaded after an uncertain result
-- [ ] [경계] `create` — should allow five successes and return one 429 when two apps race six roots replies and edits by one member across posts
-- [ ] [경계] `create` — should reject a sixth change when the oldest success is just under sixty seconds old even though its comment was deleted
-- [ ] [경계] `create` — should allow the next change when the oldest success is exactly sixty seconds old
-- [ ] [경계] `create` — should count comments apart from community posts and video comments when each reaches its own limit
-- [ ] [경계] `create` — should still reject the sixth change when another post holding an earlier success is deleted while the limit is being judged
-- [ ] [경계] `create` — should replay the original 404 409 403 and 429 without counting when each denial is just under twenty four hours old
-- [ ] [경계] `create` — should judge the same key anew before cleanup when the denial reaches twenty four hours
-- [ ] [경계] `create` — should return 409 without a row success or count when root deletion commits before a waiting reply
-- [ ] [경계] `delete` — should keep the reply under a masked root and refuse further replies when the reply commits before a waiting root deletion
-- [ ] [경계] `edit` — should return one 204 and one 409 while keeping order and count when two windows save the same version
-- [ ] [경계] `edit` — should never revive or disclose a comment when an edit races its deletion in either order
-- [ ] [경계] `edit` — should return 404 before 403 before 409 before 429 when several edit checks fail
-- [ ] [경계] `create` — should finish the change that already passed the restriction check and reject the next one when a restriction starts in between
-- [ ] [경계] `delete` — should leave no comments likes or linked requests and reject later changes with 404 when post deletion races comment changes
-- [ ] [경계] `delete` — should retain only the member kind and time of successes within sixty seconds when a post with visible and deleted comments is removed
-- [ ] [경계] `delete` — should match the stored count to undeleted rows when members concurrently add and delete comments on one post
-- [ ] [경계] `cleanup` — should clear comment history at sixty seconds and denials at twenty four hours but keep live registrations when more than one thousand rows expire
-- [ ] [경계] `CommunityComments` — should keep a confirmed deletion hidden when an older list response arrives late
-- [ ] [경계] `CommunityPostPage` — should discard comments drafts and late responses when the account or post changes
-- [ ] [경계] `CommunityCommentController` — should forbid caching when returning comment lists and single comments
+- [x] [경계] `list` — should neither skip nor repeat comments when the cursor row is deleted and a newer comment is added between pages
+- [x] [경계] `list` — should return a null cursor when exactly twenty visible roots or replies remain among deleted rows
+- [x] [경계] `create` — should accept one and five hundred visible characters and four thousand bytes when creating and editing
+- [x] [경계] `CommunityComments` — should show 답글을 등록했습니다 and 더보기 when the new reply is beyond the expanded range
+- [x] [경계] `CommunityPostPage` — should show the new comment count and ignore older list detail and news responses when a comment is registered or deleted
+- [x] [경계] `create` — should return the same 201 id with one row one success and one count when two apps concurrently submit one key for a root and for a reply
+- [x] [경계] `create` — should return only the original id without restoring the row or count when a deleted comment registration is retried
+- [x] [경계] `create` — should return 404 even for changed text when the target post was deleted before the retry
+- [x] [경계] `CommunityComments` — should reuse the key only for an uncertain retry and issue a new one when the input changes or a new comment follows success
+- [x] [경계] `CommunityComments` — should discard the draft and key when the page is left or reloaded after an uncertain result
+- [x] [경계] `create` — should allow five successes and return one 429 when two apps race six roots replies and edits by one member across posts
+- [x] [경계] `create` — should reject a sixth change when the oldest success is just under sixty seconds old even though its comment was deleted
+- [x] [경계] `create` — should allow the next change when the oldest success is exactly sixty seconds old
+- [x] [경계] `create` — should count comments apart from community posts and video comments when each reaches its own limit
+- [x] [경계] `create` — should still reject the sixth change when another post holding an earlier success is deleted while the limit is being judged
+- [x] [경계] `create` — should replay the original 404 409 403 and 429 without counting when each denial is just under twenty four hours old
+- [x] [경계] `create` — should judge the same key anew before cleanup when the denial reaches twenty four hours
+- [x] [경계] `create` — should return 409 without a row success or count when root deletion commits before a waiting reply
+- [x] [경계] `delete` — should keep the reply under a masked root and refuse further replies when the reply commits before a waiting root deletion
+- [x] [경계] `edit` — should return one 204 and one 409 while keeping order and count when two windows save the same version
+- [x] [경계] `edit` — should never revive or disclose a comment when an edit races its deletion in either order
+- [x] [경계] `edit` — should return 404 before 403 before 409 before 429 when several edit checks fail
+- [x] [경계] `create` — should finish the change that already passed the restriction check and reject the next one when a restriction starts in between
+- [x] [경계] `delete` — should leave no comments likes or linked requests and reject later changes with 404 when post deletion races comment changes
+- [x] [경계] `delete` — should retain only the member kind and time of successes within sixty seconds when a post with visible and deleted comments is removed
+- [x] [경계] `delete` — should match the stored count to undeleted rows when members concurrently add and delete comments on one post
+- [x] [경계] `cleanup` — should clear comment history at sixty seconds and denials at twenty four hours but keep live registrations when more than one thousand rows expire
+- [x] [경계] `CommunityComments` — should keep a confirmed deletion hidden when an older list response arrives late
+- [x] [경계] `CommunityPostPage` — should discard comments drafts and late responses when the account or post changes
+- [x] [경계] `CommunityCommentController` — should forbid caching when returning comment lists and single comments
 
 ### 예외
 
-- [ ] [예외] `list` — should return 400 when the cursor is malformed or belongs to another post parent post list or video
-- [ ] [예외] `create` — should return 400 with a reason and no writes when created or edited text is missing blank five hundred one characters or four thousand one bytes
-- [ ] [예외] `CommunityComments` — should show the returned reason beside the retained input when text is rejected on create or edit
-- [ ] [예외] `CommunityCommentController` — should return 401 when a guest posts edits or deletes a comment
-- [ ] [예외] `create` — should return 400 without recording a request when the key is missing or malformed
-- [ ] [예외] `create` — should return 422 without another write when the key is reused with a different body parent or existing post
-- [ ] [예외] `create` — should return 404 without a row success or count when the parent belongs to another post or is a reply
-- [ ] [예외] `CommunityComments` — should keep the refused reply text above the list and mask the root when the parent was deleted during submission
-- [ ] [예외] `edit` — should return 404 when the channel owner or another member edits a comment by someone else
-- [ ] [예외] `edit` — should return 400 without changes when the version is missing or zero
-- [ ] [예외] `CommunityComments` — should show the latest text with the draft and save it with the latest version when an edit conflicts
-- [ ] [예외] `delete` — should return 404 without changes when a stranger an operator or the root author deletes a comment by another member or through another post
-- [ ] [예외] `list` — should expose no body or nickname in lists and return 404 on single reads when comments are deleted
-- [ ] [예외] `create` — should return 403 with the timed or permanent notice but no reason on create and edit and still allow reading and own deletion when restricted
-- [ ] [예외] `delete` — should restore comments likes requests and the post when post deletion fails midway
-- [ ] [예외] `create` — should roll back the row request and count together when the count update fails on create or delete
-- [ ] [예외] `create` — should return 503 without partial changes when the member or post lock times out on create edit or delete
-- [ ] [예외] `list` — should keep reading and permitted deletion but return 503 on create and edit when only the restriction lookup fails
-- [ ] [예외] `CommunityComments` — should keep loaded comments and drafts and retry in place when a list page or save fails
-- [ ] [예외] `CommunityComments` — should show 아직 댓글이 없습니다 only for an empty list and offer retry when the first read fails
-- [ ] [예외] `CommunityPostPage` — should clear comments and drafts and show the deleted post notice when a comment request reports the post is gone
+- [x] [예외] `list` — should return 400 when the cursor is malformed or belongs to another post parent post list or video
+- [x] [예외] `create` — should return 400 with a reason and no writes when created or edited text is missing blank five hundred one characters or four thousand one bytes
+- [x] [예외] `CommunityComments` — should show the returned reason beside the retained input when text is rejected on create or edit
+- [x] [예외] `CommunityCommentController` — should return 401 when a guest posts edits or deletes a comment
+- [x] [예외] `create` — should return 400 without recording a request when the key is missing or malformed
+- [x] [예외] `create` — should return 422 without another write when the key is reused with a different body parent or existing post
+- [x] [예외] `create` — should return 404 without a row success or count when the parent belongs to another post or is a reply
+- [x] [예외] `CommunityComments` — should keep the refused reply text above the list and mask the root when the parent was deleted during submission
+- [x] [예외] `edit` — should return 404 when the channel owner or another member edits a comment by someone else
+- [x] [예외] `edit` — should return 400 without changes when the version is missing or zero
+- [x] [예외] `CommunityComments` — should show the latest text with the draft and save it with the latest version when an edit conflicts
+- [x] [예외] `delete` — should return 404 without changes when a stranger an operator or the root author deletes a comment by another member or through another post
+- [x] [예외] `list` — should expose no body or nickname in lists and return 404 on single reads when comments are deleted
+- [x] [예외] `create` — should return 403 with the timed or permanent notice but no reason on create and edit and still allow reading and own deletion when restricted
+- [x] [예외] `delete` — should restore comments likes requests and the post when post deletion fails midway
+- [x] [예외] `create` — should roll back the row request and count together when the count update fails on create or delete
+- [x] [예외] `create` — should return 503 without partial changes when the member or post lock times out on create edit or delete
+- [x] [예외] `list` — should keep reading and permitted deletion but return 503 on create and edit when only the restriction lookup fails
+- [x] [예외] `CommunityComments` — should keep loaded comments and drafts and retry in place when a list page or save fails
+- [x] [예외] `CommunityComments` — should show 아직 댓글이 없습니다 only for an empty list and offer retry when the first read fails
+- [x] [예외] `CommunityPostPage` — should clear comments and drafts and show the deleted post notice when a comment request reports the post is gone
 
 ---
 
@@ -289,3 +290,26 @@ AC에 없는 시나리오 2개(수정 버전 누락·0, 댓글 응답 캐시 금
 - 백엔드 `CommunityCommentIntegrationTest` — 47개 중 46개 실패. 42개는 stub의 `not implemented`, 4개는 비로그인 읽기를 아직 열지 않아 200 대신 401을 받은 단언 실패다.
 - 프런트 `community.test.ts`·`CommunityComments.test.tsx` — 새 테스트 19개 모두 실패. 16개는 stub의 `not implemented`, 3개는 게시글 상세에 댓글이 아직 없어 `본문1`을 찾지 못한 단언 실패다. 기존 테스트는 통과했다.
 - 승인된 테이블과 색인은 테스트가 시작될 수 있도록 stub과 함께 `V45__community_comment.sql`에 만들었다.
+
+---
+
+## Green 기록
+
+### 준비 코드 수정
+- `frontend/src/pages/CommunityPage.test.tsx:19,93` — 댓글 조회 가짜 함수와 빈 목록 응답을 더했다. 상세 화면이 댓글을 함께 읽기 때문이다. 단언은 바꾸지 않았다.
+
+### 시그니처와 달라진 내부 이름
+- 댓글 요청 정리는 `detach` 안에 넣지 않고 `detachComments`·`removeCommentRequests` 두 SQL로 나눴다. 동작은 승인된 순서와 같다.
+- `CommentSource`에 `onGone`을 더했다. 게시글이 없다는 응답을 받으면 목록에서도 그 글을 빼고 상세를 다시 읽는다.
+
+### 장치에 기대는 테스트
+- `should allow five successes and return one 429 when two apps race six roots replies and edits by one member across posts` — `CommunityCommentService.java`의 `posts.lockMember(memberId)`
+- `should still reject the sixth change when another post holding an earlier success is deleted while the limit is being judged` — `CommunityCommentService.java`의 `mapper.lockHistory(memberId, input.requestKey())`
+- `should return the same 201 id with one row one success and one count when two apps concurrently submit one key for a root and for a reply` — `posts.lockMember(memberId)`와 V44의 `uq_community_request`
+- `should return 409 without a row success or count when root deletion commits before a waiting reply`, `should keep the reply under a masked root and refuse further replies when the reply commits before a waiting root deletion`, `should never revive or disclose a comment when an edit races its deletion in either order`, `should match the stored count to undeleted rows when members concurrently add and delete comments on one post` — `CommunityCommentService.java`의 `lockPost(postId)`
+
+### 실행 결과
+- 백엔드 `community` 패키지와 `VideoComment*` 149개 통과, 건너뜀 0. 프런트 `src/api`·`src/pages`·`src/components` 932개 통과. `VideoComments.test.tsx`와 `VideoPage.test.tsx`는 고치지 않았다. 타입 검사 통과.
+- 앞선 실행에서는 백엔드 2개(`should return 201 with only an id and read the current nickname…`, #208의 `should replay 429 despite freed capacity…`)와 화면 1개(`should retain saving at 9999 ms…`)가 실패했다. 백엔드와 화면 테스트를 동시에 돌린 실행이었다. 코드를 바꾸지 않고 따로 다시 돌려 모두 통과했다.
+- 백엔드 실패의 원인으로 보는 것: Docker 시계가 30초마다 뒤로 간다(테스트 Oracle 컨테이너에서 90초 동안 여섯 번, 한 번에 229~415ms). 그 순간에는 직전 성공이 기준 시각보다 미래가 되어 횟수에서 빠진다. 화면 실패의 원인은 확인하지 않았다.
+- 화면의 폭과 잘림은 브라우저로 보지 않았다.

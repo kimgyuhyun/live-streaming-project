@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.community.CommunityCommentMapper">
+    <select id="findAccess" resultType="com.livestream.community.CommunityCommentMapper$Access">
+        SELECT p.channel_id, c.member_id AS owner_id
+        FROM community_post p JOIN channel c ON c.id=p.channel_id WHERE p.id=#{postId}
+    </select>
+    <select id="findParentDeleted" resultType="boolean">
+        SELECT CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END
+        FROM community_comment WHERE post_id=#{postId} AND id=#{parentId} AND parent_id IS NULL
+    </select>
+
+    <sql id="replies">
+        EXISTS(SELECT 1 FROM community_comment r WHERE r.post_id=p.post_id AND r.parent_id=p.id AND r.deleted_at IS NULL)
+    </sql>
+    <sql id="row">
+        SELECT p.id,p.member_id,m.nickname,p.body,p.created_at,p.edited_at,p.version,
+               CASE WHEN p.parent_id IS NULL AND <include refid="replies"/> THEN 1 ELSE 0 END AS has_replies,
+               CASE WHEN p.deleted_at IS NULL THEN 0 ELSE 1 END AS deleted
+        FROM community_comment p JOIN member m ON m.id=p.member_id
+        WHERE p.post_id=#{postId}
+    </sql>
+    <select id="list" resultType="com.livestream.community.CommunityCommentMapper$Row">
+        <include refid="row"/>
+        <choose>
+            <when test="parentId == null">
+                AND p.parent_id IS NULL AND (p.deleted_at IS NULL OR <include refid="replies"/>)
+                <if test="cursor != null">
+                    AND (p.created_at &lt; #{cursor.createdAt} OR (p.created_at = #{cursor.createdAt} AND p.id &lt; #{cursor.id}))
+                </if>
+                ORDER BY p.created_at DESC, p.id DESC
+            </when>
+            <otherwise>
+                AND p.parent_id=#{parentId} AND p.deleted_at IS NULL
+                <if test="cursor != null">
+                    AND (p.created_at &gt; #{cursor.createdAt} OR (p.created_at = #{cursor.createdAt} AND p.id &gt; #{cursor.id}))
+                </if>
+                ORDER BY p.created_at, p.id
+            </otherwise>
+        </choose>
+        FETCH FIRST 21 ROWS ONLY
+    </select>
+    <select id="find" resultType="com.livestream.community.CommunityCommentMapper$Row">
+        <include refid="row"/> AND p.id=#{commentId} AND p.deleted_at IS NULL
+    </select>
+    <select id="findVersion" resultType="long">
+        SELECT version FROM community_comment
+        WHERE post_id=#{postId} AND member_id=#{memberId} AND id=#{commentId} AND deleted_at IS NULL
+    </select>
+    <select id="findDeletable" resultType="boolean">
+        SELECT CASE WHEN deleted_at IS NULL THEN 0 ELSE 1 END
+        FROM community_comment WHERE post_id=#{postId} AND id=#{commentId}
+          AND (member_id=#{memberId} OR EXISTS(SELECT 1 FROM community_post p JOIN channel c ON c.id=p.channel_id
+                                              WHERE p.id=#{postId} AND c.member_id=#{memberId}))
+    </select>
+
+    <!-- 기준 시각을 읽기 전에 게시글 삭제·만료 정리가 판정에 필요한 기록을 지우지 못하게 한다. -->
+    <select id="lockHistory" resultType="long">
+        SELECT member_id FROM community_request
+        WHERE member_id=#{memberId} AND kind='COMMENT'
+          AND (success_at &gt; SYSTIMESTAMP - INTERVAL '1' MINUTE
+            <if test="key != null">
+                OR (request_key=#{key} AND success_at IS NULL)
+            </if>
+          )
+        FOR UPDATE WAIT 5
+    </select>
+    <select id="countSuccesses" resultType="int">
+        SELECT COUNT(*) FROM community_request WHERE member_id=#{memberId} AND kind='COMMENT'
+          AND success_at &gt; CAST(#{now} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+          AND success_at &lt;= #{now}
+    </select>
+    <delete id="expire" timeout="5">
+        DELETE FROM community_request WHERE member_id=#{memberId} AND kind='COMMENT' AND request_key=#{key}
+          AND success_at IS NULL AND processed_at &lt;= CAST(#{now} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' DAY
+    </delete>
+    <insert id="claim" timeout="5">
+        INSERT INTO community_request(member_id,kind,post_id,processed_at,request_key,fingerprint)
+        VALUES(#{memberId},'COMMENT',#{postId},#{processedAt},#{requestKey},#{fingerprint})
+    </insert>
+    <select id="findResult" resultType="com.livestream.community.CommunityCommentMapper$Result">
+        SELECT member_id,post_id,processed_at,request_key,fingerprint,result_code,comment_id,restriction_end
+        FROM community_request WHERE member_id=#{memberId} AND kind='COMMENT' AND request_key=#{key}
+    </select>
+    <update id="complete" timeout="5">
+        UPDATE community_request SET result_code=#{resultCode},comment_id=#{commentId,jdbcType=NUMERIC},
+            restriction_end=#{restrictionEnd,jdbcType=TIMESTAMP_WITH_TIMEZONE},
+            success_at=<choose><when test="commentId != null">#{processedAt}</when><otherwise>NULL</otherwise></choose>
+        WHERE member_id=#{memberId} AND kind='COMMENT' AND request_key=#{requestKey} AND result_code IS NULL
+    </update>
+    <insert id="recordEdit">
+        INSERT INTO community_request(member_id,kind,post_id,processed_at,success_at)
+        VALUES(#{memberId},'COMMENT',#{postId},#{now},#{now})
+    </insert>
+
+    <select id="nextId" resultType="long" flushCache="true">
+        SELECT community_comment_seq.NEXTVAL FROM dual
+    </select>
+    <insert id="insert">
+        INSERT INTO community_comment(id,post_id,parent_id,member_id,body,created_at)
+        VALUES(#{id},#{postId},#{input.parentId,jdbcType=NUMERIC},#{memberId},#{input.body},#{now})
+    </insert>
+    <update id="edit" timeout="5">
+        UPDATE community_comment SET body=#{input.body}, edited_at=#{now}, version=version+1
+        WHERE post_id=#{postId} AND id=#{input.commentId} AND member_id=#{memberId}
+          AND version=#{input.version} AND deleted_at IS NULL
+    </update>
+    <update id="delete" timeout="5">
+        UPDATE community_comment SET deleted_at=#{now}
+        WHERE post_id=#{postId} AND id=#{commentId} AND deleted_at IS NULL
+    </update>
+    <update id="countComment">
+        UPDATE community_post SET comment_count=comment_count+#{delta}
+        WHERE id=#{postId} AND comment_count+#{delta} &gt;= 0
+    </update>
+</mapper>

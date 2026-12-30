@@ -57,22 +57,33 @@ export function unlikePost(id: number): Promise<void> {
   return api(`/posts/${id}/like`, { method: 'DELETE' })
 }
 
-export function fetchPostComments(_postId: number, _query: { parentId?: number; cursor?: string }, _signal?: AbortSignal): Promise<CommentPage> {
-  throw new Error('not implemented')
+function commentsPath(postId: number) {
+  return `/posts/${postId}/comments`
 }
 
-export function fetchPostComment(_postId: number, _commentId: number): Promise<VisibleComment> {
-  throw new Error('not implemented')
+export function fetchPostComments(postId: number, query: { parentId?: number; cursor?: string }, signal?: AbortSignal): Promise<CommentPage> {
+  const params = new URLSearchParams()
+  if (query.parentId !== undefined) params.set('parentId', String(query.parentId))
+  if (query.cursor) params.set('cursor', query.cursor)
+  return api(commentsPath(postId) + (params.size ? '?' + params : ''), { signal })
 }
 
-export function createPostComment(_postId: number, _input: { body: string; parentId?: number }, _requestKey: string): Promise<{ id: number }> {
-  throw new Error('not implemented')
+export function fetchPostComment(postId: number, commentId: number): Promise<VisibleComment> {
+  return api(`${commentsPath(postId)}/${commentId}`)
 }
 
-export function editPostComment(_postId: number, _commentId: number, _input: { body: string; version: number }): Promise<void> {
-  throw new Error('not implemented')
+export function createPostComment(postId: number, input: { body: string; parentId?: number }, requestKey: string): Promise<{ id: number }> {
+  return api(commentsPath(postId), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': requestKey },
+    body: JSON.stringify(input),
+  })
 }
 
-export function deletePostComment(_postId: number, _commentId: number): Promise<void> {
-  throw new Error('not implemented')
+export function editPostComment(postId: number, commentId: number, input: { body: string; version: number }): Promise<void> {
+  return api(`${commentsPath(postId)}/${commentId}`, { method: 'PATCH', body: JSON.stringify(input) })
+}
+
+export function deletePostComment(postId: number, commentId: number): Promise<void> {
+  return api(`${commentsPath(postId)}/${commentId}`, { method: 'DELETE' })
 }
