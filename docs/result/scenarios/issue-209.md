@@ -271,3 +271,21 @@ AC에 없는 시나리오 2개(수정 버전 누락·0, 댓글 응답 캐시 금
 | 영상이나 게시글 목록의 커서로 다른 목록을 읽는다 | 시나리오 | [예외] `list` — should return 400 when the cursor is malformed or belongs to another post parent post list or video |
 | 회원별 권한이 담긴 응답이 공용 캐시에 남는다 | 시나리오 | [경계] `CommunityCommentController` — should forbid caching when returning comment lists and single comments |
 | 버전 없이 보낸 수정이 다른 창의 글을 덮는다 | 시나리오 | [예외] `edit` — should return 400 without changes when the version is missing or zero |
+
+---
+
+## Red 기록
+
+### 기존 구현으로 통과
+- `should return 401 when a guest posts edits or deletes a comment` — `backend/src/main/java/com/livestream/common/security/SecurityConfig.java`의 401 진입점과 `anyRequest().authenticated()`
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
+
+### 실행 결과
+- 백엔드 `CommunityCommentIntegrationTest` — 47개 중 46개 실패. 42개는 stub의 `not implemented`, 4개는 비로그인 읽기를 아직 열지 않아 200 대신 401을 받은 단언 실패다.
+- 프런트 `community.test.ts`·`CommunityComments.test.tsx` — 새 테스트 19개 모두 실패. 16개는 stub의 `not implemented`, 3개는 게시글 상세에 댓글이 아직 없어 `본문1`을 찾지 못한 단언 실패다. 기존 테스트는 통과했다.
+- 승인된 테이블과 색인은 테스트가 시작될 수 있도록 stub과 함께 `V45__community_comment.sql`에 만들었다.

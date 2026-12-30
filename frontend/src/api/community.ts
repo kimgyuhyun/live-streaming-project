@@ -1,4 +1,5 @@
 import { api } from './client.ts'
+import type { CommentPage, VisibleComment } from './videoComments.ts'
 
 export type PostItem = {
   id: number
@@ -54,4 +55,24 @@ export function likePost(id: number): Promise<void> {
 
 export function unlikePost(id: number): Promise<void> {
   return api(`/posts/${id}/like`, { method: 'DELETE' })
+}
+
+export function fetchPostComments(_postId: number, _query: { parentId?: number; cursor?: string }, _signal?: AbortSignal): Promise<CommentPage> {
+  throw new Error('not implemented')
+}
+
+export function fetchPostComment(_postId: number, _commentId: number): Promise<VisibleComment> {
+  throw new Error('not implemented')
+}
+
+export function createPostComment(_postId: number, _input: { body: string; parentId?: number }, _requestKey: string): Promise<{ id: number }> {
+  throw new Error('not implemented')
+}
+
+export function editPostComment(_postId: number, _commentId: number, _input: { body: string; version: number }): Promise<void> {
+  throw new Error('not implemented')
+}
+
+export function deletePostComment(_postId: number, _commentId: number): Promise<void> {
+  throw new Error('not implemented')
 }
