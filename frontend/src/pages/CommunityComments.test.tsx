@@ -422,3 +422,18 @@ describe('CommunityPostPage', () => {
     expect(screen.getByRole('link', { name: '홈으로' })).toBeTruthy()
   })
 })
+
+describe('CommunityPostPage', () => {
+  it('should clear the post body when a comment request reports the post is gone and the detail reload fails with 503', async () => {
+    openPost()
+    await screen.findByText('본문1')
+    expect(screen.getByText('게시글3')).toBeTruthy()
+    send.mockRejectedValue(missing)
+    detail.mockRejectedValue(new ApiError(503, { message: retry }))
+    write('보낼 글')
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(await screen.findByText('삭제된 게시글입니다')).toBeTruthy()
+    expect(screen.queryByText('게시글3')).toBeNull()
+  })
+})

@@ -22,6 +22,7 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -313,6 +314,27 @@ class CommunityCommentIntegrationTest {
                 assertThatThrownBy(() -> waiting.get().get(500, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
             });
             return waiting.get().get(20, TimeUnit.SECONDS);
+        }
+    }
+
+    // other에 남긴 성공이 60초가 되기 직전에 판정하는 동안 other를 삭제하고 판정 결과를 준다
+    private String deleteOtherDuringLimit(Instant expiry, Consumer<CommunityCommentService> change) throws Exception {
+        var remover = new CommunityPostService(clock(expiry), restrictions, tx);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var competing = new AtomicReference<Future<?>>();
+            var shared = mock(CommunityPostMapper.class, delegatesTo(postMapper));
+            doAnswer(call -> {
+                competing.set(pool.submit(() -> remover.delete(streamer(owner), other)));
+                try {
+                    competing.get().get(500, TimeUnit.MILLISECONDS);
+                } catch (TimeoutException waitingForCommit) {
+                    // 판정에 쓰는 기록이 잠겨 있으면 판정이 끝난 뒤에 삭제된다.
+                }
+                return expiry.minusNanos(1000);
+            }).when(shared).now();
+            String result = code(() -> change.accept(app(mapper, shared, restrictions)));
+            competing.get().get(10, TimeUnit.SECONDS);
+            return result;
         }
     }
 
@@ -647,22 +669,7 @@ class CommunityCommentIntegrationTest {
             write(author, other, null);
             Instant expiry = time("SELECT success_at FROM community_request WHERE member_id=?", author).plusSeconds(60);
             for (int i = 0; i < 4; i++) write(author, post, null);
-            var remover = new CommunityPostService(clock(expiry), restrictions, tx);
-            try (var pool = Executors.newSingleThreadExecutor()) {
-                var competing = new AtomicReference<Future<?>>();
-                var shared = mock(CommunityPostMapper.class, delegatesTo(postMapper));
-                doAnswer(call -> {
-                    competing.set(pool.submit(() -> remover.delete(streamer(owner), other)));
-                    try {
-                        competing.get().get(500, TimeUnit.MILLISECONDS);
-                    } catch (TimeoutException waitingForCommit) {
-                        // 판정에 쓰는 기록이 잠겨 있으면 판정이 끝난 뒤에 삭제된다.
-                    }
-                    return expiry.minusNanos(1000);
-                }).when(shared).now();
-                assertThat(code(() -> app(mapper, shared, restrictions).create(post, author, input(null)))).isEqualTo(LIMITED);
-                competing.get().get(10, TimeUnit.SECONDS);
-            }
+            assertThat(deleteOtherDuringLimit(expiry, app -> app.create(post, author, input(null)))).isEqualTo(LIMITED);
             assertThat(rows(post)).isEqualTo(4);
             assertThat(rows(other)).isZero();
         }
@@ -909,6 +916,19 @@ class CommunityCommentIntegrationTest {
             send(author, change(post, mine, "변경", 9L)).error(409, CONFLICT);
             send(author, change(post, mine, "변경", 1L)).error(429, LIMITED);
             assertThat(text(mine)).isEqualTo("원문");
+        }
+
+        @Test
+        @DisplayName("should still reject the sixth change when another post holding an earlier success is deleted while the edit limit is being judged")
+        void deletionDuringLimit() throws Exception {
+            write(author, other, null);
+            Instant expiry = time("SELECT success_at FROM community_request WHERE member_id=?", author).plusSeconds(60);
+            long mine = write(author, post, null);
+            for (int i = 0; i < 3; i++) write(author, post, null);
+            assertThat(deleteOtherDuringLimit(expiry, app -> app.edit(post, author, new EditComment(mine, "변경", 1))))
+                    .isEqualTo(LIMITED);
+            assertThat(text(mine)).isEqualTo("원문");
+            assertThat(rows(other)).isZero();
         }
 
         @Test

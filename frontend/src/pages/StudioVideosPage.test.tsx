@@ -74,7 +74,7 @@ describe('StudioVideosPage', () => {
     expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
   })
   it('should retain saving at 9999 ms and refresh at 10000 ms then stop polling when the last pending save completes', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers()
     open([{ ...video, status: 'PROCESSING' }])
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByText('저장 중')).toBeDefined()
