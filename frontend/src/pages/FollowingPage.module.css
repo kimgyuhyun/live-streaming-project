@@ -198,6 +198,11 @@
   background: var(--color-surface);
 }
 
+.post:hover,
+.post:focus-visible {
+  background: var(--color-surface-raised);
+}
+
 .postHead {
   display: flex;
   align-items: center;
@@ -245,27 +250,10 @@
   font-size: var(--font-size-md);
   line-height: 1.6;
   white-space: pre-line;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   line-clamp: 4;
-}
-
-/* 글에 붙은 그림 자리. 예시 데이터라 그림 대신 아이콘 */
-.postImage {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 6rem;
-  height: 6rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
-  color: var(--color-text-muted);
-}
-
-.postImageIcon {
-  width: 1.75rem;
-  height: 1.75rem;
 }
 
 .postStats {

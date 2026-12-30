@@ -10,9 +10,9 @@ import ChannelBanner from '../components/ChannelBanner.tsx'
 import { BroadcastIcon, ChevronRightIcon, SettingsIcon, VideoIcon } from '../components/icons.tsx'
 import ProfileImage from '../components/ProfileImage.tsx'
 import { useStudioEntry } from '../components/useStudioEntry.tsx'
+import { PostList } from './CommunityPage.tsx'
 import styles from './MyChannelPage.module.css'
 
-// 아직 올린 콘텐츠 기능이 없어 모든 탭이 빈 화면이다. 홈 탭에는 배너(#177)가 있다
 const TABS = ['홈', '동영상', '커뮤니티', '정보']
 
 function termsNotAgreed(error: unknown): boolean {
@@ -35,7 +35,7 @@ function MyChannelPage() {
   const requestedTab = useSearchParams()[0].get('tab')
   const [tab, setTab] = useState(requestedTab && TABS.includes(requestedTab) ? requestedTab : TABS[0])
   // 약관에 동의하지 않았으면 이 화면에 동의 팝업을 띄운다(#35). 채널 관리도 스튜디오 API로 내 채널을 읽어서 같다
-  const { enterAfterTerms, termsModal } = useStudioEntry()
+  const { enterAfterTerms, openTerms, termsModal } = useStudioEntry()
 
   const banner = channel.data?.images.banner
   // 배너가 없는 것을 확인했을 때만 권한다. 약관에 동의하기 전에는 채널을 읽을 수 없지만 올린 배너도 없다
@@ -103,7 +103,22 @@ function MyChannelPage() {
         ))}
       </div>
 
-      {tab === '동영상' && channel.data ? (
+      {tab === '커뮤니티' && me.data.role === 'STREAMER' ? (
+        termsNotAgreed(channel.error) ? (
+          <div>
+            <p>커뮤니티 글을 관리하려면 스튜디오 약관에 동의해 주세요.</p>
+            <button type="button" className={styles.pillButton}
+              onClick={() => openTerms(() => void channel.refetch())}>약관 동의하기</button>
+          </div>
+        ) : channel.data ? (
+          <PostList key={`${me.data.id}:${channel.data.id}`} channelId={channel.data.id} memberId={me.data.id} manage />
+        ) : channel.isError ? (
+          <div role="alert">
+            {errorMessage(channel.error)}
+            <button type="button" onClick={() => void channel.refetch()}>다시 시도</button>
+          </div>
+        ) : <p>불러오는 중입니다</p>
+      ) : tab === '동영상' && channel.data ? (
         <VideoList queryKey={['myVideos', channel.data.id]}
           fetchPage={(offset) => fetchChannelVideos(channel.data!.id, offset, 'latest')} />
       ) : tab === '동영상' && channel.isPending && canStream ? (

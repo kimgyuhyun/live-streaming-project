@@ -1,3 +1,5 @@
+import { api } from './client.ts'
+
 export type PostItem = {
   id: number
   channelId: number
@@ -18,33 +20,38 @@ export type FollowingPost = Pick<PostItem, 'id' | 'channelId' | 'channelName' | 
 export type FollowingPosts = { items: FollowingPost[] }
 
 export function fetchPosts(channelId: number, cursor?: string, signal?: AbortSignal): Promise<PostPage> {
-  throw new Error('not implemented')
+  const query = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+  return api(`/channels/${channelId}/posts${query}`, { signal })
 }
 
 export function fetchPost(id: number, signal?: AbortSignal): Promise<PostItem> {
-  throw new Error('not implemented')
+  return api(`/posts/${id}`, { signal })
 }
 
 export function fetchFollowingPosts(signal?: AbortSignal): Promise<FollowingPosts> {
-  throw new Error('not implemented')
+  return api('/me/following/posts', { signal })
 }
 
 export function createPost(body: string, requestKey: string): Promise<{ id: number }> {
-  throw new Error('not implemented')
+  return api('/studio/posts', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': requestKey },
+    body: JSON.stringify({ body }),
+  })
 }
 
 export function editPost(id: number, input: { body: string; version: number }): Promise<void> {
-  throw new Error('not implemented')
+  return api(`/studio/posts/${id}`, { method: 'PATCH', body: JSON.stringify(input) })
 }
 
 export function deletePost(id: number): Promise<void> {
-  throw new Error('not implemented')
+  return api(`/studio/posts/${id}`, { method: 'DELETE' })
 }
 
 export function likePost(id: number): Promise<void> {
-  throw new Error('not implemented')
+  return api(`/posts/${id}/like`, { method: 'PUT' })
 }
 
 export function unlikePost(id: number): Promise<void> {
-  throw new Error('not implemented')
+  return api(`/posts/${id}/like`, { method: 'DELETE' })
 }

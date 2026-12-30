@@ -1,15 +1,13 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import { fetchFollowing, type FollowingChannel } from '../api/follows.ts'
-import { ChatIcon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, ImageIcon, UserIcon } from '../components/icons.tsx'
 import { CategoryFollowButton, CategoryFollowNotice } from '../components/CategoryFollowButton.tsx'
 import { useCategoryFollows } from '../components/useCategoryFollows.ts'
 import LiveCard from '../components/LiveCard.tsx'
 import ProfileImage from '../components/ProfileImage.tsx'
-import { SAMPLE_POSTS, type PostSummary } from './samplePosts.ts'
-import { formatDate } from './videoFormat.ts'
+import { FollowingPostsSection } from './FollowingPostsSection.tsx'
 import { fetchFollowingVideos } from '../api/videos.ts'
 import { fetchMe } from '../api/members.ts'
 import { VideoList } from '../components/ChannelVideos.tsx'
@@ -31,8 +29,8 @@ const VIDEOS_IN_ALL = 5
 // 팔로잉(사이드바 "팔로잉" → /following, 내 계정 > 팔로잉 채널 → /me/following).
 // 탭: 전체(라이브 → 최근 동영상 → 최근 소식 → 오프라인) / 라이브 / 최근 동영상 / 채널 / 카테고리.
 // 채널은 서버가 방송 중 먼저, 각 묶음은 최근 팔로우 순으로 20개씩 준다(#38). "더 보기"는 받은 개수를 offset으로
-// 다음 묶음을 이어 붙인다. 최근 소식은 예시 데이터다. 비로그인(401)이면 로그인 화면으로 보낸다
-function FollowingPage() {
+// 다음 묶음을 이어 붙인다. 비로그인(401)이면 로그인 화면으로 보낸다
+export default function FollowingPage() {
   const [tab, setTab] = useState<Tab>('all')
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
   const following = useInfiniteQuery({
@@ -135,19 +133,6 @@ function FollowingPage() {
               </Section>
             )}
 
-            {tab === 'all' && (
-              <Section label="최근 소식" title="최근 소식">
-                <PostRow posts={SAMPLE_POSTS} />
-              </Section>
-            )}
-
-            {tab === 'all' && (offline.length > 0 || following.hasNextPage) && (
-              <Section label="오프라인" title="오프라인" more={seeAll('channels')}>
-                <ChannelRow channels={offline} />
-                {more}
-              </Section>
-            )}
-
             {tab === 'channels' && (
               <Section label="채널" title="채널">
                 <ChannelRow channels={channels} />
@@ -159,6 +144,13 @@ function FollowingPage() {
       {following.isSuccess && channels.length === 0 && tab === 'all' && (
         <Section label="최근 동영상" title="최근 동영상">
           <p className={styles.empty}>아직 동영상이 없습니다</p>
+        </Section>
+      )}
+      {tab === 'all' && me.data && <FollowingPostsSection key={me.data.id} memberId={me.data.id} />}
+      {tab === 'all' && following.isSuccess && (offline.length > 0 || following.hasNextPage) && (
+        <Section label="오프라인" title="오프라인" more={seeAll('channels')}>
+          <ChannelRow channels={offline} />
+          {more}
         </Section>
       )}
     </div>
@@ -223,73 +215,3 @@ function ChannelRow({ channels }: { channels: FollowingChannel[] }) {
     </ul>
   )
 }
-
-// 소식 카드를 가로로 늘어놓고 양옆 화살표로 넘긴다
-function PostRow({ posts }: { posts: PostSummary[] }) {
-  const rowRef = useRef<HTMLUListElement>(null)
-  const [edge, setEdge] = useState({ start: true, end: false })
-
-  function updateEdge() {
-    const row = rowRef.current
-    if (!row) return
-    setEdge({ start: row.scrollLeft <= 0, end: row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 })
-  }
-
-  // 처음 그릴 때 카드가 칸 안에 다 들어가면 다음 화살표를 숨긴다
-  useEffect(updateEdge, [])
-
-  function scroll(direction: 1 | -1) {
-    const row = rowRef.current
-    row?.scrollBy({ left: direction * row.clientWidth, behavior: 'smooth' })
-  }
-
-  return (
-    <div className={styles.postWrap}>
-      <ul className={styles.posts} ref={rowRef} onScroll={updateEdge}>
-        {posts.map((post) => (
-          <li key={post.id}>
-            <article className={styles.post}>
-              <div className={styles.postHead}>
-                <UserIcon className={styles.postAvatar} />
-                <div className={styles.postWho}>
-                  <span className={styles.postChannel}>{post.channelName}</span>
-                  <span className={styles.postDate}>{formatDate(post.publishedAt)}</span>
-                </div>
-              </div>
-              <div className={styles.postBody}>
-                <p className={styles.postText}>{post.body}</p>
-                {post.hasImage && (
-                  <span className={styles.postImage}>
-                    <ImageIcon className={styles.postImageIcon} />
-                  </span>
-                )}
-              </div>
-              <div className={styles.postStats}>
-                <span className={styles.postStat} aria-label={`좋아요 ${post.likes}`}>
-                  <HeartIcon className={styles.postStatIcon} />
-                  {post.likes}
-                </span>
-                <span className={styles.postStat} aria-label={`댓글 ${post.comments}`}>
-                  <ChatIcon className={styles.postStatIcon} />
-                  {post.comments}
-                </span>
-              </div>
-            </article>
-          </li>
-        ))}
-      </ul>
-      {!edge.start && (
-        <button className={`${styles.arrow} ${styles.arrowPrev}`} type="button" aria-label="이전 소식" onClick={() => scroll(-1)}>
-          <ChevronLeftIcon className={styles.arrowIcon} />
-        </button>
-      )}
-      {!edge.end && (
-        <button className={`${styles.arrow} ${styles.arrowNext}`} type="button" aria-label="다음 소식" onClick={() => scroll(1)}>
-          <ChevronRightIcon className={styles.arrowIcon} />
-        </button>
-      )}
-    </div>
-  )
-}
-
-export default FollowingPage

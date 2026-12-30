@@ -128,91 +128,91 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 
 ### 정상
 
-- [ ] [정상] `list` — should return matching public items and detail with viewer permissions when an offline channel is read anonymously or by a member
-- [ ] [정상] `CommunityPage` — should open the post from the offline channel link without management controls when a guest or owner browses publicly
-- [ ] [정상] `MyChannelPage` — should show management only on the consenting streamer owner tab when switching roles and tabs
-- [ ] [정상] `MyChannelPage` — should reload the channel on the same tab after consent and keep public reading after cancellation when terms are pending
-- [ ] [정상] `PostList` — should append the remaining post and hide more when the last cursor is null
-- [ ] [정상] `create` — should trim edges and normalize internal line breaks when saving and editing multiline text
-- [ ] [정상] `PostList` — should display line breaks and literal markup when reading formatted text
-- [ ] [정상] `PostLikeButton` — should go to login when a guest presses like
-- [ ] [정상] `PostLikeButton` — should refresh the count and personal state when a member likes then unlikes
-- [ ] [정상] `like` — should accept new likes when a restriction is lifted or expired or applies to another channel
-- [ ] [정상] `RestrictMemberModal` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer
-- [ ] [정상] `StudioRestrictionsPage` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer in studio
-- [ ] [정상] `PostList` — should warn of permanent post and reaction removal and delete only after confirmation when the owner chooses delete
-- [ ] [정상] `following` — should reflect additions and cancellations and exclude category only broadcasts and other accounts when follows change
-- [ ] [정상] `FollowButton` — should refresh news for the current account when a channel is followed or unfollowed
-- [ ] [정상] `FollowingPostsSection` — should show matching channel name date preview likes and zero comments without samples or image slots when opening a card and its detail
-- [ ] [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again
-- [ ] [정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail
-- [ ] [정상] `community` — should send the approved paths methods bodies versions and registration header when reading and changing posts
-- [ ] [정상] `PostEditor` — should submit the displayed version and refresh the edited text when the owner saves a revision
-- [ ] [정상] `following` — should match the detail identity channel time and counts and preserve short text when returning a liked post
+- [x] [정상] `list` — should return matching public items and detail with viewer permissions when an offline channel is read anonymously or by a member
+- [x] [정상] `CommunityPage` — should open the post from the offline channel link without management controls when a guest or owner browses publicly
+- [x] [정상] `MyChannelPage` — should show management only on the consenting streamer owner tab when switching roles and tabs
+- [x] [정상] `MyChannelPage` — should reload the channel on the same tab after consent and keep public reading after cancellation when terms are pending
+- [x] [정상] `PostList` — should append the remaining post and hide more when the last cursor is null
+- [x] [정상] `create` — should trim edges and normalize internal line breaks when saving and editing multiline text
+- [x] [정상] `PostList` — should display line breaks and literal markup when reading formatted text
+- [x] [정상] `PostLikeButton` — should go to login when a guest presses like
+- [x] [정상] `PostLikeButton` — should refresh the count and personal state when a member likes then unlikes
+- [x] [정상] `like` — should accept new likes when a restriction is lifted or expired or applies to another channel
+- [x] [정상] `RestrictMemberModal` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer
+- [x] [정상] `StudioRestrictionsPage` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer in studio
+- [x] [정상] `PostList` — should warn of permanent post and reaction removal and delete only after confirmation when the owner chooses delete
+- [x] [정상] `following` — should reflect additions and cancellations and exclude category only broadcasts and other accounts when follows change
+- [x] [정상] `FollowButton` — should refresh news for the current account when a channel is followed or unfollowed
+- [x] [정상] `FollowingPostsSection` — should show matching channel name date preview likes and zero comments without samples or image slots when opening a card and its detail
+- [x] [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again
+- [x] [정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail
+- [x] [정상] `community` — should send the approved paths methods bodies versions and registration header when reading and changing posts
+- [x] [정상] `PostEditor` — should submit the displayed version and refresh the edited text when the owner saves a revision
+- [x] [정상] `following` — should match the detail identity channel time and counts and preserve short text when returning a liked post
 
 ### 경계
 
-- [ ] [경계] `list` — should return twenty ordered posts and a null cursor when exactly twenty exist
-- [ ] [경계] `list` — should return twenty then one without duplicates when tied dates among twenty one posts meet a new post and a deleted cursor row
-- [ ] [경계] `create` — should accept one visible character on create and edit when surrounded by whitespace
-- [ ] [경계] `edit` — should preserve two thousand Korean characters on create and edit when the body reaches the limit
-- [ ] [경계] `create` — should return 201 with one id and store one post and success when concurrent submissions and a lost response retry share a key
-- [ ] [경계] `create` — should return 404 even for changed valid text but 400 for blank or oversized text when replaying a deleted registration
-- [ ] [경계] `PostEditor` — should reuse the key only for an uncertain retry when input changes or a new submission follows success
-- [ ] [경계] `PostEditor` — should discard the draft and key when navigating away or reloading after an uncertain result
-- [ ] [경계] `create` — should allow five successes and return one 429 when two apps race six valid creates and edits for one member
-- [ ] [경계] `create` — should reject a sixth write with 429 and keep the fifth success counted after deletion when its age is just under sixty seconds
-- [ ] [경계] `create` — should allow the next write when a counted success is exactly sixty seconds old
-- [ ] [경계] `create` — should replay 429 despite freed capacity when the denial is just under twenty four hours old
-- [ ] [경계] `create` — should judge the same key anew before cleanup when the denial reaches twenty four hours
-- [ ] [경계] `edit` — should keep order and the first 204 edit and return 409 for the second when two windows save version one
-- [ ] [경계] `edit` — should preserve version and edit time and accept the pending edit when likes change during editing
-- [ ] [경계] `like` — should return 204 each time and match list and detail counts to distinct rows when members repeat and race likes and cancellations
-- [ ] [경계] `unlike` — should return 204 for repeated likes and cancellation when a restriction starts after liking
-- [ ] [경계] `delete` — should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes
-- [ ] [경계] `cleanup` — should retain only the original key identity and deleted state and prevent recreation when deleted successes expire
-- [ ] [경계] `PostList` — should keep the successful result when an older list or detail request resolves late
-- [ ] [경계] `PostList` — should hide the previous draft and personal like state when the account changes
-- [ ] [경계] `following` — should include all ten from one offline muted channel beyond page one when its posts predate the follow
-- [ ] [경계] `following` — should fetch only the newest ten by date and id in one query when eleven posts span followed channels with ties
-- [ ] [경계] `following` — should return the full preview when the post has exactly one hundred twenty visible characters
-- [ ] [경계] `following` — should preserve emoji and combining clusters at the cutoff when a liked post has one hundred twenty one visible characters
-- [ ] [경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post
-- [ ] [경계] `FollowingPage` — should show independent empty news or real cards when the channel list is empty or fails
-- [ ] [경계] `create` — should keep registrations independent when two members submit the same key
-- [ ] [경계] `cleanup` — should preserve live registration replay and clear only expired history when cleanup crosses a thousand rows
-- [ ] [경계] `CommunityPostController` — should avoid shared caching of viewer state and news when responses vary by account
-- [ ] [경계] `create` — should replay the original id without another success when normalized input matches at the rate limit
-- [ ] [경계] `delete` — should omit deleted content from list and return 404 on detail and repeated delete when deletion succeeded
+- [x] [경계] `list` — should return twenty ordered posts and a null cursor when exactly twenty exist
+- [x] [경계] `list` — should return twenty then one without duplicates when tied dates among twenty one posts meet a new post and a deleted cursor row
+- [x] [경계] `create` — should accept one visible character on create and edit when surrounded by whitespace
+- [x] [경계] `edit` — should preserve two thousand Korean characters on create and edit when the body reaches the limit
+- [x] [경계] `create` — should return 201 with one id and store one post and success when concurrent submissions and a lost response retry share a key
+- [x] [경계] `create` — should return 404 even for changed valid text but 400 for blank or oversized text when replaying a deleted registration
+- [x] [경계] `PostEditor` — should reuse the key only for an uncertain retry when input changes or a new submission follows success
+- [x] [경계] `PostEditor` — should discard the draft and key when navigating away or reloading after an uncertain result
+- [x] [경계] `create` — should allow five successes and return one 429 when two apps race six valid creates and edits for one member
+- [x] [경계] `create` — should reject a sixth write with 429 and keep the fifth success counted after deletion when its age is just under sixty seconds
+- [x] [경계] `create` — should allow the next write when a counted success is exactly sixty seconds old
+- [x] [경계] `create` — should replay 429 despite freed capacity when the denial is just under twenty four hours old
+- [x] [경계] `create` — should judge the same key anew before cleanup when the denial reaches twenty four hours
+- [x] [경계] `edit` — should keep order and the first 204 edit and return 409 for the second when two windows save version one
+- [x] [경계] `edit` — should preserve version and edit time and accept the pending edit when likes change during editing
+- [x] [경계] `like` — should return 204 each time and match list and detail counts to distinct rows when members repeat and race likes and cancellations
+- [x] [경계] `unlike` — should return 204 for repeated likes and cancellation when a restriction starts after liking
+- [x] [경계] `delete` — should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes
+- [x] [경계] `cleanup` — should retain only the original key identity and deleted state and prevent recreation when deleted successes expire
+- [x] [경계] `PostList` — should keep the successful result when an older list or detail request resolves late
+- [x] [경계] `PostList` — should hide the previous draft and personal like state when the account changes
+- [x] [경계] `following` — should include all ten from one offline muted channel beyond page one when its posts predate the follow
+- [x] [경계] `following` — should fetch only the newest ten by date and id in one query when eleven posts span followed channels with ties
+- [x] [경계] `following` — should return the full preview when the post has exactly one hundred twenty visible characters
+- [x] [경계] `following` — should preserve emoji and combining clusters at the cutoff when a liked post has one hundred twenty one visible characters
+- [x] [경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post
+- [x] [경계] `FollowingPage` — should show independent empty news or real cards when the channel list is empty or fails
+- [x] [경계] `create` — should keep registrations independent when two members submit the same key
+- [x] [경계] `cleanup` — should preserve live registration replay and clear only expired history when cleanup crosses a thousand rows
+- [x] [경계] `CommunityPostController` — should avoid shared caching of viewer state and news when responses vary by account
+- [x] [경계] `create` — should replay the original id without another success when normalized input matches at the rate limit
+- [x] [경계] `delete` — should omit deleted content from list and return 404 on detail and repeated delete when deletion succeeded
 
 ### 예외
 
-- [ ] [예외] `CommunityPostController` — should return 401 for all changes when signed out
-- [ ] [예외] `CommunityPostController` — should return 403 for all management calls when a member or operator tries them
-- [ ] [예외] `CommunityPostController` — should return 403 for all management calls when the streamer has not agreed
-- [ ] [예외] `edit` — should return 404 and preserve the post when another streamer edits or deletes it
-- [ ] [예외] `list` — should return 400 when the cursor is malformed or belongs to another channel
-- [ ] [예외] `create` — should reject with 400 on create and edit when trimmed text is empty or missing
-- [ ] [예외] `edit` — should reject with 400 on create and edit when text has two thousand and one visible characters
-- [ ] [예외] `PostEditor` — should retain input and show the reason when creating or editing empty or oversized text
-- [ ] [예외] `create` — should return 400 without writing when the registration key is missing or malformed
-- [ ] [예외] `create` — should reject changed text with 422 but create another post with a fresh key when a registration already succeeded
-- [ ] [예외] `PostEditor` — should show the latest post alongside the draft when saving conflicts
-- [ ] [예외] `like` — should return 403 with duration or permanent notice and no reason when adding a new like during a channel restriction
-- [ ] [예외] `PostLikeButton` — should show the duration or permanent notice without adding a like when restricted
-- [ ] [예외] `create` — should roll back post and request changes when recording success fails during creation or editing
-- [ ] [예외] `like` — should roll back reaction and count together when the count update fails on like or cancellation
-- [ ] [예외] `delete` — should restore requests likes and post when deletion fails midway
-- [ ] [예외] `edit` — should return 503 without partial changes when a member or post lock times out
-- [ ] [예외] `like` — should reject new likes with 503 but allow reads and cancellation when restriction lookup fails
-- [ ] [예외] `PostList` — should preserve drafts and loaded rows for retry and block duplicate clicks when saving is pending then fails
-- [ ] [예외] `following` — should return 401 when a guest requests following posts
-- [ ] [예외] `FollowingPage` — should redirect to login when the news request returns 401
-- [ ] [예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post
-- [ ] [예외] `FollowingPage` — should retry only news and keep live video offline and category views usable when news alone fails
-- [ ] [예외] `edit` — should reject missing and nonpositive versions with 400 when editing a post
-- [ ] [예외] `PostList` — should distinguish empty content from a failed read and retry in place when loading the first page fails
-- [ ] [예외] `PostLikeButton` — should keep the old count and permit retry when a reaction fails
+- [x] [예외] `CommunityPostController` — should return 401 for all changes when signed out
+- [x] [예외] `CommunityPostController` — should return 403 for all management calls when a member or operator tries them
+- [x] [예외] `CommunityPostController` — should return 403 for all management calls when the streamer has not agreed
+- [x] [예외] `edit` — should return 404 and preserve the post when another streamer edits or deletes it
+- [x] [예외] `list` — should return 400 when the cursor is malformed or belongs to another channel
+- [x] [예외] `create` — should reject with 400 on create and edit when trimmed text is empty or missing
+- [x] [예외] `edit` — should reject with 400 on create and edit when text has two thousand and one visible characters
+- [x] [예외] `PostEditor` — should retain input and show the reason when creating or editing empty or oversized text
+- [x] [예외] `create` — should return 400 without writing when the registration key is missing or malformed
+- [x] [예외] `create` — should reject changed text with 422 but create another post with a fresh key when a registration already succeeded
+- [x] [예외] `PostEditor` — should show the latest post alongside the draft when saving conflicts
+- [x] [예외] `like` — should return 403 with duration or permanent notice and no reason when adding a new like during a channel restriction
+- [x] [예외] `PostLikeButton` — should show the duration or permanent notice without adding a like when restricted
+- [x] [예외] `create` — should roll back post and request changes when recording success fails during creation or editing
+- [x] [예외] `like` — should roll back reaction and count together when the count update fails on like or cancellation
+- [x] [예외] `delete` — should restore requests likes and post when deletion fails midway
+- [x] [예외] `edit` — should return 503 without partial changes when a member or post lock times out
+- [x] [예외] `like` — should reject new likes with 503 but allow reads and cancellation when restriction lookup fails
+- [x] [예외] `PostList` — should preserve drafts and loaded rows for retry and block duplicate clicks when saving is pending then fails
+- [x] [예외] `following` — should return 401 when a guest requests following posts
+- [x] [예외] `FollowingPage` — should redirect to login when the news request returns 401
+- [x] [예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post
+- [x] [예외] `FollowingPage` — should retry only news and keep live video offline and category views usable when news alone fails
+- [x] [예외] `edit` — should reject missing and nonpositive versions with 400 when editing a post
+- [x] [예외] `PostList` — should distinguish empty content from a failed read and retry in place when loading the first page fails
+- [x] [예외] `PostLikeButton` — should keep the old count and permit retry when a reaction fails
 
 ---
 
@@ -381,3 +381,27 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - should retry only news and keep live video offline and category views usable when news alone fails
 - should distinguish empty content from a failed read and retry in place when loading the first page fails
 - should keep the old count and permit retry when a reaction fails
+
+## Green 기록
+
+### 준비 코드 수정
+- frontend/src/pages/FollowingPage.test.tsx:11,23 — 회원 조회 결과와 빈 소식을 준비해 기존 칸 순서를 검증한다.
+- frontend/src/pages/CategoryFollow.test.tsx:11, frontend/src/pages/VideoDiscovery.test.tsx:13, frontend/src/components/Sidebar.test.tsx:13 — 소식 조회를 빈 응답으로 분리했다.
+- backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java:194,422-424,697 — 같은 테스트의 빈 글·누락 검사에 같은 첫 글을 사용한다. 각 입력마다 준비 글을 삽입하면 두 번째 검사에서 성공 이력이 두 건이 됐다.
+- frontend/src/pages/CommunityPage.test.tsx:31 — 카테고리 탭의 변경 내역을 빈 객체로 준비했다.
+
+### 승인한 기대값 변경
+- backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java:510 — 확정 사양 6절대로 영구 제한은 종료 시각과 ‘영구’라는 단어 없이 ‘이 채널에서 활동이 제한되었습니다’와 정확히 일치하는지 검사한다.
+
+### 장치에 기대는 테스트
+- should return 201 with one id and store one post and success when concurrent submissions and a lost response retry share a key — backend/src/main/resources/db/migration/V44__community_post.sql:35-39 등록 번호 고유 색인 (기존 마이그레이션 파일을 편집하지 않고 검증용 임시 스키마에서만 확인)
+- should allow five successes and return one 429 when two apps race six valid creates and edits for one member — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:37 회원 잠금 FOR UPDATE WAIT 5
+- should return 204 each time and match list and detail counts to distinct rows when members repeat and race likes and cancellations — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:44 게시글 잠금 FOR UPDATE WAIT 5, backend/src/main/resources/db/migration/V44__community_post.sql:18 좋아요 기본 키 (검증용 임시 스키마)
+- should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:44 게시글 잠금 FOR UPDATE WAIT 5
+- should return 503 without partial changes when a member or post lock times out — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:37,44 회원·게시글 잠금 FOR UPDATE WAIT 5
+
+### 실행 결과
+- 등록·수정 경합은 한 Oracle에 두 서비스 인스턴스와 독립 트랜잭션을 사용했다. 같은 키 동시 등록 4건과 재시도 1건의 결과는 201과 같은 번호, 글 1건·성공 1건이다. 등록·수정 6건은 성공 5건·횟수 초과 1건이다. 장치를 뺀 비교는 AC 검증에서 진행한다.
+- 동일 영역 백엔드 58개, 프론트 79개 파일 912개 통과. 이번 시나리오 79개 포함. 타입 검사와 린트 종료 0, 기존 MyPointsPage.tsx:148,159 경고 2개. coverage 명령 미설정.
+- 첫 실행에서 팔로잉 페이지의 기본 내보내기가 소식 부품으로 함께 이동해 8개 파일을 읽지 못했다. 해당 내보내기를 페이지에 복구했다. 준비 코드 수정 후 개별 재검증 통과.
+- 기존 StudioVideosPage.test.tsx:83의 9,999ms 검사에서 ‘저장 중’을 찾지 못한 실패 1회. 변경 없이 해당 파일 12개와 같은 영역 912개를 다시 실행해 통과했다.

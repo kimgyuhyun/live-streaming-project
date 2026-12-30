@@ -1,0 +1,84 @@
+.community,
+.post,
+.editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--space-4);
+}
+
+.community {
+  max-width: 48rem;
+  width: 100%;
+  margin-inline: auto;
+}
+
+.post,
+.editor {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+}
+
+.body {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.7;
+}
+
+.actions,
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.meta a {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.community a,
+.community button {
+  display: flex;
+  align-items: center;
+  min-height: var(--filter-control-height);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.community button {
+  padding-inline: var(--space-3);
+  background-color: var(--color-surface-raised);
+}
+
+.community button[aria-pressed="true"],
+.community > a {
+  color: var(--color-link);
+}
+
+.community a:hover,
+.community a:focus-visible,
+.community button:hover:not(:disabled),
+.community button:focus-visible {
+  background-color: var(--color-border);
+}
+
+.editor textarea {
+  height: auto;
+  resize: vertical;
+  min-height: var(--space-8);
+}
+
+.editor .actions button:first-child {
+  background-color: var(--color-primary);
+  width: auto;
+}
+
+.editor .actions button:first-child:hover,
+.editor .actions button:first-child:focus-visible {
+  background-color: var(--color-primary-hover);
+}

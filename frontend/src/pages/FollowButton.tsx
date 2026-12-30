@@ -33,6 +33,7 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
     // 채널 조회가 1초 캐시라 다시 묻지 않고 받아 둔 값을 고친다
     onSuccess: (_, next) => {
       queryClient.setQueryData(['follow', channelId], { following: next, notifying: next })
+      void queryClient.invalidateQueries({ queryKey: ['community', 'following'] })
       notifications.reset()
       queryClient.setQueryData<ChannelResponse>(['channel', channelId], (channel) =>
         channel && { ...channel, followerCount: channel.followerCount + (next ? 1 : -1) },
