@@ -461,3 +461,55 @@ expect(kept.compareDocumentPosition(placeholder) & Node.DOCUMENT_POSITION_FOLLOW
 ```
 
 시계 때문으로 볼 실패는 없었다. 8번에서 멈춘 테스트는 뒷정리를 못 해 테스트용 Oracle에 그 테스트의 행이 남았을 수 있다. 확인하지 않았다.
+
+---
+
+### 갭 판단
+- AC 5 — 메움. 사용자가 "고친다"로 정했다. 새 시나리오 없이 `should keep the refused reply text above the list and mask the root when the parent was deleted during submission`의 테스트를 조였다(커밋 0ebbd7e. 제목은 `docs:`지만 바뀐 것은 이 테스트다). 삭제 안내가 나온 뒤 "보내지 못한 답글" 칸을 다시 찾아 값과 위치를 본다. 구현이 이미 맞아 Red 대신 변이로 확인했다. `Comments.tsx`의 `failure`가 거절된 입력을 버리게 바꾸면 18개 중 이 테스트만 실패하고, 되돌리면 모두 통과한다.
+
+## AC 검증 (재검증 2026-12-30)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+대상은 AC 5 하나다. 기준 커밋은 `0ebbd7e`이고, 앞 검증의 기록 커밋은 `bbb735f`다.
+
+### AC 5 — Given 다른 게시글의 원댓글 또는 답글, When 답글을 등록한다, Then 404, 삭제가 먼저면 409와 입력 유지, 답글이 먼저면 답글과 삭제 안내
+
+✅ 충족
+- 테스트(화면): `should keep the refused reply text above the list and mask the root when the parent was deleted during submission` (frontend/src/pages/CommunityComments.test.tsx:291)
+- 테스트(서버): `rootFirst`(IT:711), `replyFirst`(IT:975), `wrongParent`(IT:782). 앞 검증의 판정을 그대로 쓴다. 이번에 다시 돌리지 않았다.
+- 구현: `failure`(frontend/src/components/Comments.tsx:121), 알림의 "보내지 못한 답글" 입력칸(같은 파일의 `Section`)
+- 근거: 테스트가 삭제 안내가 나온 뒤(299줄)에 `보내지 못한 답글` 입력칸을 이름으로 찾고(300줄) 값이 `남은 입력`인지 본다(301줄). 곧 사라지는 `답글 입력` 칸과 이름이 달라 앞 검증의 갭(떨어진 노드를 비교)이 없어졌다. 안내 문구(302줄), 목록보다 위인 위치(303줄), 원댓글 본문·작성자 가림(304·305줄), 등록 요청 1회(306줄)도 함께 확인한다.
+- 변이: `Comments.tsx:128`의 `draft: parentDeleted ? draft : undefined`를 `draft: undefined`로 바꾸면 18개 중 이 테스트 하나만 300줄에서 실패한다(`Unable to find an accessible element with the role "textbox" and name "보내지 못한 답글"`). 되돌린 뒤 18개 모두 통과했다.
+- 서버 코드: `bf41a7e` 이후 `backend`와 `frontend`에서 바뀐 파일은 `CommunityComments.test.tsx` 하나다. 404, 409와 횟수·개수 0, 답글이 먼저일 때의 판정 근거가 그대로다.
+
+### 요약
+
+```
+AC 1개 중 — ✅ 1 / ⚠️ 0 / ❌ 0
+```
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+AC 5에는 없음. 앞 검증이 적은 `CommunityComments.test.tsx:299,302`의 문제는 해소됐다.
+
+### 실행한 명령 목록
+
+이슈의 AC 문장과 설정 값은 프롬프트로 받아 `gh issue view`와 `harness.json` 읽기는 하지 않았다.
+
+```
+1. git status; git log; git show --stat HEAD HEAD~1 → 시작할 때 변경 없음. 0ebbd7e는 CommunityComments.test.tsx만 바꿨다
+2. git diff bbb735f -- frontend → UI:291 테스트의 3줄만 변경(추가 2, 삭제 1)
+3. git diff --stat bf41a7e -- backend frontend → CommunityComments.test.tsx 하나. 운영 코드와 백엔드는 그대로
+4. grep·sed로 테스트 본문, Comments.tsx, 앞 검증의 AC 5 읽기 → 위 근거 확인
+5. npx vitest run src/pages/CommunityComments.test.tsx (원래 코드) → 18개 통과
+6. 같은 명령 (거절된 입력을 버리는 변이) → 1개 실패(UI:291), 17개 통과
+7. 변이를 되돌리고 git diff --stat; git status --short → 변경 없음
+8. 같은 명령 (되돌린 코드) → 18개 통과
+```
+
+나머지 AC는 첫 검증 판정을 유지한다.
