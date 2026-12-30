@@ -214,12 +214,19 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - [x] [예외] `PostList` — should distinguish empty content from a failed read and retry in place when loading the first page fails
 - [x] [예외] `PostLikeButton` — should keep the old count and permit retry when a reaction fails
 
+### 검증 후 추가
+
+- [ ] [경계] `like` — should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed
+- [ ] [경계] `delete` — should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post
+
 ---
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
 |---|---|---|
+| [경계] `like` — should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed | backend/src/main/resources/mapper/chat/ChatRestrictionMapper.xml:16, CommunityPostService.java:143 | #208 Green |
+| [경계] `delete` — should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post | backend/src/main/resources/mapper/community/CommunityPostMapper.xml:44, CommunityPostService.java:132–141 | #208 Green |
 | [예외] `CommunityPostController` — should return 401 for all changes when signed out | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:46,75,79` | 기존 스튜디오·기본 인증 |
 | [예외] `CommunityPostController` — should return 403 for all management calls when the streamer has not agreed | `backend/src/main/java/com/livestream/channel/StudioTermsWebConfig.java:21-23`, `backend/src/main/java/com/livestream/channel/StudioTermsInterceptor.java:29` | #35 |
 | [예외] `following` — should return 401 when a guest requests following posts | `backend/src/main/java/com/livestream/common/security/SecurityConfig.java:46,79` | 기본 인증 |
@@ -259,8 +266,8 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 | 5. 두 앱 5/6회·삭제·60초 직전과 도달·거절 24시간 직전과 도달 | 테스트 | [경계] `create` — should allow five successes and return one 429 when two apps race six valid creates and edits for one member<br>[경계] `create` — should reject a sixth write with 429 and keep the fifth success counted after deletion when its age is just under sixty seconds<br>[경계] `create` — should allow the next write when a counted success is exactly sixty seconds old<br>[경계] `create` — should replay 429 despite freed capacity when the denial is just under twenty four hours old<br>[경계] `create` — should judge the same key anew before cleanup when the denial reaches twenty four hours |
 | 6. 두 창 204/409·순서·버전·반응 독립·입력 유지 | 테스트 | [경계] `edit` — should keep order and the first 204 edit and return 409 for the second when two windows save version one<br>[경계] `edit` — should preserve version and edit time and accept the pending edit when likes change during editing<br>[예외] `PostEditor` — should show the latest post alongside the draft when saving conflicts<br>[정상] `PostEditor` — should submit the displayed version and refresh the edited text when the owner saves a revision |
 | 7. 중복·동시 좋아요와 취소·회원별 행과 개수·로그인 이동 | 테스트 | [경계] `like` — should return 204 each time and match list and detail counts to distinct rows when members repeat and race likes and cancellations<br>[정상] `PostLikeButton` — should go to login when a guest presses like<br>[정상] `PostLikeButton` — should refresh the count and personal state when a member likes then unlikes |
-| 8. 제한 중 신규·반복·취소·기간·영구·해제·만료·다른 채널·안내 두 곳 | 테스트 | [예외] `like` — should return 403 with duration or permanent notice and no reason when adding a new like during a channel restriction<br>[경계] `unlike` — should return 204 for repeated likes and cancellation when a restriction starts after liking<br>[정상] `like` — should accept new likes when a restriction is lifted or expired or applies to another channel<br>[예외] `PostLikeButton` — should show the duration or permanent notice without adding a like when restricted<br>[정상] `RestrictMemberModal` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer<br>[정상] `StudioRestrictionsPage` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer in studio |
-| 9. 삭제 확인·경쟁·영구 삭제·최소 기록과 정리 후 재생성 방지 | 테스트 | [정상] `PostList` — should warn of permanent post and reaction removal and delete only after confirmation when the owner chooses delete<br>[경계] `delete` — should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes<br>[경계] `cleanup` — should retain only the original key identity and deleted state and prevent recreation when deleted successes expire<br>[경계] `delete` — should omit deleted content from list and return 404 on detail and repeated delete when deletion succeeded |
+| 8. 제한 중 신규·반복·취소·기간·영구·해제·만료·다른 채널·안내 두 곳 | 테스트 | [예외] `like` — should return 403 with duration or permanent notice and no reason when adding a new like during a channel restriction<br>[경계] `unlike` — should return 204 for repeated likes and cancellation when a restriction starts after liking<br>[정상] `like` — should accept new likes when a restriction is lifted or expired or applies to another channel<br>[예외] `PostLikeButton` — should show the duration or permanent notice without adding a like when restricted<br>[정상] `RestrictMemberModal` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer<br>[정상] `StudioRestrictionsPage` — should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer in studio<br>[경계] `like` — should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed |
+| 9. 삭제 확인·경쟁·영구 삭제·최소 기록과 정리 후 재생성 방지 | 테스트 | [정상] `PostList` — should warn of permanent post and reaction removal and delete only after confirmation when the owner chooses delete<br>[경계] `delete` — should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes<br>[경계] `cleanup` — should retain only the original key identity and deleted state and prevent recreation when deleted successes expire<br>[경계] `delete` — should omit deleted content from list and return 404 on detail and repeated delete when deletion succeeded<br>[경계] `delete` — should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post |
 | 10. 중간 실패·잠금·제한 장애·늦은 조회·재시도·계정 전환 | 테스트 | [예외] `create` — should roll back post and request changes when recording success fails during creation or editing<br>[예외] `like` — should roll back reaction and count together when the count update fails on like or cancellation<br>[예외] `delete` — should restore requests likes and post when deletion fails midway<br>[예외] `edit` — should return 503 without partial changes when a member or post lock times out<br>[예외] `like` — should reject new likes with 503 but allow reads and cancellation when restriction lookup fails<br>[예외] `PostList` — should preserve drafts and loaded rows for retry and block duplicate clicks when saving is pending then fails<br>[경계] `PostList` — should keep the successful result when an older list or detail request resolves late<br>[경계] `PostList` — should hide the previous draft and personal like state when the account changes<br>[예외] `PostLikeButton` — should keep the old count and permit retry when a reaction fails |
 | 11. 전체 팔로우에서 10/11개·동률·채널 편중·알림·팔로우 전·오프라인·둘째 페이지 | 테스트 | [경계] `following` — should include all ten from one offline muted channel beyond page one when its posts predate the follow<br>[경계] `following` — should fetch only the newest ten by date and id in one query when eleven posts span followed channels with ties |
 | 12. 채널 추가·취소·관심 카테고리와 타 회원 배제·401과 로그인 이동 | 테스트 | [정상] `following` — should reflect additions and cancellations and exclude category only broadcasts and other accounts when follows change<br>[예외] `following` — should return 401 when a guest requests following posts<br>[예외] `FollowingPage` — should redirect to login when the news request returns 401<br>[정상] `FollowButton` — should refresh news for the current account when a channel is followed or unfollowed |
@@ -268,7 +275,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 | 14. 원문 왕복·갱신·삭제 안내와 복귀·이전 응답 배제 | 테스트 | [정상] `following` — should reflect edits and reaction counts then omit the deleted post when querying news again<br>[정상] `FollowingPage` — should refresh text and counts and remove deleted cards when returning from detail<br>[예외] `CommunityPostPage` — should clear content and link back to the list or home when a card or direct address points to a deleted post<br>[경계] `FollowingPage` — should discard late account and predeletion responses when changing users or deleting a post |
 | 15. 채널 0건·실패와 독립된 소식 빈 상태·재시도·다른 칸 유지 | 테스트 | [경계] `FollowingPage` — should show independent empty news or real cards when the channel list is empty or fails<br>[예외] `FollowingPage` — should retry only news and keep live video offline and category views usable when news alone fails |
 
-**커버리지:** AC 15개 / 시나리오 79개 / 미커버 0개 / 테스트 아닌 확인 0개
+**커버리지:** AC 15개 / 시나리오 81개 / 미커버 0개 / 테스트 아닌 확인 0개
 
 뺀 경계 없음. AC 명시 조건 밖의 아래 다섯 항목은 PRD와 승인된 계약을 명확히 하므로 AC 보강을 제안한다.
 
@@ -405,3 +412,147 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - 동일 영역 백엔드 58개, 프론트 79개 파일 912개 통과. 이번 시나리오 79개 포함. 타입 검사와 린트 종료 0, 기존 MyPointsPage.tsx:148,159 경고 2개. coverage 명령 미설정.
 - 첫 실행에서 팔로잉 페이지의 기본 내보내기가 소식 부품으로 함께 이동해 8개 파일을 읽지 못했다. 해당 내보내기를 페이지에 복구했다. 준비 코드 수정 후 개별 재검증 통과.
 - 기존 StudioVideosPage.test.tsx:83의 9,999ms 검사에서 ‘저장 중’을 찾지 못한 실패 1회. 변경 없이 해당 파일 12개와 같은 영역 912개를 다시 실행해 통과했다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+테스트의 메서드와 행은 backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java, 화면 행은 frontend/src/pages/CommunityPage.test.tsx 기준이다. 서비스는 CommunityPostService.java, SQL은 CommunityPostMapper.xml, 화면 구현은 CommunityPage.tsx다. 각 테스트의 Given·When·Then은 위 AC 대조표 순서와 같다.
+
+### AC 1 — 방송 종료 채널과 공유 주소의 공개 읽기, 관리 권한과 약관 복귀
+
+✅ 충족
+- 테스트: publicRead·foreign·anonymous·role·terms (265,685,856–874), 화면 110–164, community.test.ts:7
+- 구현: SecurityConfig.java:66–70, CommunityPostController.java:19–58, MyChannelPage.tsx:106–114, 화면 구현 18–25,104–114
+- 근거: 목록과 상세의 본문·권한 일치, 401·403·404 및 다른 작성자의 원문 보존을 확인한다. 안내 취소 후 관리 입력이 없으며 동의하면 같은 탭에서 채널을 다시 읽는다. 공개 링크는 관리 권한이 있어도 버튼을 숨긴다.
+
+### AC 2 — 동률 글 20/21개와 기준 글 삭제 뒤 더보기
+
+✅ 충족
+- 테스트: last·more·invalidCursor (282–311), 화면 168–175
+- 구현: 서비스 51–56, SQL 13–20, PostCursor.java:12–26, 화면 구현 43–68
+- 근거: 동률 번호순 20개와 새 글 추가·기준 행 삭제 후 남은 한 번호를 대조한다. 마지막 커서는 null이고 형식 오류와 타 채널은 400이다.
+
+### AC 3 — 등록·수정의 길이, 줄바꿈과 평문
+
+✅ 충족
+- 테스트: normalize·minimum·empty·maximum·oversized (317–326,420–425,648–651,695–698), 화면 178–183,452–468
+- 구현: 서비스 196–208, SQL 89–96, 화면 구현 90,165–195, CommunityPage.module.css:25
+- 근거: 공백 제거 후 0/1자, 한글 2,000/2,001자 양쪽과 저장 후 읽기, 실패 시 400과 입력·이유 유지, 줄바꿈 및 태그를 평문으로 표시하는지 확인한다.
+
+### AC 4 — 같은 번호의 동시 등록과 응답 유실 후 재시도
+
+✅ 충족
+- 테스트: duplicate·deletedKey·invalidKey·changed·rateReplay (329–351,410–442), 화면 414–450
+- 구현: 서비스 82–111,185–194, V44__community_post.sql:35–39, 화면 구현 132–155,185–189
+- 근거: 4건과 재시도 1건이 같은 201 번호, 글과 성공 각 1행이다. 키 오류 400, 변경 422, 새 번호, 삭제 후 404보다 빈 글·초과 400 우선, 이동·재마운트 시 번호 폐기를 확인한다. 고유 색인을 제거하면 서로 다른 번호가 발급됐다.
+
+### AC 5 — 두 앱에서 한 회원의 5/6회, 60초와 24시간
+
+✅ 충족
+- 테스트: twoApps·beforeMinute·minute·beforeDay·day (230–259,354–397)
+- 구현: 서비스 89–125, SQL 36–38,49–60
+- 근거: 시나리오 127행대로 같은 DB에 독립 트랜잭션을 여는 서비스 두 개로 재현했다. 5건 반영과 1건 거절, 삭제 후에도 유지되는 횟수, 60초와 24시간 각각 1µs 전과 정확한 경계를 확인한다. 회원 잠금을 빼면 6건이 성공했다.
+
+### AC 6 — 두 창의 편집 충돌과 좋아요 독립
+
+✅ 충족
+- 테스트: conflict·likes (654–681), 화면 403–412,471–480
+- 구현: 서비스 115–125, SQL 93–96,108–110, 화면 구현 137–182
+- 근거: 첫 저장 204, 두 번째 409와 최초 순서·저장 내용, 좋아요 후 동일 버전·시각, 최신 글과 입력 동시 표시를 확인한다. 버전 증가를 빼면 두 번째도 204였다.
+
+### AC 7 — 회원별 중복·동시 좋아요와 취소
+
+✅ 충족
+- 테스트: LikeTests.concurrent (480–497), 화면 253–269
+- 구현: 서비스 139–153, SQL 99–111, V44__community_post.sql:18, 화면 구현 202–219
+- 근거: 중복 등록·취소와 혼합 경쟁의 204, 행 수와 목록·상세 수, 비로그인 이동을 확인한다. 기본 키를 빼면 중복 INSERT가 성공하고 게시글 잠금을 빼면 204 대신 503이 발생했다.
+
+### AC 8 — 활동 제한 중 새 좋아요와 기존 반응
+
+⚠️ 부분 충족
+- 테스트: release·blocked·restricted (464–477,500–513,740–752), 화면 271–279, RestrictMemberModal.test.tsx:28–32, StudioRestrictionsPage.test.tsx:78–82
+- 구현: 서비스 139–153, ChatRestrictionMapper.xml:16, RestrictMemberModal.tsx:39, StudioRestrictionsPage.tsx:166
+- 근거: 403의 기간·영구 문구와 사유 비공개, 반복·취소 204, 해제·다른 채널·만료 후 허용과 두 안내는 확인했다. Get-Content로 본 제한 종료 시각은 2000년과 2099년이다. rg로 찾은 기존 ChatRestrictionIntegrationTest.java:1375,1936,1948도 DB 현재 시각과 별개 문장으로 시각을 설정한다. 새 좋아요가 종료 직전 거절되고 정확히 종료 시점에 허용되는지는 검증하지 못한다.
+
+### AC 9 — 삭제 확인과 수정·반응 경쟁, 정리 뒤 재생성 방지
+
+⚠️ 부분 충족
+- 테스트: DeleteTests.concurrent·removed·CleanupTests.deleted (758–785,805–822), 화면 186–198
+- 구현: 서비스 129–136, SQL 39–45,112–137, CommunityRequestCleanup.java:16–21
+- 근거: 확인 뒤 삭제, 404와 행 제거, 정리 뒤 최소 기록과 재등록 거부는 확인했다. 게시글 잠금을 제거한 Gradle 단독 변이 두 번 모두 DeleteTests.concurrent가 통과했다. 168–178행의 시작 장벽은 삭제가 반응을 지운 직후에 다른 좋아요가 끼는 순서를 보장하지 않는다. 구현은 잠그지만 이 경쟁 테스트는 잠금 누락을 잡지 못했다.
+
+### AC 10 — 중간 실패·잠금 시간 초과·제한 장애와 늦은 응답
+
+✅ 충족
+- 테스트: recordFailure·countFailure·failedDelete·timeout·unavailableRestriction (446–458,516–546,701–726,788–799), 화면 200–240,282–291
+- 구현: 서비스 88–111,129–181, 화면 구현 30–49,137–155, MyChannelPage.tsx:114, CommunityPostPage.tsx:14–28
+- 근거: 실제 DB에서 중간 실패 후 글·기록·반응·수 보존과 503, 제한 조회 장애 시 읽기와 취소, 늦은 목록 취소와 계정 전환·재시도 상태를 확인한다. 각각의 잠금을 제거하면 timeout이 실패했다.
+
+### AC 11 — 전체 팔로우 채널에서 최신 10개
+
+✅ 충족
+- 테스트: deep·mixed (595–615)
+- 구현: 서비스 69–72, SQL 26–30
+- 근거: 알림 없는 오프라인 채널의 팔로우 전 글 10건과 20개 추가 팔로우, 두 채널 11건에서 동률을 포함한 상위 10개 번호와 매퍼 호출 1회를 대조한다.
+
+### AC 12 — 채널 팔로우 추가·취소와 로그인
+
+✅ 충족
+- 테스트: scope·anonymous (552–567,639–642), 화면 295–305,378–382
+- 구현: SQL 26–30, SecurityConfig.java:70, FollowButton.tsx:36, FollowingPostsSection.tsx:10–17
+- 근거: 다른 회원 및 카테고리 방송만으로는 빈 결과이고 추가·취소에 따라 번호가 변한다. 401과 로그인 이동도 확인했다.
+
+### AC 13 — 카드 본문 120자와 상세 연결
+
+✅ 충족
+- 테스트: card·complete·preview (584–592,618–636), 화면 309–325
+- 구현: 서비스 69–80, FollowingPostsSection.tsx:59–82
+- 근거: 120자 전체와 121자 중 마지막 이모지·결합 문자 보존, 이름·시각·반응 수·댓글 0과 상세 주소 일치, 예시 및 그림 자리 부재를 확인한다.
+
+### AC 14 — 원문 왕복과 삭제·계정 전환 뒤 갱신
+
+✅ 충족
+- 테스트: fresh (570–581), 화면 329–363,484–495
+- 구현: SQL 26–30, FollowingPostsSection.tsx:10–17,61, CommunityPostPage.tsx:14–37
+- 근거: 수정·좋아요 후 재조회, 삭제 뒤 카드 제거, 이전 계정과 삭제 전 지연 응답 무시, 삭제 안내와 목록 또는 홈 복귀를 확인한다.
+
+### AC 15 — 채널 목록과 소식의 독립 조회·재시도
+
+✅ 충족
+- 테스트: 화면 365–376,384–399
+- 구현: FollowingPage.tsx:149, FollowingPostsSection.tsx:9–32
+- 근거: 채널 0건과 오류에서도 소식을 조회한다. 소식 재시도 때 채널 호출은 1회로 유지되고 라이브·오프라인·동영상·카테고리가 남는다.
+
+### 요약
+
+AC 15개 중 — ✅ 13 / ⚠️ 2 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+- [ ] [경계] `like` — should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed
+- [ ] [경계] `delete` — should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post
+
+### 가짜 테스트 목록
+
+발견하지 않았다. (선택) CommunityPage.test.tsx:147–164는 취소 뒤 동의까지 마치고 공개 글을 연다. 취소 직후 동의 없이 공개 글을 여는 경우를 분리하면 더 직접적이다. 200–212는 목록의 늦은 응답을 다룬다. 상세도 같은 방식으로 늦게 완료시키면 두 경로를 구분할 수 있다.
+
+### 실행한 명령 목록
+
+동일 명령의 여러 범위는 순서대로 묶었다. 이슈 본문과 설정은 전달받은 값을 사용했다.
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 판정·변이·기록 절차 확인.
+2. `git status -sb`, `Get-Date -Format yyyy-MM-dd`, `rg -n '^## |②' C:\tdd-harness\skills\test-scenarios\SKILL.md`, `rg -n '^## ' docs/result/scenarios/issue-208.md`, `git diff --name-only main...HEAD` → 작업 브랜치·날짜·190행 경계 규칙·대조표 위치·변경 파일 확인.
+3. `Get-Content -Encoding UTF8`로 issue-208.md 251–276, CommunityPostIntegrationTest.java 1–330,331–605,606–876, CommunityPostMapper.xml, CommunityPostService.java, V44__community_post.sql, TestcontainersConfiguration.java 순으로 읽음 → 15개 AC의 단언, 잠금·제약·버전과 회차별 새 Oracle 사용자 확인.
+4. `Copy-Item`으로 임시 백엔드를 만들고 `.\gradlew.bat test --tests 'CommunityPostIntegrationTest*'` 실행 → 임시 복사본은 Gradle 입력 누락으로 5회 모두 테스트 전 중단. `git diff --stat` 출력 없음. 원본 같은 명령 통과.
+5. `Get-Content -Encoding UTF8 backend/build.gradle.kts` → 67행의 nginx.conf 입력 확인. `Copy-Item`으로 설정과 gradle.lockfile을 추가했다. 원본 V44는 그대로 두고 임시 복사본에만 회차별 V45를 추가하거나 매퍼 한 곳만 바꿨다. 매회 해당 임시 파일을 제거하거나 원본 매퍼를 복사했다.
+6. 같은 Gradle 명령과 `Get-ChildItem build\test-results\test\*.xml` 및 `Get-Content -Encoding UTF8 -Raw`로 단독 변이별 실패 대조. 고유 색인 제거 시 예상한 duplicate 등 8건 실패(88–91과 재시도 92로 분리). 좋아요 기본 키 제거 시 LikeTests.concurrent 1건 실패(예외 없음). 회원 잠금 제거 시 twoApps·timeout 실패(6건 성공, 503 대신 204). 게시글 잠금 제거 시 LikeTests.concurrent·timeout 실패(204 대신 503, 대기 제한 초과), 예상한 DeleteTests.concurrent는 통과. 버전 증가 제거 시 conflict·likes·twoApps·normalize·minimum·maximum 6건 실패(409 대신 204 등). `git diff --stat` 출력 없음. 복원 후 같은 명령 통과.
+7. 게시글 잠금 단독 변이로 같은 Gradle 명령 재실행 → 위와 동일한 2건만 실패. `git diff --stat` 출력 없음. 복원 후 같은 명령 통과.
+8. `Get-Content -Encoding UTF8`로 CommunityPage.tsx, CommunityPage.test.tsx 1–280,281–496, FollowingPostsSection.tsx, CommunityPostPage.tsx 확인 → 입력·응답·계정·카드 전환과 단언 대조.
+9. `rg -n '좋아요|should warn about irreversible|community|커뮤니티|PostList|FollowingPostsSection|onAgreed|white-space' frontend/src`에 관련 파일 필터 적용 → 제한 안내 두 곳, 화면 연결과 줄바꿈 확인. `Get-Content -Encoding UTF8`로 community.test.ts, CommunityPostController.java, PostCursor.java → 요청 계약과 커서 검증 확인.
+10. `rg -n '두 앱|만료|활동 제한|동시|영구|경쟁' docs/result/prd/community.md`, 시나리오와 제한 매퍼·서비스의 `rg -n`, `git status --short` → 만료·삭제 기록·동시 실행 전제 확인, 작업 트리 변경 없음.
+11. `rg -n '만료|expir|exactly' backend/src/test/java/com/livestream/chat -g '*Restriction*'`와 SecurityConfig·router·community.ts·CommunityRequestCleanup 및 ChatRestrictionIntegrationTest·MyChannelPage의 `rg -n` → 종료 시각 사례, 경로·인증·정리 작업·약관 복귀 확인.
+12. frontend에서 `npx.cmd vitest run CommunityPage.test.tsx community.test.ts FollowingPage.test.tsx RestrictMemberModal.test.tsx StudioRestrictionsPage.test.tsx` → 5개 파일 62건 통과.
+13. `git status -sb`, `Get-ChildItem backend/build/test-results/test/*CommunityPostIntegrationTest*.xml`과 `Measure-Object -Sum`, `rg -n '^## AC 검증' docs/result/scenarios/issue-208.md` → 변경 없음, 원본 49건, 기존 검증 절 없음.
