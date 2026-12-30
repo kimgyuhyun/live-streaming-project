@@ -313,3 +313,151 @@ AC에 없는 시나리오 2개(수정 버전 누락·0, 댓글 응답 캐시 금
 - 앞선 실행에서는 백엔드 2개(`should return 201 with only an id and read the current nickname…`, #208의 `should replay 429 despite freed capacity…`)와 화면 1개(`should retain saving at 9999 ms…`)가 실패했다. 백엔드와 화면 테스트를 동시에 돌린 실행이었다. 코드를 바꾸지 않고 따로 다시 돌려 모두 통과했다.
 - 백엔드 실패의 원인으로 보는 것: Docker 시계가 30초마다 뒤로 간다(테스트 Oracle 컨테이너에서 90초 동안 여섯 번, 한 번에 229~415ms). 그 순간에는 직전 성공이 기준 시각보다 미래가 되어 횟수에서 빠진다. 화면 실패의 원인은 확인하지 않았다.
 - 화면의 폭과 잘림은 브라우저로 보지 않았다.
+
+---
+
+## AC 검증
+
+> `harness:ac-verifier` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+아래에서 `IT`는 `backend/src/test/java/com/livestream/community/CommunityCommentIntegrationTest.java`, `UI`는 `frontend/src/pages/CommunityComments.test.tsx`, `Service`는 `backend/src/main/java/com/livestream/community/CommunityCommentService.java`, `CommentXml`은 `backend/src/main/resources/mapper/community/CommunityCommentMapper.xml`, `PostXml`은 같은 폴더의 `CommunityPostMapper.xml`이다.
+
+### AC 1 — Given 원댓글 21개와 답글 21개, When 비로그인으로 열고 더 본다, Then 20개와 1개, 커서 규칙, 로그인 링크
+
+✅ 충족
+- 테스트: `order`(IT:325), `moving`(IT:348), `twenty`(IT:368), `cursor`(IT:385), 화면(UI:115)
+- 구현: `Service.list`(Service:75 부근), `CommentXml`의 `list`, `CommunityCommentCursor.parse`
+- 근거: 같은 시각의 행을 번호로 정렬하고 시각이 다른 행도 섞어 원댓글 최신순·답글 오래된 순을 단언한다. 기준 행을 지우고 새 글을 더한 뒤 다음 묶음을 비교한다. 정확히 20개(null 커서)와 21개를 모두 본다. 다른 게시글·부모·게시글 목록·영상 커서는 400이다. 로그인 링크와 입력칸 없음을 화면에서 단언한다.
+
+### AC 2 — Given 회원, When 작성·수정한다, Then 길이·줄바꿈·닉네임·시각, 400·401, 댓글 수, 화면 갱신
+
+✅ 충족
+- 테스트: `created`(IT:460), `normalize`(IT:481), `counted`(IT:492), `bounds`(IT:528), `invalidText`(IT:738), `anonymous`(IT:1133), 화면(UI:136, 150, 215, 276, 352), `frontend/src/api/community.test.ts:31`
+- 구현: `Service.body`, `Service.register`, `CommentXml`의 `insert`·`countComment`, `frontend/src/components/Comments.tsx:253`
+- 근거: 1·500·501자와 4,000·4,001바이트를 등록과 수정 양쪽에서 확인한다. 상세·목록·최근 소식의 수를 0→1→2로 단언한다. 답글은 펼친 범위를 다시 읽고, 범위 밖이면 안내와 더보기를 보인다.
+
+### AC 3 — Given 같은 등록 번호, When 두 앱으로 재전송한다, Then 같은 201과 번호, 한 번만 증가, 400·422·404 우선순위
+
+✅ 충족
+- 테스트: `separate`(IT:503), `duplicate`(IT:542), `deletedRetry`(IT:563), `missingPost`(IT:578), `invalidKey`(IT:757), `reused`(IT:767), 화면(UI:227, 246)
+- 구현: `Service.create`·`register`, V44의 `uq_community_request`, `Comments.tsx:257`
+- 근거: 원댓글과 답글 각각 두 앱이 동시에 보내 번호 하나, 행 하나, 수 하나를 단언한다. 본문·부모·게시글 변경 422, 게시글 삭제 뒤 404 우선을 확인한다.
+- 변이: 등록 번호의 유일성 무력화 → `duplicate`·`deletedRetry`·`reused` 실패. 지문 비교 제거 → `reused` 실패. 번호 형식 검사 제거 → `invalidKey` 실패. 화면이 매번 새 번호를 발급 → UI:227 실패.
+
+### AC 4 — Given 한 회원의 작성·수정 여섯 번이 겹친다, When 직전 60초를 센다, Then 다섯 건만 성공
+
+✅ 충족
+- 테스트: `limit`(IT:590), `withinMinute`(IT:616), `afterMinute`(IT:620), `independent`(IT:624), `deletionDuringLimit`(IT:646), `replayDenial`(IT:703), `expiredDenial`(IT:707)
+- 구현: `Service.register`·`edit`·`limited`, `CommentXml`의 `lockHistory`·`countSuccesses`·`expire`
+- 근거: 60초 직전(1마이크로초 전)과 정각, 24시간 직전과 정각을 둘 다 확인한다. 게시글·영상 댓글과의 독립은 양방향으로 확인한다.
+- 변이: 60초 경계 `>`→`>=` → `afterMinute` 실패. 24시간 경계 `<=`→`<` → `expiredDenial` 실패. 종류 조건 제거 → `independent` 실패. 등록의 `lockHistory` 제거 → `deletionDuringLimit` 실패.
+- **지정 장치 `posts.lockMember(memberId)`를 빼도 `limit`은 통과했다**(전체 실행 2회). 등록과 수정의 `lockHistory`가 같은 회원의 최근 성공 행을 잠가, 넷이 쌓인 뒤의 두 요청을 줄 세우기 때문이다. 장치가 겹쳐 있어 결과는 여전히 맞다. `lockMember` 제거는 `timeout`(IT:846)이 등록·수정 양쪽에서 잡았다.
+- `lockMember`와 `lockHistory`를 모두 빼면 `limit`은 7회 중 2회만 실패했다. 이 테스트 하나로는 보호가 사라진 것을 안정적으로 잡지 못한다. 같은 변이를 `timeout`과 `deletionDuringLimit`이 잡으므로 판정은 유지한다.
+
+### AC 5 — Given 다른 게시글의 원댓글 또는 답글, When 답글을 등록한다, Then 404, 삭제가 먼저면 409와 입력 유지, 답글이 먼저면 답글과 삭제 안내
+
+⚠️ 부분 충족 — "409와 입력을 유지"를 맡은 화면 테스트가 입력이 사라져도 통과한다
+- 테스트: `rootFirst`(IT:711), `replyFirst`(IT:975), `wrongParent`(IT:782), 화면(UI:291)
+- 구현: `CommentXml`의 `findParentDeleted`, `Service.register`·`delete`의 `lockPost`, `Comments.tsx:121`의 `failure`
+- 충족한 부분: 404, 409와 횟수·개수 0, 답글이 먼저일 때의 가려진 원댓글과 새 답글 409는 실제 Oracle에서 확인했다. 구현도 거절된 입력을 "보내지 못한 답글"로 목록 위에 남긴다.
+- 갭: UI:299의 `kept`는 곧 화면에서 제거되는 답글 입력칸을 잡는다. UI:302가 비교할 때 그 칸은 이미 문서에서 떨어져 있다. 임시 복사본으로 측정한 값은 원래 코드에서 `kept.isConnected=false`, 이름 `답글 입력`, 위치 비교값 37이다. 37은 떨어진 노드의 값이고 FOLLOWING 비트(4)가 켜져 있어 단언이 참이 된다.
+- 변이: `Comments.tsx:128`에서 거절된 입력을 버리면 화면의 `남은 입력`은 0개인데 UI:291은 통과했다(전체 파일 2회, 단독 5회). 명령은 아래 목록 14·15·16번이다.
+- 완화: 두 화면이 함께 쓰는 부품이라 같은 변이를 `VideoComments.test.tsx`의 4개 테스트가 잡는다. 지금 제품 동작이 틀린 것은 아니다.
+- 변이(서버): 부모가 원댓글이라는 조건 제거, 게시글 조건 제거 → 각각 `wrongParent` 실패. `lockPost`의 잠금 제거 → `rootFirst` 실패(409 대신 성공). **`replyFirst`는 `lockPost`를 빼도 통과했다.** 답글 등록의 댓글 수 UPDATE가 같은 게시글 행을 잠가 삭제가 기다리므로 결과가 같다.
+
+### AC 6 — Given 같은 댓글을 두 창에서 수정한다, When 같은 버전으로 저장한다, Then 첫 변경만 204, 두 번째 409
+
+✅ 충족
+- 테스트: `conflict`(IT:868), `EditTests.deletion`(IT:886), `precedence`(IT:901), `EditTests.permission`(IT:916), 화면(UI:308)
+- 구현: `Service.edit`, `CommentXml`의 `findVersion`·`edit`, `Comments.tsx:314`
+- 근거: 204와 409 각 하나, 목록 순서, 버전 2, 세 곳의 수를 단언한다. 채널 주인·다른 회원·운영자의 수정은 404다. 충돌 화면은 최신 글과 입력을 함께 보이고 최신 버전으로 저장한다.
+- 변이: 버전 검사 제거 → `conflict`·`precedence` 실패. 작성자 조건 제거 → `permission`·`precedence` 실패. `lockPost`의 잠금 제거 → `deletion` 실패(404 대신 503). 화면이 옛 버전으로 저장 → UI:308 실패.
+
+### AC 7 — Given 댓글 수가 2다, When 원댓글을 두 번 삭제하고 마지막 답글도 지운다, Then 204로 1·1·0
+
+✅ 충족
+- 테스트: `DeleteTests.counts`(IT:942), `retained`(IT:960), `DeleteTests.permission`(IT:1046), `hidden`(IT:406), 화면(UI:169, 187, 352)
+- 구현: `Service.delete`, `Viewer.item`, `CommentXml`의 `findDeletable`·`find`·`list`
+- 근거: 작성자와 채널 주인 두 경우 모두 단계마다 상세·목록·최근 소식이 1·1·0인지 단언한다. 목록 응답은 `{id, deleted, hasReplies}`와 통째로 비교하고 단건은 404다.
+- 변이: 재삭제 처리 제거 → `counts`·`retained` 실패. 채널 주인 조건 제거 → `counts`·`retained` 실패. 삭제한 글 가림 제거 → `hidden`·`counts` 실패. 단건의 삭제 조건 제거 → `hidden`·`retained` 실패. 화면의 원댓글 재조회 제거 → UI:187 실패. 화면의 댓글 수 갱신 제거 → UI:352 실패.
+
+### AC 8 — Given 활동 제한 중인 회원, When 작성·수정한다, Then 해당 채널만 403과 안내
+
+✅ 충족
+- 테스트: `restricted`(IT:796), `released`(IT:514), `passedCheck`(IT:722), 화면(UI:201)
+- 구현: `Service.register`·`edit`의 제한 검사, `Service.viewer`
+- 근거: 기간·영구 안내 문구를 정확히 비교하고, 제한 중 읽기와 본인 삭제, 다른 채널 작성, 해제·만료 뒤 성공, 검사 통과 뒤 완료를 확인한다.
+- 뺀 경계(만료 직전·정각)는 이유가 성립한다. 댓글도 `ChatRestrictionService.findActive` → `ChatRestrictionMapper.findActive`를 쓰고, 그 SQL을 `CommunityPostIntegrationTest.java:534`가 1마이크로초 전과 정각으로 확인한다.
+
+### AC 9 — Given 삭제한 댓글과 보이는 답글, When 댓글 변경과 게시글 영구 삭제가 겹친다, Then 남는 것이 없고 이후 404
+
+✅ 충족
+- 테스트: `missingPost`(IT:578), `postRace`(IT:989), `history`(IT:1012), `concurrentCount`(IT:1033), `cleanup`(IT:1097), `CreateTests.rollback`(IT:820), `DeleteTests.rollback`(IT:1061), 화면(UI:411)
+- 구현: `CommunityPostService.delete`, `PostXml`의 `detachComments`·`removeCommentRequests`·`removeReplies`·`removeRoots`·`purgeExpired`
+- 근거: 경쟁 뒤 댓글·좋아요·연결된 요청이 0이고 이후 등록·수정·삭제·조회가 404다. 남은 기록은 회원·종류·성공 시각 말고 모두 null이다. 저장한 수와 미삭제 행 수를 함께 단언한다.
+- 변이: 최근 성공 분리 제거 → `history` 실패. 댓글 요청 삭제 제거 → `history`·`deletionDuringLimit` 실패. 게시글 삭제의 트랜잭션 제거 → `DeleteTests.rollback` 실패. 댓글 수 갱신 확인 제거 → `CreateTests.rollback` 실패. 정리의 60초 경계 변경 → `cleanup` 실패. `lockPost`의 잠금 제거 → `concurrentCount`·`postRace` 실패. 화면의 게시글 없음 처리 제거 → UI:411 실패.
+
+### AC 10 — Given 제한 확인 장애·잠금 시간 초과·목록 실패, When 다시 시도한다, Then 503과 부분 저장 없음, 입력 유지
+
+✅ 충족
+- 테스트: `lookupFailure`(IT:433), `timeout`(IT:846), 화면(UI:261, 323, 340, 352, 388, 411)
+- 구현: `Service.viewer`·`database`, `lockMember`·`lockPost`의 `WAIT 5`, `Comments.tsx`의 `Rows`·`Section`
+- 근거: 회원·게시글 잠금을 실제로 잡아 등록·수정·삭제가 503이고 행·수·요청이 그대로인지 본다. 제한 확인만 실패하면 읽기와 삭제가 된다. 화면은 읽던 글과 입력을 유지하고 삭제·계정 전환·글 이동 뒤 늦은 응답을 버린다.
+
+### 요약
+
+```
+AC 10개 중 — ✅ 9 / ⚠️ 1 / ❌ 0
+```
+
+시나리오 66개는 모두 같은 이름의 테스트가 있다. 되돌린 뒤 마지막 실행은 백엔드 47개, 프런트 5개 파일 98개 모두 통과다.
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+AC 5는 새 시나리오가 아니라 기존 시나리오의 테스트를 조이면 된다.
+
+- [ ] [예외] `CommunityComments` — should keep the refused reply text above the list and mask the root when the parent was deleted during submission
+
+조일 내용: 삭제 안내가 나온 뒤에 남은 입력칸을 다시 찾는다.
+
+```ts
+const placeholder = await screen.findByText(gone)
+const kept = screen.getByRole('textbox', { name: '보내지 못한 답글' }) as HTMLTextAreaElement
+expect(kept.value).toBe('남은 입력')
+expect(kept.compareDocumentPosition(placeholder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+```
+
+### 가짜 테스트 목록
+
+- `frontend/src/pages/CommunityComments.test.tsx:299,302` — 문서에서 떨어진 입력칸의 위치를 비교해, 입력이 사라져도 통과한다. 위 코드처럼 조인다. (AC 5의 ⚠️ 사유)
+- (선택) `CommunityCommentIntegrationTest.java:590` `limit` — 회원 단위 잠금을 모두 빼도 7회 중 2회만 실패한다. 성공 4건을 `fill`로 넣고, 기존 `overlap`으로 첫 게시글의 등록이 커밋되기 전에 다른 게시글의 등록이 기다리다 429를 받는지 보면 매번 가를 수 있을 것이다(제안이며 돌려 보지 않았다).
+- (선택) `Service.edit`의 `mapper.lockHistory(memberId, null)` — 빼도 47개가 모두 통과했다. `deletionDuringLimit`(IT:646)은 등록만 확인한다. 같은 준비로 수정도 429인지 보면 된다. 구현에는 이 잠금이 있다.
+- (선택) Green 기록의 "장치에 기대는 테스트" 중 `limit`·`duplicate`의 `lockMember`, `replyFirst`의 `lockPost`는 그 장치 하나만 빼서는 실패하지 않는다. 다른 잠금이 같은 결과를 지킨다. `duplicate`는 등록 번호의 유일성을 무력화하면 실패한다.
+
+### 실행한 명령 목록
+
+이슈 본문과 설정 값은 프롬프트로 받아 `gh issue view`와 `harness.json` 읽기는 하지 않았다. 변이는 작업 폴더 밖의 임시 스크립트로 넣고 묶음마다 `git restore backend/src/main frontend/src`로 되돌렸다. 백엔드 테스트는 `./gradlew test --rerun --tests ...`다.
+
+```
+1.  git status --short; git diff --stat origin/main...HEAD → 시작할 때 변경 없음, 24개 파일
+2.  시나리오 문서·구현·매퍼·V44·V45·테스트·화면 코드 읽기 → AC별 근거 확인
+3.  node(시나리오 이름 대조) → 66개 중 테스트에 없는 이름 0개
+4.  grep(만료 시각 테스트, findActive) → CommunityPostIntegrationTest.java:534 확인
+5.  변이 A(등록 lockHistory, 지문, 부모 원댓글 조건, 24시간·60초 경계, 재삭제, 수정 작성자 조건, 정리 경계) → 47개 중 11개 실패, 모두 예상한 테스트
+6.  변이 B(detachComments, 버전 검사, 댓글 수 확인, 단건 삭제 조건, 번호 형식, 종류 조건) → 47개 중 8개 실패, 모두 예상한 테스트
+7.  변이 C(lockMember, 등록 번호 유일성, 댓글 요청 삭제) → 47개 중 10개 실패. limit은 예상과 달리 통과
+8.  변이 D(lockPost 잠금 제거) 전체 → concurrentCount·postRace·deletion 실패 뒤 timeout 테스트에서 멈춤. 띄운 테스트 프로세스를 종료했다
+9.  변이 D로 rootFirst·replyFirst·deletion·concurrentCount만 → 3개 실패, replyFirst 통과
+10. 변이 E(채널 주인 조건, 게시글 삭제 트랜잭션, 가림, 부모 게시글 조건) → 47개 중 11개 실패, 모두 예상한 테스트
+11. 변이 H1(lockMember만) → timeout 1개만 실패
+12. 변이 H2(lockMember와 lockHistory 둘 다) → 전체 1회: timeout·deletionDuringLimit 실패, limit 통과. limit만 6회: 2회 실패
+13. 변이 G1(수정의 lockHistory만) → 47개 모두 통과
+14. 변이 F(화면 6개) npx vitest run CommunityComments.test.tsx → 5개 실패, 거절된 입력을 버리는 변이만 통과
+15. 거절된 입력 변이만 CommunityComments·VideoComments → CommunityComments 모두 통과, VideoComments 4개 실패
+16. UI:291의 임시 복사본으로 값 측정(뒤에 삭제) → 원래 코드 [false, '답글 입력', 37, 1개], 변이 [false, '답글 입력', 37, 0개]
+17. 원래 코드로 백엔드 CommunityCommentIntegrationTest* → 47개 통과, 건너뜀 0
+18. 원래 코드로 npx vitest run CommunityComments CommunityPage community VideoComments VideoPage → 98개 통과
+19. git status --short → 변이와 임시 파일이 남지 않음
+```
+
+시계 때문으로 볼 실패는 없었다. 8번에서 멈춘 테스트는 뒷정리를 못 해 테스트용 Oracle에 그 테스트의 행이 남았을 수 있다. 확인하지 않았다.
