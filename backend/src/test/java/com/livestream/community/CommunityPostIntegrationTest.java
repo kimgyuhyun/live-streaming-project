@@ -191,8 +191,7 @@ class CommunityPostIntegrationTest {
                 ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.SERVICE_UNAVAILABLE));
     }
 
-    private void invalid(String text) throws Exception {
-        long id = createPost();
+    private void invalid(long id, String text) throws Exception {
         send(owner, submit(text, key())).error(400, "INVALID_INPUT");
         send(owner, change(id, text, 1L)).error(400, "INVALID_INPUT");
         assertThat(service.detail(id, author).body()).isEqualTo("원문");
@@ -420,8 +419,9 @@ class CommunityPostIntegrationTest {
         @Test
         @DisplayName("should reject with 400 on create and edit when trimmed text is empty or missing")
         void empty() throws Exception {
-            invalid(" \r\n ");
-            invalid(null);
+            long id = createPost();
+            invalid(id, " \r\n ");
+            invalid(id, null);
         }
 
         @Test
@@ -694,7 +694,7 @@ class CommunityPostIntegrationTest {
         @Test
         @DisplayName("should reject with 400 on create and edit when text has two thousand and one visible characters")
         void oversized() throws Exception {
-            invalid("글".repeat(2001));
+            invalid(createPost(), "글".repeat(2001));
         }
 
         @Test
