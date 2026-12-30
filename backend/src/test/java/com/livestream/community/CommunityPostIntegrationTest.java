@@ -12,21 +12,27 @@ import com.livestream.TestcontainersConfiguration;
 import com.livestream.UniqueSuffix;
 import com.livestream.channel.StudioTerms;
 import com.livestream.channel.StudioTermsService;
+import com.livestream.chat.ActiveRestriction;
 import com.livestream.chat.ChatRestrictionService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import com.livestream.member.LoginMember;
 import com.livestream.member.Role;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.stream.*;
 import org.junit.jupiter.api.*;
+import org.mybatis.spring.SqlSessionFactoryBean;
+import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -461,6 +467,35 @@ class CommunityPostIntegrationTest {
     @Nested
     class LikeTests {
         @Test
+        @DisplayName("should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed")
+        void expiryBoundary() throws Exception {
+            long id = createPost();
+            restrict("2030-01-01 00:00:00.000001");
+            // 공유 매퍼를 바꾸지 않고 이 테스트에서만 DB 시각을 고정한다.
+            var xml = new ClassPathResource("mapper/chat/ChatRestrictionMapper.xml")
+                    .getContentAsString(StandardCharsets.UTF_8)
+                    .replace("SYS_EXTRACT_UTC(SYSTIMESTAMP)", "TIMESTAMP '2030-01-01 00:00:00'");
+            var factory = new SqlSessionFactoryBean();
+            factory.setDataSource(db.getDataSource());
+            factory.setMapperLocations(new ByteArrayResource(xml.getBytes(StandardCharsets.UTF_8)));
+            var session = new SqlSessionTemplate(factory.getObject());
+            var fixed = spy(restrictions);
+            doAnswer(call -> Optional.ofNullable(session.<ActiveRestriction>selectOne(
+                    "com.livestream.chat.ChatRestrictionMapper.findActive",
+                    Map.of("channelId", channel, "memberId", viewer))))
+                    .when(fixed).findActive(channel, viewer);
+            var posts = new CommunityPostService(mapper, fixed, tx);
+
+            assertThatThrownBy(() -> posts.like(viewer, id)).isInstanceOfSatisfying(BusinessException.class,
+                    ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.CHANNEL_RESTRICTED));
+            assertThat(likes(id)).isZero();
+            restrict("2030-01-01 00:00:00");
+            posts.like(viewer, id);
+            assertThat(likes(id)).isOne();
+            assertThat(service.detail(id, null).likeCount()).isOne();
+        }
+
+        @Test
         @DisplayName("should accept new likes when a restriction is lifted or expired or applies to another channel")
         void release() throws Exception {
             long id = createPost();
@@ -754,6 +789,48 @@ class CommunityPostIntegrationTest {
 
     @Nested
     class DeleteTests {
+        @Test
+        @DisplayName("should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post")
+        void likeDuringDeletion() throws Exception {
+            long id = createPost();
+            service.like(other, id);
+            assertThat(likes(id)).isOne();
+            var queries = probe();
+            var removed = new CountDownLatch(1);
+            var resume = new CountDownLatch(1);
+            var locking = new CountDownLatch(1);
+            doAnswer(call -> {
+                assertThat(likes(id)).isZero();
+                removed.countDown();
+                assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
+                return mapper.deletePost(id, owner);
+            }).when(queries).deletePost(id, owner);
+            doAnswer(call -> {
+                locking.countDown();
+                return mapper.lockPost(id, null);
+            }).when(queries).lockPost(id, null);
+            var posts = app(queries);
+            try (var pool = Executors.newFixedThreadPool(2)) {
+                var deletion = pool.submit(() -> posts.delete(author, id));
+                Future<?> like;
+                try {
+                    assertThat(removed.await(5, TimeUnit.SECONDS)).isTrue();
+                    like = pool.submit(() -> posts.like(viewer, id));
+                    assertThat(locking.await(5, TimeUnit.SECONDS)).isTrue();
+                    assertThatThrownBy(() -> like.get(500, TimeUnit.MILLISECONDS))
+                            .isInstanceOf(TimeoutException.class);
+                } finally {
+                    resume.countDown();
+                }
+                deletion.get(5, TimeUnit.SECONDS);
+                assertThatThrownBy(() -> like.get(5, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class).cause().isInstanceOfSatisfying(BusinessException.class,
+                                ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.COMMUNITY_POST_NOT_FOUND));
+            }
+            assertThat(rows()).isZero();
+            assertThat(likes(id)).isZero();
+        }
+
         @Test
         @DisplayName("should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes")
         void concurrent() throws Exception {

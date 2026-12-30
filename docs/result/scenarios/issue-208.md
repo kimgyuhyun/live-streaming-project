@@ -216,8 +216,8 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 
 ### 검증 후 추가
 
-- [ ] [경계] `like` — should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed
-- [ ] [경계] `delete` — should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post
+- [x] [경계] `like` — should reject a new like one database tick before restriction expiry and accept it exactly at expiry when the decision time is fixed
+- [x] [경계] `delete` — should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post
 
 ---
 
@@ -305,6 +305,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 없음
 
 ### 실행 결과
+- 검증 후 추가한 AC 8·9는 운영 코드 변경 없이 원본 Oracle 통합 테스트 51건 모두 통과했다. 제한 종료 1µs 전 반응 0건, 종료 시점 1건이다. 삭제 중 반응 1건은 대기 후 글 없음으로 거절되고 글과 반응은 0건이다.
 - 백엔드 종료 1. 49개 중 위 3개 통과, 46개 실패. 운영자 요청에 FORBIDDEN 대신 STUDIO_TERMS_NOT_AGREED, 나머지 45개는 not implemented.
 - 프론트 종료 1. 46개 중 기존 16개 통과, 이번 30개 실패. not implemented 또는 아직 없는 링크·문구·동작 단언 실패.
 - 시나리오 79개, 추가·교체한 테스트 79개, 누락·이름 차이 0개.
@@ -389,6 +390,9 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - should distinguish empty content from a failed read and retry in place when loading the first page fails
 - should keep the old count and permit retry when a reaction fails
 
+### 검증 후 추가
+- AC 8·9는 기존 구현으로 통과한다. 빌드 출력에서만 종료 비교를 >=로 바꾸고 게시글 잠금을 뺐을 때 종료 시점에 ChannelRestrictedException, 삭제 중 좋아요가 대기 없이 성공해 AssertionError가 발생했다. 기존 잠금 시간 초과 검사도 실패했다. Gradle 종료 1, 51건 중 3건 실패. 첫 임시 실행은 빌드 경로 중복으로 테스트 전 중단돼 경로 수정 후 실행했다.
+
 ## Green 기록
 
 ### 준비 코드 수정
@@ -401,6 +405,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java:510 — 확정 사양 6절대로 영구 제한은 종료 시각과 ‘영구’라는 단어 없이 ‘이 채널에서 활동이 제한되었습니다’와 정확히 일치하는지 검사한다.
 
 ### 장치에 기대는 테스트
+- should block a new like after existing likes are removed and return 404 after commit when deletion pauses before removing the post — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:44 게시글 잠금 FOR UPDATE WAIT 5
 - should return 201 with one id and store one post and success when concurrent submissions and a lost response retry share a key — backend/src/main/resources/db/migration/V44__community_post.sql:35-39 등록 번호 고유 색인 (기존 마이그레이션 파일을 편집하지 않고 검증용 임시 스키마에서만 확인)
 - should allow five successes and return one 429 when two apps race six valid creates and edits for one member — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:37 회원 잠금 FOR UPDATE WAIT 5
 - should return 204 each time and match list and detail counts to distinct rows when members repeat and race likes and cancellations — backend/src/main/resources/mapper/community/CommunityPostMapper.xml:44 게시글 잠금 FOR UPDATE WAIT 5, backend/src/main/resources/db/migration/V44__community_post.sql:18 좋아요 기본 키 (검증용 임시 스키마)
