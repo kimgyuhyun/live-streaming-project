@@ -66,6 +66,11 @@ CategoryFollowButton({category: Category, follows: ReturnType<typeof useCategory
 - [x] [예외] `CategoriesPage` — should keep the last selection and allow retry when a change is rejected
 - [x] [예외] `CategoryFollowController` — should enforce both references and required time when invalid rows are inserted
 
+### 리뷰 후 추가
+
+- [ ] [예외] `FollowingPage` — should keep the empty category link and omit the rejected category when an empty list is cached, a follow is rejected and the next read fails after opening the following tab
+- [ ] [예외] `CategoriesPage` — should retain the first category failure and retry notice when the second save starts a deferred list read, the first save is rejected and the read then resolves with only the second category
+
 ## 기존 구현으로 이미 동작하는 시나리오
 
 | 시나리오 | 구현 위치 | 들어온 이슈 |
