@@ -716,6 +716,7 @@ class VideoIntegrationTest {
         }
 
         @Test
+        @Tag("slow-replay-limit")
         @DisplayName("should publish a partial playable object of at most 1500000000 bytes when a valid recording below 1800 seconds exceeds the byte limit between rounds (AC 5)")
         void byteLimit() throws Exception {
             start();
