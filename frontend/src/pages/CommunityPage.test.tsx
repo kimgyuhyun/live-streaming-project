@@ -28,7 +28,7 @@ vi.mock('../api/studioTerms.ts', () => ({ fetchStudioTerms: async () => ({ agree
 vi.mock('../api/videos.ts', () => ({ fetchFollowingVideos: async () => ({ items: [], hasMore: false }) }))
 vi.mock('../components/ChatPanel.tsx', () => ({ default: () => null }))
 vi.mock('./LivePlayer.tsx', () => ({ PlayerArea: () => null }))
-vi.mock('../components/useCategoryFollows.ts', () => ({ useCategoryFollows: () => ({ items: [], list: { data: [] } }) }))
+vi.mock('../components/useCategoryFollows.ts', () => ({ useCategoryFollows: () => ({ items: [], list: { data: [] }, changes: {} }) }))
 
 const channel = {
   id: 7, name: '하늘', description: '', live: false, title: '노래', demo: false, followerCount: 0, viewerCount: 0,
