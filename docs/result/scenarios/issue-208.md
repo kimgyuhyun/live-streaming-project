@@ -561,3 +561,152 @@ AC 15개 중 — ✅ 13 / ⚠️ 2 / ❌ 0
 11. `rg -n '만료|expir|exactly' backend/src/test/java/com/livestream/chat -g '*Restriction*'`와 SecurityConfig·router·community.ts·CommunityRequestCleanup 및 ChatRestrictionIntegrationTest·MyChannelPage의 `rg -n` → 종료 시각 사례, 경로·인증·정리 작업·약관 복귀 확인.
 12. frontend에서 `npx.cmd vitest run CommunityPage.test.tsx community.test.ts FollowingPage.test.tsx RestrictMemberModal.test.tsx StudioRestrictionsPage.test.tsx` → 5개 파일 62건 통과.
 13. `git status -sb`, `Get-ChildItem backend/build/test-results/test/*CommunityPostIntegrationTest*.xml`과 `Measure-Object -Sum`, `rg -n '^## AC 검증' docs/result/scenarios/issue-208.md` → 변경 없음, 원본 49건, 기존 검증 절 없음.
+
+---
+
+## AC 검증 (재검증 2026-12-30)
+
+> `harness:ac-verifier` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### AC 8 — 제한 중 새 좋아요는 거부하고 반복·취소와 해제·만료 뒤 등록은 허용한다
+
+✅ 충족
+- 테스트: CommunityPostIntegrationTest.java:470–512,535–549,775–787의 `expiryBoundary`, `release`, `blocked`, `restricted`. CommunityPage.test.tsx:271–280, RestrictMemberModal.test.tsx:28–32, StudioRestrictionsPage.test.tsx:78–82.
+- 구현: CommunityPostService.java:139–154에서 이미 누른 경우 먼저 반환하고 새 등록에만 제한을 확인한다. ChatRestrictionMapper.xml:16은 종료 시각이 없거나 현재보다 늦은 제한만 적용한다. CommunityPage.tsx:202–220, RestrictMemberModal.tsx:39, StudioRestrictionsPage.tsx:166에서 오류와 제한 효과를 안내한다.
+- 근거: 실제 매퍼의 시계만 고정해 종료 1µs 전에는 거절과 0행, 종료 시각에는 성공과 1행·상세 1개를 확인했다. 비교를 ≥로 바꾸면 두 번 모두 정확히 만료된 시점에 ChannelRestrictedException으로 실패했다. HTTP 테스트에서 403과 기간·영구 문구, 사유 비공개, 기존 반응 반복·취소 204, 다른 채널·제한 해제·만료 뒤 204를 확인했다. 화면은 제한 응답 시 누르지 않은 상태를 유지한다.
+
+### AC 9 — 삭제를 확인하면 기존 반응도 지워지고 뒤따르는 요청과 원래 번호 재등록은 404다
+
+✅ 충족
+- 테스트: CommunityPage.test.tsx:186–198, CommunityPostIntegrationTest.java:793–863,882–900의 `likeDuringDeletion`, `concurrent`, `removed`, `deleted`.
+- 구현: CommunityPage.tsx:84,113–120, CommunityPostService.java:98,115–159, CommunityPostMapper.xml:39–45,112–137. 수정·삭제·반응이 같은 글을 잠그며 삭제 시 요청 기록을 분리하고 반응과 글을 순서대로 지운다. 정리 작업은 삭제된 최초 등록의 성공 시각만 비운다.
+- 근거: 취소 시 호출 없음과 확인 시 본문 제거, 경쟁 후 글·반응 0행과 후속 수정·반응·상세·재삭제 404, 빈 목록을 확인했다. 기존 반응 삭제 직후 글 삭제를 멈추면 새 좋아요가 대기하다 커밋 뒤 글 없음으로 끝난다. 게시글 잠금만 빼면 두 번 모두 대기 단언이 실패했다. 정리 뒤 회원·종류·등록 번호와 삭제 상태 한 건만 남고 같은 번호는 404이며 글은 0행이다.
+
+### 요약
+
+AC 2개 중 — ✅ 2 / ⚠️ 0 / ❌ 0
+
+### 갭이 있는 AC에 대한 추가 시나리오 제안
+
+없음.
+
+### 가짜 테스트 목록
+
+없음. (선택) CommunityPostIntegrationTest.java:846 부근 `DeleteTests.concurrent`의 `containsOnly(204, 404)`는 두 코드가 모두 나와야 통과한다. 수정과 좋아요가 삭제보다 앞서면 정상 결과 [204, 204, 204]도 실패한다. 삭제 전 두 성공과 삭제 후 404를 각각 실행 순서를 고정한 사례로 나눠 검증하는 것을 권한다. 삭제 후 요청 단언과 새 대기 검사가 별도로 있어 AC 판정은 유지한다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\ac-verifier.md` → 재검증 절차 확인. 이슈와 설정은 전달받은 값 사용.
+2. `git status --short --branch`, `Get-Date -Format yyyy-MM-dd`, `rg -n '②|^## 6' C:\tdd-harness\skills\test-scenarios\SKILL.md`, `rg --files` 필터 → 브랜치·날짜·양쪽 경계 기준과 파일 위치 확인.
+3. `rg -n`으로 issue-208.md와 CommunityPostIntegrationTest.java 대상 시나리오 검색, `Get-Content -Encoding UTF8`으로 통합 테스트 468–550,773–902와 ChatRestrictionMapper.xml 1–20 확인 → 경계·경쟁 단언과 종료 비교 일치.
+4. `rg -n '^' CommunityPostMapper.xml`, `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md -Tail 25`, `Get-ChildItem`으로 빌드 매퍼 확인, CommunityPostService.java의 `rg -n` 및 `Get-Content -Encoding UTF8` 111–169 → 잠금·삭제·재등록 경로와 이전 기록 확인.
+5. backend에서 JDK 21로 `.\gradlew.bat test -x processResources --tests 'CommunityPostIntegrationTest*'`를 변이별로 실행하고 `Get-ChildItem`과 `Get-Content -Raw -Encoding UTF8`로 결과 XML 대조. build/resources/main의 매퍼만 한 번에 한 곳씩 바꾸고 매번 원래 바이트를 복원했다. 종료 비교 ≥는 예상한 expiryBoundary와 별도로 DeleteTests.concurrent가 [204, 204, 204]에서 404가 없어 실패. 게시글 잠금 제거는 likeDuringDeletion에서 “Expecting code to raise a throwable.”, timeout에서 “Expecting value to be true but was false”로 실패. 예상에 포함한 LikeTests.concurrent는 통과. `git diff --stat` 출력 없음. 복원 후 같은 명령 51건 통과.
+6. 예상과 달라 5번과 동일한 단독 변이 두 회차와 복원 검사를 반복했다. 종료 비교는 expiryBoundary만 실패했고 잠금 제거는 likeDuringDeletion과 timeout만 실패했다. `git diff --stat` 출력 없음. 복원 후 통과.
+7. `rg -n`으로 frontend/src의 제한·삭제 문구와 처리 경로 검색, `rg -n -A 12`로 CommunityPage.test.tsx 두 사례, `Get-Content -Encoding UTF8`으로 CommunityPage.tsx 202–224 확인 → 취소·확인과 오류 표시 대조.
+8. `git status -sb` 변경 없음. frontend에서 `npx.cmd vitest run CommunityPage.test.tsx RestrictMemberModal.test.tsx StudioRestrictionsPage.test.tsx` → 3개 파일 45건 통과.
+
+나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 게시글·좋아요·등록 요청과 성공 시각 저장, 개수 제약 및 등록 고유 색인 — V44__community_post.sql
+- ✅ 공개 목록·상세, 등록·수정·삭제, 좋아요·취소, 팔로잉 최근 소식 8개 API 및 응답 — CommunityPostController.java, CommunityPostService.java, CommunityPostMapper.java, CommunityPostMapper.xml, PostCursor.java, CommunityRequestCleanup.java
+- ✅ 공개 읽기와 회원·스트리머 경로 구분, 오류 코드 추가 — SecurityConfig.java, ErrorCode.java
+- ✅ 약관 동의 후 내 채널 복귀와 관리, 공개 목록·상세 및 채널에서 이동 — router.tsx, MyChannelPage.tsx, useStudioEntry.tsx, ChannelPage.tsx, ChannelPage.module.css, CommunityPage.tsx, CommunityPostPage.tsx, CommunityPage.module.css, api/community.ts
+- ✅ 두 활동 제한 안내 — RestrictMemberModal.tsx, StudioRestrictionsPage.tsx
+- ✅ 팔로우 변경 후 최근 소식 조회 및 예시 글 제거 — FollowingPage.tsx, FollowingPage.module.css, FollowingPostsSection.tsx, FollowButton.tsx, samplePosts.ts
+- ✅ 승인된 테스트 제목 변경과 새 좋아요 안내 단언 추가, 기존 안내 단언 유지 — RestrictMemberModal.test.tsx, StudioRestrictionsPage.test.tsx
+- ✅ 현재 회원과 빈 소식 응답 준비만 변경, 기존 단언·제목·입력 유지 — FollowingPage.test.tsx, CategoryFollow.test.tsx, VideoDiscovery.test.tsx, Sidebar.test.tsx
+- ✅ 새 테스트에서 동일 글 준비와 카테고리 목만 변경, 승인된 영구 제한 문구 단언과 제한 만료·삭제 중 좋아요 사례 추가 — CommunityPostIntegrationTest.java, CommunityPage.test.tsx, community.test.ts
+
+목록에 있으나 바뀌지 않음:
+- 없음
+
+### 🔴 1 — 팔로우 취소 뒤에 처음 도착한 최근 소식에 취소한 채널이 남는다
+
+- 위치: `frontend/src/pages/FollowButton.tsx:34-36`, `frontend/src/pages/FollowingPostsSection.tsx:10-16`
+- 상황: 팔로우 취소 응답을 기다리는 동안 팔로잉으로 이동한다. 취소가 저장되기 전에 첫 소식 조회가 해당 채널을 읽고, 취소 성공 응답 뒤에야 첫 조회 응답이 도착하면 취소한 채널의 글이 표시된다.
+- 근거: 성공 시 `invalidateQueries`만 부른다. 설치된 TanStack Query의 `query.ts:720-727`은 최초 데이터가 아직 없는 요청이라면 취소 옵션이 있어도 진행 중인 약속을 그대로 돌려준다. 첫 조회를 명시적으로 취소한 뒤 현재 소식을 다시 조회해야 한다.
+- 제안 시나리오: - [ ] [경계] `FollowButton` — should exclude the unfollowed channel when the first news response is held until unfollow succeeds and then released
+
+### 🔴 2 — 삭제 성공 뒤 목록 갱신이 실패하면 지운 글과 관리 버튼이 남는다
+
+- 위치: `frontend/src/pages/CommunityPage.tsx:30-35,52-65,83-88,103-116`
+- 상황: 삭제를 확인해 204를 받은 직후 목록 GET만 503이면 이미 영구 삭제한 본문과 수정·삭제 버튼이 다시 활성화된다. 재시도할 때까지 삭제한 글을 다시 편집할 수 있다.
+- 근거: 성공 후 진행 중인 조회를 취소하고 활성 목록을 무효화하지만 그 안의 삭제된 항목은 제거하지 않는다. 재조회 실패 시에도 보관한 페이지 전체를 오류 안내와 함께 그린다. 삭제가 확정된 번호만 기존 페이지들에서 먼저 빼고 나머지 글과 재시도는 유지해야 한다.
+- 제안 시나리오: - [ ] [예외] `PostList` — should keep only surviving posts and offer retry when deletion returns 204 and the subsequent list read fails with 503
+
+### 🔴 3 — 등록 거절의 24시간 만료 정리가 중복 확인 사이에 끼면 재시도가 서버 오류로 끝난다
+
+- 위치: `backend/src/main/java/com/livestream/community/CommunityPostService.java:89-100`, `backend/src/main/resources/mapper/community/CommunityPostMapper.xml:54-69,132-137`, `CommunityRequestCleanup.java:17-23`
+- 상황: 같은 번호의 등록을 24시간 직전에 재시도한다. 기존 거절 때문에 INSERT가 중복으로 실패한 직후 처리가 지연된다. 그 사이 24시간이 지나 별도 정리 작업이 거절 행을 지우고 커밋하면 기존 결과 조회가 null이다. 429 재현이나 만료 후 새 판정 대신 NullPointerException이 발생한다.
+- 근거: 정리는 회원 잠금을 거치지 않는다. 중복 INSERT와 기존 결과 조회는 별개의 문장이고 조회가 행을 못 찾은 경우에도 `prior.resultCode()`를 호출한다. 회원 잠금 뒤 만료 판단 전에 그 번호의 기존 행을 잠가 결과를 확보하거나 사라진 경우 현재 DB 시각으로 판정부터 다시 해야 한다.
+- 제안 시나리오: - [ ] [경계] `create` — should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary
+
+### 🔴 4 — 횟수를 셀 때 기준 시각 안에 있던 성공 기록이 삭제로 사라져 여섯 번째 글이 저장된다
+
+- 위치: `backend/src/main/java/com/livestream/community/CommunityPostService.java:92-108,129-135`, `backend/src/main/resources/mapper/community/CommunityPostMapper.xml:49-52,112-117`
+- 상황: DB 시각 T에 첫 성공이 59.9초 전이고 그 뒤 네 번 더 성공했다. 여섯 번째 등록이 T를 받고 횟수 조회 직전에 멈춘다. T+0.2초에 첫 글을 삭제하고 커밋한 뒤 등록을 재개하면 성공을 네 번으로 세고 여섯 번째 글도 T에 성공한 것으로 저장한다. 삭제하지 않으면 같은 T에서 429다.
+- 근거: 삭제는 게시글만 잠그고 삭제 시각 기준 60초가 지난 성공 시각을 즉시 비운다. 등록은 앞서 읽은 T를 횟수 조회와 저장에 계속 사용한다. 정리가 수정 성공 시각을 지우는 경우도 같다. DB 시각과 해당 시각의 성공 수를 같은 조회에서 확보해 그 시각으로 저장해야 한다.
+- 제안 시나리오: - [ ] [경계] `create` — should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry
+
+### ⚪ 1 — 카드 수가 바뀐 뒤 가로 이동 화살표가 이전 목록 기준으로 남을 수 있다
+
+- 위치: `frontend/src/pages/FollowingPostsSection.tsx:42-49,58,86-94`
+- 처음 한 장이 칸 안에 다 들어가면 다음 화살표를 숨긴다. 같은 화면에서 재조회로 열 장이 되어도 최초 렌더와 스크롤 때만 끝 위치를 계산한다. 기존 예시 카드에서 옮겨 온 동작이고 실제 화면 너비에 따른 영향은 확인하지 않았다. 카드 목록 변경 시에도 끝 위치를 재계산하는 편이 좋다.
+
+### 요약
+
+🔴 4 / 🟡 0 / ⚪ 1 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- AC 충족 여부와 전체 테스트 결과는 별도 검증 단계의 몫이다. 테스트를 실행하지 않았고 위 순서는 코드로 추적했다.
+- 새 테스트 자체의 품질은 운영 코드 판정에서 제외했다. 참고로 `DeleteTests.concurrent`의 `containsOnly(204, 404)`는 삭제가 마지막으로 잠겨 세 응답이 모두 204인 정상 순서에서 실패할 수 있다. 별도의 순서 고정으로 두 상태를 직접 검증하는 것을 권한다.
+- 보안 점검과 배포 후 인기 게시글의 잠금 대기 측정은 각각 별도 점검과 PRD CM2의 측정 대상이다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 범위와 기록 형식 확인
+2. `Get-Date -Format yyyy-MM-dd; git status --short --branch; git diff main...HEAD --stat; git diff main...HEAD --name-status --diff-filter=M` — 날짜·브랜치·35개 변경 파일 및 수정 파일 식별
+3. `rg -n '^## ' docs/result/scenarios/issue-208.md` — 시그니처·위험·승인 절 위치 확인
+4. `rg -n '^## ' docs/result/prd/community.md` — CM2 위치 확인
+5. `rg -n '^## ' docs/conventions.md` — 계층·트래픽 절 위치 확인
+6. `$n=0; Get-Content -Encoding UTF8 docs/result/prd/community.md | ForEach-Object { $n++; if ($n -ge 19 -and $n -le 105) { "$n $_" } }` — 시각·정리·순서 및 화면 처리 결정 확인
+7. `$n=0; Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | ForEach-Object { $n++; if ($n -ge 11 -and $n -le 124) { "$n $_" } }` — 응답과 시그니처 대조
+8. `$n=0; Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | ForEach-Object { $n++; if ($n -ge 236 -and $n -le 257) { "$n $_" } }` — 기대값 승인과 준비 변경 목록 확인
+9. `$n=0; Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | ForEach-Object { $n++; if ($n -ge 284 -and $n -le 293) { "$n $_" } }` — 다섯 위험 확인
+10. `$n=0; Get-Content -Encoding UTF8 docs/conventions.md | ForEach-Object { $n++; if ($n -ge 5 -and $n -le 98) { "$n $_" } }` — 계층과 계정별 조회·취소 규칙 확인
+11. `git log --oneline main..HEAD; git diff --diff-filter=M main...HEAD -- 'frontend/src/*.test.tsx'` — 첫 테스트 커밋 식별 및 기존 테스트 변경 확인
+12. `git diff 402a6aa..HEAD -- backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java` — 글 준비·승인 단언 및 두 추가 시나리오 확인
+13. `git diff 402a6aa..HEAD -- frontend/src/pages/CommunityPage.test.tsx` — 카테고리 목 추가 확인
+14. `git diff main...HEAD -- backend/src/main/java/com/livestream/common` — 권한과 오류 코드 추가 확인
+15. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/CommunityPostService.java | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 쓰기 순서와 중복 분기 확인
+16. `$n=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/community/CommunityPostMapper.xml | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 정리와 삭제의 시각 조건 및 조회 대조
+17. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/CommunityPostController.java | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 8개 경로·로그인 입력 확인
+18. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/CommunityPostMapper.java | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 기존 결과 조회 타입과 명령 확인
+19. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/CommunityRequestCleanup.java | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 만료 정리 주기 및 독립 작업 확인
+20. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/PostCursor.java | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 커서 대상과 범위 확인
+21. `$n=0; Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V44__community_post.sql | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 테이블·제약·색인 확인
+22. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPage.tsx | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 갱신·삭제 실패 뒤 표시와 입력 확인
+23. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPostPage.tsx | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 삭제 안내와 복귀 경로 확인
+24. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/FollowingPostsSection.tsx | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 최근 소식 조회와 화살표 계산 확인
+25. `$n=0; Get-Content -Encoding UTF8 frontend/src/api/community.ts | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 요청 헤더와 취소 신호 확인
+26. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPage.module.css | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 99999) { "$n $_" } }` — 본문·입력 스타일 확인
+27. `git diff --diff-filter=MD main...HEAD -- frontend/src ':!*.test.tsx'` — 기존 화면과 스타일 변경 및 예시 데이터 제거 확인
+28. `$n=0; Get-Content -Encoding UTF8 frontend/src/router.tsx | ForEach-Object { $n++; if ($n -ge 32 -and $n -le 61) { "$n $_" } }` — 복귀 링크 경로 확인
+29. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/MyChannelPage.tsx | ForEach-Object { $n++; if ($n -ge 19 -and $n -le 34) { "$n $_" } }` — 채널 조회의 계정 키 확인
+30. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/FollowButton.tsx | ForEach-Object { $n++; if ($n -ge 1 -and $n -le 31) { "$n $_" } }` — 팔로우 변경 호출부 확인
+31. `rg -n '준비 코드만 고칠 때' C:\tdd-harness\skills\tdd-green\SKILL.md` — 준비 변경 규칙 위치 확인
+32. `$n=0; Get-Content -Encoding UTF8 C:\tdd-harness\skills\tdd-green\SKILL.md | ForEach-Object { $n++; if ($n -ge 114 -and $n -le 127) { "$n $_" } }` — 준비 코드와 기대값 판별 기준 확인
+33. `git diff -U13 402a6aa..HEAD -- backend/src/test/java/com/livestream/community/CommunityPostIntegrationTest.java | Select-Object -Last 14` — 경쟁 테스트의 기존 단언 유지 확인
+34. `rg -n 'cancelRefetch|this.state.data !== undefined|this.#retryer.promise' frontend/node_modules/@tanstack/query-core/src/query.ts` — 설치된 조회 라이브러리의 취소 조건 위치 확인
+35. `$n=0; Get-Content -Encoding UTF8 frontend/node_modules/@tanstack/query-core/src/query.ts | ForEach-Object { $n++; if ($n -ge 717 -and $n -le 731) { "$n $_" } }` — 첫 조회가 진행 중일 때 기존 요청을 반환함을 확인
+36. `rg -n 'error|failure|latest|delet|refresh|follow|account' docs/result/scenarios/issue-208.md | Where-Object { $_ -match '^(1[2-9][0-9]|2[0-2][0-3]):' }` — 관련 시나리오 제목과 새 제안 중복 대조
+37. `rg -n '^## 코드 리뷰|^## AC 검증' docs/result/scenarios/issue-208.md; git status --short --branch` — 기존 코드 리뷰 절 없음 및 작업 브랜치 재확인
