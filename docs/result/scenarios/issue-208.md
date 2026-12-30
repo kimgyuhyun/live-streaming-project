@@ -27,9 +27,10 @@
 
 ### 타입과 서비스
 
-`com.livestream.community` 아래에 둔다. 공개 조회의 viewer가 null이면 비로그인, 수정 시각과 다음 커서의 null은 각각 미수정과 마지막 페이지다. LoginMember는 서버가 세션에서 확인한 회원이다.
+`com.livestream.community` 아래에 둔다. 공개 조회의 viewer가 null이면 비로그인, 수정 시각과 다음 커서의 null은 각각 미수정과 마지막 페이지다. PostActor는 서버가 세션에서 확인한 번호와 역할만 담는다.
 
 ```java
+record PostActor(long id, Role role) {}
 record PostItem(long id, long channelId, String channelName, String body,
                 Instant createdAt, Instant editedAt, long version,
                 long likeCount, long commentCount, boolean liked,
@@ -43,12 +44,12 @@ record EditPost(long id, String body, long version) {}
 record CreatedPost(long id) {}
 
 // CommunityPostService
-PostPage list(long channelId, String cursor, LoginMember viewer)
-PostItem detail(long id, LoginMember viewer)
+PostPage list(long channelId, String cursor, PostActor viewer)
+PostItem detail(long id, PostActor viewer)
 FollowingPosts following(long memberId)
-CreatedPost create(LoginMember author, CreatePost input)
-void edit(LoginMember author, EditPost input)
-void delete(LoginMember author, long id)
+CreatedPost create(PostActor author, CreatePost input)
+void edit(PostActor author, EditPost input)
+void delete(PostActor author, long id)
 void like(long memberId, long id)
 void unlike(long memberId, long id)
 
@@ -282,3 +283,101 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 | 1,000건 초과 정리 시 유효한 성공 기록 손실 | 시나리오 | [경계] `cleanup` — should preserve live registration replay and clear only expired history when cleanup crosses a thousand rows |
 | 첫 조회 장애를 빈 글 목록으로 오인 | 시나리오 | [예외] `PostList` — should distinguish empty content from a failed read and retry in place when loading the first page fails |
 | 공용 캐시에서 회원별 반응·소식 노출 | 시나리오 | [경계] `CommunityPostController` — should avoid shared caching of viewer state and news when responses vary by account |
+
+## Red 기록
+
+### 기존 구현으로 통과
+- should return 401 for all changes when signed out — SecurityConfig.java:46,75,79
+- should return 403 for all management calls when the streamer has not agreed — StudioTermsWebConfig.java:21-23, StudioTermsInterceptor.java:29
+- should return 401 when a guest requests following posts — SecurityConfig.java:46,79
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+없음
+
+### 실행 결과
+- 백엔드 종료 1. 49개 중 위 3개 통과, 46개 실패. 운영자 요청에 FORBIDDEN 대신 STUDIO_TERMS_NOT_AGREED, 나머지 45개는 not implemented.
+- 프론트 종료 1. 46개 중 기존 16개 통과, 이번 30개 실패. not implemented 또는 아직 없는 링크·문구·동작 단언 실패.
+- 시나리오 79개, 추가·교체한 테스트 79개, 누락·이름 차이 0개.
+
+백엔드 실패 목록
+- should return matching public items and detail with viewer permissions when an offline channel is read anonymously or by a member
+- should trim edges and normalize internal line breaks when saving and editing multiline text
+- should accept new likes when a restriction is lifted or expired or applies to another channel
+- should reflect additions and cancellations and exclude category only broadcasts and other accounts when follows change
+- should reflect edits and reaction counts then omit the deleted post when querying news again
+- should match the detail identity channel time and counts and preserve short text when returning a liked post
+- should return twenty ordered posts and a null cursor when exactly twenty exist
+- should return twenty then one without duplicates when tied dates among twenty one posts meet a new post and a deleted cursor row
+- should accept one visible character on create and edit when surrounded by whitespace
+- should preserve two thousand Korean characters on create and edit when the body reaches the limit
+- should return 201 with one id and store one post and success when concurrent submissions and a lost response retry share a key
+- should return 404 even for changed valid text but 400 for blank or oversized text when replaying a deleted registration
+- should allow five successes and return one 429 when two apps race six valid creates and edits for one member
+- should reject a sixth write with 429 and keep the fifth success counted after deletion when its age is just under sixty seconds
+- should allow the next write when a counted success is exactly sixty seconds old
+- should replay 429 despite freed capacity when the denial is just under twenty four hours old
+- should judge the same key anew before cleanup when the denial reaches twenty four hours
+- should keep order and the first 204 edit and return 409 for the second when two windows save version one
+- should preserve version and edit time and accept the pending edit when likes change during editing
+- should return 204 each time and match list and detail counts to distinct rows when members repeat and race likes and cancellations
+- should return 204 for repeated likes and cancellation when a restriction starts after liking
+- should remove prior and racing likes and reject later edits and reactions with 404 when deletion races edits and likes
+- should retain only the original key identity and deleted state and prevent recreation when deleted successes expire
+- should include all ten from one offline muted channel beyond page one when its posts predate the follow
+- should fetch only the newest ten by date and id in one query when eleven posts span followed channels with ties
+- should return the full preview when the post has exactly one hundred twenty visible characters
+- should preserve emoji and combining clusters at the cutoff when a liked post has one hundred twenty one visible characters
+- should keep registrations independent when two members submit the same key
+- should preserve live registration replay and clear only expired history when cleanup crosses a thousand rows
+- should avoid shared caching of viewer state and news when responses vary by account
+- should replay the original id without another success when normalized input matches at the rate limit
+- should omit deleted content from list and return 404 on detail and repeated delete when deletion succeeded
+- should return 403 for all management calls when a member or operator tries them
+- should return 404 and preserve the post when another streamer edits or deletes it
+- should return 400 when the cursor is malformed or belongs to another channel
+- should reject with 400 on create and edit when trimmed text is empty or missing
+- should reject with 400 on create and edit when text has two thousand and one visible characters
+- should return 400 without writing when the registration key is missing or malformed
+- should reject changed text with 422 but create another post with a fresh key when a registration already succeeded
+- should return 403 with duration or permanent notice and no reason when adding a new like during a channel restriction
+- should roll back post and request changes when recording success fails during creation or editing
+- should roll back reaction and count together when the count update fails on like or cancellation
+- should restore requests likes and post when deletion fails midway
+- should return 503 without partial changes when a member or post lock times out
+- should reject new likes with 503 but allow reads and cancellation when restriction lookup fails
+- should reject missing and nonpositive versions with 400 when editing a post
+
+프론트 실패 목록
+- should open the post from the offline channel link without management controls when a guest or owner browses publicly
+- should show management only on the consenting streamer owner tab when switching roles and tabs
+- should reload the channel on the same tab after consent and keep public reading after cancellation when terms are pending
+- should append the remaining post and hide more when the last cursor is null
+- should display line breaks and literal markup when reading formatted text
+- should go to login when a guest presses like
+- should refresh the count and personal state when a member likes then unlikes
+- should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer
+- should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer in studio
+- should warn of permanent post and reaction removal and delete only after confirmation when the owner chooses delete
+- should refresh news for the current account when a channel is followed or unfollowed
+- should show matching channel name date preview likes and zero comments without samples or image slots when opening a card and its detail
+- should refresh text and counts and remove deleted cards when returning from detail
+- should send the approved paths methods bodies versions and registration header when reading and changing posts
+- should submit the displayed version and refresh the edited text when the owner saves a revision
+- should reuse the key only for an uncertain retry when input changes or a new submission follows success
+- should discard the draft and key when navigating away or reloading after an uncertain result
+- should keep the successful result when an older list or detail request resolves late
+- should hide the previous draft and personal like state when the account changes
+- should discard late account and predeletion responses when changing users or deleting a post
+- should show independent empty news or real cards when the channel list is empty or fails
+- should retain input and show the reason when creating or editing empty or oversized text
+- should show the latest post alongside the draft when saving conflicts
+- should show the duration or permanent notice without adding a like when restricted
+- should preserve drafts and loaded rows for retry and block duplicate clicks when saving is pending then fails
+- should redirect to login when the news request returns 401
+- should clear content and link back to the list or home when a card or direct address points to a deleted post
+- should retry only news and keep live video offline and category views usable when news alone fails
+- should distinguish empty content from a failed read and retry in place when loading the first page fails
+- should keep the old count and permit retry when a reaction fails

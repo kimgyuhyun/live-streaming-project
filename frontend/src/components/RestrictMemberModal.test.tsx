@@ -25,10 +25,11 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('RestrictMemberModal', () => {
-  it('should warn about irreversible replay chat and donation hiding and retained comments when restricting a viewer', () => {
+  it('should warn about irreversible replay chat and donation hiding, retained comments and new like restrictions when restricting a viewer', () => {
     renderModal()
     expect(screen.getByText('지난 다시보기의 채팅과 후원 알림은 가려지며 되돌릴 수 없습니다')).toBeTruthy()
     expect(screen.getByText('댓글 작성과 수정이 제한됩니다. 기존 댓글은 남습니다')).toBeTruthy()
+    expect(screen.getByText('커뮤니티 게시글에 새로 좋아요를 누를 수 없습니다')).toBeTruthy()
   })
 
   it('should send the member id with the chosen duration and reason and close when confirmed', async () => {
