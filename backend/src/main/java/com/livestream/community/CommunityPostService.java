@@ -5,11 +5,7 @@ import static com.livestream.common.error.ErrorCode.*;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.text.MessageText;
 import com.livestream.member.Role;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.text.BreakIterator;
-import java.util.HexFormat;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -201,26 +197,12 @@ class CommunityPostService {
     }
 
     private String normalize(String raw) {
-        String body = raw == null ? "" : raw.replace("\r\n", "\n").replace('\r', '\n');
-        int start = 0;
-        int end = body.length();
-        while (start < end && space(body.charAt(start))) start++;
-        while (end > start && space(body.charAt(end - 1))) end--;
-        String text = body.substring(start, end);
+        String text = CommunityText.trim(raw);
         if (text.isEmpty() || MessageText.visibleLength(text) > 2000) throw new BusinessException(INVALID_INPUT);
         return text;
     }
 
-    private boolean space(char ch) {
-        return Character.isWhitespace(ch) || Character.isSpaceChar(ch);
-    }
-
     private String fingerprint(String body) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(("POST /api/studio/posts\n" + body).getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+        return CommunityText.sha256("POST /api/studio/posts\n" + body);
     }
 }

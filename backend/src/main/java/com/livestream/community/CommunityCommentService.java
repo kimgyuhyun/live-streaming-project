@@ -12,10 +12,7 @@ import com.livestream.community.CommunityCommentMapper.Result;
 import com.livestream.community.CommunityCommentMapper.Row;
 import com.livestream.video.InvalidCommentException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -208,12 +205,7 @@ class CommunityCommentService {
     }
 
     private static String body(String raw) {
-        String value = raw == null ? "" : raw.replace("\r\n", "\n").replace('\r', '\n');
-        int start = 0;
-        int end = value.length();
-        while (start < end && space(value.charAt(start))) start++;
-        while (end > start && space(value.charAt(end - 1))) end--;
-        String text = value.substring(start, end);
+        String text = CommunityText.trim(raw);
         if (text.isEmpty()) throw new InvalidCommentException("본문을 입력해 주세요");
         if (MessageText.visibleLength(text) > 500) throw new InvalidCommentException("500자까지 입력할 수 있습니다");
         if (text.getBytes(StandardCharsets.UTF_8).length > 4000) {
@@ -222,18 +214,8 @@ class CommunityCommentService {
         return text;
     }
 
-    private static boolean space(char c) {
-        return Character.isWhitespace(c) || Character.isSpaceChar(c);
-    }
-
     private static String fingerprint(long postId, CreateComment input) {
-        String value = "POST /api/posts/" + postId + "/comments\n" + input.parentId() + "\n" + input.body();
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+        return CommunityText.sha256("POST /api/posts/" + postId + "/comments\n" + input.parentId() + "\n" + input.body());
     }
 
     private void write(Runnable work) {

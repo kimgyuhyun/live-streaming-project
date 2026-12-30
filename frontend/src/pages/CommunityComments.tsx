@@ -3,7 +3,7 @@ import {
   createPostComment, deletePostComment, editPostComment, fetchPostComment, fetchPostComments,
 } from '../api/community.ts'
 import Comments, { type CommentSource } from '../components/Comments.tsx'
-import { refresh } from './CommunityPage.tsx'
+import { refresh } from './communityRefresh.ts'
 
 export default function CommunityComments({ postId, memberId }: { postId: number; memberId: number | null }) {
   const client = useQueryClient()
