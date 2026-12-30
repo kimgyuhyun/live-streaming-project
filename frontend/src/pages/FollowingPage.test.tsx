@@ -8,6 +8,7 @@ import { fetchFollowingVideos } from '../api/videos.ts'
 import FollowingPage from './FollowingPage.tsx'
 
 vi.mock('../api/follows.ts', () => ({ fetchFollowing: vi.fn() }))
+vi.mock('../api/community.ts', () => ({ fetchFollowingPosts: async () => ({ items: [] }) }))
 
 vi.mock('../api/videos.ts', () => ({ fetchFollowingVideos: vi.fn() }))
 
@@ -18,8 +19,10 @@ function channel(channelId: number, name: string, live = false, title = `${name}
 }
 
 function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(['me'], { id: 1 })
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/following']}>
         <Routes>
           <Route path="/following" element={<FollowingPage />} />

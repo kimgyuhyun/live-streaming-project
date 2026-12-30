@@ -507,7 +507,7 @@ class CommunityPostIntegrationTest {
             restrict(null);
             var permanent = send(viewer, put(POSTS + id + "/like"));
             permanent.error(403, "CHANNEL_RESTRICTED");
-            assertThat(permanent.body().required("message").asText()).contains("영구", DENIED);
+            assertThat(permanent.body().required("message").asText()).isEqualTo(DENIED);
             assertThat(timed.body().toString() + permanent.body()).doesNotContain("비밀사유");
             assertThat(likes(id)).isZero();
         }
