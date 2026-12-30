@@ -99,3 +99,18 @@ CategoryFollowButton({category: Category, follows: ReturnType<typeof useCategory
 |---|---|---|
 |존재하지 않는 회원 또는 시각 누락|시나리오|17. 저장 구조 제약 확인|
 |다른 회원의 같은 선택까지 삭제|시나리오|1. 취소 뒤 다른 회원 행 확인|
+
+## Red 기록
+
+- Gradle 종료 1. 7개 중 1·2·3·10·14·17은 미구현 예외로 실패.
+- Vitest 종료 1. 4~9·11·12·15·16은 버튼·링크·조회 누락으로 실패. 기존 40개 통과.
+- check-scenarios 17개 대조, 불일치 0.
+
+### 기존 구현으로 통과
+- `should reject all three requests when signed out` — SecurityConfig.java:76
+
+### 선언했지만 실패 (일반 Red로 처리)
+없음
+
+### Red에서 고친 테스트
+- `should end the list wait at 5000 ms but not 4999 and allow retry when names are public` — 호출 전 인자를 읽어 TypeError가 나므로 조회 횟수를 먼저 단언했다. 기대 1회, 실제 0회로 실패.
