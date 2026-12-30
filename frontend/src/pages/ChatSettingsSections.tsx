@@ -1,4 +1,5 @@
-import { useOutletContext } from 'react-router'
+import { useEffect, useRef } from 'react'
+import { useLocation, useOutletContext } from 'react-router'
 import type { MemberResponse } from '../api/members.ts'
 import HelpTip from '../components/HelpTip.tsx'
 import BannedWords from './BannedWords.tsx'
@@ -9,8 +10,14 @@ import { AUDIENCES, useChatSettings } from './useChatSettings.ts'
 function ChatSettingsSections() {
   const { id } = useOutletContext<MemberResponse>()
   const controls = useChatSettings(id)
+  const section = useRef<HTMLElement>(null)
+  const { hash } = useLocation()
+  const ready = !!controls.settings || !!controls.error
+  useEffect(() => {
+    if (hash === '#chat-settings' && ready) section.current?.scrollIntoView({ block: 'center' })
+  }, [hash, ready])
   return (
-    <section className={styles.section} aria-label="채팅 설정">
+    <section id="chat-settings" ref={section} className={styles.section} aria-label="채팅 설정">
       <h2 className={styles.sectionTitle}>채팅 설정</h2>
       {controls.error && <p role="alert" className={styles.error}>{controls.error}</p>}
       {controls.settings && (

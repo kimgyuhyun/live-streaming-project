@@ -14,6 +14,11 @@ function renderSidebar(path: string) {
 afterEach(cleanup)
 
 describe('StudioSidebar', () => {
+  it('should link 내정보 to my profile', () => {
+    renderSidebar('/studio')
+    expect(screen.getByRole('link', { name: '내정보' }).getAttribute('href')).toBe('/me/profile')
+  })
+
   it('should show the 설정 link when 방송 관리 is opened', () => {
     renderSidebar('/studio')
 

@@ -12,6 +12,7 @@ import styles from './ChatPanel.module.css'
 import { CoinIcon, MegaphoneIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import RestrictMemberModal from './RestrictMemberModal.tsx'
 import { useChat, type ChatDonationMessage, type ChatMessage } from './useChat.ts'
+import { useStudioEntry } from './useStudioEntry.tsx'
 
 // 이모티콘 버튼으로 여는 목록. 코드 한 점(code point)짜리 유니코드 이모지만 둔다
 const EMOJIS = [
@@ -30,6 +31,7 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const chatFormId = useId()
   const [message, setMessage] = useState('')
   const chat = useChat(channelId, true)
+  const { enterAfterTerms, termsModal } = useStudioEntry()
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const isAnonymous = member.data === undefined
   // 내 채널이면 400이다. 후원 버튼과 같은 쿼리라 요청이 늘지 않는다
@@ -38,7 +40,8 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
     queryFn: () => fetchFollowStatus(channelId),
     retry: false,
   })
-  const ownChannel = followStatus.error instanceof ApiError && followStatus.error.status === 400
+  const ownChannel = followStatus.error instanceof ApiError && followStatus.error.status === 400 &&
+    (followStatus.error.body as { code?: string } | null)?.code === 'CANNOT_FOLLOW_OWN_CHANNEL'
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const messagesRef = useRef<HTMLDivElement>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
@@ -97,10 +100,18 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
           <PanelCloseIcon className={styles.icon} />
         </button>
         <h2 className={styles.title}>채팅</h2>
-        <button className={styles.iconButton} type="button" aria-label="채팅 설정">
-          <MoreVerticalIcon className={styles.icon} />
-        </button>
+        {ownChannel && !isAnonymous && !chat.loginRequired && (
+          <button
+            className={styles.iconButton}
+            type="button"
+            aria-label="채팅 설정"
+            onClick={() => enterAfterTerms('/studio/broadcast/settings#chat-settings')}
+          >
+            <MoreVerticalIcon className={styles.icon} />
+          </button>
+        )}
       </div>
+      {termsModal}
 
       {chat.reconnecting && <p className={styles.reconnectNotice} role="status">다시 연결하는 중…</p>}
 

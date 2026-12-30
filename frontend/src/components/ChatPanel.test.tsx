@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { restrictMember } from '../api/chatRestrictions.ts'
 import { fetchFollowStatus } from '../api/follows.ts'
@@ -11,6 +11,7 @@ import styles from './ChatPanel.module.css'
 import type { ChatDonationMessage, ChatMessage } from './useChat.ts'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
+vi.mock('../api/studioTerms.ts', () => ({ fetchStudioTerms: vi.fn(async () => ({ agreed: true })) }))
 vi.mock('../api/chatRestrictions.ts', () => ({ restrictMember: vi.fn(() => new Promise(() => {})) }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowStatus: vi.fn(), follow: vi.fn(), unfollow: vi.fn() }))
 // 팝업 안쪽은 DonationModal.test.tsx가 본다. 여기서는 열렸는지만 본다
@@ -67,6 +68,10 @@ class FakeWebSocket {
   }
 }
 
+function SettingsTarget() {
+  return <p>{useLocation().hash}</p>
+}
+
 function renderPanel(live = true) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
@@ -74,6 +79,7 @@ function renderPanel(live = true) {
         <Routes>
           <Route path="/channels/7" element={<ChatPanel channelId={7} live={live} onClose={vi.fn()} />} />
           <Route path="/login" element={<p>로그인 화면</p>} />
+          <Route path="/studio/broadcast/settings" element={<SettingsTarget />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -348,6 +354,17 @@ describe('ChatPanel', () => {
     })
     return socket
   }
+
+  it('should open the chat section of studio settings for the channel owner', async () => {
+    await watchAsMember(true)
+    fireEvent.click(await screen.findByRole('button', { name: '채팅 설정' }))
+    expect(await screen.findByText('#chat-settings')).toBeTruthy()
+  })
+
+  it('should hide chat settings when watching another channel', async () => {
+    await watchAsMember(false)
+    expect(screen.queryByRole('button', { name: '채팅 설정' })).toBeNull()
+  })
 
   async function expectDialogFor(memberId: number, nickname: string) {
     const dialog = within(screen.getByRole('dialog', { name: '활동 제한' }))
