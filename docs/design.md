@@ -70,6 +70,7 @@
 | 플레이어(컨트롤, 단축키: 스페이스 재생/정지·`t` 넓은 화면·`f` 전체 화면) | `src/pages/LivePlayer.tsx` | 방송 화면 |
 | 플레이어 설정 메뉴(해상도·라디오 모드·재생 문제 제보) | `src/pages/PlayerSettings.tsx` | 방송 화면 |
 | 채팅 칸 | `src/components/ChatPanel.tsx` | 방송 화면 |
+| 댓글·답글(목록, 작성, 수정, 삭제) | `src/components/Comments.tsx` | 동영상 화면(`VideoComments.tsx`), 커뮤니티 게시글 상세(`CommunityComments.tsx`) |
 | 동영상 카드 목록(더보기 → 전체보기) | `src/components/ChannelVideos.tsx` | 방송 화면. 지금은 예시 데이터(`src/pages/sampleVideos.ts`) |
 | 프로필 이미지(없거나 읽지 못하면 기본 그림) | `src/components/ProfileImage.tsx` | 헤더, 사이드바, 방송 카드, 방송 화면, 내 채널, 팔로잉, 채널 검색, 채널 관리 |
 | 채널 배너 | `src/components/ChannelBanner.tsx` | 방송 화면, 내 채널, 채널 관리 |
