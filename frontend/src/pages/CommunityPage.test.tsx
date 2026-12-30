@@ -309,6 +309,17 @@ describe('PostLikeButton', () => {
     await click('좋아요 2')
     expect(await screen.findByRole('button', { name: '좋아요 3' })).toBeTruthy()
   })
+
+  it('should clear the post body and show the deleted notice when a like reports the post is gone and the detail reload fails with 503', async () => {
+    vi.mocked(posts.likePost).mockRejectedValueOnce(missing)
+    detail.mockResolvedValueOnce(post).mockRejectedValue(failure)
+    open('/posts/3')
+    await click('좋아요 2')
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(await screen.findByText('삭제된 게시글입니다')).toBeTruthy()
+    expect(screen.queryByText(post.body)).toBeNull()
+  })
 })
 
 describe('FollowButton', () => {

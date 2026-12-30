@@ -201,7 +201,7 @@ export function PostLikeButton({ post, memberId }: { post: PostItem; memberId: n
     onSuccess: () => refresh(client),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) navigate('/login')
-      if (error instanceof ApiError && error.status === 404) return refresh(client)
+      if (error instanceof ApiError && error.status === 404) return refresh(client, post.id)
     },
   })
   return (
