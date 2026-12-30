@@ -107,6 +107,8 @@ CategoryFollowButton({category: Category, follows: ReturnType<typeof useCategory
 
 ## Red 기록
 
+- 리뷰 후 추가 Vitest 종료 1. 12개 중 2개 실패. 거절된 항목 링크 1개 노출(38ms), 두 요청 중 두 번째 조회가 끝나면 첫 실패 안내 1개 유실(410ms).
+
 - Gradle 종료 1. 7개 중 1·2·3·10·14·17은 미구현 예외로 실패.
 - Vitest 종료 1. 4~9·11·12·15·16은 버튼·링크·조회 누락으로 실패. 기존 40개 통과.
 - check-scenarios 17개 대조, 불일치 0.

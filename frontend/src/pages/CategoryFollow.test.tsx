@@ -27,8 +27,7 @@ function LocationText() {
   return <p>{location.pathname + location.search}</p>
 }
 
-function open(memberId: number | null = 1, page = '/categories') {
-  const client = new QueryClient()
+function open(memberId: number | null = 1, page = '/categories', client = new QueryClient()) {
   client.setQueryData(['me'], memberId === null ? null : { id: memberId })
   render(
     <QueryClientProvider client={client}>
@@ -77,6 +76,28 @@ afterEach(() => {
 })
 
 describe('CategoriesPage', () => {
+  it('should retain the first category failure and retry notice when the second save starts a deferred list read, the first save is rejected and the read then resolves with only the second category', async () => {
+    let rejectFirst!: (response: Response) => void
+    let finishRead!: (response: Response) => void
+    change.mockImplementationOnce(() => new Promise((resolve) => { rejectFirst = resolve }))
+    read.mockResolvedValueOnce(list()).mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve }))
+    open()
+    await advance()
+    await click()
+    expect(button().disabled).toBe(true)
+    await click('항목2 팔로우')
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(button('항목2 팔로우 취소').disabled).toBe(true)
+    rejectFirst(new Response(null, { status: 404 }))
+    await advance()
+    expect(screen.getByRole('alert').textContent).toContain('다시')
+    finishRead(list(2))
+    await advance()
+    expect(button('항목2 팔로우 취소').disabled).toBe(false)
+    expect(button().disabled).toBe(false)
+    expect(screen.getByRole('alert').textContent).toContain('다시')
+  })
+
   it('should follow only by button and navigate by name when numbers fail for 52 categories', async () => {
     vi.mocked(fetchLiveCategories).mockRejectedValue(new Error())
     read.mockResolvedValueOnce(list()).mockResolvedValueOnce(list(1))
@@ -201,6 +222,23 @@ describe('CategoriesPage', () => {
 })
 
 describe('FollowingPage', () => {
+  it('should keep the empty category link and omit the rejected category when an empty list is cached, a follow is rejected and the next read fails after opening the following tab', async () => {
+    read.mockResolvedValueOnce(list()).mockRejectedValueOnce(new Error())
+    change.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    const client = open()
+    await advance()
+    await click()
+    expect(screen.getByRole('alert').textContent).toContain('다시')
+    cleanup()
+    open(1, '/following', client)
+    await advance()
+    await click('카테고리')
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(button('팔로우 목록 다시 시도')).toBeDefined()
+    expect(screen.queryByRole('link', { name: '항목1' })).toBeNull()
+    expect(screen.getByRole('link', { name: '카테고리 목록 보기' }).getAttribute('href')).toBe('/categories')
+  })
+
   it('should share cancellation and the empty link without counts when no channel is followed', async () => {
     read.mockResolvedValueOnce(list(1)).mockResolvedValueOnce(list())
     open(1, '/following')
