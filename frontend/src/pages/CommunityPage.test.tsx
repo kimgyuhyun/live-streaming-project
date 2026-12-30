@@ -165,6 +165,25 @@ describe('MyChannelPage', () => {
 })
 
 describe('PostList', () => {
+  it('should keep only surviving posts and offer retry when deletion returns 204 and the subsequent list read fails with 503', async () => {
+    const survivor = { ...post, id: 4, body: '남는 글' }
+    list.mockResolvedValueOnce({ items: [post, survivor], nextCursor: null })
+      .mockRejectedValueOnce(failure).mockResolvedValue(page(survivor))
+    vi.mocked(posts.deletePost).mockResolvedValueOnce(undefined)
+    open()
+    await screen.findByText(post.body)
+    fireEvent.click(screen.getAllByRole('button', { name: '삭제' })[0])
+    await click('삭제 확인')
+    await screen.findByRole('button', { name: '다시 시도' })
+    expect(posts.deletePost).toHaveBeenCalledWith(post.id)
+    expect(screen.queryByText(post.body)).toBeNull()
+    expect(screen.getByText(survivor.body)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: '삭제' })).toHaveLength(1)
+    await click('다시 시도')
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getByText(survivor.body)).toBeTruthy()
+  })
+
   it('should append the remaining post and hide more when the last cursor is null', async () => {
     list.mockResolvedValueOnce({ ...page(), nextCursor: 'next' }).mockResolvedValueOnce(page({ ...post, id: 4, body: '이전 글' }))
     open('/channels/7/community')
@@ -292,6 +311,22 @@ describe('PostLikeButton', () => {
 })
 
 describe('FollowButton', () => {
+  it('should exclude the unfollowed channel when the first news response is held until unfollow succeeds and then released', async () => {
+    const first = deferred<posts.FollowingPosts>()
+    news.mockReturnValueOnce(first.promise).mockResolvedValue({ items: [] })
+    open('/follow')
+    await screen.findByRole('button', { name: '팔로우' })
+    expect(news).toHaveBeenCalledTimes(1)
+    act(() => client.setQueryData(['follow', 7], { following: true, notifying: true }))
+    await click('팔로잉')
+    await click('팔로우 취소')
+    await screen.findByRole('button', { name: '팔로우' })
+    await act(async () => first.finish({ items: [card] }))
+    await screen.findByText('아직 소식이 없습니다')
+    expect(news).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(post.body)).toBeNull()
+  })
+
   it('should refresh news for the current account when a channel is followed or unfollowed', async () => {
     news.mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({ items: [card] }).mockResolvedValue({ items: [] })
     open('/follow')

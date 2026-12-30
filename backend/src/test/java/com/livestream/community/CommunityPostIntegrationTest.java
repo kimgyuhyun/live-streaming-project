@@ -320,6 +320,70 @@ class CommunityPostIntegrationTest {
     @Nested
     class CreateTests {
         @Test
+        @DisplayName("should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary")
+        void cleanupDuringReplay() throws Exception {
+            for (int i = 0; i < 5; i++) createPost();
+            var input = new CreatePost("글", key());
+            send(owner, submit(input.body(), input.requestKey())).error(429, "COMMUNITY_POST_RATE_LIMITED");
+            var expiry = mapper.now().plusSeconds(86400);
+            var queries = probe();
+            doAnswer(call -> {
+                overlap(() -> mapper.purgeExpired(expiry));
+                return mapper.prior(owner, input.requestKey());
+            }).when(queries).prior(owner, input.requestKey());
+            assertRateLimited(queries, input);
+            assertThat(rows()).isEqualTo(5);
+            assertThat(number("SELECT COUNT(*) FROM community_request WHERE member_id=? AND request_key=?",
+                    owner, input.requestKey())).isZero();
+        }
+
+        @Test
+        @DisplayName("should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry")
+        void deletionDuringLimitCheck() throws Exception {
+            long first = createPost();
+            for (int i = 0; i < 4; i++) createPost();
+            var expiry = db.queryForObject("SELECT success_at FROM community_request WHERE post_id=?",
+                    OffsetDateTime.class, first).toInstant().plusSeconds(60);
+            var queries = probe();
+            doAnswer(call -> {
+                Instant at = expiry.minusNanos(1000);
+                overlap(() -> fixed(expiry).delete(author, first));
+                return at;
+            }).when(queries).now();
+            assertRateLimited(queries, new CreatePost("여섯째", key()));
+            assertThat(rows()).isEqualTo(4);
+            assertThat(successes()).isEqualTo(4);
+        }
+
+        private final ExecutorService worker = Executors.newSingleThreadExecutor();
+        private Future<?> competing;
+
+        @AfterEach
+        void stopWorker() {
+            worker.close();
+        }
+
+        private void overlap(Runnable operation) throws Exception {
+            var started = new CountDownLatch(1);
+            competing = worker.submit(() -> {
+                started.countDown();
+                operation.run();
+            });
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            try {
+                competing.get(500, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException waitingForCommit) {
+                // 판정 중인 행을 잠근 경우 커밋 뒤에 완료를 확인한다.
+            }
+        }
+
+        private void assertRateLimited(CommunityPostMapper queries, CreatePost input) throws Exception {
+            assertThatThrownBy(() -> app(queries).create(author, input)).isInstanceOfSatisfying(BusinessException.class,
+                    ex -> assertThat(ex.getCode()).isEqualTo(ErrorCode.COMMUNITY_POST_RATE_LIMITED));
+            competing.get(10, TimeUnit.SECONDS);
+        }
+
+        @Test
         @DisplayName("should trim edges and normalize internal line breaks when saving and editing multiline text")
         void normalize() throws Exception {
             saveBoth("  오늘\r\n내일\r다음 주  ", "오늘\n내일\n다음 주");
@@ -837,12 +901,22 @@ class CommunityPostIntegrationTest {
             long id = createPost();
             service.like(other, id);
             String url = POSTS + id + "/like";
-            var responses = race(3, i -> switch (i) {
-                case 0 -> send(owner, delete(STUDIO + "/" + id));
+            var deleted = new CountDownLatch(1);
+            var responses = race(4, i -> switch (i) {
+                case 0 -> {
+                    var response = send(owner, delete(STUDIO + "/" + id));
+                    deleted.countDown();
+                    yield response;
+                }
                 case 1 -> send(owner, change(id, "수정", 1L));
+                case 3 -> {
+                    assertThat(deleted.await(10, TimeUnit.SECONDS)).isTrue();
+                    yield send(owner, change(id, "수정", 1L));
+                }
                 default -> send(viewer, put(url));
             });
             responses.getFirst().expect(204);
+            responses.get(3).error(404, NOT_FOUND);
             assertThat(responses).extracting(Response::status).containsOnly(204, 404);
             assertThat(likes(id)).isZero();
             assertThat(rows()).isZero();
