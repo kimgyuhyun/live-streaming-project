@@ -32,7 +32,11 @@ interface CommunityPostMapper {
     void addLike(long id, long memberId);
     int removeLike(long id, long memberId);
     void detach(long id, Instant at);
+    void detachComments(long id, Instant at);
+    void removeCommentRequests(long id);
     void removeLikes(long id);
+    void removeReplies(long id);
+    void removeRoots(long id);
     int clearTimes(Instant at);
     int purgeExpired(Instant at);
     int recordSuccess(long memberId, long postId, String requestKey, Instant at);

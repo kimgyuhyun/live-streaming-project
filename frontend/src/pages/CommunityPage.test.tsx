@@ -16,7 +16,7 @@ import { FollowingPostsSection } from './FollowingPostsSection.tsx'
 
 vi.mock('../api/community.ts', () => ({
   fetchPosts: vi.fn(), fetchPost: vi.fn(), fetchFollowingPosts: vi.fn(), createPost: vi.fn(),
-  editPost: vi.fn(), deletePost: vi.fn(), likePost: vi.fn(), unlikePost: vi.fn(),
+  editPost: vi.fn(), deletePost: vi.fn(), likePost: vi.fn(), unlikePost: vi.fn(), fetchPostComments: vi.fn(),
 }))
 vi.mock('../api/channels.ts', () => ({ fetchMyChannel: vi.fn(), fetchChannel: async () => channel }))
 vi.mock('../api/members.ts', () => ({ fetchMe: async () => member }))
@@ -86,6 +86,7 @@ beforeEach(() => {
   detail.mockResolvedValue(post)
   news.mockResolvedValue({ items: [card] })
   create.mockResolvedValue({ id: 4 })
+  vi.mocked(posts.fetchPostComments).mockResolvedValue({ items: [], nextCursor: null, canWrite: false, restrictionMessage: null })
 })
 afterEach(cleanup)
 

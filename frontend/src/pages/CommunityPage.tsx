@@ -1,14 +1,15 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import {
-  createPost, deletePost, editPost, fetchPost, fetchPosts, likePost, unlikePost, type PostItem, type PostPage,
+  createPost, deletePost, editPost, fetchPost, fetchPosts, likePost, unlikePost, type PostItem,
 } from '../api/community.ts'
 import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import ConfirmModal from '../components/ConfirmModal.tsx'
 import form from '../styles/form.module.css'
 import styles from './CommunityPage.module.css'
+import { refresh } from './communityRefresh.ts'
 
 function useViewerId() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
@@ -25,26 +26,6 @@ export default function CommunityPage() {
       <PostList key={`${memberId}:${channelId}`} channelId={channelId} memberId={memberId} manage={false} />
     </section>
   )
-}
-
-async function refresh(client: QueryClient, deletedId?: number) {
-  const queryKey = ['community']
-  await client.cancelQueries({ queryKey })
-  client.removeQueries({ queryKey, type: 'inactive' })
-  if (deletedId !== undefined) {
-    client.setQueriesData<PostItem | null>({
-      queryKey: ['community', 'detail'],
-      predicate: (query) => query.queryKey[3] === deletedId,
-    }, null)
-    client.setQueriesData<InfiniteData<PostPage>>({ queryKey: ['community', 'list'] }, (list) => list && ({
-      ...list,
-      pages: list.pages.map((page) => ({
-        ...page,
-        items: page.items.filter((item) => item.id !== deletedId),
-      })),
-    }))
-  }
-  await client.invalidateQueries({ queryKey })
 }
 
 export function PostList({ channelId, memberId, manage }: {

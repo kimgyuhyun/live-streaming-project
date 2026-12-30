@@ -126,6 +126,22 @@
                             THEN success_at END
         WHERE post_id=#{id} AND kind='POST'
     </update>
+    <!-- 직전 1분의 성공만 게시글과 떼어 남긴다. 나머지는 removeCommentRequests가 지운다. -->
+    <update id="detachComments" timeout="5">
+        UPDATE community_request SET post_id=NULL, processed_at=NULL, request_key=NULL, fingerprint=NULL,
+            result_code=NULL, comment_id=NULL, restriction_end=NULL
+        WHERE post_id=#{id} AND kind='COMMENT'
+          AND success_at &gt; CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+    </update>
+    <delete id="removeCommentRequests" timeout="5">
+        DELETE FROM community_request WHERE post_id=#{id} AND kind='COMMENT'
+    </delete>
+    <delete id="removeReplies" timeout="5">
+        DELETE FROM community_comment WHERE post_id=#{id} AND parent_id IS NOT NULL
+    </delete>
+    <delete id="removeRoots" timeout="5">
+        DELETE FROM community_comment WHERE post_id=#{id} AND parent_id IS NULL
+    </delete>
     <delete id="removeLikes">
         DELETE FROM community_post_like WHERE post_id=#{id}
     </delete>
@@ -141,9 +157,9 @@
           AND ROWNUM &lt;= 1000
     </update>
     <delete id="purgeExpired" timeout="5">
-        DELETE FROM community_request WHERE kind='POST' AND ROWNUM &lt;= 1000 AND (
+        DELETE FROM community_request WHERE ROWNUM &lt;= 1000 AND (
             (request_key IS NULL AND success_at &lt;= CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE)
-            OR (<include refid="denialExpired"/>)
+            OR (success_at IS NULL AND processed_at &lt;= CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' DAY)
         )
     </delete>
 </mapper>

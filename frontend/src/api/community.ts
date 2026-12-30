@@ -1,4 +1,5 @@
 import { api } from './client.ts'
+import type { CommentPage, VisibleComment } from './videoComments.ts'
 
 export type PostItem = {
   id: number
@@ -54,4 +55,35 @@ export function likePost(id: number): Promise<void> {
 
 export function unlikePost(id: number): Promise<void> {
   return api(`/posts/${id}/like`, { method: 'DELETE' })
+}
+
+function commentsPath(postId: number) {
+  return `/posts/${postId}/comments`
+}
+
+export function fetchPostComments(postId: number, query: { parentId?: number; cursor?: string }, signal?: AbortSignal): Promise<CommentPage> {
+  const params = new URLSearchParams()
+  if (query.parentId !== undefined) params.set('parentId', String(query.parentId))
+  if (query.cursor) params.set('cursor', query.cursor)
+  return api(commentsPath(postId) + (params.size ? '?' + params : ''), { signal })
+}
+
+export function fetchPostComment(postId: number, commentId: number): Promise<VisibleComment> {
+  return api(`${commentsPath(postId)}/${commentId}`)
+}
+
+export function createPostComment(postId: number, input: { body: string; parentId?: number }, requestKey: string): Promise<{ id: number }> {
+  return api(commentsPath(postId), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': requestKey },
+    body: JSON.stringify(input),
+  })
+}
+
+export function editPostComment(postId: number, commentId: number, input: { body: string; version: number }): Promise<void> {
+  return api(`${commentsPath(postId)}/${commentId}`, { method: 'PATCH', body: JSON.stringify(input) })
+}
+
+export function deletePostComment(postId: number, commentId: number): Promise<void> {
+  return api(`${commentsPath(postId)}/${commentId}`, { method: 'DELETE' })
 }
