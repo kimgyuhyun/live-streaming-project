@@ -610,3 +610,29 @@ AC 5에는 없음. 앞 검증이 적은 `CommunityComments.test.tsx:299,302`의 
 15. gh issue view 209 → ## 자율 루프를 멈추는 조건 절이 없음
 16. grep docs/design.md → 공통 부품 표에 Comments 없음
 ```
+
+---
+
+## 리팩터
+
+> 승인 범위가 PR 생성까지라 묻지 않고 정했다.
+
+### 고친 것
+- `CommunityCommentService.java`의 `body`·`space`·`fingerprint`, `CommunityPostService.java`의 `normalize`·`space`·`fingerprint` — 중복 제거. 줄바꿈·앞뒤 공백 정리와 SHA-256 계산을 새 `CommunityText.java`의 `trim`·`sha256`으로 모았다. 길이 제한, 오류 문구, 지문에 넣는 문자열은 각 서비스에 그대로 있다. 왜 지금인가: 같은 규칙이 `VideoCommentService`까지 세 벌이고, 두 벌은 이번 이슈가 고친 파일에 있다. 한쪽만 바뀌면 게시글과 댓글의 공백 처리가 달라진다.
+- `CommunityPage.tsx`의 `refresh` — 컨벤션 불일치. 새 `communityRefresh.ts`로 옮겼다. 내용은 그대로다. 왜 지금인가: 이번 이슈가 내보내면서 린트 경고(`only-export-components`)가 하나 생겼고, 옮기면 없어진다.
+
+### 포기한 것
+없음
+
+### 손대지 않은 것
+- 등록 번호 검사(정규식과 `UUID.fromString`) — 두 벌뿐이고 짧아 합치지 않았다.
+- `VideoCommentService.java` — 이 이슈의 범위 밖이다.
+- 리뷰 ⚪ 5건은 기록만 남긴다.
+
+### 테스트
+- 기준선: 백엔드는 AC 검증의 마지막 실행(47개), 프런트는 재검증의 실행(18개)이다. 그 뒤 고치기 전까지 문서만 바뀌었다.
+- 고친 뒤 한 번: 백엔드 `com.livestream.community.*` 통과, 프런트 6개 파일 114개 통과, 타입 검사 통과.
+
+## 🟡 처리
+
+- 코드 리뷰 🟡 1: 고침
