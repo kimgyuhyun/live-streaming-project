@@ -513,3 +513,100 @@ AC 5에는 없음. 앞 검증이 적은 `CommunityComments.test.tsx:299,302`의 
 ```
 
 나머지 AC는 첫 검증 판정을 유지한다.
+
+---
+
+## 코드 리뷰
+
+> `harness:code-reviewer` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+🔴 0 / 🟡 1 / ⚪ 5 · 범위 ❌ 0
+
+### 범위 대조
+
+이슈에 `## 자율 루프를 멈추는 조건`이 없어 멈춤 조건은 `docs/conventions.md`의 `## 트래픽 경로와 장치`로 봤다. 새 Redis 키·nginx 캐시·집계 회차는 없고, 회원 → 게시글 → 요청 기록 잠금은 PRD "변경 순서와 재시도"와 승인된 시그니처에 있다.
+
+- ✅ 저장 구조 `community_comment` 추가 — `backend/src/main/resources/db/migration/V45__community_comment.sql`
+- ✅ `community_request`의 댓글 종류 사용, `community_post.comment_count` 증감 — `backend/src/main/resources/mapper/community/CommunityCommentMapper.xml`
+- ✅ `/api/posts/{id}/comments` GET·POST, `/{commentId}` GET·PATCH·DELETE — `backend/src/main/java/com/livestream/community/CommunityCommentController.java`
+- ✅ 게시글 삭제·요청 기록 정리·매퍼와 SQL — `CommunityPostService.java`, `CommunityPostMapper.java`, `CommunityPostMapper.xml`
+- ✅ 공개 읽기 경로와 오류 코드 — `SecurityConfig.java`, `ErrorCode.java`
+- ✅ 댓글 API 함수와 상세 화면 — `frontend/src/api/community.ts`, `frontend/src/pages/CommunityPostPage.tsx`
+- ✅ `refresh` 내보내기(게시글 목록·관련 갱신 처리) — `frontend/src/pages/CommunityPage.tsx`
+- ✅ 공용 부품으로 이동(목록 밖, 사람이 A안으로 승인) — `frontend/src/pages/VideoComments.tsx`, `VideoComments.module.css` → `frontend/src/components/Comments.tsx`, `Comments.module.css`
+- ✅ 생성자 `public`(목록 밖, 사람이 A안으로 승인) — `backend/src/main/java/com/livestream/video/InvalidCommentException.java`
+- ✅ 기존 테스트에 새 시나리오 추가, 지운 줄 없음 — `frontend/src/api/community.test.ts`
+- ✅ 준비 코드만 수정(가짜 함수 하나와 빈 목록 응답), 단언·이름·입력 그대로 — `frontend/src/pages/CommunityPage.test.tsx`
+
+`VideoComments.test.tsx`와 `VideoPage.test.tsx`는 이번 diff에 없다. 승인된 "기대값이 바뀌는 기존 테스트: 없음"과 같다.
+
+목록에 있으나 바뀌지 않음:
+- `FollowingPage.tsx` — 최근 소식 조회 키가 `['community','following',…]`이라 `refresh`가 함께 갱신한다. 고칠 필요가 없었다
+- `CommunityRequestCleanup.java` — `purgeExpired` SQL만 넓혀 댓글 종류도 정리한다
+
+### 🟡 1 — 본문 정리와 지문 계산이 같은 패키지 안에 한 벌 더 생겼다
+- 위치: `backend/src/main/java/com/livestream/community/CommunityCommentService.java`의 `body`·`space`·`fingerprint`와 `CommunityPostService.java`의 `normalize`·`space`·`fingerprint`
+- 어긋난 규칙: 이번 변경이 만든 중복. 줄바꿈을 LF로 바꾸고 앞뒤 공백을 빼는 반복문이 글자까지 같고 다른 것은 길이 제한뿐이다. 등록 번호 검사도 한쪽은 정규식, 한쪽은 `UUID.fromString`이다. PRD CM1이 받아들인 것은 동영상과 커뮤니티의 저장·삭제 경로가 둘인 것이고, community 패키지 안의 중복은 아니다
+- 바꿀 방향: 줄바꿈·앞뒤 공백 정리와 SHA-256 계산을 community 패키지 안의 한 곳으로 모으고, 길이 제한과 오류 문구는 각 서비스에 남긴다. `VideoCommentService`는 이 이슈의 범위 밖이라 그대로 둔다
+
+### ⚪ 1 — `edit`의 `lockHistory`는 맞게 걸리지만 지키는 테스트가 없다
+- 코드는 맞다(아래 확인 요청 2). 이 줄을 지워도 백엔드 댓글 테스트 47개가 통과한다고 부르는 쪽이 알려 줬고, 경합 테스트(`deletionDuringLimit`)는 `create`만 부른다.
+- 나중에 지워지면 수정이 여섯 번째로 성공할 수 있다. 막으려면 `edit` — should still reject the sixth change when another post holding an earlier success is deleted while the edit limit is being judged 를 더한다. 순서는 기존 테스트처럼 `posts.now()`가 불릴 때 다른 게시글 삭제를 끼워 넣어 만든다.
+
+### ⚪ 2 — 삭제 확인 뒤 상세 재조회가 503인 경우를 지키는 테스트가 없다
+- 코드는 맞다(아래 확인 요청 1). `CommunityComments.test.tsx:412`는 상세 재조회가 404인 경우만 본다. `onGone`이 `postId`를 넘기지 않게 바뀌어도 이 테스트는 통과한다.
+- 막으려면 `CommunityPostPage` — should clear the post body when a comment request reports the post is gone and the detail reload fails with 503 을 더한다.
+
+### ⚪ 3 — 목록을 읽는 도중 게시글이 삭제되면 404 대신 빈 목록 200이 나갈 수 있다
+- `CommunityCommentService.list`는 `findAccess`와 `mapper.list`를 따로 실행한다. 그 사이 게시글 삭제가 확정되면 `items: []`, `canWrite: true`가 되어 "아직 댓글이 없습니다"가 보인다.
+- 삭제 확정 전에 시작한 조회이고 본문이 새지 않는다. 저장되는 값도 없고, 다음 댓글 요청에서 404로 정리된다. 삭제 직전에 읽어 옛 댓글이 남은 화면과 같은 수준이라 🔴 조건에 들지 않는다고 봤다. 동영상 댓글도 같은 구조다.
+
+### ⚪ 4 — 같은 회원의 기록 두 건 이상을 놓고 잠금 순서가 엇갈리면 교착이 날 수 있으나 503으로 끝난다
+- `lockHistory`는 회원 기준으로, `detachComments`는 게시글 기준으로 `community_request` 행을 잠근다. 한 회원이 60초 안에 게시글 Q에 두 건 이상 쓰고 다른 글에 쓰는 순간 Q가 삭제되면, 두 작업이 서로의 행을 기다릴 수 있다.
+- Oracle이 한쪽을 ORA-00060으로 끊고, 그 작업은 전부 되돌려진 뒤 503이 된다. 부분 저장은 없고 다시 시도하면 된다. PRD의 "잠금 시간 초과와 판정 장애는 503"과 같은 처리다. 실제로 재현하지는 않았다.
+
+### ⚪ 5 — 공통 부품 표에 새 부품이 없다
+- `docs/design.md` 5절은 새 부품을 만들기 전에 보는 표인데 두 화면이 함께 쓰는 `src/components/Comments.tsx`가 빠져 있다.
+
+### 확인 요청에 대한 결론
+
+1. **게시글 본문이 남는 경로 — 댓글 요청 쪽에는 남아 있지 않다.** 게시글이 없다는 응답은 목록·등록·수정·삭제·단건 조회 모두 `close()`를 거쳐 `onGone`을 부르고, `onGone`은 `refresh(client, postId)`로 글 번호를 넘긴다. `refresh`는 다시 읽기 전에 상세 값을 `null`로 바꾼다. `CommunityPostPage`는 `post.data === null`이면 "삭제된 게시글입니다"를 보인다. 뒤이은 재조회가 503이나 네트워크 오류로 끝나도 react-query 5.106.1은 `null`을 유지한다. 앞서 시작한 옛 조회는 취소되고, 직접 넣은 값이 되돌릴 기준도 바꾸므로 옛 본문이 돌아오지 않는다. 화면을 실행하지 않고 코드로 확인했다.
+2. **`edit`의 `lockHistory(memberId, null)`는 맞게 걸린다.** 기준 시각보다 먼저 잠그고, 그 시점의 직전 60초 성공을 모두 잠근다. 기준 시각은 그 뒤라 판정에 필요한 행은 항상 잠근 행 안에 있다. 다른 게시글 삭제가 뒤에 오면 이 행들에서 기다린다. 삭제가 먼저 잡았으면 수정이 기다렸다가, 삭제가 60초 안이라고 보고 남긴 행을 센다. 삭제가 지운 행은 삭제의 기준 시각에서 이미 60초가 지났고 수정의 기준 시각은 그보다 늦으므로 세지 않는 것이 맞다. 같은 회원의 새 성공은 회원 잠금이 막는다. `key`가 null이면 등록 번호 조건만 빠지고, 수정에는 등록 번호가 없어 그것이 맞다. 이 잠금이 없으면 기준 시각을 읽은 뒤 삭제가 경계의 기록을 지워 여섯 번째가 통과할 수 있으므로 필요한 줄이다.
+3. **503이 아닌 오류로 새는 곳은 찾지 못했다.** 회원 → 게시글 → 기록과 게시글 → 기록 사이에는 거꾸로 회원이나 게시글을 기다리는 작업이 없다. 남는 교착 가능성은 ⚪ 4의 기록 행 순서뿐이다. 잠금 대기 초과(ORA-30006·54)와 교착(ORA-00060)은 Spring 6.2.19의 Oracle 오류 표에 있어 `DataAccessException`이 되고, 목록에 없는 오류도 그 하위 예외로 바뀐다. `database()`가 트랜잭션 밖에서 이를 받아 되돌린 뒤 503으로 바꾼다. 매시간 정리가 기다리다 끊기면 묶음 하나만 취소되고 다음 시간에 다시 지운다. 만료된 값은 판정에서 이미 빠지므로 결과가 달라지지 않는다. `community_comment`·`community_request`의 외래 키 열에는 색인이 있어 부모 행 삭제가 테이블 전체를 잠그지 않는다.
+
+그 밖에 확인한 것: `parentId`·`version`에 소수를 보내면 `accept-float-as-int: false` 설정으로 400이 되어 다른 번호로 저장되지 않는다. 공용 부품은 옛 `VideoComments.tsx`와 줄 단위로 비교했고 동영상 쪽 조회 키·오류 코드·안내 문구가 같다.
+
+### 요약
+
+🔴 0 / 🟡 1 / ⚪ 5 · 범위 ❌ 0
+
+### 판단하지 않은 것
+- AC 충족 여부 — `harness:ac-verifier`가 끝냈다
+- 비밀값·의존성·로그의 개인정보 — `/harness:security-review`의 몫이다
+- 공개 상세에서 **좋아요**를 눌러 404를 받은 뒤 상세 재조회까지 503이면 본문이 남는다. `PostLikeButton`이 `refresh(client)`에 글 번호를 넘기지 않는다. #208 코드이고 이번 diff가 바꾸지 않아 등급을 매기지 않았다. 고친다면 `refresh(client, post.id)` 한 곳이다
+- DB 시계가 뒤로 가면 방금 성공한 기록이 기준 시각보다 미래가 되어 횟수에서 빠질 수 있다. `(현재 − 60초, 현재]`는 PRD가 정한 범위이고 게시글·동영상 댓글도 같아 결함으로 세지 않았다
+- 인기 글 한 행의 잠금 대기 — PRD CM2의 배포 후 측정이다
+- 동영상 댓글과 커뮤니티 댓글의 서비스·SQL·커서가 비슷한 것 — PRD CM1이 받아들인 결과다
+
+### 실행한 명령 목록
+
+테스트는 돌리지 않았다.
+
+```
+1. git status --short; git log --oneline; git diff origin/main...HEAD --stat → 작업 폴더 깨끗함, 24개 파일
+2. cat CommunityComment{Controller,Cursor,Mapper,Service}.java, V45, CommunityCommentMapper.xml → 새 백엔드 코드
+3. cat CommunityPost{Service,Mapper}.java, CommunityPostMapper.xml, V44 → 삭제 순서, 정리 SQL, 색인
+4. cat CommunityRequestCleanup, ChatRestrictionService, ActiveRestriction, MessageText → 정리 주기, 제한 조회가 DB만 읽음
+5. cat VideoCommentService.java, VideoCommentMapper.xml → 동영상 쪽과 비교
+6. sed로 이 문서·PRD community·PRD video·conventions의 해당 절 → 시그니처, 위험, 결정, 계층 규칙
+7. cat Comments.tsx, CommunityComments.tsx, VideoComments.tsx, CommunityPostPage.tsx, CommunityPage.tsx, api/community.ts → 화면 경로
+8. diff (origin/main의 VideoComments.tsx, Comments.tsx) → 대상별 값과 onGone·onCountChange 외에 차이 없음
+9. git diff --diff-filter=M origin/main...HEAD -- '*test*' | grep '^-' → 지운 줄은 가짜 함수 목록 한 줄뿐
+10. sed node_modules/@tanstack/query-core/build/modern/query.js → 취소·되돌리기·오류 때 값 유지 방식
+11. sed application.yml; grep Jackson 설정 → accept-float-as-int: false
+12. unzip -p spring-jdbc-6.2.19.jar sql-error-codes.xml → Oracle 54·30006·60이 잠금 오류로 등록됨
+13. sed CommunityCommentIntegrationTest.java 645-702, CommunityComments.test.tsx 353-424 → 경합 테스트는 create만, 삭제 확인 테스트는 404만
+14. grep queryKey 'community' → 최근 소식도 같은 앞부분을 쓴다
+15. gh issue view 209 → ## 자율 루프를 멈추는 조건 절이 없음
+16. grep docs/design.md → 공통 부품 표에 Comments 없음
+```
