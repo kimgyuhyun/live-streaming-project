@@ -74,6 +74,7 @@ class MemberServiceTest {
 - 한 테스트는 한 가지만 검사한다.
 - Oracle 컨테이너는 뜨는 데 오래 걸린다. 같은 설정의 `@SpringBootTest`끼리는 Spring 컨텍스트 캐시로 컨테이너를 같이 쓴다. 테스트에서 Oracle 사용자를 따로 만들 때는 이름에 실행마다 다른 값을 붙인다 — 컨테이너를 Gradle 실행끼리 같이 쓴다(`PointAccountSlotMigrationTest`). 테스트마다 설정을 바꿔 컨텍스트를 새로 띄우지 않는다.
 - **테스트는 `.env`를 읽지 않는다.** 테스트 설정(`src/test/resources/config/application.yml`)이 켜는 `test` 프로필이 `application.yml`의 `.env` 가져오기를 끈다(`LiveStreamingApplicationTests`가 지킨다). 테스트와 전체 검증은 작업 폴더에서 그대로 돌리고, `.env`를 피하려고 프로젝트 복사본을 만들지 않는다.
+- **한 개가 50초 넘게 걸리는 테스트는 관련 파일이 `main`과 달라졌을 때만 돈다.** `@Tag("slow-…")`를 붙이고 `build.gradle.kts`의 `slowTestPaths`에 태그와 그 테스트가 지키는 경로를 적는다. 빠진 태그는 실행 첫머리의 `Skipping slow tests`에 나온다. `--tests`로 고르면 그대로 돈다. **배포 전에는 `./gradlew build -PallTests`로 모두 돌린다.**
 
 ## 프론트 컨벤션
 

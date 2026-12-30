@@ -59,8 +59,51 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-tasks.withType<Test> {
-    useJUnitPlatform()
+// 한 개가 50초 넘게 걸리는 테스트의 태그와, 그 테스트가 지키는 경로(저장소 루트 기준)
+val slowTestPaths = mapOf(
+    "slow-notification-stream" to listOf(
+        "infra/nginx",
+        "backend/src/main/java/com/livestream/notification",
+        "backend/src/main/java/com/livestream/common",
+        "backend/src/test/java/com/livestream/notification",
+    ),
+    "slow-replay-limit" to listOf(
+        "backend/src/main/java/com/livestream/video",
+        "backend/src/main/resources/mapper/video",
+        "backend/src/test/java/com/livestream/video",
+    ),
+)
+val slowTestCommonPaths = listOf(
+    "backend/build.gradle.kts",
+    "backend/gradle.lockfile",
+    "backend/src/main/resources/application.yml",
+    "backend/src/test/resources",
+    "backend/src/test/java/com/livestream/TestcontainersConfiguration.java",
+)
+
+// main에서 갈라진 뒤의 커밋과 커밋하지 않은 변경을 함께 본다. git이 실패하면 바뀐 것으로 본다
+fun changedSinceMain(paths: List<String>): Boolean {
+    val pathspecs = paths.map { ":/$it" }
+    val diff = providers.exec {
+        commandLine(listOf("git", "diff", "--quiet", "--merge-base", "main", "--") + pathspecs)
+        isIgnoreExitValue = true
+    }
+    val untracked = providers.exec {
+        commandLine(listOf("git", "ls-files", "--others", "--exclude-standard", "--") + pathspecs)
+        isIgnoreExitValue = true
+    }
+    return diff.result.get().exitValue != 0 || untracked.standardOutput.asText.get().isNotBlank()
+}
+
+// git이 없는 이미지 빌드(bootJar)에서는 이 블록이 돌지 않도록 configureEach로 둔다
+tasks.withType<Test>().configureEach {
+    // --tests로 고른 실행과 -PallTests는 아무것도 빼지 않는다
+    val runAll = project.hasProperty("allTests") || gradle.startParameter.taskNames.any { it.startsWith("--tests") }
+    val skippedTags = if (runAll) emptySet() else slowTestPaths.filterValues { !changedSinceMain(it + slowTestCommonPaths) }.keys
+    if (skippedTags.isNotEmpty()) {
+        logger.lifecycle("Skipping slow tests (no related change since main, use -PallTests to run): $skippedTags")
+    }
+    useJUnitPlatform { excludeTags(*skippedTags.toTypedArray()) }
     // 통합 테스트 컨텍스트가 기본 32개를 넘는다. 중간에 컨텍스트를 닫으면 공유 Redis도 내려간다.
     systemProperty("spring.test.context.cache.maxSize", "64")
     // Nginx*Test가 이 파일을 읽는다. 입력으로 알려야 nginx.conf만 바꿔도 테스트가 다시 돈다

@@ -17,6 +17,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -128,6 +129,7 @@ class NginxNotificationStreamTest {
     class NginxConf {
 
         @Test
+        @Tag("slow-notification-stream")
         @DisplayName("should keep the stream open for 70 quiet seconds and pass the next notification at once when the connection goes through nginx")
         void quietConnection() throws Exception {
             var login = data.login(data.follower());
