@@ -226,7 +226,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 - [x] [경계] `create` — should replay the denial without a server error when a latch pauses the duplicate before reading its result and cleanup runs across the twenty four hour boundary
 - [x] [경계] `create` — should never record six successes within sixty seconds when a latch pauses the sixth write after reading database time and deletion clears the oldest timestamp just after expiry
 
-- [ ] [예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503
+- [x] [예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503
 
 ---
 
@@ -314,6 +314,7 @@ FollowingPostsSection(props: { memberId: number }): React.JSX.Element
 없음
 
 ### 실행 결과
+- 재리뷰 후 상세 삭제 상태 반영을 확인했다. 화면 pages 48개 파일 652건 통과.
 - 리뷰 후 보강한 서버 53건과 화면 pages 48파일 651건 통과. 잠금 전에는 거절 재시도 1건이 서버 오류, 여섯 번째 등록 1건이 성공했다. 잠금 후에는 두 건 모두 횟수 초과로 거절하고 정리와 삭제가 끝났음을 확인했다.
 - 검증 후 추가한 AC 8·9는 운영 코드 변경 없이 원본 Oracle 통합 테스트 51건 모두 통과했다. 제한 종료 1µs 전 반응 0건, 종료 시점 1건이다. 삭제 중 반응 1건은 대기 후 글 없음으로 거절되고 글과 반응은 0건이다.
 - 백엔드 종료 1. 49개 중 위 3개 통과, 46개 실패. 운영자 요청에 FORBIDDEN 대신 STUDIO_TERMS_NOT_AGREED, 나머지 45개는 not implemented.
@@ -800,3 +801,11 @@ AC 2개 중 — ✅ 2 / ⚠️ 0 / ❌ 0
 22. `rg -n 'CommunityPostPage|CommunityPage|MyChannelPage|/posts/|path: .me' frontend/src/router.tsx` — 내 채널에서 상세로 이동하는 라우트 확인
 23. `rg -n 'PostList|CommunityPostPage|PostCard|delete|detail' docs/result/scenarios/issue-208.md | Where-Object { $_ -match '^(1[2-9][0-9]|2[01][0-9]):' }` — 기존 삭제·늦은 조회 시나리오와 새 제안의 차이 확인
 24. `git status --short --branch; rg -n '^## 코드 리뷰|^### 결함 처리' docs/result/scenarios/issue-208.md` — 같은 브랜치와 재리뷰 절 미작성 확인
+
+### 결함 처리
+
+- 🔴 1 고침 — 삭제를 확인한 글의 열린 상세 조회에도 삭제 상태를 먼저 반영한다. 상세 재조회가 503이어도 본문·좋아요를 숨기고 삭제 안내와 복귀 링크를 표시한다.
+
+## 리팩터
+
+생략 — 리뷰 🟡 0
