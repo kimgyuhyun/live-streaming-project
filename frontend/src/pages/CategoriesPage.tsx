@@ -3,6 +3,8 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import type { LiveCategory } from '../api/broadcasts.ts'
 import { fetchCategories } from '../api/categories.ts'
+import { CategoryFollowButton, CategoryFollowNotice } from '../components/CategoryFollowButton.tsx'
+import { useCategoryFollows } from '../components/useCategoryFollows.ts'
 import { GridIcon } from '../components/icons.tsx'
 import LiveCategoriesError from '../components/LiveCategoriesError.tsx'
 import { useLiveCategories } from '../components/useLiveCategories.ts'
@@ -12,6 +14,7 @@ import styles from './CategoriesPage.module.css'
 // 카테고리 목록. 방송 중인 카테고리를 서버가 준 인기순으로 먼저, 나머지는 정해진 순서로 이름만 둔다(#166, PRD viewer V6).
 // 누르면 그 카테고리로 거른 전체 방송으로 간다
 function CategoriesPage() {
+  const follows = useCategoryFollows()
   const names = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: Infinity, retry: false })
   const { categories: live, failed, fetching, refresh } = useLiveCategories()
   const [drawn, setDrawn] = useState(false)
@@ -32,11 +35,13 @@ function CategoriesPage() {
     <div className={styles.page}>
       <h1 className={styles.title}>카테고리</h1>
       {ready && failed && <LiveCategoriesError fetching={fetching} onRetry={refresh} />}
+      {ready && <CategoryFollowNotice follows={follows} />}
       {ready && (
         <ul className={styles.grid}>
           {live?.map((category) => (
             <li key={category.categoryId}>
               <CategoryLink id={category.categoryId} name={category.name} live={category} />
+              <CategoryFollowButton category={{ id: category.categoryId, name: category.name }} follows={follows} />
             </li>
           ))}
           {names.data
@@ -44,6 +49,7 @@ function CategoriesPage() {
             .map(({ id, name }) => (
               <li key={id}>
                 <CategoryLink id={id} name={name} />
+                <CategoryFollowButton category={{ id, name }} follows={follows} />
               </li>
             ))}
         </ul>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.follow.CategoryFollowMapper">
+    <select id="exists" resultType="boolean">
+        SELECT COUNT(*) FROM category WHERE id = #{categoryId}
+    </select>
+
+    <insert id="insert" timeout="5">
+        INSERT INTO category_follow (member_id, category_id) VALUES (#{memberId}, #{categoryId})
+    </insert>
+
+    <delete id="delete" timeout="5">
+        DELETE FROM category_follow WHERE member_id = #{memberId} AND category_id = #{categoryId}
+    </delete>
+
+    <select id="following" resultType="com.livestream.follow.FollowedCategory">
+        SELECT c.id, c.name, f.created_at AS followed_at
+        FROM category_follow f JOIN category c ON c.id = f.category_id
+        WHERE f.member_id = #{memberId}
+        ORDER BY f.created_at DESC, f.category_id DESC
+    </select>
+</mapper>

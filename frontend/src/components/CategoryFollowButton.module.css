@@ -1,0 +1,33 @@
+.button,
+.retry {
+  min-height: var(--filter-control-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-link);
+  cursor: pointer;
+}
+
+.button {
+  flex: none;
+  width: var(--filter-control-height);
+  display: grid;
+  place-items: center;
+}
+
+.button svg {
+  width: var(--space-5);
+  height: var(--space-5);
+}
+
+.button:disabled,
+.retry:disabled {
+  cursor: wait;
+  color: var(--color-text-muted);
+}
+
+.button:is(:hover, :focus-visible),
+.retry:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--color-surface-raised);
+}

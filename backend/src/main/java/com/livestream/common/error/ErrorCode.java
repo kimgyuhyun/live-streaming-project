@@ -51,6 +51,7 @@ public enum ErrorCode {
     CHANNEL_NOT_FOUND(HttpStatus.NOT_FOUND, "채널을 찾을 수 없습니다"),
     CHANNEL_NOT_OWNER(HttpStatus.FORBIDDEN, "내 채널만 고칠 수 있습니다"),
     CATEGORY_NOT_FOUND(HttpStatus.BAD_REQUEST, "카테고리를 찾을 수 없습니다"),
+    FOLLOW_CATEGORY_NOT_FOUND(HttpStatus.NOT_FOUND, "카테고리를 찾을 수 없습니다"),
     TAG_DUPLICATED(HttpStatus.BAD_REQUEST, "같은 태그가 있습니다"),
     IMAGE_INVALID(HttpStatus.BAD_REQUEST, "이미지를 읽을 수 없습니다. 다른 파일을 골라 주세요"),
     IMAGE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "이미지가 너무 큽니다"),

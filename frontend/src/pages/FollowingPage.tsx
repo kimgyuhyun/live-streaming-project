@@ -4,6 +4,8 @@ import { Link, Navigate } from 'react-router'
 import { ApiError } from '../api/client.ts'
 import { fetchFollowing, type FollowingChannel } from '../api/follows.ts'
 import { ChatIcon, ChevronLeftIcon, ChevronRightIcon, HeartIcon, ImageIcon, UserIcon } from '../components/icons.tsx'
+import { CategoryFollowButton, CategoryFollowNotice } from '../components/CategoryFollowButton.tsx'
+import { useCategoryFollows } from '../components/useCategoryFollows.ts'
 import LiveCard from '../components/LiveCard.tsx'
 import ProfileImage from '../components/ProfileImage.tsx'
 import { SAMPLE_POSTS, type PostSummary } from './samplePosts.ts'
@@ -13,9 +15,9 @@ import { fetchMe } from '../api/members.ts'
 import { VideoList } from '../components/ChannelVideos.tsx'
 import styles from './FollowingPage.module.css'
 
-type Tab = 'all' | 'live' | 'videos' | 'channels'
+type Tab = 'all' | 'live' | 'videos' | 'channels' | 'categories'
 
-const TABS: { id: Tab | 'categories'; label: string }[] = [
+const TABS: { id: Tab; label: string }[] = [
   { id: 'all', label: '전체' },
   { id: 'live', label: '라이브' },
   { id: 'videos', label: '최근 동영상' },
@@ -27,7 +29,7 @@ const TABS: { id: Tab | 'categories'; label: string }[] = [
 const VIDEOS_IN_ALL = 5
 
 // 팔로잉(사이드바 "팔로잉" → /following, 내 계정 > 팔로잉 채널 → /me/following).
-// 탭: 전체(라이브 → 최근 동영상 → 최근 소식 → 오프라인) / 라이브 / 최근 동영상 / 채널 / 카테고리(모양만 있다).
+// 탭: 전체(라이브 → 최근 동영상 → 최근 소식 → 오프라인) / 라이브 / 최근 동영상 / 채널 / 카테고리.
 // 채널은 서버가 방송 중 먼저, 각 묶음은 최근 팔로우 순으로 20개씩 준다(#38). "더 보기"는 받은 개수를 offset으로
 // 다음 묶음을 이어 붙인다. 최근 소식은 예시 데이터다. 비로그인(401)이면 로그인 화면으로 보낸다
 function FollowingPage() {
@@ -70,27 +72,21 @@ function FollowingPage() {
     <div className={styles.page}>
       <h1 className={styles.title}>팔로잉</h1>
       <div className={styles.tabs}>
-        {TABS.map(({ id, label }) =>
-          id === 'categories' ? (
-            // 모양만 있다: 카테고리 팔로우가 아직 없다
-            <button key={id} className={styles.tab} type="button">
-              {label}
-            </button>
-          ) : (
-            <button
-              key={id}
-              className={`${styles.tab} ${tab === id ? styles.tabActive : ''}`}
-              type="button"
-              aria-pressed={tab === id}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ),
-        )}
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            className={`${styles.tab} ${tab === id ? styles.tabActive : ''}`}
+            type="button"
+            aria-pressed={tab === id}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
 
-      {following.isSuccess &&
+      {tab === 'categories' && <FollowingCategories />}
+      {tab !== 'categories' && following.isSuccess &&
         (channels.length === 0 && tab !== 'videos' ? (
           <p className={styles.empty}>팔로우한 채널이 없습니다.</p>
         ) : (
@@ -166,6 +162,29 @@ function FollowingPage() {
         </Section>
       )}
     </div>
+  )
+}
+
+function FollowingCategories() {
+  const follows = useCategoryFollows()
+  return (
+    <>
+      <CategoryFollowNotice follows={follows} />
+      {follows.list.data && (
+        follows.items.length === 0 ? (
+          <Link className={styles.categoryLink} to="/categories">카테고리 목록 보기</Link>
+        ) : (
+          <ul>
+            {follows.items.map((category) => (
+              <li key={category.id} className={styles.categoryRow}>
+                <Link className={styles.categoryLink} to={`/lives?categoryId=${category.id}`}>{category.name}</Link>
+                <CategoryFollowButton category={category} follows={follows} />
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+    </>
   )
 }
 
