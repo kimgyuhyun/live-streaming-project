@@ -809,3 +809,17 @@ AC 2개 중 — ✅ 2 / ⚠️ 0 / ❌ 0
 ## 리팩터
 
 생략 — 리뷰 🟡 0
+
+## 보안 점검
+
+- SecurityConfig.java:66–70의 인증 경로 변경으로 검사했다. 백엔드 compileJava·compileTestJava, 화면 tsc -b 모두 종료 0이다.
+- 비밀값 패턴과 접두사, .env 변경, 클라이언트 노출 변수 및 추가된 로그를 검사했다. 일치 없음. 기존 perf 스크립트의 콘솔 출력은 변경 대상 밖이다.
+- 공개 목록과 상세는 GET만 열고 변경은 인증, 관리에는 스트리머 역할과 소유자를 확인한다. CommunityPostController.java:19–20,51 및 CommunityPostService.java의 본문·요청 번호 검사를 확인했다. 장애는 서비스 오류 코드로 응답한다. 인증값 저장·쿠키 설정 변경은 없다. application.yml:47–48에서 HttpOnly와 SameSite=Lax를 확인했으며 배포 HTTPS의 Secure 속성은 확인하지 않았다.
+- 🔴 즉시 수정 없음
+- 🟡 권장 수정 없음
+- ⚪ 기존 예외 14건 유지 — backend/.trivyignore.yaml:2 이하의 테스트 전용 의존성 또는 운영에서 사용하지 않는 기능에 한정한 예외다. 2027-03-10 재검토하며 해당 기능 도입 전 또는 패치 적용 시 다시 판단한다. npm audit 0건, Trivy 0건(예외 적용), 둘 다 종료 0이다.
+
+- 백엔드 Gradle build 통과(1,985건, 실패·건너뜀 0건). 화면 첫 실행에서 StudioVideosPage.test.tsx:83의 9,999ms ‘저장 중’ 확인이 실패했다(918/919). 코드 변경 없이 해당 파일 12건 통과 후 전체 검증을 다시 실행했다. Gradle 최신 상태, 화면 lint 및 build 종료 0, 80파일 919건 통과, perf lint 위반 0건이다. MyPointsPage.tsx:148,159의 기존 경고와 PostCSS·번들 크기 경고가 남았다.
+- E2E는 미설정으로 실행하지 않았다.
+
+전체 검증: {verify} 통과, 코드 지문 36a8fd6c08102d2206641b284d6fd8e575b9c096
