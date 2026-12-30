@@ -68,8 +68,8 @@ CategoryFollowButton({category: Category, follows: ReturnType<typeof useCategory
 
 ### 리뷰 후 추가
 
-- [ ] [예외] `FollowingPage` — should keep the empty category link and omit the rejected category when an empty list is cached, a follow is rejected and the next read fails after opening the following tab
-- [ ] [예외] `CategoriesPage` — should retain the first category failure and retry notice when the second save starts a deferred list read, the first save is rejected and the read then resolves with only the second category
+- [x] [예외] `FollowingPage` — should keep the empty category link and omit the rejected category when an empty list is cached, a follow is rejected and the next read fails after opening the following tab
+- [x] [예외] `CategoriesPage` — should retain the first category failure and retry notice when the second save starts a deferred list read, the first save is rejected and the read then resolves with only the second category
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -290,4 +290,8 @@ AC 6개 중 — ✅ 6 / ⚠️ 0 / ❌ 0
 25. `$i=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/follow/FollowingCategories.java | ForEach-Object { '{0,3} {1}' -f (++$i), $_ }` — items 응답 형태 확인. items 목록
 26. `$i=0; Get-Content -Encoding UTF8 backend/src/main/resources/db/migration/V43__category_follow.sql | ForEach-Object { '{0,3} {1}' -f (++$i), $_ }` — 고유 제약·시각·외래 키와 색인 확인. 쌍 기본 키, 두 외래 키, DB 기본 시각 및 색인
 27. `$i=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/follow/CategoryFollowMapper.xml | ForEach-Object { '{0,3} {1}' -f (++$i), $_ }` — 회원별 삭제·등록 시각 보존·정렬 확인. 두 키 삭제 조건 및 시각·번호 내림차순
+
+### 결함 처리
+- 1 고침 — 거절한 항목은 목록에 추가하지 않는다. 미등록 링크 1개 → 0개(38ms → 39ms).
+- 2 고침 — 동시에 2개 등록 중 거절된 항목은 서버에서 변경이 확인되거나 다시 시도할 때까지 안내를 유지한다. 안내 유실 1건 → 0건(410ms → 318ms). 화면 테스트 883개 통과.
 

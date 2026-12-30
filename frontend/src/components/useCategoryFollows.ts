@@ -48,7 +48,10 @@ export function useCategoryFollows() {
       const { items } = await withTimeout(fetchFollowingCategories, signal)
       if (!signal.aborted) {
         client.setQueryData<Changes>(changeKey, (current) =>
-          Object.fromEntries(Object.entries(current ?? {}).filter(([, entry]) => entry.state === 'saving')),
+          Object.fromEntries(Object.entries(current ?? {}).filter(([, entry]) =>
+            entry.state === 'saving' || (entry.state === 'rejected' &&
+              items.some(({ id }) => id === entry.category.id) === entry.selected),
+          )),
         )
       }
       return items
@@ -86,6 +89,7 @@ export function useCategoryFollows() {
   const selected = new Set(list.data?.map(({ id }) => id))
   const items: Category[] = [...(list.data ?? [])]
   for (const entry of Object.values(changes)) {
+    if (entry.state === 'rejected') continue
     const { id } = entry.category
     if (!selected.has(id)) items.unshift(entry.category)
     if (entry.selected) selected.add(id)
