@@ -516,6 +516,26 @@ describe('PostEditor', () => {
 })
 
 describe('CommunityPostPage', () => {
+  it('should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503', async () => {
+    const pending = deferred<void>()
+    vi.mocked(posts.deletePost).mockReturnValueOnce(pending.promise)
+    detail.mockResolvedValueOnce(post).mockRejectedValueOnce(failure)
+    open()
+    await click('삭제')
+    await click('삭제 확인')
+    await waitFor(() => expect(posts.deletePost).toHaveBeenCalledWith(post.id))
+    fireEvent.click(screen.getByRole('link', { name: post.body }))
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(1))
+    await screen.findByText(post.body)
+    await act(async () => pending.finish(undefined))
+    await waitFor(() => expect(detail).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(await screen.findByText('삭제된 게시글입니다')).toBeTruthy()
+    expect(screen.queryByText(post.body)).toBeNull()
+    expect(screen.queryByRole('button', { name: /좋아요/ })).toBeNull()
+    expect(screen.getByRole('link', { name: '목록으로' }).getAttribute('href')).toBe('/me?tab=커뮤니티')
+  })
+
   it('should clear content and link back to the list or home when a card or direct address points to a deleted post', async () => {
     detail.mockRejectedValue(missing)
     open('/following')
