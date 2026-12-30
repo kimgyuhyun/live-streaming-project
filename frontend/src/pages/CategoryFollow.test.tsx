@@ -8,6 +8,7 @@ import CategoriesPage from './CategoriesPage.tsx'
 import FollowingPage from './FollowingPage.tsx'
 
 vi.mock('../api/broadcasts.ts', () => ({ fetchLiveCategories: vi.fn() }))
+vi.mock('../api/community.ts', () => ({ fetchFollowingPosts: async () => ({ items: [] }) }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowing: vi.fn() }))
 
 const names = Array.from({ length: 52 }, (_, index) => ({ id: index + 1, name: `항목${index + 1}` }))

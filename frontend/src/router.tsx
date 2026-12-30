@@ -11,6 +11,8 @@ import HomePage from './pages/HomePage.tsx'
 import LivesPage from './pages/LivesPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
 import MyChannelPage from './pages/MyChannelPage.tsx'
+import CommunityPage from './pages/CommunityPage.tsx'
+import CommunityPostPage from './pages/CommunityPostPage.tsx'
 import MyPage from './pages/MyPage.tsx'
 import MyPointsPage from './pages/MyPointsPage.tsx'
 import NotFoundPage from './pages/NotFoundPage.tsx'
@@ -62,6 +64,8 @@ export const router = createBrowserRouter([
       // flush: 메인 칸의 안쪽 여백 없이 너비·높이를 다 쓰는 화면(RootLayout이 읽는다)
       { path: 'videos/:videoId', element: <VideoPage /> },
       { path: 'channels/:channelId', element: <ChannelPage />, handle: { flush: true } },
+      { path: 'channels/:channelId/community', element: <CommunityPage /> },
+      { path: 'posts/:id', element: <CommunityPostPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -10,6 +10,7 @@ import FollowingPage from './FollowingPage.tsx'
 import LivesPage from './LivesPage.tsx'
 import MyChannelPage from './MyChannelPage.tsx'
 
+vi.mock('../api/community.ts', () => ({ fetchFollowingPosts: async () => ({ items: [] }) }))
 vi.mock('../api/videos.ts', () => ({
   fetchChannelVideos: vi.fn(), fetchVideos: vi.fn(), fetchFollowingVideos: vi.fn(),
 }))

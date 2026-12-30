@@ -10,6 +10,7 @@ import FollowingPage from '../pages/FollowingPage.tsx'
 import Sidebar from './Sidebar.tsx'
 
 vi.mock('../api/broadcasts.ts', () => ({ fetchLiveCategories: vi.fn() }))
+vi.mock('../api/community.ts', () => ({ fetchFollowingPosts: async () => ({ items: [] }) }))
 vi.mock('../api/follows.ts', () => ({ fetchFollowing: vi.fn() }))
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 

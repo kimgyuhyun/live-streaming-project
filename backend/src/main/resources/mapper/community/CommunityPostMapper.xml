@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.livestream.community.CommunityPostMapper">
+    <sql id="item">
+        SELECT p.id, p.channel_id, c.name AS channel_name, p.body, p.created_at, p.edited_at, p.version,
+               p.like_count, p.comment_count,
+               CASE WHEN l.member_id IS NOT NULL THEN 1 ELSE 0 END AS liked,
+               CASE WHEN c.member_id=#{managerId,jdbcType=NUMERIC} THEN 1 ELSE 0 END AS can_edit,
+               CASE WHEN c.member_id=#{managerId,jdbcType=NUMERIC} THEN 1 ELSE 0 END AS can_delete
+        FROM community_post p JOIN channel c ON c.id=p.channel_id
+        LEFT JOIN community_post_like l ON l.post_id=p.id AND l.member_id=#{viewerId,jdbcType=NUMERIC}
+    </sql>
+    <select id="list" resultType="com.livestream.community.PostItem">
+        <include refid="item"/>
+        WHERE p.channel_id=#{channelId}
+        <if test="cursor != null">
+            AND (p.created_at &lt; #{cursor.createdAt}
+                 OR (p.created_at=#{cursor.createdAt} AND p.id &lt; #{cursor.id}))
+        </if>
+        ORDER BY p.created_at DESC, p.id DESC FETCH FIRST 21 ROWS ONLY
+    </select>
+    <select id="detail" resultType="com.livestream.community.PostItem">
+        <include refid="item"/>
+        WHERE p.id=#{id}
+    </select>
+    <select id="following" resultType="com.livestream.community.CommunityPostMapper$News">
+        SELECT p.id, p.channel_id, c.name AS channel_name, p.created_at, p.body, p.like_count, p.comment_count
+        FROM community_post p JOIN channel c ON c.id=p.channel_id
+        WHERE EXISTS (SELECT 1 FROM follow f WHERE f.member_id=#{memberId} AND f.channel_id=p.channel_id)
+        ORDER BY p.created_at DESC, p.id DESC FETCH FIRST 10 ROWS ONLY
+    </select>
+
+    <select id="now" resultType="java.time.Instant" flushCache="true">
+        SELECT SYSTIMESTAMP AT TIME ZONE 'UTC' FROM dual
+    </select>
+    <select id="lockMember" resultType="long">
+        SELECT id FROM member WHERE id=#{memberId} FOR UPDATE WAIT 5
+    </select>
+    <select id="lockPost" resultType="com.livestream.community.CommunityPostMapper$LockedPost">
+        SELECT channel_id, version FROM community_post WHERE id=#{id}
+        <if test="ownerId != null">
+            AND channel_id IN (SELECT id FROM channel WHERE member_id=#{ownerId})
+        </if>
+        FOR UPDATE WAIT 5
+    </select>
+    <select id="channel" resultType="long">
+        SELECT id FROM channel WHERE member_id=#{memberId}
+    </select>
+    <!-- 기준 시각을 읽기 전에 삭제·만료 정리가 판정에 필요한 기록을 지우지 못하게 한다. -->
+    <select id="lockWriteHistory" resultType="long">
+        SELECT member_id FROM community_request
+        WHERE member_id=#{memberId} AND kind='POST'
+          AND (success_at &gt; SYSTIMESTAMP - INTERVAL '1' MINUTE
+            <if test="key != null">
+                OR (request_key=#{key} AND result_code='COMMUNITY_POST_RATE_LIMITED')
+            </if>
+          )
+        FOR UPDATE WAIT 5
+    </select>
+    <select id="successes" resultType="int">
+        SELECT COUNT(*) FROM community_request WHERE member_id=#{memberId} AND kind='POST'
+          AND success_at &gt; CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+          AND success_at &lt;= #{at}
+    </select>
+    <sql id="denialExpired">
+        result_code='COMMUNITY_POST_RATE_LIMITED'
+        AND processed_at &lt;= CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' DAY
+    </sql>
+    <delete id="expire" timeout="5">
+        DELETE FROM community_request WHERE member_id=#{memberId} AND kind='POST' AND request_key=#{key}
+          AND <include refid="denialExpired"/>
+    </delete>
+    <insert id="claim" timeout="5">
+        INSERT INTO community_request(member_id,kind,request_key,fingerprint,processed_at)
+        VALUES(#{memberId},'POST',#{key},#{fingerprint},#{at})
+    </insert>
+    <select id="prior" resultType="com.livestream.community.CommunityPostMapper$Request">
+        SELECT result_code, fingerprint, post_id FROM community_request
+        WHERE member_id=#{memberId} AND kind='POST' AND request_key=#{key}
+    </select>
+    <update id="deny">
+        UPDATE community_request SET result_code='COMMUNITY_POST_RATE_LIMITED'
+        WHERE member_id=#{memberId} AND kind='POST' AND request_key=#{key} AND result_code IS NULL
+    </update>
+    <update id="recordSuccess">
+        <choose>
+            <when test="requestKey == null">
+                INSERT INTO community_request(member_id,kind,success_at)
+                VALUES(#{memberId},'POST',#{at})
+            </when>
+            <otherwise>
+                UPDATE community_request SET result_code='CREATED', post_id=#{postId}, success_at=#{at}
+                WHERE member_id=#{memberId} AND kind='POST' AND request_key=#{requestKey} AND result_code IS NULL
+            </otherwise>
+        </choose>
+    </update>
+    <select id="nextId" resultType="long">
+        SELECT community_post_seq.NEXTVAL FROM dual
+    </select>
+    <insert id="insert">
+        INSERT INTO community_post(id,channel_id,body,created_at)
+        VALUES(#{id},#{channelId},#{body,jdbcType=CLOB},#{at})
+    </insert>
+    <update id="update">
+        UPDATE community_post SET body=#{input.body,jdbcType=CLOB}, edited_at=#{at}, version=version+1
+        WHERE id=#{input.id} AND version=#{input.version}
+          AND channel_id IN (SELECT id FROM channel WHERE member_id=#{memberId})
+    </update>
+
+    <select id="liked" resultType="int">
+        SELECT COUNT(*) FROM community_post_like WHERE post_id=#{id} AND member_id=#{memberId}
+    </select>
+    <insert id="addLike">
+        INSERT INTO community_post_like(post_id,member_id) VALUES(#{id},#{memberId})
+    </insert>
+    <delete id="removeLike">
+        DELETE FROM community_post_like WHERE post_id=#{id} AND member_id=#{memberId}
+    </delete>
+    <update id="countLike">
+        UPDATE community_post SET like_count=like_count+#{delta}
+        WHERE id=#{id} AND like_count+#{delta} &gt;= 0
+    </update>
+    <update id="detach" timeout="5">
+        UPDATE community_request SET result_code='DELETED', post_id=NULL, fingerprint=NULL, processed_at=NULL,
+            success_at=CASE WHEN success_at &gt; CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+                            THEN success_at END
+        WHERE post_id=#{id} AND kind='POST'
+    </update>
+    <delete id="removeLikes">
+        DELETE FROM community_post_like WHERE post_id=#{id}
+    </delete>
+    <delete id="deletePost">
+        DELETE FROM community_post WHERE id=#{id}
+          AND channel_id IN (SELECT id FROM channel WHERE member_id=#{memberId})
+    </delete>
+
+    <update id="clearTimes" timeout="5">
+        UPDATE community_request SET success_at=NULL
+        WHERE kind='POST' AND result_code='DELETED'
+          AND success_at &lt;= CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE
+          AND ROWNUM &lt;= 1000
+    </update>
+    <delete id="purgeExpired" timeout="5">
+        DELETE FROM community_request WHERE kind='POST' AND ROWNUM &lt;= 1000 AND (
+            (request_key IS NULL AND success_at &lt;= CAST(#{at} AS TIMESTAMP WITH TIME ZONE) - INTERVAL '1' MINUTE)
+            OR (<include refid="denialExpired"/>)
+        )
+    </delete>
+</mapper>

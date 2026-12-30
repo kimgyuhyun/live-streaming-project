@@ -13,12 +13,13 @@ export const STUDIO_TERMS_KEY = ['studioTerms']
 export function useStudioEntry(): {
   enterStudio: () => void
   enterAfterTerms: (to: string) => void
+  openTerms: (onAgreed: () => void) => void
   termsModal: ReactNode
 } {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   // 팝업이 열려 있으면 동의 뒤에 갈 곳
-  const [target, setTarget] = useState<string | null>(null)
+  const [target, setTarget] = useState<string | (() => void) | null>(null)
 
   async function checkTerms(to: string) {
     try {
@@ -36,7 +37,8 @@ export function useStudioEntry(): {
       onAgreed={() => {
         queryClient.setQueryData(STUDIO_TERMS_KEY, { agreed: true })
         setTarget(null)
-        navigate(target)
+        if (typeof target === 'string') navigate(target)
+        else target()
       }}
     />
   ) : null
@@ -44,6 +46,7 @@ export function useStudioEntry(): {
   return {
     enterStudio: () => void checkTerms('/studio'),
     enterAfterTerms: (to) => void checkTerms(to),
+    openTerms: (onAgreed) => setTarget(() => onAgreed),
     termsModal,
   }
 }

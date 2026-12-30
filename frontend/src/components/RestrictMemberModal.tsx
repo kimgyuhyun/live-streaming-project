@@ -36,6 +36,7 @@ function RestrictMemberModal({ memberId, nickname, onClose }: RestrictMemberModa
       </p>
       <p>지난 다시보기의 채팅과 후원 알림은 가려지며 되돌릴 수 없습니다</p>
       <p>댓글 작성과 수정이 제한됩니다. 기존 댓글은 남습니다</p>
+      <p>커뮤니티 게시글에 새로 좋아요를 누를 수 없습니다</p>
       <fieldset className={styles.durations}>
         <legend className={styles.legend}>제한 기간</legend>
         {RESTRICTION_DURATIONS.map(({ value, label }) => (

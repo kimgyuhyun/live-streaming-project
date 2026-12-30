@@ -201,3 +201,17 @@
     padding: var(--space-4) var(--space-6);
   }
 }
+
+.community {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--filter-control-height);
+  padding-inline: var(--space-4);
+  font-weight: 700;
+  color: var(--color-link);
+}
+
+.community:hover,
+.community:focus-visible {
+  background: var(--color-surface-raised);
+}

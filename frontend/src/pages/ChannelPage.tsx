@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
-import { useOutletContext, useParams } from 'react-router'
+import { Link, useOutletContext, useParams } from 'react-router'
 import { fetchChannel, type ChannelResponse } from '../api/channels.ts'
 import { ApiError, errorMessage } from '../api/client.ts'
 import ChannelVideos from '../components/ChannelVideos.tsx'
@@ -140,6 +140,7 @@ function ChannelPage() {
             </div>
           )}
         </div>
+        <Link className={styles.community} to={`/channels/${channelId}/community`}>커뮤니티</Link>
         <ChannelVideos channelId={channelId} key={channelId} />
       </section>
       {chatOpen && <ChatPanel channelId={channelId} live={channel.data.live} onClose={() => setChatOpen(false)} />}
