@@ -35,7 +35,7 @@ function MyChannelPage() {
   const requestedTab = useSearchParams()[0].get('tab')
   const [tab, setTab] = useState(requestedTab && TABS.includes(requestedTab) ? requestedTab : TABS[0])
   // 약관에 동의하지 않았으면 이 화면에 동의 팝업을 띄운다(#35). 채널 관리도 스튜디오 API로 내 채널을 읽어서 같다
-  const { enterStudio, enterAfterTerms, termsModal } = useStudioEntry()
+  const { enterAfterTerms, termsModal } = useStudioEntry()
 
   const banner = channel.data?.images.banner
   // 배너가 없는 것을 확인했을 때만 권한다. 약관에 동의하기 전에는 채널을 읽을 수 없지만 올린 배너도 없다
@@ -75,7 +75,7 @@ function MyChannelPage() {
         </div>
         {canStream && (
           <div className={styles.actions}>
-            <button className={styles.pillButton} type="button" onClick={enterStudio}>
+            <button className={styles.pillButton} type="button" onClick={() => enterAfterTerms('/studio/broadcast/live')}>
               <VideoIcon className={styles.pillIcon} />
               방송하기
             </button>

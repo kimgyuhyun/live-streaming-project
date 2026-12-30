@@ -302,10 +302,10 @@ describe('StudioDashboardPage', () => {
 })
 
 describe('useChatSettings', () => {
-  function settingsPage(client: QueryClient, member: MyInfoResponse) {
+  function settingsPage(client: QueryClient, member: MyInfoResponse, path = '/') {
     return (
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route element={<Outlet context={member} />}>
               <Route index element={<ChatSettingsSections />} />
@@ -315,6 +315,14 @@ describe('useChatSettings', () => {
       </QueryClientProvider>
     )
   }
+
+  it('should scroll to chat settings after the controls load from the channel shortcut', async () => {
+    render(settingsPage(new QueryClient(), STREAMER, '/#chat-settings'))
+    const section = screen.getByRole('region', { name: '채팅 설정' })
+    section.scrollIntoView = vi.fn()
+    await screen.findByRole('radio', { name: '팔로워 전용' })
+    await waitFor(() => expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'center' }))
+  })
 
   async function startAudienceSave() {
     const client = new QueryClient()

@@ -58,7 +58,7 @@ const ITEMS: Item[] = [
     ],
   },
   { label: '채널/권한 관리', Icon: ShieldIcon, children: [{ label: '채널 관리', to: '/me/manage' }] },
-  { label: '내정보', Icon: PersonIcon },
+  { label: '내정보', Icon: PersonIcon, to: '/me/profile' },
   // 새 공지 표시(N)는 공지사항 기능이 생기면 읽지 않은 공지가 있을 때만 붙인다
   { label: '공지사항', Icon: MegaphoneIcon },
 ]

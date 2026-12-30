@@ -25,6 +25,17 @@ afterEach(() => {
 })
 
 describe('StudioHeader', () => {
+  it('should link 도움말 to the OBS guide', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <StudioHeader onMenuClick={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(screen.getByRole('link', { name: '도움말' }).getAttribute('href')).toBe('/studio/guide/obs')
+  })
+
   it('should show only live and video upload links and close the create dropdown on selection, Escape or outside click', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>

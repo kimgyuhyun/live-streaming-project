@@ -143,12 +143,24 @@ describe('MyChannelPage', () => {
     expect(bannerButton()).toBeNull()
   })
 
-  it('should show the terms popup when a streamer who has not agreed clicks 방송하기', async () => {
-    renderPage()
+  it('should show the terms popup and open the live studio after agreeing from 방송하기', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/me']}>
+          <Routes>
+            <Route path="/me" element={<MyChannelPage />} />
+            <Route path="/studio/broadcast/live" element={<p>방송하기 화면</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
 
     fireEvent.click(await screen.findByText('방송하기'))
 
     expect(await screen.findByRole('dialog', { name: '약관 동의' })).not.toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: '모두 동의하기' }))
+    fireEvent.click(screen.getByRole('button', { name: '스튜디오 가입' }))
+    expect(await screen.findByText('방송하기 화면')).toBeTruthy()
   })
 
   it('should go to the channel management page when a streamer who has agreed clicks 채널 관리', async () => {

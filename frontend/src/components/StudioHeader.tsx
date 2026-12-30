@@ -9,7 +9,6 @@ import NotificationBell from './NotificationBell.tsx'
 import ProfileImage from './ProfileImage.tsx'
 import styles from './StudioHeader.module.css'
 
-// 스튜디오 헤더. 도움말은 아직 기능이 없어 모양만 있다
 function StudioHeader({ onMenuClick }: { onMenuClick: () => void }) {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const [openMenu, setOpenMenu] = useState<'create' | 'profile' | null>(null)
@@ -70,9 +69,9 @@ function StudioHeader({ onMenuClick }: { onMenuClick: () => void }) {
           )}
         </div>
         <span className={`${styles.divider} ${styles.wide}`} aria-hidden="true" />
-        <button className={common.iconButton} type="button" aria-label="도움말">
+        <Link className={common.iconButton} to="/studio/guide/obs" aria-label="도움말">
           <HelpIcon className={common.icon} />
-        </button>
+        </Link>
         {me.data && <NotificationBell memberId={me.data.id} />}
         {me.data && (
           <div className={common.profile} ref={profileRef}>
