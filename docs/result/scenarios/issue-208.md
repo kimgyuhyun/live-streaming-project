@@ -731,3 +731,67 @@ AC 2개 중 — ✅ 2 / ⚠️ 0 / ❌ 0
 - 🔴 2 고침 — 삭제 성공 또는 이미 삭제된 경우 목록에서 해당 글을 즉시 제거하고 재조회한다.
 - 🔴 3 고침 — 중복 등록을 판정하기 전에 같은 번호의 거절 기록을 잠가 만료 정리와 겹치지 않게 한다.
 - 🔴 4 고침 — 등록·수정의 기준 시각을 읽기 전에 직전 60초의 성공 기록을 잠가 삭제와 정리 중에도 횟수가 유지된다.
+
+---
+
+## 코드 리뷰 (재리뷰 2026-12-30)
+
+> `harness:code-reviewer` 출력 원문 (2026-12-30). 구현자는 고치지 않는다. 이견은 아래 `### 구현자 이견`에만 쓴다.
+
+### 범위 대조
+
+- ✅ 등록·수정의 기준 시각을 읽기 전에 회원별 성공 기록과 같은 번호의 등록 거절 기록 잠금 — CommunityPostMapper.java, CommunityPostMapper.xml, CommunityPostService.java
+- ✅ 삭제 성공 또는 404 뒤 목록의 모든 페이지에서 해당 글을 제거하고 재조회 — CommunityPage.tsx
+- ✅ 팔로우 변경 성공 뒤 진행 중인 최근 소식 조회를 취소하고 재조회 — FollowButton.tsx
+- ✅ 기존 테스트 변경 없음. 준비 코드 수정 대상 여섯 파일의 단언·제목·입력 모두 기준 커밋과 동일 — FollowingPage.test.tsx, CategoryFollow.test.tsx, VideoDiscovery.test.tsx, Sidebar.test.tsx, CommunityPostIntegrationTest.java, CommunityPage.test.tsx
+
+목록에 있으나 바뀌지 않음:
+- 새 저장 구조·API·응답, 권한과 약관, 활동 제한 안내, 나머지 화면·스타일 및 테스트는 이번 수정 범위에 변경이 없다.
+
+### 기존 결함 재검토
+
+- 1·2의 재현 순서에서는 진행 중인 첫 소식 조회를 취소하고, 삭제한 글을 목록 캐시에서 먼저 제외하므로 재조회가 실패해도 목록에 남지 않는다. 삭제 중 상세로 이동하는 경우는 아래에 따로 기록한다.
+- 3·4의 재현 순서에서는 만료 정리와 삭제가 판정에 쓰이는 행을 바꾸기 전에 등록·수정이 해당 행을 잠근다. 회원 잠금과 같은 트랜잭션에서 DB 시각을 읽고 만료·횟수를 판정한다.
+
+### 🔴 1 — 삭제 처리 중 상세로 이동하면 삭제 성공 뒤 재조회 장애 때 본문이 남는다
+
+- 위치: `frontend/src/pages/CommunityPage.tsx:30-43,92-96,113`, `frontend/src/pages/CommunityPostPage.tsx:14-34`
+- 상황: 내 채널에서 삭제를 확인한다. 삭제가 처리되기 전에 아직 활성화된 본문 링크를 눌러 상세에서 글을 읽는다. 이어 삭제가 204로 끝나고 상세 재조회만 503이면 영구 삭제가 확인된 글의 본문과 좋아요 버튼이 오류 안내와 함께 남는다.
+- 근거: 삭제 성공 콜백에 글 번호를 전달하지만 `refresh`는 비활성 조회를 지운 뒤 `['community', 'list']`에서만 그 번호를 뺀다. 이미 열린 상세 조회는 활성 상태라 남는다. TanStack Query는 재조회 오류에도 이전 데이터를 유지하고 상세는 404일 때만 본문을 숨긴다. 삭제가 확정된 번호의 활성 상세에도 삭제 상태를 먼저 반영해 재조회 실패 시에도 삭제 안내와 복귀 링크를 보여야 한다.
+- 제안 시나리오: - [ ] [예외] `CommunityPostPage` — should hide the body and show the deleted notice and return link when a deferred delete is released with 204 after opening its detail and the detail refetch returns 503
+
+### 요약
+
+🔴 1 / 🟡 0 / ⚪ 0 · 범위 ❌ 0
+
+### 판단하지 않은 것
+
+- `e9424f1...2b7ba45` 밖의 기존 구현과 앞선 리뷰의 화살표 표시는 수정 대상이 아니어서 재판정하지 않았다.
+- AC 충족과 보안 점검은 별도 단계다. 테스트는 재실행하지 않았고 위 상황은 코드 경로로 확인했다.
+
+### 실행한 명령 목록
+
+1. `Get-Content -Raw -Encoding UTF8 C:\tdd-harness\agents\code-reviewer.md` — 리뷰 절차 및 판정 기준 확인
+2. `git status -sb; git log -4 --oneline; git diff e9424f1...HEAD --stat; rg -n '^## |^### (🔴|🟡|준비 코드)' docs/result/scenarios/issue-208.md` — 브랜치와 커밋, 변경 파일 6개 및 기존 리뷰 위치 확인
+3. `rg -n '^## ' docs/result/prd/community.md` — 기술 결정 절 위치 확인
+4. `rg -n '^## ' docs/conventions.md` — 경로·계층 규칙 위치 확인
+5. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 10 -First 108` — 요청 시각, 입력과 조회 분리 및 삭제 시 동작 확인
+6. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 242 -First 22` — 승인된 테스트 변경 범위 확인
+7. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 290 -First 10` — 만료 정리와 조회 실패 위험 확인
+8. `Get-Content -Encoding UTF8 docs/result/scenarios/issue-208.md | Select-Object -Skip 625 -First 50` — 기존 결함 네 건의 재현 순서 확인
+9. `Get-Content -Encoding UTF8 docs/result/prd/community.md | Select-Object -Skip 18 -First 87` — CM2와 변경 순서, 삭제된 본문 표시 규칙 확인
+10. `Get-Content -Encoding UTF8 docs/conventions.md | Select-Object -Skip 4 -First 94` — 잠금·트래픽 범위와 프론트 조회 취소 규칙 확인
+11. `git diff --diff-filter=M e9424f1...HEAD -- backend/src/test 'frontend/src/*.test.ts*' 'frontend/src/**/*.test.ts*'; git diff e9424f1...HEAD -- backend/src/main/java/com/livestream/community/CommunityPostMapper.java` — 기존 테스트 수정 없음, 기록 잠금 메서드 추가 확인
+12. `$n=0; Get-Content -Encoding UTF8 backend/src/main/java/com/livestream/community/CommunityPostService.java | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 트랜잭션 안에서 잠근 뒤 시각을 읽는 순서 확인
+13. `$n=0; Get-Content -Encoding UTF8 backend/src/main/resources/mapper/community/CommunityPostMapper.xml | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 성공 기록·거절 기록 잠금 대상과 정리 SQL 확인
+14. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPage.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 삭제 완료 시 목록에서만 제거하고 삭제 중 상세 링크를 허용함을 확인
+15. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/FollowButton.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 팔로우 변경 후 첫 소식 조회를 취소하고 무효화함을 확인
+16. `git diff -U0 e9424f1...HEAD -- backend/src/main frontend/src` — 다섯 운영 파일의 변경 줄 확정
+17. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/CommunityPostPage.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 상세에서 404 외 오류에 이전 본문을 렌더링함을 확인
+18. `$n=0; Get-Content -Encoding UTF8 frontend/src/pages/FollowingPostsSection.tsx | ForEach-Object { $n++; "{0,3} {1}" -f $n, $_ }` — 회원별 최근 소식 키가 취소 범위에 포함됨을 확인
+19. `git diff e9424f1...HEAD -- docs/result/scenarios/issue-208.md` — 재현 네 건과 처리 기록 대조
+20. `rg -n 'onSuccess|removeObserver|execute\(|observers|this.options.mutationFn' frontend/node_modules/@tanstack/query-core/src/mutation.ts` — 관찰자가 사라져도 변경 요청 자체의 성공 콜백이 실행되는 경로 확인
+21. `rg -n -A 18 "case 'error'" frontend/node_modules/@tanstack/query-core/src/query.ts` — 재조회 오류에서 기존 data가 보존됨을 확인
+22. `rg -n 'CommunityPostPage|CommunityPage|MyChannelPage|/posts/|path: .me' frontend/src/router.tsx` — 내 채널에서 상세로 이동하는 라우트 확인
+23. `rg -n 'PostList|CommunityPostPage|PostCard|delete|detail' docs/result/scenarios/issue-208.md | Where-Object { $_ -match '^(1[2-9][0-9]|2[01][0-9]):' }` — 기존 삭제·늦은 조회 시나리오와 새 제안의 차이 확인
+24. `git status --short --branch; rg -n '^## 코드 리뷰|^### 결함 처리' docs/result/scenarios/issue-208.md` — 같은 브랜치와 재리뷰 절 미작성 확인
