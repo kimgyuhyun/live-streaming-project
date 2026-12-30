@@ -6,6 +6,18 @@ export interface Category {
   name: string
 }
 
+export interface FollowedCategory extends Category {
+  followedAt: string
+}
+
+export function fetchFollowingCategories(signal: AbortSignal): Promise<{ items: FollowedCategory[] }> {
+  return api('/me/following/categories', { signal })
+}
+
+export function changeCategoryFollow(id: number, method: 'PUT' | 'DELETE', signal: AbortSignal): Promise<void> {
+  return api(`/categories/${id}/follow`, { method, signal })
+}
+
 export function fetchCategories(): Promise<Category[]> {
   return api<Category[]>('/categories')
 }

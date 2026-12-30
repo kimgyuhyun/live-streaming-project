@@ -2,6 +2,24 @@
  * 팔로잉. 제목 → 탭 칩 → 칸(제목 | 전체보기 + 내용)을 세로로 쌓는다.
  * 사이드바를 접으면 메인 칸 너비가 바뀌므로 카드 개수는 화면 너비 대신 이 칸 너비로 정한다
  */
+.categoryRow,
+.categoryLink {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.categoryLink {
+  min-width: 0;
+  min-height: var(--filter-control-height);
+  overflow-wrap: anywhere;
+  color: var(--color-link);
+}
+
+.categoryLink:is(:hover, :focus-visible) {
+  background: var(--color-surface-raised);
+}
+
 .page {
   container: following / inline-size;
   display: flex;

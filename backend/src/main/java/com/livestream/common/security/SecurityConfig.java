@@ -73,6 +73,9 @@ class SecurityConfig {
                                 "/api/broadcasts/categories", "/api/categories").permitAll()
                         // 운영자도 개발 편의상 스튜디오를 쓴다(채널은 OperatorChannelInitializer가 만든다)
                         .requestMatchers("/api/studio/**").hasAnyRole("STREAMER", "OPERATOR")
+                        .requestMatchers(HttpMethod.PUT, "/api/categories/*/follow").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/categories/*/follow").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/me/following/categories").authenticated()
                         .anyRequest().authenticated());
         return http.build();
     }

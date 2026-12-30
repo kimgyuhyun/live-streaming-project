@@ -12,18 +12,26 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class CategoryFollowController {
 
+    private final CategoryFollowService service;
+
+    CategoryFollowController(CategoryFollowService service) {
+        this.service = service;
+    }
+
     @PutMapping("/api/categories/{id}/follow")
     ResponseEntity<Void> follow(@PathVariable long id, @AuthenticationPrincipal LoginMember member) {
-        throw new UnsupportedOperationException("not implemented");
+        service.follow(member.id(), id);
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/api/categories/{id}/follow")
     ResponseEntity<Void> unfollow(@PathVariable long id, @AuthenticationPrincipal LoginMember member) {
-        throw new UnsupportedOperationException("not implemented");
+        service.unfollow(member.id(), id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/api/me/following/categories")
     FollowingCategories following(@AuthenticationPrincipal LoginMember member) {
-        throw new UnsupportedOperationException("not implemented");
+        return service.following(member.id());
     }
 }

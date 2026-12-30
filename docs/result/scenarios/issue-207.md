@@ -42,29 +42,29 @@ CategoryFollowButton({category: Category, follows: ReturnType<typeof useCategory
 
 ### 정상
 
-- [ ] [정상] `CategoryFollowController` — should return 204 twice and renew only my timestamp when unfollowing twice then following again
-- [ ] [정상] `CategoryFollowController` — should list all 52 by newest then descending id when times tie and categories lack broadcasts
-- [ ] [정상] `CategoryFollowController` — should keep follower count chat eligibility notifications and public fields unchanged when following and cancelling
-- [ ] [정상] `CategoriesPage` — should follow only by button and navigate by name when numbers fail for 52 categories
-- [ ] [정상] `CategoriesPage` — should send guests to login without saving when they press follow
-- [ ] [정상] `FollowingPage` — should share cancellation and the empty link without counts when no channel is followed
-- [ ] [정상] `FollowingPage` — should show category links and cancel without counts when channels fail
-- [ ] [정상] `CategoriesPage` — should keep the newest choices and lock only pending buttons when older reads finish late
-- [ ] [정상] `CategoriesPage` — should hide old choices when accounts change during a request
+- [x] [정상] `CategoryFollowController` — should return 204 twice and renew only my timestamp when unfollowing twice then following again
+- [x] [정상] `CategoryFollowController` — should list all 52 by newest then descending id when times tie and categories lack broadcasts
+- [x] [정상] `CategoryFollowController` — should keep follower count chat eligibility notifications and public fields unchanged when following and cancelling
+- [x] [정상] `CategoriesPage` — should follow only by button and navigate by name when numbers fail for 52 categories
+- [x] [정상] `CategoriesPage` — should send guests to login without saving when they press follow
+- [x] [정상] `FollowingPage` — should share cancellation and the empty link without counts when no channel is followed
+- [x] [정상] `FollowingPage` — should show category links and cancel without counts when channels fail
+- [x] [정상] `CategoriesPage` — should keep the newest choices and lock only pending buttons when older reads finish late
+- [x] [정상] `CategoriesPage` — should hide old choices when accounts change during a request
 
 ### 경계
 
-- [ ] [경계] `CategoryFollowController` — should keep one original row and return three 204s when two apps follow together then repeat
-- [ ] [경계] `CategoriesPage` — should end the list wait at 5000 ms but not 4999 and allow retry when names are public
-- [ ] [경계] `CategoriesPage` — should read once at 5000 ms but not 4999 and lock the last value until retry when the change times out
+- [x] [경계] `CategoryFollowController` — should keep one original row and return three 204s when two apps follow together then repeat
+- [x] [경계] `CategoriesPage` — should end the list wait at 5000 ms but not 4999 and allow retry when names are public
+- [x] [경계] `CategoriesPage` — should read once at 5000 ms but not 4999 and lock the last value until retry when the change times out
 
 ### 예외
 
-- [ ] [예외] `CategoryFollowController` — should reject all three requests when signed out
-- [ ] [예외] `CategoryFollowController` — should return the dedicated 404 when following or cancelling a missing category
-- [ ] [예외] `CategoriesPage` — should keep the new value locked until list retry when confirmation fails after 204
-- [ ] [예외] `CategoriesPage` — should keep the last selection and allow retry when a change is rejected
-- [ ] [예외] `CategoryFollowController` — should enforce both references and required time when invalid rows are inserted
+- [x] [예외] `CategoryFollowController` — should reject all three requests when signed out
+- [x] [예외] `CategoryFollowController` — should return the dedicated 404 when following or cancelling a missing category
+- [x] [예외] `CategoriesPage` — should keep the new value locked until list retry when confirmation fails after 204
+- [x] [예외] `CategoriesPage` — should keep the last selection and allow retry when a change is rejected
+- [x] [예외] `CategoryFollowController` — should enforce both references and required time when invalid rows are inserted
 
 ## 기존 구현으로 이미 동작하는 시나리오
 
@@ -114,3 +114,16 @@ CategoryFollowButton({category: Category, follows: ReturnType<typeof useCategory
 
 ### Red에서 고친 테스트
 - `should end the list wait at 5000 ms but not 4999 and allow retry when names are public` — 호출 전 인자를 읽어 TypeError가 나므로 조회 횟수를 먼저 단언했다. 기대 1회, 실제 0회로 실패.
+
+## Green 기록
+
+- 신규 17개 통과. Gradle follow·common.security·common.error 92개, Vitest pages·components·api 881개 통과. check-green-tests 종료 0. 커버리지 명령 미설정.
+- 최초 화면 검사에서 CategoriesPage의 닫는 중괄호가 빠져 4개 파일의 변환 실패. 수정 후 4개 통과. 이후 이웃 StudioVideosPage의 9999ms 검사에서 '저장 중'이 한 차례 누락됐다. 가상 시계가 실제 시간에 따라서도 전진하는 테스트로, 변경 없이 단독 12개 및 영역 881개 재실행 통과.
+- 타입 검사·oxlint 종료 0. MyPointsPage 기존 경고 2개. 준비 코드 수정 없음.
+- 실제 Oracle을 공유하는 같은 JVM의 두 Spring MVC 앱 컨텍스트로 동시에 PUT 2건 전송. 컨트롤러와 서비스는 각각 생성하고 세션·데이터 소스를 공유했다. 기본 키 적용 전 204 두 건, DB 2행(테스트 3.18초). 적용 후 204 두 건, DB 1행, 추가 PUT도 204와 최초 시각 보존(테스트 0.676초). 시간은 테스트 전체 실행 시간이다.
+
+### 장치에 기대는 테스트
+- should keep one original row and return three 204s when two apps follow together then repeat — 회원·카테고리 복합 기본 키 제거 (backend/src/main/resources/db/migration/V43__category_follow.sql:4)
+- should enforce both references and required time when invalid rows are inserted — 회원 외래 키 제거 (backend/src/main/resources/db/migration/V43__category_follow.sql:6)
+- should enforce both references and required time when invalid rows are inserted — 카테고리 외래 키 제거 (backend/src/main/resources/db/migration/V43__category_follow.sql:7, 앞줄 쉼표도 정리)
+- should enforce both references and required time when invalid rows are inserted — created_at의 NOT NULL 제거 (backend/src/main/resources/db/migration/V43__category_follow.sql:5)
