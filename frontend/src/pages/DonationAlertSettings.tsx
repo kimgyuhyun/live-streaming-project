@@ -30,7 +30,8 @@ function DonationAlertSettings({ channelId }: { channelId: number }) {
     },
   })
   if (query.isPending) return null
-  if (query.isError) return <p role="alert">{errorMessage(query.error)}</p>
+  // 다시 조회하다 실패하면 받아 둔 값으로 계속 보인다. 화면을 없애면 고치던 설정을 저장할 수 없다
+  if (!query.data) return <p role="alert">{errorMessage(query.error)}</p>
   const settings = draft ?? query.data
   const { soundEnabled, soundVolume, ttsEnabled, ttsVolume, ttsRate } = settings
 

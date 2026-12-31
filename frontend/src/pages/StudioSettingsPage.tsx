@@ -13,10 +13,12 @@ function StudioSettingsPage() {
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel, refetchInterval: 5000 })
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 다시 조회하다 실패하면 받아 둔 값으로 계속 보인다. 화면을 없애면 저장하지 않은 입력이 사라진다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
+  // 다른 탭에서 계정을 바꾸면 채널이 바뀐다. key로 새로 그려 이전 계정의 입력과 스트림 키를 남기지 않는다
   return (
-    <div className={styles.page}>
+    <div key={channel.data.id} className={styles.page}>
       <h1 className={styles.srOnly}>방송 설정</h1>
       {/* 진행 중 방송이 있으면 송출 중(#11) */}
       <StreamKeySection channelId={channel.data.id} live={channel.data.live} />

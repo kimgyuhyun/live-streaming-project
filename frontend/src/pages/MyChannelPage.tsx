@@ -42,7 +42,8 @@ function MyChannelPage() {
   const suggestBanner = canStream && (channel.isSuccess ? !banner : termsNotAgreed(channel.error))
 
   if (me.isPending) return null
-  if (me.isError) {
+  // 다시 조회하다 실패하면 받아 둔 회원으로 계속 보인다
+  if (!me.data) {
     return (
       <p>
         <Link to="/login">로그인</Link>이 필요합니다

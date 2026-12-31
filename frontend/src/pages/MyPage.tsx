@@ -22,7 +22,7 @@ function MyPage() {
   const application = useQuery({
     queryKey: ['myApplication'],
     queryFn: fetchMyApplication,
-    enabled: me.isSuccess,
+    enabled: me.data !== undefined,
   })
 
   const mutation = useMutation({
@@ -31,7 +31,8 @@ function MyPage() {
   })
 
   if (me.isPending) return null
-  if (me.isError) {
+  // 다시 조회하다 실패하면 받아 둔 회원으로 계속 보인다. 화면을 없애면 입력하던 값이 사라진다
+  if (!me.data) {
     return (
       <p>
         <Link to="/login">로그인</Link>이 필요합니다

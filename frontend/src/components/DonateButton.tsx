@@ -11,12 +11,12 @@ type Props = {
   live: boolean
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'onClick' | 'disabled'>
 
-// 팔로우 여부 응답으로 누가 보는지 정한다(FollowButton과 같은 쿼리라 요청이 늘지 않는다). 모르면 null
-function viewerOf(status: { isSuccess: boolean; error: unknown }): Viewer | null {
-  if (status.isSuccess) return 'member'
+// 팔로우 여부 응답으로 누가 보는지 정한다(FollowButton과 같은 쿼리라 요청이 늘지 않는다). 모르면 null.
+// 다시 조회하다 실패하면 받아 둔 값으로 본다. 내 채널(400)은 받아 둔 값보다 먼저 본다
+function viewerOf(status: { data: unknown; error: unknown }): Viewer | null {
   if (status.error instanceof ApiError && status.error.status === 401) return 'loggedOut'
   if (status.error instanceof ApiError && status.error.status === 400) return 'own'
-  return null
+  return status.data === undefined ? null : 'member'
 }
 
 // 채팅 칸과 접힌 채팅 옆의 후원 버튼(#73). 비로그인이면 로그인 화면, 내 채널이면 그리지 않고, 오프라인이면 막는다.

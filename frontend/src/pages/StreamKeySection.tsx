@@ -28,12 +28,15 @@ function StreamKeySection({ channelId, live }: { channelId: number; live: boolea
   const [confirming, setConfirming] = useState<'reveal' | 'reissue' | null>(null)
 
   if (streamKey.isPending) return null
-  if (streamKey.isError) return <p role="alert">{errorMessage(streamKey.error)}</p>
+  // 다시 조회하다 실패하면 받아 둔 값으로 계속 보인다. 화면을 없애면 방금 발급한 키를 복사할 수 없다
+  if (!streamKey.data) return <p role="alert">{errorMessage(streamKey.error)}</p>
 
   const { keyPrefix: prefix, obsServer } = streamKey.data
   // OBS 스트림 키 칸에 넣을 값({채널ID}?key={스트림키}). 발급 직후에만 있다
   const obsStreamKey = mutation.data?.obsStreamKey ?? null
-  const keyText = obsStreamKey && revealed ? obsStreamKey : obsStreamKey || prefix ? MASK : null
+  // 발급한 뒤 다시 조회하지 못하면 prefix는 옛 값(null)이다
+  const issued = prefix !== null || obsStreamKey !== null
+  const keyText = obsStreamKey && revealed ? obsStreamKey : issued ? MASK : null
 
   async function copy(target: CopyTarget, text: string) {
     try {
@@ -116,9 +119,9 @@ function StreamKeySection({ channelId, live }: { channelId: number; live: boolea
                 className={styles.primaryButton}
                 type="button"
                 disabled={mutation.isPending}
-                onClick={() => (prefix ? setConfirming('reissue') : issue())}
+                onClick={() => (issued ? setConfirming('reissue') : issue())}
               >
-                {prefix ? '재발급' : '발급'}
+                {issued ? '재발급' : '발급'}
               </button>
             </div>
             {copied && (

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel, type ChannelResponse } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
+import { createQueryClient } from '../api/queryClient.ts'
 import { fetchMe } from '../api/members.ts'
 import { fetchStudioTerms } from '../api/studioTerms.ts'
 import MyChannelPage from './MyChannelPage.tsx'
@@ -49,6 +50,14 @@ function renderPage(client = new QueryClient()) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+}
+
+// 이미 받은 값이 있는 채로 다시 조회하고, 그 결과가 화면에 그려질 때까지 기다린다
+async function refetch(client: QueryClient, queryKey: readonly unknown[]) {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey, exact: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
 }
 
 function photo(name: string) {
@@ -227,5 +236,30 @@ describe('MyChannelPage', () => {
     expect(screen.getByRole('link', { name: '프로필 보기' })).not.toBeNull()
     expect(screen.getByRole('button', { name: '채널 관리' })).not.toBeNull()
     expect(screen.getByRole('tab', { name: '동영상' })).not.toBeNull()
+  })
+
+  it('should keep the chosen tab of my channel when a member refetch fails', async () => {
+    vi.mocked(fetchMe).mockResolvedValue(STREAMER)
+    const client = new QueryClient()
+    renderPage(client)
+    fireEvent.click(await screen.findByRole('tab', { name: '정보' }))
+    vi.mocked(fetchMe).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await refetch(client, ['me'])
+
+    expect(screen.queryByRole('tab', { name: '정보' })?.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('should ask to log in when a member refetch answers 401', async () => {
+    vi.mocked(fetchMe).mockResolvedValue(STREAMER)
+    const client = createQueryClient()
+    renderPage(client)
+    await screen.findByRole('heading', { name: '하늘' })
+    vi.mocked(fetchMe).mockRejectedValue(new ApiError(401, null))
+
+    await refetch(client, ['me'])
+
+    expect(screen.queryByRole('link', { name: '로그인' })).not.toBeNull()
+    expect(screen.queryByRole('heading', { name: '하늘' })).toBeNull()
   })
 })

@@ -112,7 +112,7 @@ type Props = { channelId: number; onClose: () => void }
 
 // components/DonateButton.tsx
 type Props = { channelId: number; live: boolean } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type' | 'onClick' | 'disabled'>
-//   ['follow', channelId](fetchFollowStatus)로 Viewer를 정한다: 401 loggedOut, 400 own, 200 member. 읽는 중·그 밖의 오류는 그리지 않는다
+//   ['follow', channelId](fetchFollowStatus)로 Viewer를 정한다: 401 loggedOut, 400 own, 200 member. 값을 한 번도 받지 못했으면(읽는 중·그 밖의 오류) 그리지 않는다. 받은 뒤의 다시 조회가 그 밖의 오류로 실패하면 받아 둔 값으로 계속 그린다
 //   hidden → null, login → navigate('/login'), disabled → disabled 버튼, open → DonationModal
 
 // ChatPanel Props + live: boolean — 후원하기를 DonateButton으로. 비로그인·로그인 풀림이면 로그인 안내 아래에 DonateButton
@@ -327,7 +327,7 @@ type Props = { channelId: number; live: boolean } & Omit<ButtonHTMLAttributes<HT
 - 닉네임은 원장을 쓴 뒤 `MemberMapper.findById`로 읽는다(같은 트랜잭션).
 - 메시지는 정리한 값을 저장하고 화면에도 정리한 값을 보낸다. 빈 메시지는 `""`로 넘기며 Oracle이 NULL로 저장한다.
 - `MessageText`: `ChatWebSocketHandler`의 private 함수 두 개를 그대로 옮겼다. 채팅은 `MessageText.normalize`·`visibleLength`를 부른다. `Chat*` 테스트가 전부 통과했다.
-- 화면 `DonateButton`은 `['follow', channelId]` 쿼리를 `FollowButton`과 같이 쓴다. 읽는 중이거나 그 밖의 오류면 그리지 않는다. 채팅 칸에서 비로그인용 후원 버튼은 회원 조회가 끝난 뒤에만 그린다. 조회 중에는 로그인 안내가 잠깐 보이는데, 그때 이 버튼으로 팝업을 열면 조회가 끝나 입력칸으로 바뀌면서 팝업이 함께 사라지기 때문이다(`ChatPanel — should open the donation popup from 후원하기 …`가 이 문제를 잡았다).
+- 화면 `DonateButton`은 `['follow', channelId]` 쿼리를 `FollowButton`과 같이 쓴다. 읽는 중이거나 값을 한 번도 받지 못한 채 그 밖의 오류면 그리지 않는다. 값을 받은 적이 있으면 다시 조회하다 그 밖의 오류로 실패해도 받아 둔 값으로 계속 그린다(열어 둔 팝업과 입력이 사라지지 않게). 401·400은 받아 둔 값보다 먼저 본다. 채팅 칸에서 비로그인용 후원 버튼은 회원 조회가 끝난 뒤에만 그린다. 조회 중에는 로그인 안내가 잠깐 보이는데, 그때 이 버튼으로 팝업을 열면 조회가 끝나 입력칸으로 바뀌면서 팝업이 함께 사라지기 때문이다(`ChatPanel — should open the donation popup from 후원하기 …`가 이 문제를 잡았다).
 - `DonationModal`은 `PointChargeModal.module.css`를 그대로 쓴다("같은 틀"). 메시지 칸은 `form.module.css`의 `field`·`input`을 쓴다. 충전하기는 `noticeLink` 모양의 글자 버튼이고, 누르면 후원 팝업 자리에 충전 팝업을 띄운다. 충전이 끝나면 `['points']`를 고치고 후원 팝업으로 돌아온다. 보유 포인트는 `refetchOnMount: 'always'`로 열 때마다 다시 읽는다.
 - 막힌 버튼 모양: 채팅 칸 `.donate:disabled`와 영상 옆 `.overlayButton:disabled`를 더했다(글자색 `--color-text-muted`, `cursor: default`. `form.module.css`의 `.button:disabled`와 같은 변수).
 - 커버리지 명령(`coverage`)이 설정에 없어 측정하지 않았다.

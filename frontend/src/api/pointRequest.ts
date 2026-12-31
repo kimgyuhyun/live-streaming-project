@@ -6,9 +6,13 @@ import { ApiError, api } from './client.ts'
 export const REQUEST_TIMEOUT_MS = 5_000
 export const NETWORK_RETRIES = 2
 
+// 에러 본문의 code. 본문이 JSON이 아니거나 code가 없으면 undefined
+function codeOf(e: ApiError): unknown {
+  return typeof e.body === 'object' && e.body !== null && 'code' in e.body ? e.body.code : undefined
+}
+
 function isInProgress(e: unknown): e is ApiError {
-  return e instanceof ApiError && e.status === 409 && typeof e.body === 'object' && e.body !== null
-    && 'code' in e.body && (e.body as { code: unknown }).code === 'POINT_REQUEST_IN_PROGRESS'
+  return e instanceof ApiError && e.status === 409 && codeOf(e) === 'POINT_REQUEST_IN_PROGRESS'
 }
 
 function wait(ms: number): Promise<void> {
@@ -52,8 +56,11 @@ export async function postPointRequest<T>(path: string, body: unknown, key: stri
 }
 
 // 이 실패 뒤에도 같은 키를 계속 써야 하는가. 응답을 못 받은 것(네트워크·시간 초과)·5xx·409 처리 중이면 true,
-// 서버가 결과를 준 것(저장된 실패·422·400)이면 false
+// 서버가 결과를 준 것(저장된 실패·422·400)이면 false.
+// 429는 POINT_RATE_LIMITED만 저장된 실패다. 그 밖의 429(nginx가 막음)와 401(로그인이 풀림)은 처리 전에 거절된 것이라 앞선 요청의 결과를 모른다
 export function keepsKey(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true
+  if (error.status === 401) return true
+  if (error.status === 429) return codeOf(error) !== 'POINT_RATE_LIMITED'
   return error.status >= 500 || isInProgress(error)
 }

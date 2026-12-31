@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { errorMessage } from '../api/client.ts'
+import { ApiError, errorMessage } from '../api/client.ts'
 import { fetchMe } from '../api/members.ts'
 import {
   fetchChargeHistory,
@@ -87,7 +87,9 @@ function historyKey(memberId: number | undefined, tab: Tab, { year, month }: His
 // 헤더의 포인트(지갑) 버튼 → 내 포인트. 충전 성공 응답의 새 잔액을 반영한 뒤 충전 내역을 갱신한다.
 function MyPointsPage() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
-  const points = useQuery({ queryKey: POINTS_KEY, queryFn: fetchPointBalance, enabled: me.isSuccess })
+  // 다시 조회하다 실패하면 받아 둔 회원으로 계속 보인다. 화면을 없애면 열어 둔 충전 팝업과 결제 확인이 사라진다
+  const loggedIn = me.data !== undefined
+  const points = useQuery({ queryKey: POINTS_KEY, queryFn: fetchPointBalance, enabled: loggedIn })
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const [returnedPayment, setReturnedPayment] = useState<{ paymentId: string; hadSdkError: boolean }>()
@@ -109,7 +111,7 @@ function MyPointsPage() {
       tab === 'charge'
         ? fetchChargeHistory(period, typeof pageParam === 'string' ? pageParam : undefined, signal)
         : fetchDonationHistory(period, typeof pageParam === 'number' ? pageParam : undefined, signal),
-    enabled: me.isSuccess,
+    enabled: loggedIn,
     initialPageParam: undefined as string | number | undefined,
     getNextPageParam: (page) => page.hasMore ? page.items.at(-1)?.id : undefined,
     refetchInterval: (query) => query.state.data?.pages.some((page) => page.items.some(isCancellationPending))
@@ -169,13 +171,17 @@ function MyPointsPage() {
         setPaymentNotice(paymentResultMessage(result, hadSdkError))
       })
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) setPaymentNotice(hadSdkError ? PAYMENT_FAILED : errorMessage(error))
+        if (controller.signal.aborted) return
+        if (hadSdkError) setPaymentNotice(PAYMENT_FAILED)
+        // 내 결제가 아니면(404) 들어올 포인트가 없다. 그 밖의 실패는 결제 결과를 모르는 것이라 다시 결제하게 하지 않는다
+        else if (error instanceof ApiError && error.status === 404) setPaymentNotice(errorMessage(error))
+        else setPaymentNotice(PAYMENT_PENDING)
       })
     return () => controller.abort()
   }, [returnedPayment, memberId, queryClient, applyChargeBalance])
 
   if (me.isPending) return null
-  if (me.isError) {
+  if (!loggedIn) {
     return (
       <p>
         <Link to="/login">로그인</Link>이 필요합니다

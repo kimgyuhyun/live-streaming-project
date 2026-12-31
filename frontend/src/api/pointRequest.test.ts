@@ -103,4 +103,20 @@ describe('keepsKey', () => {
   it('should drop the key after 422 POINT_REQUEST_KEY_REUSED', () => {
     expect(keepsKey(new ApiError(422, { code: 'POINT_REQUEST_KEY_REUSED', message: '다릅니다' }))).toBe(false)
   })
+
+  it('should keep the key after a 429 RATE_LIMITED that never reached the server', () => {
+    expect(keepsKey(new ApiError(429, { code: 'RATE_LIMITED', message: '요청이 너무 많습니다' }))).toBe(true)
+  })
+
+  it('should keep the key after a 429 whose body is not JSON', () => {
+    expect(keepsKey(new ApiError(429, '<html>429 Too Many Requests</html>'))).toBe(true)
+  })
+
+  it('should keep the key after a 401 that never reached the donation or charge', () => {
+    expect(keepsKey(new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' }))).toBe(true)
+  })
+
+  it('should drop the key after 429 POINT_RATE_LIMITED', () => {
+    expect(keepsKey(new ApiError(429, { code: 'POINT_RATE_LIMITED', message: '잠시 후 다시 시도해 주세요' }))).toBe(false)
+  })
 })

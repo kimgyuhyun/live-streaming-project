@@ -66,7 +66,8 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
     mutation.mutate({ value: amount, text: normalizeMessage(message), key: requestKey.take() })
   }
 
-  // 금액·메시지를 바꾸면 지난 실패 문구를 지우고 키를 버린다(다른 요청이다)
+  // 금액·메시지를 바꾸면 지난 실패 문구를 지우고 키를 버린다(다른 요청이다).
+  // 전송 중에 바꾸면 버튼 잠금까지 풀려 두 번 후원되므로, 입력칸은 전송이 끝날 때까지 막는다
   function changeAmount(next: number) {
     setAmount(next)
     requestKey.reset()
@@ -122,6 +123,7 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
                   className={styles.amountInput}
                   inputMode="numeric"
                   placeholder="0"
+                  disabled={mutation.isPending}
                   value={amount === 0 ? '' : amount.toLocaleString('ko-KR')}
                   onChange={(e) => changeAmount(parseAmount(e.target.value))}
                 />
@@ -129,6 +131,7 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
                   <button
                     className={styles.clear}
                     type="button"
+                    disabled={mutation.isPending}
                     aria-label="후원할 포인트 지우기"
                     onClick={() => changeAmount(0)}
                   >
@@ -143,6 +146,7 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
                   key={label}
                   className={styles.quickAdd}
                   type="button"
+                  disabled={mutation.isPending}
                   onClick={() => changeAmount(amount + add)}
                 >
                   {label}
@@ -161,6 +165,7 @@ function DonationModal({ channelId, onClose }: Props): ReactElement {
             <input
               id={messageId}
               className={form.input}
+              disabled={mutation.isPending}
               value={message}
               placeholder="메시지를 입력해주세요 (선택)"
               onChange={(e) => changeMessage(e.target.value)}
