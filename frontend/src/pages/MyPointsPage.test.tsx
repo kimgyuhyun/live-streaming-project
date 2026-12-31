@@ -1,9 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
+import { createQueryClient } from '../api/queryClient.ts'
 import { chargePoints, fetchChargeOptions, fetchPointBalance } from '../api/points.ts'
 import MyPointsPage from './MyPointsPage.tsx'
 
@@ -30,14 +31,24 @@ function CurrentLocation() {
 }
 
 function renderPage(initialEntry = '/me/points') {
+  const client = createQueryClient({ queries: { retry: false } })
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialEntry]}>
         <MyPointsPage />
         <CurrentLocation />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return client
+}
+
+// 이미 받은 값이 있는 채로 다시 조회하고, 그 결과가 화면에 그려질 때까지 기다린다
+async function refetch(client: QueryClient, queryKey: readonly unknown[]) {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey, exact: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
 }
 
 function balanceCard() {
@@ -172,6 +183,29 @@ describe('MyPointsPage KakaoPay return', () => {
     expect(completePayment).toHaveBeenCalledExactlyOnceWith(paymentId)
     expect(balanceCard().textContent).toContain('12,000P')
   })
+
+  it('should show pending above the balance when the confirmation of a mobile return gets no response', async () => {
+    completePayment.mockRejectedValue(new TypeError('connection lost'))
+    renderPage('/me/points?paymentId=' + paymentId)
+
+    showsAboveBalance(await screen.findByText(pendingMessage))
+  })
+
+  it('should show the server message when the payment of a mobile return is not found', async () => {
+    completePayment.mockRejectedValue(
+      new ApiError(404, { code: 'PAYMENT_NOT_FOUND', message: '결제 내역을 찾을 수 없습니다' }),
+    )
+    renderPage('/me/points?paymentId=' + paymentId)
+
+    showsAboveBalance(await screen.findByText('결제 내역을 찾을 수 없습니다'))
+  })
+
+  it('should show the failure message when a mobile return contains an error code and the confirmation gets no response', async () => {
+    completePayment.mockRejectedValue(new TypeError('connection lost'))
+    renderPage('/me/points?paymentId=' + paymentId + '&code=FAIL')
+
+    showsAboveBalance(await screen.findByText(failureMessage))
+  })
 })
 
 afterEach(() => {
@@ -251,5 +285,63 @@ describe('MyPointsPage', () => {
     await waitFor(() => expect(fetchPointBalanceMock).toHaveBeenCalled())
     await waitFor(() => expect(balanceCard().textContent).toContain('-'))
     expect((screen.getByRole('button', { name: '충전하기' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('should keep the charge popup open when a member refetch fails', async () => {
+    const client = renderPage()
+    await screen.findByText('12,000P')
+    fireEvent.click(screen.getByRole('button', { name: '충전하기' }))
+    fetchMeMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await refetch(client, ['me'])
+
+    expect(screen.queryByRole('dialog', { name: '포인트 충전하기' })).not.toBeNull()
+  })
+
+  it('should keep reading the balance after a member refetch fails', async () => {
+    const client = renderPage()
+    await screen.findByText('12,000P')
+    fetchMeMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    await refetch(client, ['me'])
+    fetchPointBalanceMock.mockResolvedValue({ balance: 9_000 })
+
+    await refetch(client, ['points'])
+
+    expect(screen.queryByText('9,000P')).not.toBeNull()
+  })
+
+  it('should read the history of another tab after a member refetch fails', async () => {
+    const client = renderPage()
+    await screen.findByText('12,000P')
+    fetchMeMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    await refetch(client, ['me'])
+
+    fireEvent.click(screen.getByRole('tab', { name: '충전 내역' }))
+
+    expect(await screen.findByText('충전 내역이 없습니다.')).not.toBeNull()
+  })
+
+  it('should ask to log in when a member refetch answers 401', async () => {
+    const client = renderPage()
+    await screen.findByText('12,000P')
+    fetchMeMock.mockRejectedValue(new ApiError(401, null))
+
+    await refetch(client, ['me'])
+
+    expect(screen.queryByRole('link', { name: '로그인' })).not.toBeNull()
+    expect(screen.queryByRole('region', { name: '보유 포인트' })).toBeNull()
+  })
+
+  it('should keep asking to log in when a member refetch answers 401 and the next refetch fails with a network error', async () => {
+    const client = renderPage()
+    await screen.findByText('12,000P')
+    fetchMeMock.mockRejectedValue(new ApiError(401, null))
+    await refetch(client, ['me'])
+    fetchMeMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await refetch(client, ['me'])
+
+    expect(screen.queryByRole('link', { name: '로그인' })).not.toBeNull()
+    expect(screen.queryByRole('region', { name: '보유 포인트' })).toBeNull()
   })
 })

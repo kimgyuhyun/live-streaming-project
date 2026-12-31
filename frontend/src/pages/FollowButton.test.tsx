@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
+import { createQueryClient } from '../api/queryClient.ts'
 import FollowButton from './FollowButton.tsx'
 
 const { status, enable, disable } = vi.hoisted(() => ({
@@ -28,6 +29,14 @@ async function bell(client = new QueryClient()) {
     </QueryClientProvider>,
   )
   return screen.findByRole('button', { name: '방송 시작 알림' })
+}
+
+// 이미 받은 값이 있는 채로 다시 조회하고, 그 결과가 화면에 그려질 때까지 기다린다
+async function refetch(client: QueryClient, queryKey: readonly unknown[]) {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey, exact: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
 }
 
 describe('FollowButton', () => {
@@ -82,6 +91,28 @@ describe('FollowButton', () => {
     fireEvent.click(button)
     await screen.findByRole('button', { name: '팔로우' })
     expect(status).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: '방송 시작 알림' })).toBeNull()
+  })
+
+  it('should keep the follow button and the bell when a status refetch fails', async () => {
+    const client = new QueryClient()
+    await bell(client)
+    status.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await refetch(client, ['follow', 7])
+
+    expect(screen.queryByRole('button', { name: '팔로잉' })).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '방송 시작 알림' })).not.toBeNull()
+  })
+
+  it('should show 팔로우 without the bell when a status refetch answers 401', async () => {
+    const client = createQueryClient()
+    await bell(client)
+    status.mockRejectedValue(new ApiError(401, { code: 'UNAUTHENTICATED' }))
+
+    await refetch(client, ['follow', 7])
+
+    expect(screen.queryByRole('button', { name: '팔로우' })).not.toBeNull()
     expect(screen.queryByRole('button', { name: '방송 시작 알림' })).toBeNull()
   })
 })

@@ -56,8 +56,9 @@ function FollowButton({ channelId, channelName }: FollowButtonProps) {
 
   if (status.isPending) return null
   const loggedOut = status.error instanceof ApiError && status.error.status === 401
-  // 내 채널이거나 그 밖의 오류면 버튼을 그리지 않는다
-  if (status.isError && !loggedOut) return null
+  const own = status.error instanceof ApiError && status.error.status === 400
+  // 내 채널이거나 팔로우 여부를 한 번도 읽지 못했으면 버튼을 그리지 않는다. 다시 조회하다 실패하면 받아 둔 값으로 그린다
+  if (!loggedOut && (own || !status.data)) return null
 
   const following = status.data?.following ?? false
   const notifying = status.data?.notifying ?? false

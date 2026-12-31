@@ -38,13 +38,14 @@ function StudioFollowersPage() {
     queryFn: ({ pageParam, signal }) => fetchFollowers(pageParam, nickname, signal, memberId),
     initialPageParam: 0,
     getNextPageParam: (page, _pages, offset) => page.hasMore ? offset + page.items.length : undefined,
-    enabled: channel.isSuccess,
+    enabled: channel.data !== undefined,
     retry: false,
   })
   const today = useSyncExternalStore(subscribeToBrowserDay, browserDay)
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 다시 조회하다 실패하면 받아 둔 값으로 계속 보인다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
   const { followerCount } = channel.data
   const rows = (followers.data?.pages.flatMap((page) => page.items) ?? []).map((item, index) => {

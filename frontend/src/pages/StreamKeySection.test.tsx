@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '../api/client.ts'
 import { fetchStreamKey, issueStreamKey } from '../api/streamKey.ts'
 import StreamKeySection from './StreamKeySection.tsx'
 
@@ -11,9 +12,9 @@ const fetchStreamKeyMock = vi.mocked(fetchStreamKey)
 const issueStreamKeyMock = vi.mocked(issueStreamKey)
 const writeText = vi.fn()
 
-function renderSection() {
+function renderSection(client = new QueryClient()) {
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <StreamKeySection channelId={7} live={false} />
       </MemoryRouter>
@@ -99,5 +100,32 @@ describe('StreamKeySection', () => {
     fireEvent.click(await screen.findByRole('button', { name: '스트림 URL 복사' }))
 
     expect(writeText).toHaveBeenCalledWith('rtmp://localhost/live')
+  })
+
+  it('should ask before reissuing when the read after the first issue fails', async () => {
+    fetchStreamKeyMock.mockResolvedValueOnce({ keyPrefix: null, obsServer: 'rtmp://localhost/live' })
+    fetchStreamKeyMock.mockRejectedValue(new ApiError(502, null))
+    renderSection(new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+    fireEvent.click(await screen.findByRole('button', { name: '발급' }))
+    await screen.findByText(/한 번만 보여 줍니다/)
+
+    fireEvent.click(screen.getByRole('button', { name: '재발급' }))
+
+    expect(screen.queryByRole('dialog', { name: '스트림 키 재발급 안내' })).not.toBeNull()
+    expect(issueStreamKeyMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('should keep the newly issued key copyable when a stream key refetch fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderSection(client)
+    await reissue()
+    fetchStreamKeyMock.mockRejectedValue(new ApiError(502, null))
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['streamKey'] })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    expect(screen.queryByRole<HTMLButtonElement>('button', { name: '스트림 키 복사' })?.disabled).toBe(false)
   })
 })

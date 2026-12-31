@@ -15,7 +15,8 @@ function StudioAlertsPage() {
   const channel = useQuery({ queryKey: ['myChannel'], queryFn: fetchMyChannel })
 
   if (channel.isPending) return null
-  if (channel.isError) return <p role="alert">{errorMessage(channel.error)}</p>
+  // 다시 조회하다 실패하면 받아 둔 값으로 계속 보인다. 화면을 없애면 저장하지 않은 설정이 사라진다
+  if (!channel.data) return <p role="alert">{errorMessage(channel.error)}</p>
 
   const base = `${window.location.origin}/overlay/${channel.data.id}`
 

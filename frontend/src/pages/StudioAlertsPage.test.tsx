@@ -27,6 +27,23 @@ function renderPage(client = new QueryClient()) {
   )
 }
 
+// 이미 받은 값이 있는 채로 다시 조회하고, 그 결과가 화면에 그려질 때까지 기다린다
+async function refetch(client: QueryClient, queryKey: readonly unknown[]) {
+  await act(async () => {
+    await client.invalidateQueries({ queryKey, exact: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+}
+
+// 저장하지 않은 알림 소리 볼륨을 넣는다
+async function dragVolume(value: string) {
+  fireEvent.change(await screen.findByRole('slider', { name: '알림 소리 볼륨' }), { target: { value } })
+}
+
+function volume() {
+  return screen.queryByRole<HTMLInputElement>('slider', { name: '알림 소리 볼륨' })?.value
+}
+
 function section(name: string): HTMLElement {
   return screen.getByRole('region', { name })
 }
@@ -237,6 +254,17 @@ describe('StudioAlertsPage', () => {
     expect(playback.getByText(/탭을 닫지/)).toBeTruthy()
     expect(playback.getByText(/OBS.*데스크톱 오디오/)).toBeTruthy()
   })
+
+  it('should keep the unsaved volume when a channel refetch fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderPage(client)
+    await dragVolume('32')
+    fetchMyChannelMock.mockRejectedValue(new ApiError(502, null))
+
+    await refetch(client, ['myChannel'])
+
+    expect(volume()).toBe('32')
+  })
 })
 
 describe('DonationAlertSettings', () => {
@@ -266,5 +294,16 @@ describe('DonationAlertSettings', () => {
 
     expect(client.getQueryData(queryKey)).toEqual({ ...defaults, soundVolume: 32 })
     expect(savedVolume.value).toBe('32')
+  })
+
+  it('should keep the unsaved volume when a settings refetch fails', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderPage(client)
+    await dragVolume('32')
+    fetchSettings.mockRejectedValue(new ApiError(502, null))
+
+    await refetch(client, ['donationAlertSettings', 7])
+
+    expect(volume()).toBe('32')
   })
 })

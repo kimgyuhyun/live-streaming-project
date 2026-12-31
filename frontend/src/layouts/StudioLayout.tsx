@@ -39,7 +39,8 @@ function StudioGate() {
   const terms = useQuery({ queryKey: STUDIO_TERMS_KEY, queryFn: fetchStudioTerms, enabled: canUseStudio })
 
   if (me.isPending) return null
-  if (me.isError) {
+  // 회원이든 약관이든 다시 조회하다 실패하면 받아 둔 값으로 계속 보인다. 화면을 없애면 저장하지 않은 입력이 사라진다
+  if (!me.data) {
     return (
       <p>
         <Link to="/login">로그인</Link>이 필요합니다
@@ -48,7 +49,7 @@ function StudioGate() {
   }
   if (!canUseStudio) return <p>스트리머만 쓸 수 있습니다</p>
   if (terms.isPending) return null
-  if (terms.isError) return <p role="alert">{errorMessage(terms.error)}</p>
+  if (!terms.data) return <p role="alert">{errorMessage(terms.error)}</p>
   // 주소로 바로 들어와도 팝업을 띄운다. 취소하면 스튜디오에 남지 않고 홈으로 간다
   if (!terms.data.agreed) {
     return (

@@ -4,6 +4,7 @@ import type { ReactElement } from 'react'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchMyChannel, type ChannelResponse } from '../api/channels.ts'
+import { ApiError } from '../api/client.ts'
 import { fetchFollowers, type FollowerItem } from '../api/follows.ts'
 import { fetchMe, type MyInfoResponse } from '../api/members.ts'
 import StudioFollowersPage from './StudioFollowersPage.tsx'
@@ -191,6 +192,25 @@ describe('StudioFollowersPage', () => {
 
     await waitFor(() => expect(fetchFollowersMock).toHaveBeenCalledTimes(2))
     expect(screen.queryByText(TODAY.nickname)).toBeNull()
+  })
+
+  it('should keep the page and still search when a channel refetch fails', async () => {
+    fetchMyChannelMock.mockReset().mockResolvedValue({ ...CHANNEL, followerCount: 1 })
+    fetchFollowersMock.mockReset().mockResolvedValue({ items: [TODAY], hasMore: false })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderStudio(client, 17)
+    await screen.findByText(TODAY.nickname)
+    fetchMyChannelMock.mockRejectedValue(new ApiError(502, null))
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['myChannel', 17] })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    fetchFollowersMock.mockResolvedValue({ items: [YESTERDAY], hasMore: false })
+
+    fireEvent.change(nicknameInput(), { target: { value: YESTERDAY.nickname } })
+    fireEvent.click(screen.getByRole('button', { name: '검색' }))
+
+    expect(await screen.findByText(YESTERDAY.nickname)).not.toBeNull()
   })
 
   it("should keep the new account's followers out of the previous account's cache when a focus-triggered follower request finishes before the refreshed session identity", async () => {
