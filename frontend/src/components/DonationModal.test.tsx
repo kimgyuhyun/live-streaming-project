@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client.ts'
 import { donate } from '../api/donations.ts'
@@ -225,5 +225,89 @@ describe('DonationModal', () => {
     const alert = await screen.findByRole('alert')
     const popup = screen.getByRole('dialog', { name: '후원하기' })
     expect([alert.textContent, popup.contains(alert)]).toEqual([message, true])
+  })
+
+  it('should donate once when another amount is chosen and 후원하기 is clicked again while the request is pending', async () => {
+    donateMock.mockReturnValue(new Promise(() => {}))
+    renderModal({ balance: 5_000 })
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await waitFor(() => expect(donateButton().disabled).toBe(true))
+
+    fireEvent.click(screen.getByRole('button', { name: '+1천' }))
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateButton().disabled).toBe(true))
+    expect(donateMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('should disable the amount, clear, quick add and message inputs while the request is pending', async () => {
+    donateMock.mockReturnValue(new Promise(() => {}))
+    renderModal()
+    await typeAmount('300')
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateButton().disabled).toBe(true))
+    const controls = [
+      amountInput(),
+      screen.getByLabelText<HTMLInputElement>('메시지'),
+      ...['후원할 포인트 지우기', '+100', '+500', '+1천', '+5천', '+1만'].map((name) =>
+        screen.getByRole<HTMLButtonElement>('button', { name }),
+      ),
+    ]
+    expect(controls.map((control) => control.disabled)).toEqual(controls.map(() => true))
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '닫기' }).disabled).toBe(false)
+  })
+
+  it('should stay locked when the charge popup is opened and closed while the request is pending', async () => {
+    donateMock.mockReturnValue(new Promise(() => {}))
+    const queryClient = renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await waitFor(() => expect(donateButton().disabled).toBe(true))
+    act(() => { queryClient.setQueryData(['points'], { balance: 200 }) })
+    fireEvent.click(await screen.findByRole('button', { name: '충전하기' }))
+    act(() => { queryClient.setQueryData(['points'], { balance: 5_000 }) })
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+
+    fireEvent.click(donateButton())
+
+    expect([amountInput().value, amountInput().disabled, donateButton().disabled]).toEqual(['300', true, true])
+    expect(donateMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('should send the same key when 후원하기 is clicked again after a 429 that is not POINT_RATE_LIMITED', async () => {
+    const message = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요'
+    donateMock.mockRejectedValueOnce(new ApiError(429, { code: 'RATE_LIMITED', message }))
+    donateMock.mockResolvedValueOnce({ donationId: 1, amount: 300, balance: 700 })
+    renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await screen.findByText(message)
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledTimes(2))
+    const [first, second] = sentKeys()
+    expect(first).toMatch(UUID)
+    expect(second).toBe(first)
+  })
+
+  it('should send a new key when 후원하기 is clicked again after POINT_RATE_LIMITED', async () => {
+    const message = '잠시 후 다시 시도해 주세요'
+    donateMock.mockRejectedValueOnce(new ApiError(429, { code: 'POINT_RATE_LIMITED', message }))
+    donateMock.mockResolvedValueOnce({ donationId: 1, amount: 300, balance: 700 })
+    renderModal()
+    await typeAmount('300')
+    fireEvent.click(donateButton())
+    await screen.findByText(message)
+
+    fireEvent.click(donateButton())
+
+    await waitFor(() => expect(donateMock).toHaveBeenCalledTimes(2))
+    const [first, second] = sentKeys()
+    expect([first, second]).toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)])
+    expect(second).not.toBe(first)
   })
 })
