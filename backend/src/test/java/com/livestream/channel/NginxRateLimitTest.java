@@ -1,9 +1,11 @@
 package com.livestream.channel;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.github.dockerjava.api.model.ContainerNetwork;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -79,7 +81,7 @@ class NginxRateLimitTest {
                 .waitingFor(Wait.forListeningPort());
         fakeSpring.start();
 
-        // nginx는 뜰 때 /hls/의 mediamtx 이름을 찾는다. 가짜 Spring과 같은 망에서 먼저 띄우고 edge 망에 잇는다
+        // 가짜 Spring과 같은 망에서 먼저 띄우고 edge 망에 잇는다
         entry = new GenericContainer<>(IMAGE)
                 .withNetwork(outsideNetwork)
                 .withNetworkAliases("entry")
@@ -95,6 +97,10 @@ class NginxRateLimitTest {
 
         edgeClient = client(edgeNetwork);
         outsideClient = client(outsideNetwork);
+
+        // nginx는 뜬 뒤에 가짜 Spring과 MediaMTX의 이름을 찾는다. 찾기 전의 요청은 502다
+        await().atMost(Duration.ofSeconds(15)).until(() -> sendPaths("198.51.100.250",
+                List.of("/api/example", "/hls/live/1/stream.m3u8")).equals(List.of(200, 200)));
     }
 
     // curl만 쓰는 컨테이너. 명령이 nginx가 아니면 이미지의 진입 스크립트가 그 명령을 그대로 실행한다
@@ -171,6 +177,22 @@ class NginxRateLimitTest {
         return client.execInContainer(command.toArray(String[]::new)).getStdout();
     }
 
+    // 한 사용자 IP가 여러 주소를 적은 그대로 한꺼번에 보낸다(curl이 주소를 다듬지 않는다)
+    private static List<Integer> sendPaths(String forwardedFor, List<String> paths) throws Exception {
+        List<String> command = new ArrayList<>(List.of("curl", "-s", "--path-as-is", "-w", "%{http_code}\\n",
+                "-H", "X-Forwarded-For: " + forwardedFor));
+        for (String path : paths) {
+            command.addAll(List.of("-o", "/dev/null", ENTRY + path));
+        }
+        return edgeClient.execInContainer(command.toArray(String[]::new)).getStdout().lines().map(Integer::valueOf).toList();
+    }
+
+    // startedAt부터 지금까지 한 IP가 영상을 열 수 있는 최대 건수. 1건 + 버스트 100 + 그동안 다시 차는 몫(초당 10건) + 여유 1건
+    private static long mostOpeningsSince(long startedAt) {
+        double seconds = (System.nanoTime() - startedAt) / 1e9;
+        return 1 + 100 + (long) Math.ceil(10 * seconds) + 1;
+    }
+
     // 응답 본문 하나
     private static String body(GenericContainer<?> client, String method, String forwardedFor, String path) throws Exception {
         return client.execInContainer("curl", "-s", "-X", method, "-H", "X-Forwarded-For: " + forwardedFor, ENTRY + path)
@@ -240,11 +262,68 @@ class NginxRateLimitTest {
         }
 
         @Test
-        @DisplayName("should not limit HLS requests when one IP sends more than the limit")
-        void doesNotLimitHls() throws Exception {
-            List<Integer> statuses = burst(edgeClient, "198.51.100.4", "/hls/live/1/index.m3u8", 60);
+        @DisplayName("should not limit playlists and segments when one IP sends 300 of them at once")
+        void doesNotLimitPlaylistsAndSegments() throws Exception {
+            // 시청자 한 명이 몇 초마다 받는 요청이다. 영상을 여는 주소(index.m3u8)만 센다
+            List<String> paths = new ArrayList<>();
+            for (int i = 0; i < 150; i++) {
+                paths.add("/hls/live/1/video1_stream.m3u8?_HLS_msn=" + i);
+                paths.add("/hls/live/1/video1_seg" + i + ".mp4");
+            }
 
-            assertThat(statuses).hasSize(60).containsOnly(200);
+            assertThat(sendPaths("198.51.100.4", paths)).hasSize(300).containsOnly(200);
+        }
+
+        @Test
+        @DisplayName("should let 50 viewers behind one IP open the video at once")
+        void allowsFiftyViewersToOpenAtOnce() throws Exception {
+            // 영상을 한 번 여는 데 index.m3u8 요청이 두 번 간다(쿠키 확인 이동 포함)
+            List<Integer> statuses = burst(edgeClient, "198.51.100.19", "/hls/live/1/index.m3u8", 100);
+
+            assertThat(statuses).hasSize(100).containsOnly(200);
+        }
+
+        @Test
+        @DisplayName("should answer 429 when one IP opens videos beyond 100 requests at once")
+        void limitsOpeningVideos() throws Exception {
+            long startedAt = System.nanoTime();
+            List<Integer> statuses = burst(edgeClient, "198.51.100.20", "/hls/live/1/index.m3u8?v=1&p=2", 200);
+            long most = mostOpeningsSince(startedAt);
+
+            assertThat(statuses).hasSize(200).containsOnly(200, 429);
+            assertThat(statuses.stream().filter(status -> status == 200).count()).isBetween(101L, most);
+        }
+
+        @Test
+        @DisplayName("should count different spellings of the opening address together")
+        void countsSpellingsOfOpeningAddressTogether() throws Exception {
+            List<String> paths = new ArrayList<>();
+            for (int i = 0; i < 50; i++) {
+                paths.addAll(List.of("/hls/live/1//index.m3u8", "/hls/live/1/%69ndex.m3u8", "/hls/live%2F1/index%2Em3u8",
+                        "/hls/live/2/../1/index.m3u8"));
+            }
+
+            long startedAt = System.nanoTime();
+            List<Integer> statuses = sendPaths("198.51.100.21", paths);
+            long most = mostOpeningsSince(startedAt);
+
+            assertThat(statuses).hasSize(200).containsOnly(200, 429);
+            assertThat(statuses.stream().filter(status -> status == 200).count()).isBetween(101L, most);
+        }
+
+        @Test
+        @DisplayName("should open the video again one second after the limit rejected it")
+        void opensAgainAfterOneSecond() throws Exception {
+            // 플레이어는 실패하면 1초 뒤에 다시 연다. 다시 여는 데 요청 두 번이 든다
+            String url = ENTRY + "/hls/live/1/index.m3u8";
+            String open = "curl -s -H 'X-Forwarded-For: 198.51.100.22' -w '%{http_code}\\n'";
+            String script = open + (" -o /dev/null " + url).repeat(150) + " | tail -n 1; sleep 1; "
+                    + open + (" -o /dev/null " + url).repeat(2);
+
+            List<Integer> statuses = edgeClient.execInContainer("sh", "-c", script).getStdout().lines()
+                    .map(Integer::valueOf).toList();
+
+            assertThat(statuses).containsExactly(429, 200, 200);
         }
 
         @Test

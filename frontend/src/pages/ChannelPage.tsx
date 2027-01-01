@@ -9,7 +9,7 @@ import type { LayoutContext } from '../layouts/RootLayout.tsx'
 import ChannelBanner from '../components/ChannelBanner.tsx'
 import { MoreHorizontalIcon } from '../components/icons.tsx'
 import ProfileImage from '../components/ProfileImage.tsx'
-import { pollInterval, useBroadcastView, viewerCountLabel } from './broadcastView.ts'
+import { pollInterval, RETURN_WAIT_MS, useBroadcastView, viewerCountLabel } from './broadcastView.ts'
 import styles from './ChannelPage.module.css'
 import FollowButton from './FollowButton.tsx'
 import { ChatOpenButtons, PlayerArea } from './LivePlayer.tsx'
@@ -32,13 +32,15 @@ function linkHostname(link: string): string {
 function ChannelPage() {
   const channelId = Number(useParams().channelId)
   const queryClient = useQueryClient()
+  // 방금 끝난 방송이 다시 켜지기를 기다리는 중
+  const [awaitingReturn, setAwaitingReturn] = useState(false)
   const channel = useQuery({
     queryKey: ['channel', channelId],
     queryFn: () => fetchChannel(channelId),
     // 없는 채널은 다시 불러도 없다
     retry: false,
-    // 방송 중일 때만 5초마다 다시 물어 방송이 끝나면 종료 문구로 바꾼다
-    refetchInterval: (query) => pollInterval(query.state.data?.live),
+    // 방송 중이면 다시 물어 방송이 끝나면 종료 문구로, 끝난 직후면 다시 켜졌을 때 영상으로 바꾼다
+    refetchInterval: (query) => pollInterval(query.state.data?.live, awaitingReturn),
   })
   const { refetch } = channel
   const [playbackChanges, setPlaybackChanges] = useState(0)
@@ -51,7 +53,19 @@ function ChannelPage() {
     return () => window.clearTimeout(timer)
   }, [channelId, playbackChanges, queryClient, refetch])
 
-  const view = useBroadcastView(channel.data?.live)
+  const view = useBroadcastView(channel.data?.live, channelId)
+  const [seenEnded, setSeenEnded] = useState(false)
+  const ended = view === 'ended'
+  if (ended !== seenEnded) {
+    setSeenEnded(ended)
+    setAwaitingReturn(ended)
+  }
+  useEffect(() => {
+    if (!awaitingReturn) return
+    const timer = window.setTimeout(() => setAwaitingReturn(false), RETURN_WAIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [awaitingReturn])
+
   const [chatOpen, setChatOpen] = useState(true)
   // 넓은 화면은 RootLayout이 갖고 있다(사이드바를 숨긴다). 레이아웃 없이 그릴 때(테스트)는 없다
   const layout = useOutletContext<LayoutContext | undefined>()

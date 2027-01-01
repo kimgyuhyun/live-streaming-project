@@ -81,6 +81,9 @@ class ViewerCounter {
             addWatchNumbers(live, activeSessions);
             log.info("시청자 수 집계 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
                     elapsedMs(startedAt));
+        } else {
+            log.warn("시청자 수 집계를 공개하지 못함 sessions={} broadcasts={} elapsedMs={}", sessions.size(), live.size(),
+                    elapsedMs(startedAt));
         }
     }
 

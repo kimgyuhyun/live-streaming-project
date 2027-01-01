@@ -37,7 +37,7 @@ describe('nextBroadcastView', () => {
 
 describe('useBroadcastView', () => {
   it('should switch from live to ended when a later response says the channel is offline', () => {
-    const { result, rerender } = renderHook(({ live }) => useBroadcastView(live), {
+    const { result, rerender } = renderHook(({ live }) => useBroadcastView(live, 7), {
       initialProps: { live: true as boolean | undefined },
     })
 
@@ -47,13 +47,13 @@ describe('useBroadcastView', () => {
   })
 
   it('should return null before the first channel response arrives', () => {
-    const { result } = renderHook(() => useBroadcastView(undefined))
+    const { result } = renderHook(() => useBroadcastView(undefined, 7))
 
     expect(result.current).toBeNull()
   })
 
   it('should switch from ended to live when a later response says a new broadcast started', () => {
-    const { result, rerender } = renderHook(({ live }) => useBroadcastView(live), {
+    const { result, rerender } = renderHook(({ live }) => useBroadcastView(live, 7), {
       initialProps: { live: true as boolean | undefined },
     })
     rerender({ live: false })
@@ -64,7 +64,7 @@ describe('useBroadcastView', () => {
   })
 
   it('should stay offline when a channel that was offline from the start is fetched again', () => {
-    const { result, rerender } = renderHook(({ live }) => useBroadcastView(live), {
+    const { result, rerender } = renderHook(({ live }) => useBroadcastView(live, 7), {
       initialProps: { live: false as boolean | undefined },
     })
 
@@ -89,6 +89,10 @@ describe('pollInterval', () => {
 
   it('should not poll while the channel is offline', () => {
     expect(pollInterval(false)).toBe(false)
+  })
+
+  it('should poll every 10 seconds while waiting for the ended broadcast to return', () => {
+    expect(pollInterval(false, true)).toBe(10_000)
   })
 })
 
