@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 const INITIAL_RETRY_DELAY_MS = 1000
 const MAX_RETRY_DELAY_MS = 30_000
 const RETRY_JITTER_MS = 1000
+// 서버는 연결을 받은 뒤 채팅방 구독에 실패하면 바로 끊는다. 열린 것만으로는 다시 붙었다고 보지 않는다
+const STABLE_CONNECTION_MS = 5000
 
 export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
@@ -101,6 +103,7 @@ export function useChat(channelId: number, recent = false): {
     const hiddenBefore = new Map<number, string>()
     let retryDelay = INITIAL_RETRY_DELAY_MS
     let retryTimer: number | undefined
+    let stableTimer: number | undefined
 
     function connect() {
       const socket = new WebSocket(url)
@@ -108,13 +111,14 @@ export function useChat(channelId: number, recent = false): {
 
       socket.addEventListener('open', () => {
         if (socketRef.current !== socket) return
-        retryDelay = INITIAL_RETRY_DELAY_MS
+        stableTimer = window.setTimeout(() => { retryDelay = INITIAL_RETRY_DELAY_MS }, STABLE_CONNECTION_MS)
         setReconnecting(false)
       })
 
       socket.addEventListener('close', () => {
         if (socketRef.current !== socket) return
         socketRef.current = null
+        window.clearTimeout(stableTimer)
         setReconnecting(true)
         retryTimer = window.setTimeout(connect, retryDelay + Math.random() * RETRY_JITTER_MS)
         retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS)
@@ -151,6 +155,7 @@ export function useChat(channelId: number, recent = false): {
     connect()
     return () => {
       window.clearTimeout(retryTimer)
+      window.clearTimeout(stableTimer)
       const socket = socketRef.current
       socketRef.current = null
       socket?.close()
