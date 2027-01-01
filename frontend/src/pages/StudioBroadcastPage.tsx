@@ -23,6 +23,7 @@ import {
 } from '../components/icons.tsx'
 import RestrictMemberModal from '../components/RestrictMemberModal.tsx'
 import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
+import { useFollowLatest } from '../components/useFollowLatest.ts'
 import form from '../styles/form.module.css'
 import { hlsUrl } from './broadcastView.ts'
 import { isValidChannelTag } from './channelTags.ts'
@@ -531,12 +532,7 @@ function StudioChat({ channelId, memberId: myId, settings }: {
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const chat = useChat(channelId, true)
   const [message, setMessage] = useState('')
-  const messagesRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const messages = messagesRef.current
-    if (messages) messages.scrollTop = messages.scrollHeight
-  }, [chat.messages])
+  const { listRef, handleScroll, follow } = useFollowLatest(chat.messages)
 
   // 이 화면은 언제나 내 채널이다. 내 글만 빼고 닉네임을 누르면 활동 제한 창을 연다
   function selectAuthor({ memberId, nickname }: ChatMessage | ChatDonationMessage) {
@@ -546,6 +542,7 @@ function StudioChat({ channelId, memberId: myId, settings }: {
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    follow()
     chat.send(message)
     setMessage('')
   }
@@ -557,19 +554,19 @@ function StudioChat({ channelId, memberId: myId, settings }: {
         <ChatMenu settings={settings} />
       </div>
       {chat.reconnecting && <p className={chatStyles.reconnectNotice} role="status">다시 연결하는 중…</p>}
-      <div className={`${chatStyles.messages} ${styles.chatMessages}`} ref={messagesRef} aria-live="polite">
+      <div className={chatStyles.messages} ref={listRef} onScroll={handleScroll} aria-live="polite">
         {chat.messages.length === 0 && <p className={chatStyles.empty}>아직 채팅이 없습니다</p>}
-        {chat.messages.map((item, index) => item.type === 'CHAT' ? (
-          <p className={chatStyles.message} key={`${item.sentAt}-${index}`}>
+        {chat.messages.map((item) => item.type === 'CHAT' ? (
+          <p className={chatStyles.message} key={item.id ?? item.localKey}>
             {item.nickname && (
               <ChatAuthor nickname={item.nickname} badge={item.badge} onSelect={selectAuthor(item)} />
             )}
             <span>{item.text}</span>
           </p>
         ) : item.type === 'DONATION' ? (
-          <ChatDonation {...item} onSelect={selectAuthor(item)} key={`${item.sentAt}-${index}`} />
+          <ChatDonation {...item} onSelect={selectAuthor(item)} key={item.id ?? item.localKey} />
         ) : (
-          <p className={chatStyles.notice} role="status" key={`error-${index}`}>{item.message}</p>
+          <p className={chatStyles.notice} role="status" key={item.localKey}>{item.message}</p>
         ))}
       </div>
       {chat.loginRequired ? (

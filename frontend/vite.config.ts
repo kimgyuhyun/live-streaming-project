@@ -8,6 +8,7 @@ export default defineConfig({
   // 화면 상태 로직 테스트(Vitest). 컴포넌트를 렌더하므로 DOM이 필요하다
   test: {
     environment: 'jsdom',
+    setupFiles: './src/testSetup.ts',
   },
   server: {
     proxy: {

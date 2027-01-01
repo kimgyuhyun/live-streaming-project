@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { fetchReplayChat, type ReplayChatItem } from '../api/replayChat.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import ChatDonation from '../components/ChatDonation.tsx'
 import chat from '../components/ChatPanel.module.css'
+import { useFollowLatest } from '../components/useFollowLatest.ts'
 import styles from './VideoPage.module.css'
 
 export default function ReplayChat({ videoId, player }: { videoId: number; player: HTMLVideoElement }) {
@@ -10,11 +11,7 @@ export default function ReplayChat({ videoId, player }: { videoId: number; playe
   const [empty, setEmpty] = useState(false)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
-  const list = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [visible])
+  const { listRef, handleScroll, follow } = useFollowLatest(visible)
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -48,6 +45,7 @@ export default function ReplayChat({ videoId, player }: { videoId: number; playe
         if (controller.signal.aborted) return
         if (withBefore) {
           pending = []
+          follow()
           setVisible([])
         }
         pending.push(...page.items)
@@ -107,11 +105,11 @@ export default function ReplayChat({ videoId, player }: { videoId: number; playe
       player.removeEventListener('seeked', seek)
       player.removeEventListener('loadedmetadata', seek)
     }
-  }, [videoId, player, retry])
+  }, [videoId, player, retry, follow])
 
   return (
     <>
-      <div className={styles.messages} ref={list}>
+      <div className={styles.messages} ref={listRef} onScroll={handleScroll}>
         {empty && <p>채팅이 없습니다</p>}
         {visible.map(item => item.type === 'DONATION' ? (
           <ChatDonation key={item.id} nickname={item.nickname} amount={item.amount!} text={item.text ?? undefined} />
