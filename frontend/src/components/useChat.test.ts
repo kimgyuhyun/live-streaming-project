@@ -132,11 +132,39 @@ describe('useChat', () => {
 
     const connected = FakeWebSocket.instances[2]!
     act(() => connected.open())
+    advanceTimers(5000)
     act(() => connected.disconnect())
     advanceTimers(1249)
     expect(FakeWebSocket.instances).toHaveLength(3)
     advanceTimers(1)
     expect(FakeWebSocket.instances).toHaveLength(4)
+  })
+
+  it('should keep doubling the retry delay when every reconnected socket closes within five seconds', () => {
+    mockReconnectTimers().mockReturnValue(0)
+    renderHook(() => useChat(7))
+
+    for (const [attempt, delay] of [1000, 2000, 4000, 8000].entries()) {
+      const socket = FakeWebSocket.instances[attempt]!
+      act(() => socket.open())
+      advanceTimers(4999)
+      act(() => socket.disconnect())
+      advanceTimers(delay - 1)
+      expect(FakeWebSocket.instances).toHaveLength(attempt + 1)
+      advanceTimers(1)
+      expect(FakeWebSocket.instances).toHaveLength(attempt + 2)
+    }
+  })
+
+  it('should leave no timer when the hook unmounts within five seconds of opening', () => {
+    mockReconnectTimers()
+    const { unmount } = renderHook(() => useChat(7))
+    act(() => FakeWebSocket.instances[0]!.open())
+    expect(vi.getTimerCount()).toBe(1)
+
+    unmount()
+
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('should cancel a pending retry when the channel changes or the hook unmounts', () => {
