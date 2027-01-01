@@ -1219,3 +1219,34 @@ describe('StudioBroadcastPage recent messages', () => {
     expect(chat.textContent?.match(/글-\d+|새 글/g)).toEqual([...messages.map(item => item.text), '새 글'])
   })
 })
+
+describe('StudioChat member switch', () => {
+  it("should not show the previous member's chat when the signed-in member changes to one whose channel is cached", async () => {
+    const client = new QueryClient()
+    client.setQueryData(['myChannel', STREAMER.id], CHANNEL)
+    client.setQueryData(['myChannel', OTHER_STREAMER.id], OTHER_CHANNEL)
+    fetchMyChannelMock.mockReturnValue(new Promise(() => {}))
+    const page = (member: MyInfoResponse) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Routes>
+            <Route element={<Outlet context={member} />}>
+              <Route index element={<StudioBroadcastPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    ChatSocket.roomConnections = []
+    const { rerender } = render(page(STREAMER))
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(new MessageEvent('message', {
+      data: JSON.stringify({ type: 'CHAT', id: '100-1', memberId: 31, nickname: '철수', text: '앞 채널 글', badge: null, sentAt: 100 }),
+    })))
+    expect(screen.getByText('앞 채널 글')).not.toBeNull()
+
+    rerender(page(OTHER_STREAMER))
+
+    expect(screen.getByRole('link', { name: /내 방송 보기/ }).getAttribute('href')).toBe('/channels/8')
+    expect(screen.queryByText('앞 채널 글')).toBeNull()
+  })
+})
