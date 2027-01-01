@@ -53,7 +53,7 @@ beforeEach(() => {
     close = async () => {}
   })
   useChatMock.mockReset()
-  useChatMock.mockImplementation(() => ({ messages, hides, send: vi.fn(), loginRequired: false, reconnecting: false }))
+  useChatMock.mockImplementation(() => ({ messages, hides, send: vi.fn(), onRejected: vi.fn(), reopen: vi.fn(), loginRequired: false, reconnecting: false }))
   vi.useFakeTimers()
 })
 

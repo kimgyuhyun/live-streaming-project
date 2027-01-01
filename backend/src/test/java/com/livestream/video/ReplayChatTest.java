@@ -320,6 +320,7 @@ class ReplayChatTest {
             String text = "한".repeat(200);
             String session = viewerLogin();
             var sender = mock(WebSocketSession.class);
+            when(sender.getId()).thenReturn("sender");
             when(sender.getAttributes()).thenReturn(Map.of("channelId", channel, "memberId", viewer, "sessionId", session));
             try (var receiver = new Receiver()) {
                 handler.handleMessage(sender, new TextMessage(json.writeValueAsString(Map.of("text", text))));

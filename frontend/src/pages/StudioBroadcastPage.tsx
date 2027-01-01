@@ -533,7 +533,7 @@ function StudioChat({ channelId, memberId: myId, settings }: {
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const chat = useChat(channelId, true)
   const { listRef, handleScroll, follow } = useFollowLatest(chat.messages)
-  const { message, changeMessage, error, handleSubmit } = useChatInput(chat.send, follow)
+  const { message, changeMessage, error, handleSubmit } = useChatInput(chat, follow)
 
   // 이 화면은 언제나 내 채널이다. 내 글만 빼고 닉네임을 누르면 활동 제한 창을 연다
   function selectAuthor({ memberId, nickname }: ChatMessage | ChatDonationMessage) {

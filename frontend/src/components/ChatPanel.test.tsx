@@ -6,9 +6,10 @@ import { restrictMember } from '../api/chatRestrictions.ts'
 import { fetchFollowStatus } from '../api/follows.ts'
 import { fetchMe } from '../api/members.ts'
 import { ApiError } from '../api/client.ts'
+import { createQueryClient } from '../api/queryClient.ts'
 import ChatPanel from './ChatPanel.tsx'
 import styles from './ChatPanel.module.css'
-import type { ChatDonationMessage, ChatMessage } from './useChat.ts'
+import type { ChatDonationMessage, ChatHide, ChatMessage } from './useChat.ts'
 
 vi.mock('../api/members.ts', () => ({ fetchMe: vi.fn() }))
 vi.mock('../api/studioTerms.ts', () => ({ fetchStudioTerms: vi.fn(async () => ({ agreed: true })) }))
@@ -61,7 +62,7 @@ class FakeWebSocket {
     }
   }
 
-  receive(message: ChatMessage | ChatDonationMessage | { type: 'RECENT'; messages: object[] }) {
+  receive(message: ChatMessage | ChatDonationMessage | ChatHide | { type: 'RECENT'; messages: object[] }) {
     for (const listener of this.listeners.get('message') ?? []) {
       listener({ data: JSON.stringify(message) })
     }
@@ -72,9 +73,9 @@ function SettingsTarget() {
   return <p>{useLocation().hash}</p>
 }
 
-function renderPanel(live = true) {
+function renderPanel(live = true, client = new QueryClient()) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/channels/7']}>
         <Routes>
           <Route path="/channels/7" element={<ChatPanel channelId={7} live={live} onClose={vi.fn()} />} />
@@ -329,6 +330,258 @@ describe('ChatPanel sending', () => {
     submit(text)
 
     expect(socket.sent).toEqual([JSON.stringify({ text })])
+  })
+
+  function reject(socket: FakeWebSocket, text: string, code: 'RATE_LIMITED' | 'SLOW_MODE' = 'RATE_LIMITED') {
+    socket.receive({ type: 'ERROR', code, message: '거절 이유', text, badge: null })
+  }
+
+  it.each(['RATE_LIMITED', 'SLOW_MODE'] as const)('should put the text back without resending it when %s rejects it', async (code) => {
+    const socket = await openMemberChat()
+    submit('다시 보낼 글')
+    expect(input().value).toBe('')
+
+    act(() => reject(socket, '다시 보낼 글', code))
+
+    expect(input().value).toBe('다시 보낼 글')
+    expect(socket.sent).toHaveLength(1)
+    const list = screen.getByLabelText('채팅').querySelector('[aria-live]')!
+    expect(Array.from(list.children, (row) => row.textContent)).toEqual(['거절 이유'])
+
+    fireEvent.submit(input().closest('form')!)
+    expect(socket.sent).toEqual(Array(2).fill('{"text":"다시 보낼 글"}'))
+  })
+
+  it('should keep what I am typing when an earlier message is rejected', async () => {
+    const socket = await openMemberChat()
+    submit('먼저 보낸 글')
+    fireEvent.change(input(), { target: { value: '쓰는 중' } })
+
+    act(() => reject(socket, '먼저 보낸 글'))
+
+    expect(input().value).toBe('쓰는 중')
+  })
+
+  it('should put the text back when the input has only spaces', async () => {
+    const socket = await openMemberChat()
+    submit('보낸 글')
+    fireEvent.change(input(), { target: { value: '  ' } })
+
+    act(() => reject(socket, '보낸 글'))
+
+    expect(input().value).toBe('보낸 글')
+  })
+
+  it('should keep the first rejected text when two messages are rejected together', async () => {
+    const socket = await openMemberChat()
+    submit('첫째')
+    submit('둘째')
+
+    act(() => {
+      reject(socket, '첫째')
+      reject(socket, '둘째')
+    })
+
+    expect(input().value).toBe('첫째')
+  })
+
+  it('should not put text rejected in the previous channel into the input of the next channel', async () => {
+    fetchMeMock.mockResolvedValue({ id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null })
+    fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
+    const client = new QueryClient()
+    const panel = (channelId: number) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChatPanel channelId={channelId} live onClose={vi.fn()} key={channelId} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    const { rerender } = render(panel(7))
+    await screen.findByRole('textbox', { name: '채팅 입력' })
+    submit('이전 채널 글')
+    rerender(panel(8))
+
+    act(() => reject(FakeWebSocket.instances[0]!, '이전 채널 글'))
+
+    expect(input().value).toBe('')
+  })
+})
+
+describe('ChatPanel login from another tab', () => {
+  const me = { id: 7, email: 'member@example.com', nickname: '하늘', role: 'MEMBER', profileImage: null } as const
+  const unauthenticated = new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' })
+  const textbox = () => screen.findByRole('textbox', { name: '채팅 입력' })
+
+  // 탭으로 돌아오면 회원을 다시 조회한다. 조회가 끝날 때까지 기다린다
+  async function returnToTab(client: QueryClient) {
+    const calls = fetchMeMock.mock.calls.length
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => {
+      expect(fetchMeMock.mock.calls.length).toBe(calls + 1)
+      expect(client.isFetching()).toBe(0)
+    })
+  }
+
+  async function openAs(member: 'guest' | 'member') {
+    if (member === 'guest') fetchMeMock.mockRejectedValue(unauthenticated)
+    else fetchMeMock.mockResolvedValue(me)
+    fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
+    const client = createQueryClient()
+    renderPanel(true, client)
+    if (member === 'guest') await screen.findByRole('button', { name: '후원하기' })
+    else await textbox()
+    const socket = FakeWebSocket.instances[0]!
+    act(() => socket.open())
+    return { client, socket }
+  }
+
+  it('should send through a new connection when a guest returns after logging in', async () => {
+    const { client, socket } = await openAs('guest')
+    const close = vi.spyOn(socket, 'close')
+    fetchMeMock.mockResolvedValue(me)
+
+    await returnToTab(client)
+
+    expect(close).toHaveBeenCalledOnce()
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    const next = FakeWebSocket.instances[1]!
+    expect(next.url).toBe(socket.url)
+    const input = await textbox()
+    fireEvent.change(input, { target: { value: '안녕' } })
+    fireEvent.submit(input.closest('form')!)
+    expect([socket.sent, next.sent]).toEqual([[], ['{"text":"안녕"}']])
+  })
+
+  it('should show the input again when a member whose login ended returns after logging in', async () => {
+    const { client, socket } = await openAs('member')
+    act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    fetchMeMock.mockRejectedValue(unauthenticated)
+    await returnToTab(client)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    fetchMeMock.mockResolvedValue(me)
+
+    await returnToTab(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(await textbox()).not.toBeNull()
+  })
+
+  it('should show the input again when a member gets LOGIN_REQUIRED and returns once after logging in from another tab', async () => {
+    const { client, socket } = await openAs('member')
+    const calls = fetchMeMock.mock.calls.length
+    act(() => socket.receive({ type: 'CHAT', id: '100-1', memberId: 32, nickname: '철수', text: '보던 글', badge: null }))
+    fetchMeMock.mockRejectedValue(unauthenticated)
+    act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
+    await waitFor(() => expect(client.getQueryState(['me'])?.status).toBe('error'))
+    expect(fetchMeMock.mock.calls.length).toBe(calls + 1)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    fetchMeMock.mockResolvedValue(me)
+
+    await returnToTab(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(await textbox()).not.toBeNull()
+    expect(screen.getByText('보던 글')).not.toBeNull()
+  })
+
+  it('should look the member up once and stay read only when LOGIN_REQUIRED arrives but the lookup succeeds', async () => {
+    const { client, socket } = await openAs('member')
+    const calls = fetchMeMock.mock.calls.length
+    const loginRequired = { type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null } as const
+
+    act(() => socket.receive(loginRequired))
+    await waitFor(() => {
+      expect(fetchMeMock.mock.calls.length).toBe(calls + 1)
+      expect(client.isFetching()).toBe(0)
+    })
+    act(() => socket.receive(loginRequired))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+
+    expect(fetchMeMock.mock.calls.length).toBe(calls + 1)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
+  })
+
+  it('should keep the list without duplicates or hidden messages when the connection is replaced', async () => {
+    const { client, socket } = await openAs('guest')
+    const line = (id: string, memberId: number, text: string) => ({ type: 'CHAT' as const, id, memberId, nickname: '철수', text, badge: null })
+    act(() => {
+      socket.receive(line('100-1', 31, '가린 글'))
+      socket.receive(line('100-2', 32, '보이는 글'))
+      socket.receive({ type: 'HIDE', memberId: 31, id: '100-3' })
+    })
+    fetchMeMock.mockResolvedValue(me)
+    await returnToTab(client)
+    const texts = () => Array.from(screen.getByLabelText('채팅').querySelector('[aria-live]')!.children, (row) => row.textContent)
+    expect(texts()).toEqual(['철수보이는 글'])
+
+    act(() => FakeWebSocket.instances[1]!.receive({
+      type: 'RECENT', messages: [line('100-1', 31, '가린 글'), line('100-2', 32, '보이는 글'), line('100-4', 32, '새 글')],
+    }))
+
+    expect(texts()).toEqual(['철수보이는 글', '철수새 글'])
+  })
+
+  it('should not show the reconnecting notice or retry when the replaced connection closes', async () => {
+    const { client, socket } = await openAs('guest')
+    fetchMeMock.mockResolvedValue(me)
+    await returnToTab(client)
+    vi.useFakeTimers()
+
+    act(() => socket.disconnect())
+    act(() => { vi.advanceTimersByTime(31_000) })
+
+    expect(screen.queryByText('다시 연결하는 중…')).toBeNull()
+    expect(FakeWebSocket.instances).toHaveLength(2)
+  })
+
+  it('should drop the pending retry when a guest returns after logging in while disconnected', async () => {
+    const { client, socket } = await openAs('guest')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.spyOn(Math, 'random').mockReturnValue(0.999)
+    act(() => socket.disconnect())
+    fetchMeMock.mockResolvedValue(me)
+    await returnToTab(client)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    act(() => FakeWebSocket.instances[1]!.open())
+
+    act(() => { vi.advanceTimersByTime(31_000) })
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(screen.queryByText('다시 연결하는 중…')).toBeNull()
+  })
+
+  it('should keep one connection when a guest returns without logging in', async () => {
+    const { client } = await openAs('guest')
+
+    await returnToTab(client)
+    await returnToTab(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
+  it('should keep one connection when a member opens the page and returns to the tab', async () => {
+    const { client } = await openAs('member')
+    expect(FakeWebSocket.instances).toHaveLength(1)
+
+    await returnToTab(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(1)
+  })
+
+  it('should keep one connection when the first member lookup fails for another reason before succeeding', async () => {
+    fetchMeMock.mockRejectedValue(new ApiError(503, null))
+    fetchFollowStatusMock.mockResolvedValue({ following: false, notifying: false })
+    const client = createQueryClient()
+    renderPanel(true, client)
+    await screen.findByRole('button', { name: '후원하기' })
+    fetchMeMock.mockResolvedValue(me)
+
+    await returnToTab(client)
+
+    expect(await textbox()).not.toBeNull()
+    expect(FakeWebSocket.instances).toHaveLength(1)
   })
 })
 

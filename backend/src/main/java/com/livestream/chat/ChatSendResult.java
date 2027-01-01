@@ -10,7 +10,15 @@ record ChatSendResult(Code code, String message, Integer remainingSeconds) {
     }
 
     enum Code {
-        SENT, LOGIN_REQUIRED, BROADCAST_ENDED, RESTRICTED, FOLLOWERS_ONLY, BANNED_WORD, RATE_LIMITED, SLOW_MODE, CHECK_FAILED
+        SENT, LOGIN_REQUIRED, BROADCAST_ENDED, RESTRICTED, FOLLOWERS_ONLY, BANNED_WORD, RATE_LIMITED, SLOW_MODE, CHECK_FAILED;
+
+        // 잠시 뒤 그대로 다시 보낼 수 있는 거절이면 true. 쓴 글을 보낸 사람에게 돌려준다
+        boolean returnsText() {
+            return switch (this) {
+                case RATE_LIMITED, SLOW_MODE -> true;
+                case SENT, LOGIN_REQUIRED, BROADCAST_ENDED, RESTRICTED, FOLLOWERS_ONLY, BANNED_WORD, CHECK_FAILED -> false;
+            };
+        }
     }
 
     static final ChatSendResult SENT = new ChatSendResult(Code.SENT, null);

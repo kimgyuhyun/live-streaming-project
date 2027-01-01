@@ -1,5 +1,6 @@
 package com.livestream.chat;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.TimeUnit;
 import org.apache.tomcat.websocket.Constants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +39,9 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
     private static final int SEND_TIME_LIMIT_MS = 5_000;
     private static final int BUFFER_SIZE_LIMIT_BYTES = 256 * 1024;
     private static final int RECEIVE_SIZE_LIMIT_BYTES = 4 * 1024;
+    // 거절되는 글도 Redis를 부르므로 연결마다 보내기 확인의 횟수를 막는다. 회원의 도배 제한(5초 5개)은 ChatService가 따로 본다
+    private static final int MAX_CHECKS = 20;
+    private static final long CHECK_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(5);
     private static final String CHAT_CHANNEL_PREFIX = "chat:";
 
     private final ChatService chatService;
@@ -147,9 +152,13 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
             }
             long channelId = channelIdOf(session);
             boolean streamer = memberId.equals(session.getAttributes().get("channelOwnerId"));
-            ChatSendResult result = chatService.send(channelId, memberId, sessionId, text, streamer);
+            ChatConnection connection = connectionOf(session);
+            ChatSendResult result = connection != null && !connection.startCheck(nanoTime())
+                    ? ChatSendResult.RATE_LIMITED
+                    : chatService.send(channelId, memberId, sessionId, text, streamer);
             if (result.code() != ChatSendResult.Code.SENT) {
-                sendError(session, result.code().name(), result.message());
+                sendError(session, new ChatError("ERROR", result.code().name(), result.message(),
+                        result.code().returnsText() ? text : null));
             }
         } catch (JsonProcessingException e) {
             sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
@@ -195,8 +204,12 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
     }
 
     private void sendError(WebSocketSession session, String code, String message) {
+        sendError(session, new ChatError("ERROR", code, message, null));
+    }
+
+    private void sendError(WebSocketSession session, ChatError body) {
         try {
-            var error = new TextMessage(objectMapper.writeValueAsString(new ChatError("ERROR", code, message)));
+            var error = new TextMessage(objectMapper.writeValueAsString(body));
             ChatConnection connection = connectionOf(session);
             if (connection == null) {
                 session.sendMessage(error);
@@ -221,6 +234,11 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
         }
     }
 
+    // 테스트가 시각을 정한다
+    long nanoTime() {
+        return System.nanoTime();
+    }
+
     private static Long memberIdOf(WebSocketSession session) {
         Object memberId = session.getAttributes().get("memberId");
         return memberId instanceof Number number ? number.longValue() : null;
@@ -234,18 +252,32 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
         throw new IllegalStateException("Missing channelId in WebSocket session");
     }
 
-    private record ChatError(String type, String code, String message) {
+    // text는 보낸 사람의 입력칸에 되돌릴 글. 돌려주지 않는 거절에는 칸이 없다
+    private record ChatError(String type, String code, String message,
+                             @JsonInclude(JsonInclude.Include.NON_NULL) String text) {
     }
 
     private static final class ChatConnection {
         private final ConcurrentWebSocketSessionDecorator socket;
         private final Queue<TextMessage> pending = new ArrayDeque<>();
+        private final Queue<Long> checkedAtNanos = new ArrayDeque<>();
         private int pendingBytes;
         private boolean draining;
         private boolean closed;
 
         ChatConnection(WebSocketSession session) {
             socket = new ConcurrentWebSocketSessionDecorator(session, SEND_TIME_LIMIT_MS, BUFFER_SIZE_LIMIT_BYTES);
+        }
+
+        // 직전 5초에 시작한 확인이 20개면 false. false인 글은 세지 않는다
+        synchronized boolean startCheck(long nowNanos) {
+            while (!checkedAtNanos.isEmpty() && nowNanos - checkedAtNanos.element() >= CHECK_WINDOW_NANOS) {
+                checkedAtNanos.remove();
+            }
+            if (checkedAtNanos.size() >= MAX_CHECKS) {
+                return false;
+            }
+            return checkedAtNanos.add(nowNanos);
         }
 
         void send(TextMessage message, boolean asynchronous) {
