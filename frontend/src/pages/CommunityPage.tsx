@@ -10,6 +10,7 @@ import ConfirmModal from '../components/ConfirmModal.tsx'
 import form from '../styles/form.module.css'
 import styles from './CommunityPage.module.css'
 import { refresh } from './communityRefresh.ts'
+import { hasVisibleText } from './donationRules.ts'
 
 function useViewerId() {
   const me = useQuery({ queryKey: ['me'], queryFn: fetchMe, enabled: false })
@@ -158,7 +159,7 @@ export function PostEditor({ post, onSaved, onCancel }: {
   })
   function submit() {
     const text = body.trim().replace(/\r\n?/g, '\n')
-    if (!text || Array.from(new Intl.Segmenter('ko').segment(text)).length > 2000) {
+    if (!hasVisibleText(text) || Array.from(new Intl.Segmenter('ko').segment(text)).length > 2000) {
       setInvalid(true)
       return
     }

@@ -296,6 +296,24 @@ describe('ChatPanel sending', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('should keep the text without sending when it has only invisible characters', async () => {
+    const socket = await openMemberChat()
+
+    submit('\u200B\u3164')
+
+    expect(socket.sent).toEqual([])
+    expect(input().value).toBe('\u200B\u3164')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('should send the text unchanged when invisible characters accompany visible ones', async () => {
+    const socket = await openMemberChat()
+
+    submit('👨\u200D👩\u200D👧\u200D👦\u200B')
+
+    expect(socket.sent).toEqual([JSON.stringify({ text: '👨\u200D👩\u200D👧\u200D👦\u200B' })])
+  })
+
   it('should send only the letter when thousands of spaces surround it', async () => {
     const socket = await openMemberChat()
 

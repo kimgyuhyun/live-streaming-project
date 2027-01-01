@@ -198,7 +198,7 @@ class CommunityPostService {
 
     private String normalize(String raw) {
         String text = CommunityText.trim(raw);
-        if (text.isEmpty() || MessageText.visibleLength(text) > 2000) throw new BusinessException(INVALID_INPUT);
+        if (!MessageText.hasVisibleText(text) || MessageText.visibleLength(text) > 2000) throw new BusinessException(INVALID_INPUT);
         return text;
     }
 

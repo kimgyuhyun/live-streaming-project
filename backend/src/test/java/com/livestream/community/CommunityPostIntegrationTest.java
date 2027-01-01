@@ -495,6 +495,21 @@ class CommunityPostIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject with 400 without storing or counting a change on create and edit when the text has only invisible characters")
+        void invisibleText() throws Exception {
+            long id = createPost();
+            for (String invisible : List.of("\u200b", "\u3164", "\u200b \u3164\n\ufe0f")) invalid(id, invisible);
+            assertThat(rows()).isOne();
+            assertThat(number("SELECT COUNT(*) FROM community_request WHERE member_id=?", owner)).isOne();
+        }
+
+        @Test
+        @DisplayName("should keep invisible characters on create and edit when the text also has visible ones")
+        void invisibleCharactersInVisibleText() throws Exception {
+            saveBoth("\u200b👨\u200D👩\u200D👧\u200D👦\u3164", "\u200b👨\u200D👩\u200D👧\u200D👦\u3164");
+        }
+
+        @Test
         @DisplayName("should return 400 without writing when the registration key is missing or malformed")
         void invalidKey() throws Exception {
             send(owner, submit("글", null)).error(400, "INVALID_INPUT");

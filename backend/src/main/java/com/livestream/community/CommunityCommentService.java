@@ -206,7 +206,7 @@ class CommunityCommentService {
 
     private static String body(String raw) {
         String text = CommunityText.trim(raw);
-        if (text.isEmpty()) throw new InvalidCommentException("본문을 입력해 주세요");
+        if (!MessageText.hasVisibleText(text)) throw new InvalidCommentException("본문을 입력해 주세요");
         if (MessageText.visibleLength(text) > 500) throw new InvalidCommentException("500자까지 입력할 수 있습니다");
         if (text.getBytes(StandardCharsets.UTF_8).length > 4000) {
             throw new InvalidCommentException("4,000바이트까지 입력할 수 있습니다");

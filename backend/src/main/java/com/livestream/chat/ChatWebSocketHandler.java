@@ -137,7 +137,7 @@ class ChatWebSocketHandler extends TextWebSocketHandler implements MessageListen
                 return;
             }
             String text = MessageText.normalize(body.get("text").textValue());
-            if (MessageText.visibleLength(text) < 1 || MessageText.visibleLength(text) > 200) {
+            if (!MessageText.hasVisibleText(text) || MessageText.visibleLength(text) > 200) {
                 sendError(session, "INVALID_MESSAGE", "메시지는 1~200자여야 합니다");
                 return;
             }

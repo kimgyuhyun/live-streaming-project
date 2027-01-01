@@ -18,6 +18,11 @@ export function normalizeMessage(text: string): string {
   return text.replace(/\p{Cc}/gu, ' ').trim()
 }
 
+// 보이는 글자가 하나라도 있는가. 서버의 MessageText.hasVisibleText와 같은 목록이다
+export function hasVisibleText(text: string): boolean {
+  return /[^\s\p{Z}\p{Cc}\p{Cf}\u034F\u17B4\u17B5\u180B-\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}\u115F\u1160\u3164\uFFA0\u2800\u{1D159}]/u.test(text)
+}
+
 // 보이는 글자 수(이모지 하나는 여러 코드 포인트여도 한 글자). 서버는 BreakIterator로 같은 기준을 쓴다
 export function visibleLength(text: string): number {
   return [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text)].length

@@ -515,6 +515,25 @@ describe('PostEditor', () => {
     }
   })
 
+  it('should retain input and show the reason without saving when creating or editing text with only invisible characters', async () => {
+    const value = '\u200B\u3164'
+    open()
+    await screen.findByText(post.body)
+    type(value)
+    await click('등록')
+    expect((await screen.findByRole('alert')).textContent).toBe('내용을 1~2,000자로 입력해 주세요')
+    expect(input()).toBe(value)
+    expect(create).not.toHaveBeenCalled()
+    cleanup()
+    open()
+    await click('수정')
+    fireEvent.change(screen.getByDisplayValue(post.body), { target: { value } })
+    await click('저장')
+    expect((await screen.findByRole('alert')).textContent).toBe('내용을 1~2,000자로 입력해 주세요')
+    expect((screen.getAllByRole('textbox')[1] as HTMLTextAreaElement).value).toBe(value)
+    expect(posts.editPost).not.toHaveBeenCalled()
+  })
+
   it('should show the latest post alongside the draft when saving conflicts', async () => {
     vi.mocked(posts.editPost).mockRejectedValue(new ApiError(409, { message: '다른 창에서 수정했습니다' }))
     detail.mockResolvedValue({ ...post, version: 2, body: '최신 글' })
