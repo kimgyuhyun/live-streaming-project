@@ -205,6 +205,115 @@ describe('ChatPanel scroll', () => {
   })
 })
 
+describe('ChatPanel sending', () => {
+  const input = () => screen.getByRole<HTMLInputElement>('textbox', { name: '채팅 입력' })
+
+  function submit(text: string) {
+    fireEvent.change(input(), { target: { value: text } })
+    fireEvent.submit(input().closest('form')!)
+  }
+
+  it('should keep the text and the scroll position when sending while disconnected', async () => {
+    const socket = await openMemberChat()
+    const list = withLayout(screen.getByLabelText('채팅').querySelector<HTMLElement>('[aria-live]')!)
+    act(() => socket.receive({ type: 'RECENT', messages: Array.from({ length: 50 }, (_, i) => chatLine(i)) }))
+    scrollTo(list, 300)
+    act(() => socket.disconnect())
+
+    submit('끊긴 동안 쓴 글')
+    const next = openRetry()
+    act(() => next.receive(chatLine(50)))
+
+    expect(input().value).toBe('끊긴 동안 쓴 글')
+    expect(list.scrollTop).toBe(300)
+  })
+
+  it('should send the kept text only when submitted again after reconnecting', async () => {
+    const socket = await openMemberChat()
+    act(() => socket.disconnect())
+    submit('끊긴 동안 쓴 글')
+
+    const next = openRetry()
+    expect([...socket.sent, ...next.sent]).toEqual([])
+
+    fireEvent.submit(input().closest('form')!)
+    expect(next.sent).toEqual(['{"text":"끊긴 동안 쓴 글"}'])
+    expect(input().value).toBe('')
+  })
+
+  it('should send 200 visible characters', async () => {
+    const socket = await openMemberChat()
+
+    submit('가'.repeat(200))
+
+    expect(socket.sent).toEqual([JSON.stringify({ text: '가'.repeat(200) })])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('should keep 201 visible characters with the reason until the text is edited', async () => {
+    const socket = await openMemberChat()
+
+    submit('가'.repeat(201))
+
+    expect(socket.sent).toEqual([])
+    expect(screen.getByRole('alert').textContent).toBe('메시지는 1~200자여야 합니다')
+    expect(input().value).toBe('가'.repeat(201))
+
+    fireEvent.change(input(), { target: { value: '가'.repeat(200) } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('should clear the reason when an emoji is picked', async () => {
+    await openMemberChat()
+    submit('가'.repeat(201))
+
+    fireEvent.click(screen.getByRole('button', { name: '이모티콘' }))
+    fireEvent.click(screen.getByRole('button', { name: '🔥' }))
+
+    expect(input().value).toBe('가'.repeat(201) + '🔥')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('should send 4000 UTF-8 bytes but keep 4001 bytes with the reason', async () => {
+    const socket = await openMemberChat()
+    const limit = ('😀' + '\u0301'.repeat(8)).repeat(200)
+    const over = limit.slice(0, -1) + '\u20dd'
+
+    submit(limit)
+    submit(over)
+
+    expect(socket.sent).toEqual([JSON.stringify({ text: limit })])
+    expect(screen.getByRole('alert').textContent).toBe('메시지가 너무 깁니다. 이모지를 줄여 주세요')
+    expect(input().value).toBe(over)
+  })
+
+  it('should not send when the text has only spaces', async () => {
+    const socket = await openMemberChat()
+
+    submit(' \u3000\u00a0 ')
+
+    expect(socket.sent).toEqual([])
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('should send only the letter when thousands of spaces surround it', async () => {
+    const socket = await openMemberChat()
+
+    submit(' '.repeat(5000) + '가' + '\u3000'.repeat(5000))
+
+    expect(socket.sent).toEqual(['{"text":"가"}'])
+  })
+
+  it('should count a joined emoji as one character', async () => {
+    const socket = await openMemberChat()
+    const text = '👨‍👩‍👧‍👦' + '가'.repeat(199)
+
+    submit(text)
+
+    expect(socket.sent).toEqual([JSON.stringify({ text })])
+  })
+})
+
 describe('ChatPanel', () => {
   it('should show the welcome notice above the chat list without mixing it into the messages', async () => {
     const socket = await openMemberChat()

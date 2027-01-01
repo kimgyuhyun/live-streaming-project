@@ -23,6 +23,7 @@ import {
 } from '../components/icons.tsx'
 import RestrictMemberModal from '../components/RestrictMemberModal.tsx'
 import { useChat, type ChatDonationMessage, type ChatMessage } from '../components/useChat.ts'
+import { useChatInput } from '../components/useChatInput.ts'
 import { useFollowLatest } from '../components/useFollowLatest.ts'
 import form from '../styles/form.module.css'
 import { hlsUrl } from './broadcastView.ts'
@@ -531,20 +532,13 @@ function StudioChat({ channelId, memberId: myId, settings }: {
 }) {
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const chat = useChat(channelId, true)
-  const [message, setMessage] = useState('')
   const { listRef, handleScroll, follow } = useFollowLatest(chat.messages)
+  const { message, changeMessage, error, handleSubmit } = useChatInput(chat.send, follow)
 
   // 이 화면은 언제나 내 채널이다. 내 글만 빼고 닉네임을 누르면 활동 제한 창을 연다
   function selectAuthor({ memberId, nickname }: ChatMessage | ChatDonationMessage) {
     if (memberId === undefined || nickname === undefined || memberId === myId) return undefined
     return () => setRestricting({ memberId, nickname })
-  }
-
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    follow()
-    chat.send(message)
-    setMessage('')
   }
 
   return (
@@ -575,10 +569,11 @@ function StudioChat({ channelId, memberId: myId, settings }: {
         </p>
       ) : (
         <form className={styles.chatForm} onSubmit={handleSubmit}>
+          {error && <p className={chatStyles.inputError} role="alert">{error}</p>}
           <input
             className={form.input}
             value={message}
-            onChange={(e) => setMessage(e.target.value)}
+            onChange={(e) => changeMessage(e.target.value)}
             placeholder="채팅을 입력해주세요"
             aria-label="채팅 입력"
             required

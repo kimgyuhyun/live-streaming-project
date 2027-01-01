@@ -1049,6 +1049,134 @@ describe('StudioChat scroll', () => {
   })
 })
 
+describe('StudioChat sending', () => {
+  async function openChat() {
+    const sent = vi.spyOn(ChatSocket.prototype, 'send')
+    renderPage()
+    const chat = await screen.findByRole('region', { name: '채팅' })
+    const input = within(chat).getByRole<HTMLInputElement>('textbox', { name: '채팅 입력' })
+    const list = withLayout(chat.querySelector<HTMLElement>('[aria-live]')!)
+    function submit(text: string) {
+      fireEvent.change(input, { target: { value: text } })
+      fireEvent.submit(input.closest('form')!)
+    }
+    return { sent, chat: within(chat), input, list, submit }
+  }
+
+  function receive(frame: object) {
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(
+      new MessageEvent('message', { data: JSON.stringify(frame) })))
+  }
+
+  function line(n: number) {
+    return { type: 'CHAT', id: `100-${n}`, memberId: 31, nickname: '철수', text: `글 ${n}`, badge: null, sentAt: 100 }
+  }
+
+  function disconnect() {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const socket = ChatSocket.roomConnections[0]!
+    act(() => {
+      socket.readyState = 3
+      socket.close()
+      socket.dispatchEvent(new Event('close'))
+    })
+  }
+
+  function reconnect() {
+    act(() => { vi.advanceTimersByTime(1000) })
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(new Event('open')))
+  }
+
+  it('should keep the studio text and the scroll position when sending while disconnected', async () => {
+    const { input, list, submit } = await openChat()
+    receive({ type: 'RECENT', messages: Array.from({ length: 50 }, (_, i) => line(i)) })
+    scrollTo(list, 300)
+    disconnect()
+
+    submit('끊긴 동안 쓴 글')
+    reconnect()
+    receive(line(50))
+
+    expect(input.value).toBe('끊긴 동안 쓴 글')
+    expect(list.scrollTop).toBe(300)
+  })
+
+  it('should send the kept studio text only when submitted again after reconnecting', async () => {
+    const { sent, input, submit } = await openChat()
+    disconnect()
+    submit('끊긴 동안 쓴 글')
+
+    reconnect()
+    expect(sent).not.toHaveBeenCalled()
+
+    fireEvent.submit(input.closest('form')!)
+    expect(sent).toHaveBeenCalledExactlyOnceWith('{"text":"끊긴 동안 쓴 글"}')
+    expect(input.value).toBe('')
+  })
+
+  it('should send 200 visible characters from the studio', async () => {
+    const { sent, chat, submit } = await openChat()
+
+    submit('가'.repeat(200))
+
+    expect(sent).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ text: '가'.repeat(200) }))
+    expect(chat.queryByRole('alert')).toBeNull()
+  })
+
+  it('should keep 201 visible characters in the studio with the reason until the text is edited', async () => {
+    const { sent, chat, input, submit } = await openChat()
+
+    submit('가'.repeat(201))
+
+    expect(sent).not.toHaveBeenCalled()
+    expect(chat.getByRole('alert').textContent).toBe('메시지는 1~200자여야 합니다')
+    expect(input.value).toBe('가'.repeat(201))
+
+    fireEvent.change(input, { target: { value: '가'.repeat(200) } })
+    expect(chat.queryByRole('alert')).toBeNull()
+  })
+
+  it('should send 4000 UTF-8 bytes from the studio but keep 4001 bytes with the reason', async () => {
+    const { sent, chat, input, submit } = await openChat()
+    const limit = ('😀' + '\u0301'.repeat(8)).repeat(200)
+    const over = limit.slice(0, -1) + '\u20dd'
+
+    submit(limit)
+    submit(over)
+
+    expect(sent).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ text: limit }))
+    expect(chat.getByRole('alert').textContent).toBe('메시지가 너무 깁니다. 이모지를 줄여 주세요')
+    expect(input.value).toBe(over)
+  })
+
+  it('should not send from the studio when the text has only spaces', async () => {
+    const { sent, chat, submit } = await openChat()
+
+    submit(' \u3000\u00a0 ')
+
+    expect(sent).not.toHaveBeenCalled()
+    expect(chat.queryByRole('alert')).toBeNull()
+  })
+
+  it('should send only the letter from the studio when thousands of spaces surround it', async () => {
+    const { sent, submit } = await openChat()
+
+    submit(' '.repeat(5000) + '가' + '\u3000'.repeat(5000))
+
+    expect(sent).toHaveBeenCalledExactlyOnceWith('{"text":"가"}')
+  })
+
+  it('should count a joined emoji as one character in the studio', async () => {
+    const { sent, submit } = await openChat()
+    const text = '👨‍👩‍👧‍👦' + '가'.repeat(199)
+
+    submit(text)
+
+    expect(sent).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ text }))
+  })
+})
+
 describe('StudioChat', () => {
   it('should show the reconnecting notice in studio chat until the replacement socket opens', async () => {
     renderPage()

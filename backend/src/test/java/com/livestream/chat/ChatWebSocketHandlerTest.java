@@ -186,6 +186,20 @@ class ChatWebSocketHandlerTest {
         }
 
         @Test
+        @DisplayName("should send INVALID_MESSAGE without publishing when the message has only full-width and no-break spaces")
+        void rejectsUnicodeBlanks() throws Exception {
+            var service = mock(ChatService.class);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var sender = chatSession("sender", Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            handler.afterConnectionEstablished(sender);
+
+            handler.handleTextMessage(sender, new TextMessage("{\"text\":\"\u3000\u00A0\"}"));
+
+            verifyNoInteractions(service);
+            verify(sender).sendMessage(argThat(message -> message.getPayload().toString().contains("INVALID_MESSAGE")));
+        }
+
+        @Test
         @DisplayName("should process valid text messages at 4095 and 4096 UTF-8 bytes")
         void processesMessagesAtSizeBoundary() throws Exception {
             var service = mock(ChatService.class);
