@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.livestream.LiveStreamingApplication;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.UniqueSuffix;
@@ -264,7 +265,7 @@ class ChatRestrictionIntegrationTest {
         assertThat(connection.received().poll(300, TimeUnit.MILLISECONDS)).isNull();
     }
 
-    private JsonNode error(String code, String message) {
+    private ObjectNode error(String code, String message) {
         return json.valueToTree(Map.of("type", "ERROR", "code", code, "message", message));
     }
 
@@ -507,18 +508,46 @@ class ChatRestrictionIntegrationTest {
         }
 
         @Test
-        @DisplayName("should forbid all three settings endpoints when the member is not a streamer")
-        void streamerRequired() throws Exception {
+        @DisplayName("should forbid all three settings endpoints when the member is neither a streamer nor an operator")
+        void studioRoleRequired() throws Exception {
             fullSettings(mvc.perform(as(get(SETTINGS), streamer.id(), Role.STREAMER)), "ALL", false, 5);
+            for (var request : settingsRequests()) {
+                mvc.perform(as(request, viewer.id(), Role.MEMBER))
+                        .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+            }
+        }
+
+        @Test
+        @DisplayName("should let an operator read and change the settings of only their own channel")
+        void operatorOwnChannel() throws Exception {
             Viewer operator = newMember("운영자", Role.OPERATOR);
             studioTermsService.agree(operator.id(), EnumSet.allOf(StudioTerms.class));
-            for (Role role : List.of(Role.MEMBER, Role.OPERATOR)) {
-                long memberId = role == Role.OPERATOR ? operator.id() : viewer.id();
-                for (var request : List.of(get(SETTINGS), put(AUDIENCE).content(FOLLOWERS), put(SLOW_MODE).content(TEN))) {
-                    mvc.perform(as(request.contentType(MediaType.APPLICATION_JSON), memberId, role))
-                            .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
-                }
+            jdbc.update("INSERT INTO channel (member_id, name) VALUES (?, ?)", operator.id(), operator.nickname());
+
+            var requests = settingsRequests();
+            fullSettings(mvc.perform(as(requests.get(0), operator.id(), Role.OPERATOR)), "ALL", false, 5);
+            fullSettings(mvc.perform(as(requests.get(1), operator.id(), Role.OPERATOR)), "FOLLOWERS", false, 5);
+            fullSettings(mvc.perform(as(requests.get(2), operator.id(), Role.OPERATOR)), "FOLLOWERS", true, 10);
+
+            assertThat(settings.get(streamer.id())).isEqualTo(new ChatSettings(Audience.ALL, false, 5));
+        }
+
+        @Test
+        @DisplayName("should reject all three settings endpoints when an operator has not agreed to the studio terms")
+        void operatorTermsRequired() throws Exception {
+            Viewer operator = newMember("운영자", Role.OPERATOR);
+            jdbc.update("INSERT INTO channel (member_id, name) VALUES (?, ?)", operator.id(), operator.nickname());
+
+            for (var request : settingsRequests()) {
+                mvc.perform(as(request, operator.id(), Role.OPERATOR))
+                        .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("STUDIO_TERMS_NOT_AGREED"));
             }
+        }
+
+        private List<MockHttpServletRequestBuilder> settingsRequests() {
+            return List.of(get(SETTINGS),
+                    put(AUDIENCE).contentType(MediaType.APPLICATION_JSON).content(FOLLOWERS),
+                    put(SLOW_MODE).contentType(MediaType.APPLICATION_JSON).content(TEN));
         }
 
         @Test
@@ -777,7 +806,7 @@ class ChatRestrictionIntegrationTest {
                 elapsed.set(millis);
                 type(sender, "거절");
                 String message = millis == 4000 ? "6초 후에 보낼 수 있습니다" : "7초 후에 보낼 수 있습니다";
-                assertThat(take(sender)).isEqualTo(error("SLOW_MODE", message));
+                assertThat(take(sender)).isEqualTo(error("SLOW_MODE", message).put("text", "거절"));
             }
             assertSilent(reader);
             assertThat(redis.opsForValue().get(slowKey())).isEqualTo(last);

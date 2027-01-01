@@ -2,10 +2,7 @@ package com.livestream.chat;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.livestream.common.error.BusinessException;
-import com.livestream.common.error.ErrorCode;
 import com.livestream.member.LoginMember;
-import com.livestream.member.Role;
 import java.util.Set;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,24 +23,17 @@ class StudioChatSettingsController {
 
     @GetMapping
     ChatSettings get(@AuthenticationPrincipal LoginMember member) {
-        return settings.get(streamerId(member));
+        return settings.get(member.id());
     }
 
     @PutMapping("/audience")
     ChatSettings updateAudience(@AuthenticationPrincipal LoginMember member, @RequestBody UpdateAudienceRequest request) {
-        return settings.updateAudience(streamerId(member), request.audience());
+        return settings.updateAudience(member.id(), request.audience());
     }
 
     @PutMapping("/slow-mode")
     ChatSettings updateSlowMode(@AuthenticationPrincipal LoginMember member, @RequestBody UpdateSlowModeRequest request) {
-        return settings.updateSlowMode(streamerId(member), request.slowModeEnabled(), request.slowModeSeconds());
-    }
-
-    private static long streamerId(LoginMember member) {
-        if (member.role() != Role.STREAMER) {
-            throw new BusinessException(ErrorCode.FORBIDDEN);
-        }
-        return member.id();
+        return settings.updateSlowMode(member.id(), request.slowModeEnabled(), request.slowModeSeconds());
     }
 
     // Jackson이 숫자를 enum 순번으로, 문자열과 소수를 boolean·정수로 바꾸기 전에 원래 타입을 검사한다.

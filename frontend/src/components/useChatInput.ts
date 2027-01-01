@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { hasVisibleText, normalizeMessage, visibleLength } from '../pages/donationRules.ts'
+import type { useChat } from './useChat.ts'
 
 const MESSAGE_MAX = 200
 const MESSAGE_MAX_BYTES = 4000
@@ -11,10 +12,15 @@ function messageError(text: string): string | null {
   return null
 }
 
-// 채팅 입력칸. 보내지 못한 글은 입력칸에 남긴다. send는 보냈으면 true, onSent는 보낸 뒤에만 부른다
-export function useChatInput(send: (text: string) => boolean, onSent: () => void) {
+// 채팅 입력칸. 보내지 못한 글은 입력칸에 남긴다. onSent는 보낸 뒤에만 부른다
+export function useChatInput({ send, onRejected }: Pick<ReturnType<typeof useChat>, 'send' | 'onRejected'>, onSent: () => void) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState<string | null>(null)
+
+  // 돌려받은 글은 입력칸이 비어 있을 때만 넣는다. 이미 쓰고 있는 글을 덮지 않는다
+  useEffect(() => onRejected((text) => {
+    setMessage((current) => (hasVisibleText(current) ? current : text))
+  }), [onRejected])
 
   function changeMessage(text: string) {
     setMessage(text)

@@ -1102,6 +1102,19 @@ describe('StudioChat sending', () => {
     expect(list.scrollTop).toBe(300)
   })
 
+  it('should put the studio text back only when nothing else is typed after the rate limit rejects it', async () => {
+    const { chat, input, submit } = await openChat()
+    const rejected = { type: 'ERROR', code: 'RATE_LIMITED', message: '잠시 후 다시 보내 주세요', text: '거절된 글' }
+    submit('거절된 글')
+    receive(rejected)
+    expect(input.value).toBe('거절된 글')
+    expect(chat.getByRole('status').textContent).toBe('잠시 후 다시 보내 주세요')
+
+    fireEvent.change(input, { target: { value: '쓰는 중' } })
+    receive(rejected)
+    expect(input.value).toBe('쓰는 중')
+  })
+
   it('should send the kept studio text only when submitted again after reconnecting', async () => {
     const { sent, input, submit } = await openChat()
     disconnect()

@@ -95,6 +95,10 @@ export function useChat(channelId: number, recent = false): {
   hides: ChatHide[]
   // 보냈으면 true. 연결이 열려 있지 않으면 보내지 않고 false
   send(text: string): boolean
+  // 서버가 거절하며 돌려준 글을 받는다. 받은 순서대로 부른다. 돌려주는 함수를 부르면 그만 받는다
+  onRejected(listener: (text: string) => void): () => void
+  // 지금 로그인으로 연결을 새로 열고 loginRequired를 푼다. 받은 글과 가린 글은 그대로다
+  reopen(): void
   loginRequired: boolean
   reconnecting: boolean
 } {
@@ -103,6 +107,8 @@ export function useChat(channelId: number, recent = false): {
   const [loginRequired, setLoginRequired] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const socketRef = useRef<WebSocket | null>(null)
+  const reconnectNowRef = useRef<(() => void) | null>(null)
+  const rejectedListenerRef = useRef<((text: string) => void) | null>(null)
 
   useEffect(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -150,6 +156,7 @@ export function useChat(channelId: number, recent = false): {
             return
           }
           if (received.type === 'ERROR' && received.code === 'LOGIN_REQUIRED') setLoginRequired(true)
+          if (received.type === 'ERROR' && typeof received.text === 'string') rejectedListenerRef.current?.(received.text)
           const incoming = received.type === 'RECENT' ? received.messages : [received]
           const messages = incoming.map(normalizeMessage).filter(item => item !== undefined)
           setMessages(current => mergeMessages(current, messages, hiddenBefore))
@@ -159,13 +166,22 @@ export function useChat(channelId: number, recent = false): {
       })
     }
 
-    connect()
-    return () => {
+    function disconnect() {
       window.clearTimeout(retryTimer)
       window.clearTimeout(stableTimer)
       const socket = socketRef.current
       socketRef.current = null
       socket?.close()
+    }
+
+    connect()
+    reconnectNowRef.current = () => {
+      disconnect()
+      connect()
+    }
+    return () => {
+      reconnectNowRef.current = null
+      disconnect()
       setReconnecting(false)
     }
   }, [channelId, recent])
@@ -177,5 +193,15 @@ export function useChat(channelId: number, recent = false): {
     return true
   }, [])
 
-  return { messages, hides, send, loginRequired, reconnecting }
+  const onRejected = useCallback((listener: (text: string) => void) => {
+    rejectedListenerRef.current = listener
+    return () => { rejectedListenerRef.current = null }
+  }, [])
+
+  const reopen = useCallback(() => {
+    setLoginRequired(false)
+    reconnectNowRef.current?.()
+  }, [])
+
+  return { messages, hides, send, onRejected, reopen, loginRequired, reconnecting }
 }

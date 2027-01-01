@@ -49,7 +49,7 @@ function signal(index: number, event: 'onend' | 'onerror') {
 beforeEach(() => {
   messages = []
   hides = []
-  vi.mocked(useChat).mockImplementation(() => ({ messages, hides, send: vi.fn(), loginRequired: false, reconnecting: false }))
+  vi.mocked(useChat).mockImplementation(() => ({ messages, hides, send: vi.fn(), onRejected: vi.fn(), reopen: vi.fn(), loginRequired: false, reconnecting: false }))
   fetchSettings.mockReset().mockResolvedValue(initial)
   speak.mockReset()
   cancel.mockReset()

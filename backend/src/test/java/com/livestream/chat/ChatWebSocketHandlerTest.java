@@ -299,9 +299,134 @@ class ChatWebSocketHandlerTest {
             var sent = ArgumentCaptor.forClass(TextMessage.class);
             verify(sender).sendMessage(sent.capture());
             assertThat(mapper.readTree(sent.getValue().getPayload())).isEqualTo(mapper.readTree("""
-                    {"type":"ERROR","code":"RATE_LIMITED","message":"잠시 후 다시 보내 주세요"}
+                    {"type":"ERROR","code":"RATE_LIMITED","message":"잠시 후 다시 보내 주세요","text":"안녕"}
                     """));
             verify(observer, never()).sendMessage(any());
+        }
+
+        @Test
+        @DisplayName("should return the normalized text only when the message was rejected by the rate limit or slow mode")
+        void returnsRejectedText() throws Exception {
+            var mapper = new ObjectMapper();
+            var service = mock(ChatService.class);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), mapper);
+            var returned = new HashMap<String, String>();
+            for (ChatSendResult result : List.of(ChatSendResult.RATE_LIMITED, ChatSendResult.slowMode(3),
+                    ChatSendResult.LOGIN_REQUIRED, ChatSendResult.BROADCAST_ENDED, ChatSendResult.FOLLOWERS_ONLY,
+                    ChatSendResult.BANNED_WORD, ChatSendResult.CHECK_FAILED)) {
+                when(service.send(anyLong(), anyLong(), anyString(), anyString(), anyBoolean())).thenReturn(result);
+                var sender = chatSession(result.code().name(),
+                        Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+                handler.afterConnectionEstablished(sender);
+
+                handler.handleTextMessage(sender, new TextMessage("{\"text\":\" 안녕\\n하세요 \"}"));
+
+                var sent = ArgumentCaptor.forClass(TextMessage.class);
+                verify(sender).sendMessage(sent.capture());
+                var error = mapper.readTree(sent.getValue().getPayload());
+                assertThat(error.path("code").asText()).isEqualTo(result.code().name());
+                if (error.has("text")) {
+                    returned.put(result.code().name(), error.get("text").textValue());
+                }
+            }
+
+            assertThat(returned).isEqualTo(Map.of("RATE_LIMITED", "안녕 하세요", "SLOW_MODE", "안녕 하세요"));
+        }
+    }
+
+    @Nested
+    @DisplayName("ChatWebSocketHandler.handleTextMessage connection limit")
+    class ConnectionLimit {
+
+        private static final long SECOND = 1_000_000_000L;
+
+        private final ChatService service = mock(ChatService.class);
+        // System.nanoTime은 음수일 수 있다
+        private long now = -2 * SECOND;
+        private final ChatWebSocketHandler handler = new ChatWebSocketHandler(service,
+                mock(RedisMessageListenerContainer.class), new ObjectMapper()) {
+            @Override
+            long nanoTime() {
+                return now;
+            }
+        };
+        private final WebSocketSession sender = memberSession("sender");
+
+        private WebSocketSession memberSession(String id) {
+            when(service.send(anyLong(), anyLong(), anyString(), anyString(), anyBoolean()))
+                    .thenReturn(ChatSendResult.BROADCAST_ENDED);
+            var session = chatSession(id, Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            handler.afterConnectionEstablished(session);
+            return session;
+        }
+
+        private void type(WebSocketSession session, String text, int times) {
+            for (int i = 0; i < times; i++) {
+                handler.handleTextMessage(session, new TextMessage("{\"text\":\"" + text + "\"}"));
+            }
+        }
+
+        private void verifyChecked(String text, int times) {
+            verify(service, times(times)).send(7L, 12L, "session", text, false);
+        }
+
+        @Test
+        @DisplayName("should check the twentieth message but answer the twenty-first with RATE_LIMITED and keep the connection open")
+        void limitsChecksPerConnection() throws Exception {
+            type(sender, "안녕", 20);
+            verifyChecked("안녕", 20);
+
+            type(sender, "스물한 번째", 1);
+
+            verifyChecked("스물한 번째", 0);
+            verify(sender).sendMessage(new TextMessage("{\"type\":\"ERROR\",\"code\":\"RATE_LIMITED\","
+                    + "\"message\":\"잠시 후 다시 보내 주세요\",\"text\":\"스물한 번째\"}"));
+            verify(sender, never()).close(any());
+        }
+
+        @Test
+        @DisplayName("should check again once the oldest check is five seconds old even if blocked messages kept coming")
+        void slidesWindow() {
+            type(sender, "처음", 1);
+            now += SECOND;
+            type(sender, "안녕", 19);
+            now += 4 * SECOND - 1;
+            type(sender, "막힘", 30);
+            verifyChecked("막힘", 0);
+
+            now += 1;
+            type(sender, "다시", 2);
+            verifyChecked("다시", 1);
+
+            now += SECOND;
+            type(sender, "모두", 20);
+            verifyChecked("모두", 19);
+        }
+
+        @Test
+        @DisplayName("should not limit other connections or a new connection after the limited one closes")
+        void countsEachConnectionSeparately() {
+            var other = memberSession("other");
+            type(sender, "안녕", 21);
+
+            type(other, "다른 연결", 1);
+            handler.afterConnectionClosed(sender, CloseStatus.NORMAL);
+            type(memberSession("sender"), "새 연결", 1);
+
+            verifyChecked("안녕", 20);
+            verifyChecked("다른 연결", 1);
+            verifyChecked("새 연결", 1);
+        }
+
+        @Test
+        @DisplayName("should not count messages rejected for their format or length")
+        void ignoresInvalidMessages() {
+            type(sender, " ", 30);
+            type(sender, "가".repeat(201), 30);
+
+            type(sender, "안녕", 21);
+
+            verifyChecked("안녕", 20);
         }
     }
 
