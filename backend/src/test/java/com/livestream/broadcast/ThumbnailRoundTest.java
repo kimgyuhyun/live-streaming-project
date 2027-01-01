@@ -310,6 +310,13 @@ class ThumbnailRoundTest {
                     .containsSubsequence("-vf", "scale=640:-2")
                     .endsWith(output.toString());
         }
+
+        @Test
+        @DisplayName("should decode with one thread when taking a live thumbnail")
+        void decodesWithOneThread() {
+            assertThat(round.ffmpegCommand(21, directory.resolve("21.jpg")))
+                    .containsSubsequence("-threads", "1", "-i", "rtmp://mediamtx:1935/live/21");
+        }
     }
 
     @Nested

@@ -72,7 +72,7 @@ class Mp4Inspection {
         try {
             Path target = Files.createDirectories(images).resolve(name);
             var command = new ArrayList<>(List.of("ffmpeg", "-nostdin", "-loglevel", "error", "-y",
-                    "-ss", Double.toString(seconds / 10)));
+                    "-ss", Double.toString(seconds / 10), "-threads", "1"));
             command.addAll(input(url));
             command.addAll(List.of("-frames:v", "1", "-vf", "scale=640:-1", target.toString()));
             run(command);

@@ -169,7 +169,8 @@ class ReplayProcessor {
         try {
             Path destination = Files.createDirectories(settings.images()).resolve(name);
             run(30, "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", Double.toString(seconds / 10),
-                    "-i", file.toString(), "-frames:v", "1", "-vf", "scale=640:-1", destination.toString());
+                    "-threads", "1", "-i", file.toString(), "-frames:v", "1", "-vf", "scale=640:-1",
+                    destination.toString());
             return Files.isRegularFile(destination) ? name : null;
         } catch (IOException failure) {
             log.warn("다시보기 대표 이미지 생성 실패. 기본 그림 사용");
