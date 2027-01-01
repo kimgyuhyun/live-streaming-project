@@ -58,6 +58,8 @@ class NginxHlsAccessLogTest {
                 .withExposedPorts(80)
                 .waitingFor(Wait.forListeningPort());
         edge.start();
+        // nginx는 뜬 뒤에 mediamtx 이름을 찾는다. 찾기 전의 요청은 502다
+        await().atMost(Duration.ofSeconds(15)).until(() -> get("/hls/ready").equals("/ready"));
     }
 
     @AfterAll

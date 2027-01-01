@@ -14,12 +14,20 @@ function loadProfile() {
     path: name,
     remoteAddr: `[2001:db8::${(channel * 10 + offset + 1).toString(16)}]:30000`,
   })))
-  const pages = Array.from({ length: 100 }, (_, page) => JSON.stringify({
-    itemCount: sessions.length,
-    pageCount: 100,
-    items: sessions.slice(page * 100, (page + 1) * 100),
-  }))
-  return { paths: JSON.stringify({ itemCount: paths.length, pageCount: 1, items: paths }), pages }
+  return { paths: JSON.stringify({ itemCount: paths.length, pageCount: 1, items: paths }), sessions, pagesBySize: new Map() }
+}
+
+// 요청한 크기(없으면 MediaMTX 기본값 100개)로 나눈 세션 목록. 같은 크기는 한 번만 만든다
+function sessionPages({ sessions, pagesBySize }, size) {
+  if (!pagesBySize.has(size)) {
+    const pageCount = Math.ceil(sessions.length / size)
+    pagesBySize.set(size, Array.from({ length: pageCount }, (_, page) => JSON.stringify({
+      itemCount: sessions.length,
+      pageCount,
+      items: sessions.slice(page * size, (page + 1) * size),
+    })))
+  }
+  return pagesBySize.get(size)
 }
 
 createServer((request, response) => {
@@ -37,7 +45,10 @@ createServer((request, response) => {
     return
   }
 
-  const body = url.pathname === '/v3/paths/list' ? profile.paths : profile.pages[url.searchParams.get('page') ?? '0']
+  const size = Number(url.searchParams.get('itemsPerPage') ?? 100)
+  const body = url.pathname === '/v3/paths/list'
+    ? profile.paths
+    : sessionPages(profile, size)[url.searchParams.get('page') ?? '0']
   if (typeof body !== 'string') {
     response.writeHead(400).end()
     return

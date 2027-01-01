@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchChannel, type ChannelResponse } from '../api/channels.ts'
 import { ApiError } from '../api/client.ts'
@@ -20,6 +20,9 @@ const hls = vi.hoisted(() => ({ instances: [] as Array<{ loadSource: (src: strin
 vi.mock('hls.js', () => ({
   default: class FakeHls {
     static isSupported = () => true
+    static Events = { ERROR: 'hlsError', MANIFEST_PARSED: 'hlsManifestParsed', FRAG_BUFFERED: 'hlsFragBuffered' }
+    static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' }
+    on = vi.fn()
     loadSource = vi.fn()
     attachMedia = vi.fn()
     destroy = vi.fn()
@@ -319,6 +322,110 @@ describe('ChannelPage', () => {
     expect(await screen.findByText('방송이 종료되었습니다')).not.toBeNull()
     expect(container.querySelector('video')).toBeNull()
   })
+
+  // 시계를 넘기며 채널을 물은 시각(첫 조회부터 잰 밀리초)을 모은다
+  function recordRequests(answer: (elapsed: number) => ChannelResponse): number[] {
+    vi.useRealTimers()
+    vi.useFakeTimers()
+    const enteredAt = Date.now()
+    const requestTimes: number[] = []
+    fetchChannelMock.mockImplementation(async () => {
+      const elapsed = Date.now() - enteredAt
+      requestTimes.push(elapsed)
+      return answer(elapsed)
+    })
+    return requestTimes
+  }
+
+  // act는 끝날 때 화면을 다시 그린다. 화면이 바뀌어야 다음 조회가 정해지므로 조금씩 넘긴다
+  async function advanceInSteps(milliseconds: number) {
+    for (let passed = 0; passed < milliseconds; passed += 100) await advanceViewerTime(100)
+  }
+
+  it('should switch back to the player without a reload when the broadcast returns within a minute after it ended', async () => {
+    const requestTimes = recordRequests((elapsed) => channel(elapsed < 5000 || elapsed >= 30_000))
+    const { container } = renderPage()
+    await advanceInSteps(5200)
+    expect(screen.queryByText('방송이 종료되었습니다')).not.toBeNull()
+
+    await advanceInSteps(30_500)
+
+    expect(container.querySelector('video')).not.toBeNull()
+    expect(screen.queryByText('방송이 종료되었습니다')).toBeNull()
+    const asked = requestTimes.filter((time) => time > 6000)
+    expect(asked.map((time) => Math.floor(time / 1000))).toEqual([15, 25, 35])
+    const opened = hls.instances.map(({ loadSource }) => vi.mocked(loadSource).mock.calls[0][0])
+    expect(opened).toHaveLength(2)
+    expect(opened[1]).not.toBe(opened[0])
+  })
+
+  it('should stop asking one minute after the broadcast ended when it does not return', async () => {
+    const requestTimes = recordRequests((elapsed) => channel(elapsed < 5000))
+    renderPage()
+
+    await advanceInSteps(180_000)
+
+    const asked = requestTimes.filter((time) => time > 6000)
+    expect(asked.length).toBeGreaterThanOrEqual(5)
+    expect(asked.at(-1)).toBeLessThanOrEqual(65_200)
+  })
+
+  it('should keep asking within the minute when one request after the end fails', async () => {
+    const requestTimes = recordRequests((elapsed) => {
+      if (elapsed >= 10_000 && elapsed < 20_000) throw new Error('network')
+      return channel(elapsed < 5000 || elapsed >= 20_000)
+    })
+    const { container } = renderPage()
+
+    await advanceInSteps(26_000)
+
+    expect(requestTimes.filter((time) => time >= 10_000 && time < 20_000)).toHaveLength(1)
+    expect(container.querySelector('video')).not.toBeNull()
+  })
+
+  it('should give a new minute when the broadcast returns and ends again', async () => {
+    // 5초에 끝나고 45초에 돌아왔다가 50초에 다시 끝난다. 처음 1분은 65초에 끝난다
+    const requestTimes = recordRequests((elapsed) => channel(elapsed < 5000 || (elapsed >= 45_000 && elapsed < 50_000)))
+    renderPage()
+
+    await advanceInSteps(200_000)
+
+    expect(requestTimes.at(-1)).toBeGreaterThan(95_000)
+    expect(requestTimes.at(-1)).toBeLessThanOrEqual(111_000)
+  })
+
+  it('should not ask again when the channel was offline from the start', async () => {
+    const requestTimes = recordRequests(() => channel(false))
+    renderPage()
+
+    await advanceInSteps(120_000)
+
+    expect(requestTimes).toEqual([0])
+  })
+
+  it.each([['live', 2000], ['ended', 6000]])(
+    'should show 오프라인 and not keep asking when moving from a channel that is %s to an offline channel',
+    async (_state, leftAt) => {
+      recordRequests((elapsed) => channel(elapsed < 5000))
+      const router = createMemoryRouter([{ path: '/channels/:channelId', element: <ChannelPage /> }], {
+        initialEntries: ['/channels/7'],
+      })
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      )
+      await advanceInSteps(leftAt)
+      fetchChannelMock.mockClear()
+      fetchChannelMock.mockImplementation(async (id) => ({ ...channel(false), id }))
+
+      await act(() => router.navigate('/channels/8'))
+      await advanceInSteps(120_000)
+
+      expect(screen.queryByText('오프라인')).not.toBeNull()
+      expect(fetchChannelMock.mock.calls).toEqual([[8]])
+    },
+  )
 
   it('should keep the player when one poll fails while the channel is live', async () => {
     fetchChannelMock.mockResolvedValueOnce(channel(true)).mockRejectedValueOnce(new Error('network'))

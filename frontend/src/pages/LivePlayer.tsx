@@ -29,6 +29,10 @@ function ownsSpace(target: EventTarget | null): boolean {
   return isTextField(target) || (target instanceof Element && target.closest('button') !== null)
 }
 
+const INITIAL_RETRY_DELAY_MS = 1000
+const MAX_RETRY_DELAY_MS = 30_000
+const RETRY_JITTER_MS = 1000
+
 type PlayerProps = {
   src: string
   // 넓은 화면(사이드바를 숨겨 영상을 키운다). 방송 화면이 RootLayout과 이어 준다
@@ -40,6 +44,7 @@ type PlayerProps = {
 // hls.js로 재생한다(저지연 HLS. infra-validation 3절과 같은 lowLatencyMode).
 // hls.js를 못 쓰는 브라우저(MSE가 없는 iOS Safari)는 HLS를 직접 재생하므로 video.src에 넣는다.
 // 브라우저가 소리 있는 자동 재생을 막아 muted로 시작한다. 소리는 컨트롤의 소리 버튼으로 켠다.
+// 영상이 끊기면 같은 주소로 다시 연다(PRD viewer "끊긴 영상 다시 열기"). 멈춰 있는 동안에는 열지 않고 재생을 누를 때 연다.
 // 단축키: 스페이스 재생·정지, t 넓은 화면, f 전체 화면(키보드가 한글 상태여도 같은 자리의 키)
 export function HlsPlayer({ src, theater = false, onToggleTheater, onPlaybackChange }: PlayerProps): ReactElement {
   const boxRef = useRef<HTMLDivElement>(null)
@@ -69,21 +74,62 @@ export function HlsPlayer({ src, theater = false, onToggleTheater, onPlaybackCha
     hlsRef.current = hls
 
     let stoppedOnPause = false
+    // 끊긴 뒤 아직 다시 열리지 않았다. startLoad는 이미 아는 목록만 다시 받으므로 주소부터 다시 열어야 한다
+    let broken = false
+    let retryDelay = INITIAL_RETRY_DELAY_MS
+    let retryTimer: number | undefined
+    let mediaRecoveredAt = -Infinity
+
+    // 영상을 다시 붙이면 브라우저가 알림 없이 멈춘 상태로 되돌린다. 재생 중으로 돌려놓아야 정지 버튼이 그대로 동작한다
+    const keepPlaying = () => {
+      video.play()?.catch(() => {})
+    }
+    const reopen = () => {
+      hls.loadSource(address)
+      keepPlaying()
+    }
     const stopLoading = () => {
+      window.clearTimeout(retryTimer)
       hls.stopLoad()
       stoppedOnPause = true
     }
     const resumeLoading = () => {
-      if (stoppedOnPause) {
-        hls.startLoad()
-        stoppedOnPause = false
-      }
+      if (!stoppedOnPause) return
+      stoppedOnPause = false
+      if (broken) reopen()
+      else hls.startLoad()
     }
+    hls.on(Hls.Events.ERROR, (_event, error) => {
+      if (!error.fatal) return
+      // 자동 재생이 막히면 pause 없이 처음부터 멈춰 있다. 재생할 만큼 받고도 멈춰 있는 것으로 알아본다
+      if (stoppedOnPause || (video.paused && video.readyState === HTMLMediaElement.HAVE_ENOUGH_DATA)) {
+        stoppedOnPause = true
+        broken = true
+        return
+      }
+      // 되살린 직후 또 실패하면 기다렸다가 다시 연다. 되살리기만 쉬지 않고 되풀이하지 않는다
+      if (error.type === Hls.ErrorTypes.MEDIA_ERROR && performance.now() - mediaRecoveredAt > MAX_RETRY_DELAY_MS) {
+        mediaRecoveredAt = performance.now()
+        hls.recoverMediaError()
+        // hls.js가 치명적 오류에서 받기를 멈춰 두어, 되살리기만 하면 목록을 다시 받지 않는다
+        hls.startLoad()
+        keepPlaying()
+        return
+      }
+      broken = true
+      window.clearTimeout(retryTimer)
+      // 송출이 끊기면 보던 사람 모두가 같은 순간에 오류를 받는다. 한꺼번에 다시 열지 않게 흩뜨린다
+      retryTimer = window.setTimeout(reopen, retryDelay + Math.random() * RETRY_JITTER_MS)
+      retryDelay = Math.min(retryDelay * 2, MAX_RETRY_DELAY_MS)
+    })
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { broken = false })
+    hls.on(Hls.Events.FRAG_BUFFERED, () => { retryDelay = INITIAL_RETRY_DELAY_MS })
     video.addEventListener('pause', stopLoading)
     video.addEventListener('play', resumeLoading)
     return () => {
       video.removeEventListener('pause', stopLoading)
       video.removeEventListener('play', resumeLoading)
+      window.clearTimeout(retryTimer)
       hls.destroy()
       hlsRef.current = null
     }

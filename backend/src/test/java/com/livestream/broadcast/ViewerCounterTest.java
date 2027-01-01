@@ -25,7 +25,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.web.client.ResourceAccessException;
 
 // MediaMTX·DB·Redis 없이 센 결과(판에 쓰는 값)만 본다. 잠금·판의 Redis 동작은 ViewerCountIntegrationTest가 본다
@@ -296,6 +299,19 @@ class ViewerCounterTest {
             viewerCounter.aggregate();
 
             assertThat(addedViewers(1)).containsExactly(List.of(number("s2")));
+        }
+
+        @Test
+        @ExtendWith(OutputCaptureExtension.class)
+        @DisplayName("should warn without addresses or numbers when the round could not be published")
+        void warnsWhenNotPublished(CapturedOutput output) {
+            publishes(false);
+            given(mediaMtxClient.findHlsSessions()).willReturn(List.of(numbered("s1", 1L)));
+
+            viewerCounter.aggregate();
+
+            assertThat(output.getAll()).contains("WARN").contains("시청자 수 집계를 공개하지 못함 sessions=1 broadcasts=1")
+                    .doesNotContain("203.0.113.7", number("s1"), number("ps1"));
         }
 
         // ── IP당 세션 한도(#40) ───────────────────────────────

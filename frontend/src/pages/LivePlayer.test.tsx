@@ -18,12 +18,18 @@ const hls = vi.hoisted(() => ({
     destroy: () => void
     startLoad: () => void
     stopLoad: () => void
+    recoverMediaError: () => void
+    on: (event: string, listener: (event: string, data: object) => void) => void
   }>,
 }))
 
 vi.mock('hls.js', () => ({
   default: class FakeHls {
     static isSupported = () => hls.supported
+    static Events = { ERROR: 'hlsError', MANIFEST_PARSED: 'hlsManifestParsed', FRAG_BUFFERED: 'hlsFragBuffered' }
+    static ErrorTypes = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' }
+    on = vi.fn()
+    recoverMediaError = vi.fn()
     loadSource = vi.fn()
     attachMedia = vi.fn()
     destroy = vi.fn()
@@ -170,6 +176,248 @@ describe('HlsPlayer watch numbers', () => {
     const [{ v }] = openedAddresses()
     expect(v).toMatch(NUMBER)
     expect(localStorage.getItem('viewer-number')).toBe(v)
+  })
+})
+
+describe('HlsPlayer recovery', () => {
+  const NETWORK_ERROR = { type: 'networkError', fatal: true }
+  const MEDIA_ERROR = { type: 'mediaError', fatal: true }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    // 흩뜨리는 시간을 0으로 두어 간격만 본다
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function renderPlayer() {
+    const view = render(<HlsPlayer src={SRC} />)
+    return { ...view, player: hls.instances[0], video: view.container.querySelector('video')! }
+  }
+
+  // hls.js가 보내는 알림을 흉내 낸다
+  function emit(event: string, data: object = {}) {
+    for (const [name, listener] of vi.mocked(hls.instances[0].on).mock.calls) {
+      if (name === event) listener(event, data)
+    }
+  }
+
+  // 자동 재생이 막히면 영상은 받았지만 멈춰 있다
+  function blockAutoplay(video: HTMLVideoElement) {
+    Object.defineProperty(video, 'readyState', { value: HTMLMediaElement.HAVE_ENOUGH_DATA })
+  }
+
+  it('should open the same address again one second after the stream breaks', () => {
+    const { player } = renderPlayer()
+
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(999)
+    expect(player.loadSource).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+
+    const calls = vi.mocked(player.loadSource).mock.calls
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toEqual(calls[0])
+  })
+
+  it('should keep playing after one retry when opening the video is rejected with 429', () => {
+    const { player } = renderPlayer()
+    emit('hlsError', { ...NETWORK_ERROR, details: 'manifestLoadError', response: { code: 429 } })
+    vi.advanceTimersByTime(1000)
+
+    emit('hlsManifestParsed')
+    emit('hlsFragBuffered')
+    vi.advanceTimersByTime(60_000)
+
+    expect(player.loadSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('should leave errors that hls.js handles itself alone', () => {
+    const { player } = renderPlayer()
+
+    emit('hlsError', { type: 'networkError', fatal: false })
+    vi.advanceTimersByTime(60_000)
+
+    expect(player.loadSource).toHaveBeenCalledOnce()
+  })
+
+  it('should double the wait up to 30 seconds while opening keeps failing', () => {
+    const { player } = renderPlayer()
+    const waits: number[] = []
+
+    for (let attempt = 1; attempt <= 7; attempt++) {
+      emit('hlsError', NETWORK_ERROR)
+      const failedAt = performance.now()
+      vi.mocked(player.loadSource).mockImplementation(() => void waits.push(performance.now() - failedAt))
+      vi.advanceTimersByTime(40_000)
+    }
+
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16_000, 30_000, 30_000])
+  })
+
+  it('should spread retries by a random time', () => {
+    const { player } = renderPlayer()
+    vi.mocked(Math.random).mockReturnValue(0.5)
+
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(1499)
+    expect(player.loadSource).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1)
+
+    expect(player.loadSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('should wait one second again when the video was received after a retry', () => {
+    const { player } = renderPlayer()
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(1000)
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(2000)
+    emit('hlsFragBuffered')
+
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(1000)
+
+    expect(player.loadSource).toHaveBeenCalledTimes(4)
+  })
+
+  it('should recover from a media error without opening the address again', () => {
+    const { player } = renderPlayer()
+
+    emit('hlsError', MEDIA_ERROR)
+    vi.advanceTimersByTime(60_000)
+
+    expect(player.recoverMediaError).toHaveBeenCalledOnce()
+    expect(player.loadSource).toHaveBeenCalledOnce()
+  })
+
+  // hls.js는 치명적 오류에서 먼저 받기를 멈춘다. 되살리기만 하면 목록을 다시 받지 않아 영상이 멈춘 채 남는다
+  it('should restart loading right after the media recovery when a fatal media error arrives while playing', () => {
+    const { player } = renderPlayer()
+
+    emit('hlsError', MEDIA_ERROR)
+
+    expect(player.startLoad).toHaveBeenCalledOnce()
+    const [recovered] = vi.mocked(player.recoverMediaError).mock.invocationCallOrder
+    const [restarted] = vi.mocked(player.startLoad).mock.invocationCallOrder
+    expect(restarted).toBeGreaterThan(recovered)
+  })
+
+  it('should wait and open the address again when the media error comes back right after the recovery', () => {
+    const { player } = renderPlayer()
+    emit('hlsError', MEDIA_ERROR)
+    emit('hlsFragBuffered')
+
+    emit('hlsError', MEDIA_ERROR)
+    expect(player.loadSource).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(1000)
+
+    expect(player.recoverMediaError).toHaveBeenCalledOnce()
+    expect(player.loadSource).toHaveBeenCalledTimes(2)
+  })
+
+  // 다시 열면 브라우저가 영상을 멈춘 상태로 되돌린다. 그대로 두면 정지 버튼이 재생으로 동작한다
+  it('should ask the video to play when the address is opened again', () => {
+    renderPlayer()
+
+    emit('hlsError', NETWORK_ERROR)
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
+
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce()
+  })
+
+  it('should cancel the waiting retry when the viewer pauses and open again when the viewer plays', () => {
+    const { player, video } = renderPlayer()
+    emit('hlsError', NETWORK_ERROR)
+    fireEvent.pause(video)
+    vi.advanceTimersByTime(120_000)
+    expect(player.loadSource).toHaveBeenCalledOnce()
+
+    fireEvent.play(video)
+
+    const calls = vi.mocked(player.loadSource).mock.calls
+    expect(calls).toHaveLength(2)
+    expect(calls[1]).toEqual(calls[0])
+  })
+
+  it.each([['networkError', NETWORK_ERROR], ['mediaError', MEDIA_ERROR]])(
+    'should not touch the stream when a %s arrives while the viewer has paused',
+    (_type, error) => {
+      const { player, video } = renderPlayer()
+      fireEvent.pause(video)
+
+      emit('hlsError', error)
+      vi.advanceTimersByTime(120_000)
+
+      expect(player.recoverMediaError).not.toHaveBeenCalled()
+      expect(player.loadSource).toHaveBeenCalledOnce()
+      fireEvent.play(video)
+      expect(player.loadSource).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it('should open again when the viewer pauses before the reopened stream answered and then plays', () => {
+    const { player, video } = renderPlayer()
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(1000)
+    fireEvent.pause(video)
+
+    fireEvent.play(video)
+
+    expect(player.loadSource).toHaveBeenCalledTimes(3)
+    expect(player.startLoad).not.toHaveBeenCalled()
+  })
+
+  it('should only restart loading when the viewer pauses after the reopened stream answered and then plays', () => {
+    const { player, video } = renderPlayer()
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(1000)
+    emit('hlsManifestParsed')
+    fireEvent.pause(video)
+
+    fireEvent.play(video)
+
+    expect(player.loadSource).toHaveBeenCalledTimes(2)
+    expect(player.startLoad).toHaveBeenCalledOnce()
+  })
+
+  it('should not start a blocked video by itself when the stream breaks, and open again when the viewer plays', () => {
+    const { player, video } = renderPlayer()
+    blockAutoplay(video)
+
+    emit('hlsError', NETWORK_ERROR)
+    vi.advanceTimersByTime(120_000)
+    expect(player.loadSource).toHaveBeenCalledOnce()
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
+
+    fireEvent.play(video)
+    expect(player.loadSource).toHaveBeenCalledTimes(2)
+  })
+
+  it('should drop the waiting retry when the player is removed', () => {
+    const { player, unmount } = renderPlayer()
+    emit('hlsError', NETWORK_ERROR)
+
+    unmount()
+    vi.advanceTimersByTime(60_000)
+
+    expect(player.loadSource).toHaveBeenCalledOnce()
+  })
+
+  it('should drop the waiting retry of the previous channel when the address changes', () => {
+    const { player, rerender } = renderPlayer()
+    emit('hlsError', NETWORK_ERROR)
+
+    rerender(<HlsPlayer src={OTHER_SRC} />)
+    vi.advanceTimersByTime(60_000)
+
+    expect(player.loadSource).toHaveBeenCalledOnce()
+    expect(hls.instances[1].loadSource).toHaveBeenCalledOnce()
   })
 })
 

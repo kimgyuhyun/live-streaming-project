@@ -123,6 +123,15 @@ class MediaMtxClientTest {
         }
 
         @Test
+        @DisplayName("should ask for 1000 sessions per page")
+        void asksForThousandSessionsPerPage() {
+            server.expect(requestTo(SESSIONS + "?itemsPerPage=1000&page=0"))
+                    .andRespond(withSuccess(sessionPage(1, session("live/7", "a:1")), MediaType.APPLICATION_JSON));
+
+            assertThat(client.findHlsSessions()).hasSize(1);
+        }
+
+        @Test
         @DisplayName("should read every page when the session list has 3 pages")
         void readsEveryPage() {
             server.expect(requestTo(startsWith(SESSIONS))).andExpect(queryParam("page", "0"))

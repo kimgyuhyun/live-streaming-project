@@ -30,6 +30,9 @@ public class MediaMtxClient implements PublisherDisconnector {
     private static final int CONNECTIONS_PER_PAGE = 1000;
     private static final int MAX_CONNECTION_PAGES = 5;
 
+    // 세션 1,000개까지는 호출 한 번이다. 페이지 수 상한은 두지 않는다(PRD viewer V1: 마지막 페이지까지 읽는다)
+    private static final int SESSIONS_PER_PAGE = 1000;
+
     private final RestClient restClient;
     private final RestClient pathStatsClient;
 
@@ -127,7 +130,7 @@ public class MediaMtxClient implements PublisherDisconnector {
         int page = 0;
         HlsSessions current;
         do {
-            current = restClient.get().uri("/v3/hlssessions/list?page={page}", page)
+            current = restClient.get().uri("/v3/hlssessions/list?itemsPerPage={size}&page={page}", SESSIONS_PER_PAGE, page)
                     .retrieve().body(HlsSessions.class);
             sessions.addAll(current.items());
             page++;
