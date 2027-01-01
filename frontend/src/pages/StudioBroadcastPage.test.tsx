@@ -976,6 +976,79 @@ describe('QuickSettings', () => {
   })
 })
 
+// jsdom은 배치를 계산하지 않는다. 보이는 높이는 100, 한 줄은 20으로 정해 준다
+function withLayout(list: HTMLElement) {
+  Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 100 })
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => list.children.length * 20 })
+  return list
+}
+
+function scrollTo(list: HTMLElement, top: number) {
+  list.scrollTop = top
+  fireEvent.scroll(list)
+}
+
+describe('StudioChat scroll', () => {
+  async function openFilledChat() {
+    renderPage()
+    const chat = await screen.findByRole('region', { name: '채팅' })
+    const list = withLayout(chat.querySelector<HTMLElement>('[aria-live]')!)
+    receive({ type: 'RECENT', messages: Array.from({ length: 50 }, (_, i) => line(i)) })
+    return { chat, list }
+  }
+
+  function line(n: number) {
+    return { type: 'CHAT', id: `100-${n}`, memberId: 31, nickname: '철수', text: `글 ${n}`, badge: null, sentAt: 100 }
+  }
+
+  function receive(frame: object) {
+    act(() => ChatSocket.roomConnections[0]!.dispatchEvent(
+      new MessageEvent('message', { data: JSON.stringify(frame) })))
+  }
+
+  it('should follow new messages when the studio chat is near the bottom', async () => {
+    const { list } = await openFilledChat()
+    scrollTo(list, 880)
+
+    receive(line(50))
+
+    expect(list.scrollTop).toBe(1020)
+  })
+
+  it('should keep the studio chat position when a message arrives while reading older messages', async () => {
+    const { list } = await openFilledChat()
+    scrollTo(list, 300)
+
+    receive(line(50))
+
+    expect(list.scrollTop).toBe(300)
+  })
+
+  it('should move the studio chat to the bottom when I send a message from older messages', async () => {
+    const { chat, list } = await openFilledChat()
+    scrollTo(list, 300)
+    const input = within(chat).getByRole('textbox', { name: '채팅 입력' })
+    fireEvent.change(input, { target: { value: '내 글' } })
+
+    fireEvent.submit(input.closest('form')!)
+
+    expect(list.lastElementChild!.textContent).toContain('내 글')
+    expect(list.scrollTop).toBe(1020)
+  })
+
+  it('should keep the studio rows of remaining messages when the oldest message is dropped', async () => {
+    const { list } = await openFilledChat()
+    receive({ type: 'RECENT', messages: Array.from({ length: 149 }, (_, i) => line(i + 50)) })
+    receive({ type: 'ERROR', code: 'RATE_LIMITED', message: '잠시 후 다시 보내 주세요', badge: null })
+    const rows = Array.from(list.children)
+    expect(rows).toHaveLength(200)
+
+    receive(line(199))
+
+    expect(Array.from(list.children).slice(0, 199).map((row, i) => row === rows[i + 1])).toEqual(Array(199).fill(true))
+  })
+})
+
 describe('StudioChat', () => {
   it('should show the reconnecting notice in studio chat until the replacement socket opens', async () => {
     renderPage()

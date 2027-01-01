@@ -12,6 +12,7 @@ import styles from './ChatPanel.module.css'
 import { CoinIcon, MegaphoneIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import RestrictMemberModal from './RestrictMemberModal.tsx'
 import { useChat, type ChatDonationMessage, type ChatMessage } from './useChat.ts'
+import { useFollowLatest } from './useFollowLatest.ts'
 import { useStudioEntry } from './useStudioEntry.tsx'
 
 // 이모티콘 버튼으로 여는 목록. 코드 한 점(code point)짜리 유니코드 이모지만 둔다
@@ -43,14 +44,9 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const ownChannel = followStatus.error instanceof ApiError && followStatus.error.status === 400 &&
     (followStatus.error.body as { code?: string } | null)?.code === 'CANNOT_FOLLOW_OWN_CHANNEL'
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
-  const messagesRef = useRef<HTMLDivElement>(null)
+  const { listRef, handleScroll, follow } = useFollowLatest(chat.messages)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const emojiRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const messages = messagesRef.current
-    if (messages) messages.scrollTop = messages.scrollHeight
-  }, [chat.messages])
 
   // 이모지 목록은 밖을 누르거나 Esc로 닫는다
   useEffect(() => {
@@ -83,6 +79,7 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    follow()
     chat.send(message)
     setMessage('')
   }
@@ -123,19 +120,19 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
         </p>
       </div>
 
-      <div className={styles.messages} ref={messagesRef} aria-live="polite">
-        {chat.messages.map((item, index) =>
+      <div className={styles.messages} ref={listRef} onScroll={handleScroll} aria-live="polite">
+        {chat.messages.map((item) =>
           item.type === 'CHAT' ? (
-            <p className={styles.message} key={String(item.sentAt ?? index) + '-' + index}>
+            <p className={styles.message} key={item.id ?? item.localKey}>
               {item.nickname && (
                 <ChatAuthor nickname={item.nickname} badge={item.badge} onSelect={selectAuthor(item)} />
               )}
               <span>{item.text}</span>
             </p>
           ) : item.type === 'DONATION' ? (
-            <ChatDonation {...item} onSelect={selectAuthor(item)} key={String(item.sentAt ?? index) + '-' + index} />
+            <ChatDonation {...item} onSelect={selectAuthor(item)} key={item.id ?? item.localKey} />
           ) : (
-            <p className={styles.notice} role="status" key={'error-' + index}>
+            <p className={styles.notice} role="status" key={item.localKey}>
               {item.message}
             </p>
           ),

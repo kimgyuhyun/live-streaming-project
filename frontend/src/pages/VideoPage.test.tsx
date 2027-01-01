@@ -56,6 +56,85 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// jsdom은 배치를 계산하지 않는다. 보이는 높이는 100, 한 줄은 20으로 정해 준다
+function withLayout(list: HTMLElement) {
+  Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 100 })
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => list.children.length * 20 })
+  return list
+}
+
+function scrollTo(list: HTMLElement, top: number) {
+  list.scrollTop = top
+  fireEvent.scroll(list)
+}
+
+describe('ReplayChat scroll', () => {
+  // 1초에 한 글
+  function lines(from: number, count: number) {
+    return Array.from({ length: count }, (_, i) => ({
+      id: `c${from + i}`, atMs: (from + i) * 1000, type: 'CHAT' as const, nickname: '시청자', text: `글 ${from + i}`, badge: null, amount: null,
+    }))
+  }
+
+  async function playFilledReplay() {
+    vi.mocked(fetchReplayChat).mockResolvedValueOnce({ items: lines(0, 60), untilMs: 60000, hasAny: true })
+    openPage()
+    await screen.findByText('방송 다시보기')
+    const video = document.querySelector('video')!
+    fireEvent.loadedMetadata(video)
+    const list = withLayout((await screen.findByText('글 0')).closest('div')!)
+    fireEvent.play(video)
+    fireEvent.timeUpdate(video, { target: { currentTime: 39 } })
+    expect(list.children).toHaveLength(40)
+    return { video, list }
+  }
+
+  it('should follow replay chat when the list is near the bottom', async () => {
+    const { video, list } = await playFilledReplay()
+    scrollTo(list, 680)
+
+    fireEvent.timeUpdate(video, { target: { currentTime: 40 } })
+
+    expect(list.scrollTop).toBe(820)
+  })
+
+  it('should keep the replay chat position when playback adds a message while reading older messages', async () => {
+    const { video, list } = await playFilledReplay()
+    scrollTo(list, 300)
+
+    fireEvent.timeUpdate(video, { target: { currentTime: 40 } })
+
+    expect(list.children).toHaveLength(41)
+    expect(list.scrollTop).toBe(300)
+  })
+
+  it('should show the bottom of the replay chat after seeking while reading older messages', async () => {
+    const { video, list } = await playFilledReplay()
+    scrollTo(list, 300)
+    vi.mocked(fetchReplayChat).mockResolvedValueOnce({ items: lines(70, 50), untilMs: 180000, hasAny: true })
+
+    fireEvent.seeked(video, { target: { currentTime: 119 } })
+
+    await screen.findByText('글 119')
+    expect(list.children).toHaveLength(50)
+    expect(list.scrollTop).toBe(1000)
+  })
+
+  it('should show the bottom of the replay chat after retrying while reading older messages', async () => {
+    const { video, list } = await playFilledReplay()
+    vi.mocked(fetchReplayChat).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ items: lines(0, 50), untilMs: 180000, hasAny: true })
+    fireEvent.timeUpdate(video, { target: { currentTime: 49 } })
+    await screen.findByText('채팅을 불러오지 못했습니다')
+    scrollTo(list, 300)
+
+    fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+
+    await waitFor(() => expect(screen.queryByText('채팅을 불러오지 못했습니다')).toBeNull())
+    await waitFor(() => expect(list.scrollTop).toBe(1000))
+  })
+})
+
 describe('VideoPage', () => {
   const page: ReplayChatPage = {
     items: [

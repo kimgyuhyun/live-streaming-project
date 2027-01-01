@@ -9,6 +9,7 @@ const STABLE_CONNECTION_MS = 5000
 export interface ChatMessage {
   type: 'CHAT' | 'ERROR'
   id?: string
+  localKey?: number
   memberId?: number
   nickname?: string
   text?: string
@@ -21,6 +22,7 @@ export interface ChatMessage {
 export interface ChatDonationMessage {
   type: 'DONATION'
   id?: string
+  localKey?: number
   memberId?: number
   nickname: string
   amount: number
@@ -44,22 +46,26 @@ function compareIds(left: string, right: string) {
   return leftTime! - rightTime! || leftSequence! - rightSequence!
 }
 
+// id가 없는 글을 화면 목록에서 구분하는 번호. 받은 순서대로 붙인다
+let nextLocalKey = 0
+
 function normalizeMessage(received: Message): Message | undefined {
   const id = received.id && /^\d+-\d+$/.test(received.id) ? received.id : undefined
+  const localKey = id ? undefined : nextLocalKey++
   if (received.type === 'CHAT') {
     return {
-      type: 'CHAT', id, memberId: received.memberId, nickname: received.nickname, text: received.text,
+      type: 'CHAT', id, localKey, memberId: received.memberId, nickname: received.nickname, text: received.text,
       badge: received.badge === 'STREAMER' ? received.badge : null, sentAt: received.sentAt,
     }
   }
   if (received.type === 'DONATION' && typeof received.nickname === 'string' && Number.isSafeInteger(received.amount)) {
     return {
-      type: 'DONATION', id, memberId: received.memberId, nickname: received.nickname, amount: received.amount,
+      type: 'DONATION', id, localKey, memberId: received.memberId, nickname: received.nickname, amount: received.amount,
       text: typeof received.text === 'string' ? received.text : undefined, badge: null, sentAt: received.sentAt,
     }
   }
   if (received.type === 'ERROR') {
-    return { type: 'ERROR', code: received.code, message: received.message, badge: null }
+    return { type: 'ERROR', localKey, code: received.code, message: received.message, badge: null }
   }
 }
 

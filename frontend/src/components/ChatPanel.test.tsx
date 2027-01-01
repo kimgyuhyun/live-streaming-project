@@ -118,6 +118,93 @@ async function openMemberChat() {
   return FakeWebSocket.instances[0]!
 }
 
+// jsdom은 배치를 계산하지 않는다. 보이는 높이는 100, 한 줄은 20으로 정해 준다
+function withLayout(list: HTMLElement) {
+  Object.defineProperty(list, 'clientHeight', { configurable: true, get: () => 100 })
+  Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => list.children.length * 20 })
+  return list
+}
+
+function scrollTo(list: HTMLElement, top: number) {
+  list.scrollTop = top
+  fireEvent.scroll(list)
+}
+
+function chatLine(n: number): ChatMessage {
+  return { type: 'CHAT', id: `100-${n}`, nickname: '하늘', text: `글 ${n}`, badge: null, sentAt: 100 }
+}
+
+describe('ChatPanel scroll', () => {
+  async function openFilledChat() {
+    const socket = await openMemberChat()
+    const list = withLayout(screen.getByLabelText('채팅').querySelector<HTMLElement>('[aria-live]')!)
+    act(() => socket.receive({ type: 'RECENT', messages: Array.from({ length: 50 }, (_, i) => chatLine(i)) }))
+    return { socket, list }
+  }
+
+  it('should follow new messages when the list is near the bottom', async () => {
+    const { socket, list } = await openFilledChat()
+    expect(list.scrollTop).toBe(1000)
+    scrollTo(list, 880)
+
+    act(() => socket.receive(chatLine(50)))
+
+    expect(list.scrollTop).toBe(1020)
+  })
+
+  it('should keep the scroll position when a message arrives while reading older messages', async () => {
+    const { socket, list } = await openFilledChat()
+    scrollTo(list, 300)
+
+    act(() => socket.receive(chatLine(50)))
+
+    expect(list.scrollTop).toBe(300)
+  })
+
+  it('should follow new messages again after scrolling back to the bottom', async () => {
+    const { socket, list } = await openFilledChat()
+    scrollTo(list, 300)
+    scrollTo(list, 900)
+
+    act(() => socket.receive(chatLine(50)))
+
+    expect(list.scrollTop).toBe(1020)
+  })
+
+  it('should move to the bottom when my message arrives after sending it from older messages', async () => {
+    const { socket, list } = await openFilledChat()
+    scrollTo(list, 300)
+    const input = screen.getByRole('textbox', { name: '채팅 입력' })
+    fireEvent.change(input, { target: { value: '내 글' } })
+    fireEvent.submit(input.closest('form')!)
+
+    act(() => socket.receive({ ...chatLine(50), text: '내 글' }))
+
+    expect(list.scrollTop).toBe(1020)
+  })
+
+  it('should keep the rows of remaining messages when the oldest messages are dropped', async () => {
+    const socket = await openMemberChat()
+    const list = screen.getByLabelText('채팅').querySelector<HTMLElement>('[aria-live]')!
+    act(() => {
+      for (let n = 0; n < 197; n++) socket.receive(chatLine(n))
+      socket.receive({ type: 'CHAT', nickname: '하늘', text: '번호 없는 글', badge: null, sentAt: 100 })
+      socket.receive({ type: 'DONATION', nickname: '별빛', amount: 1000, badge: null, sentAt: 100 })
+      socket.receive({ type: 'ERROR', code: 'RATE_LIMITED', message: '잠시 후 다시 보내 주세요', badge: null })
+    })
+    const rows = Array.from(list.children)
+    expect(rows).toHaveLength(200)
+
+    act(() => {
+      socket.receive(chatLine(197))
+      socket.receive({ type: 'ERROR', code: 'RATE_LIMITED', message: '잠시 후 다시 보내 주세요', badge: null })
+    })
+
+    const remaining = Array.from(list.children).slice(0, 198)
+    expect(remaining.map((row, i) => row === rows[i + 2])).toEqual(Array(198).fill(true))
+  })
+})
+
 describe('ChatPanel', () => {
   it('should show the welcome notice above the chat list without mixing it into the messages', async () => {
     const socket = await openMemberChat()

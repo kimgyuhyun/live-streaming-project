@@ -383,10 +383,6 @@
   }
 }
 
-.chat .chatMessages {
-  justify-content: safe flex-end;
-}
-
 .chatForm {
   display: flex;
   gap: var(--space-2);
