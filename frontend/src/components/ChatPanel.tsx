@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { ApiError } from '../api/client.ts'
@@ -12,6 +12,7 @@ import styles from './ChatPanel.module.css'
 import { CoinIcon, MegaphoneIcon, MoreVerticalIcon, PanelCloseIcon, SmileIcon } from './icons.tsx'
 import RestrictMemberModal from './RestrictMemberModal.tsx'
 import { useChat, type ChatDonationMessage, type ChatMessage } from './useChat.ts'
+import { useChatInput } from './useChatInput.ts'
 import { useFollowLatest } from './useFollowLatest.ts'
 import { useStudioEntry } from './useStudioEntry.tsx'
 
@@ -30,7 +31,6 @@ export interface ChatPanelProps {
 
 function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const chatFormId = useId()
-  const [message, setMessage] = useState('')
   const chat = useChat(channelId, true)
   const { enterAfterTerms, termsModal } = useStudioEntry()
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
@@ -45,6 +45,7 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
     (followStatus.error.body as { code?: string } | null)?.code === 'CANNOT_FOLLOW_OWN_CHANNEL'
   const [restricting, setRestricting] = useState<{ memberId: number; nickname: string } | null>(null)
   const { listRef, handleScroll, follow } = useFollowLatest(chat.messages)
+  const { message, changeMessage, error, handleSubmit } = useChatInput(chat.send, follow)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const emojiRef = useRef<HTMLDivElement>(null)
 
@@ -66,7 +67,7 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   }, [emojiOpen])
 
   function pickEmoji(emoji: string) {
-    setMessage((text) => text + emoji)
+    changeMessage(message + emoji)
     setEmojiOpen(false)
   }
 
@@ -75,13 +76,6 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
     if (!ownChannel || chat.loginRequired || member.data === undefined) return undefined
     if (memberId === undefined || nickname === undefined || memberId === member.data.id) return undefined
     return () => setRestricting({ memberId, nickname })
-  }
-
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    follow()
-    chat.send(message)
-    setMessage('')
   }
 
   return (
@@ -159,11 +153,12 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
         // 입력칸만 form으로 감싼다. 후원하기(팝업 안에 자기 form이 있다)가 form 안에 들어가면
         // form 안의 form이 되어 팝업 제출이 페이지를 새로 연다. 채팅 버튼은 form 속성으로 이 form을 보낸다
         <div className={styles.form}>
+          {error && <p className={styles.inputError} role="alert">{error}</p>}
           <form id={chatFormId} className={styles.inputBox} onSubmit={handleSubmit}>
             <input
               className={styles.input}
               value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              onChange={(e) => changeMessage(e.target.value)}
               placeholder="채팅을 입력해주세요"
               aria-label="채팅 입력"
             />

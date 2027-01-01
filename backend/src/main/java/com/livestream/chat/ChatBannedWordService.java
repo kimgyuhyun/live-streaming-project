@@ -18,10 +18,7 @@ public class ChatBannedWordService {
     private static final int WORD_MAX = 20;
     // chat_banned_word.word VARCHAR2(200 CHAR). 결합 문자를 남용하면 보이는 20자 안에서도 넘을 수 있다
     private static final int WORD_MAX_CODE_POINTS = 200;
-    private static final String WHITESPACE = "[\\s\\p{Z}]";
-    private static final Pattern ALL_WHITESPACE = Pattern.compile(WHITESPACE + "+");
-    private static final Pattern EDGE_WHITESPACE =
-            Pattern.compile("\\A" + WHITESPACE + "+|(?<!" + WHITESPACE + ")" + WHITESPACE + "+\\z");
+    private static final Pattern ALL_WHITESPACE = Pattern.compile("[\\s\\p{Z}]+");
 
     private final ChatBannedWordMapper bannedWordMapper;
     private final ChatSettingsMapper settingsMapper;
@@ -95,7 +92,7 @@ public class ChatBannedWordService {
 
     // 제어 문자는 메시지와 같이 공백으로 본다
     private static String wordOf(String input) {
-        return input == null ? "" : EDGE_WHITESPACE.matcher(MessageText.normalize(input)).replaceAll("");
+        return input == null ? "" : MessageText.normalize(input);
     }
 
     private long ownChannelId(long streamerMemberId) {

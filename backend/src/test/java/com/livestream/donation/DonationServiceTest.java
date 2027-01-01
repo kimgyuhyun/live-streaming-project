@@ -170,6 +170,16 @@ class DonationServiceTest {
         }
 
         @Test
+        @DisplayName("should store an empty message when the message has only full-width and no-break spaces")
+        void storesEmptyForUnicodeBlanks() {
+            liveChannelWith(700L, 300L);
+
+            donationService.donate(DONOR_ID, CHANNEL_ID, 300, "\u3000\u00A0");
+
+            assertThat(inserted.get().getMessage()).isEmpty();
+        }
+
+        @Test
         @DisplayName("should accept the donation when the amount is exactly 100")
         void acceptsMinimum() {
             liveChannelWith(900L, 100L);

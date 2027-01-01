@@ -93,7 +93,8 @@ export function useChat(channelId: number, recent = false): {
   messages: (ChatMessage | ChatDonationMessage)[]
   // 받은 순서대로 최근 200개. messages에는 이미 적용돼 있고, 따로 대기열을 둔 오버레이가 쓴다
   hides: ChatHide[]
-  send(text: string): void
+  // 보냈으면 true. 연결이 열려 있지 않으면 보내지 않고 false
+  send(text: string): boolean
   loginRequired: boolean
   reconnecting: boolean
 } {
@@ -171,9 +172,9 @@ export function useChat(channelId: number, recent = false): {
 
   const send = useCallback((text: string) => {
     const socket = socketRef.current
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ text }))
-    }
+    if (socket?.readyState !== WebSocket.OPEN) return false
+    socket.send(JSON.stringify({ text }))
+    return true
   }, [])
 
   return { messages, hides, send, loginRequired, reconnecting }
