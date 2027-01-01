@@ -92,6 +92,7 @@ function ChannelPage() {
             overlay={
               !chatOpen && (
                 <ChatOpenButtons
+                  key={channelId}
                   channelId={channelId}
                   live={channel.data.live}
                   onOpenChat={() => setChatOpen(true)}
@@ -157,7 +158,7 @@ function ChannelPage() {
         <Link className={styles.community} to={`/channels/${channelId}/community`}>커뮤니티</Link>
         <ChannelVideos channelId={channelId} key={channelId} />
       </section>
-      {chatOpen && <ChatPanel channelId={channelId} live={channel.data.live} onClose={() => setChatOpen(false)} />}
+      {chatOpen && <ChatPanel channelId={channelId} live={channel.data.live} onClose={() => setChatOpen(false)} key={channelId} />}
     </div>
   )
 }

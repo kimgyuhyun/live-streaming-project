@@ -94,7 +94,7 @@ function StudioBroadcastPage() {
           </div>
         </div>
 
-        <StudioChat channelId={id} memberId={memberId} settings={chatSettings} />
+        <StudioChat key={id} channelId={id} memberId={memberId} settings={chatSettings} />
         <QuickSettings settings={chatSettings} />
       </div>
     </div>

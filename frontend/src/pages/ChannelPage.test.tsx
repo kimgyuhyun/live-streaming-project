@@ -687,3 +687,143 @@ describe('ChannelPage', () => {
     expect(screen.queryByText(/시청 중/)).toBeNull()
   })
 })
+
+describe('ChannelPage chat', () => {
+  class ChatSocket extends EventTarget {
+    static readonly OPEN = 1
+    static instances: ChatSocket[] = []
+    readyState = ChatSocket.OPEN
+    close = vi.fn()
+    send = vi.fn()
+    readonly url: string
+
+    constructor(url: string) {
+      super()
+      this.url = url
+      ChatSocket.instances.push(this)
+    }
+  }
+
+  beforeEach(() => {
+    ChatSocket.instances = []
+    vi.stubGlobal('WebSocket', ChatSocket)
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // 두 채널을 모두 받아 둔 상태로 8번에서 시작한다
+  function openChannel8() {
+    fetchChannelMock.mockImplementation(async (id) => ({ ...channel(true), id }))
+    const client = new QueryClient()
+    client.setQueryData(['me'], { id: 31, email: 'member@example.com', nickname: '철수', role: 'MEMBER', profileImage: null })
+    client.setQueryData(['points'], { balance: 10_000 })
+    for (const id of [7, 8]) {
+      client.setQueryData(['channel', id], { ...channel(true), id })
+      client.setQueryData(['follow', id], { following: false, notifying: false })
+    }
+    const router = createMemoryRouter([{ path: '/channels/:channelId', element: <ChannelPage /> }], {
+      initialEntries: ['/channels/8'],
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+    return () => act(() => router.navigate('/channels/7'))
+  }
+
+  function receive(socket: ChatSocket, id: string, text: string) {
+    const message = { type: 'CHAT', id, memberId: 32, nickname: '민수', text, badge: null, sentAt: 100 }
+    act(() => {
+      socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }))
+    })
+  }
+
+  it('should show only the chat of the new channel when moving to a channel that is already cached', async () => {
+    const moveToChannel7 = openChannel8()
+    receive(ChatSocket.instances[0]!, '100-1', '8번 글')
+    expect(screen.getByText('8번 글')).not.toBeNull()
+
+    await moveToChannel7()
+    receive(ChatSocket.instances[1]!, '100-2', '7번 글')
+
+    expect(screen.getByText('7번 글')).not.toBeNull()
+    expect(screen.queryByText('8번 글')).toBeNull()
+  })
+
+  it('should clear the unsent chat text when moving to another channel', async () => {
+    const moveToChannel7 = openChannel8()
+    fireEvent.change(screen.getByRole('textbox', { name: '채팅 입력' }), { target: { value: '쓰던 글' } })
+
+    await moveToChannel7()
+
+    expect(screen.getByRole('textbox', { name: '채팅 입력' })).toHaveProperty('value', '')
+  })
+
+  it('should close the donation popup in the chat when moving to another channel', async () => {
+    const moveToChannel7 = openChannel8()
+    fireEvent.click(screen.getByRole('button', { name: '후원하기' }))
+    expect(screen.getByRole('dialog', { name: '후원하기' })).not.toBeNull()
+
+    await moveToChannel7()
+
+    expect(screen.queryByRole('dialog', { name: '후원하기' })).toBeNull()
+  })
+
+  it('should close the donation popup opened from the folded chat when moving to another cached channel', async () => {
+    const moveToChannel7 = openChannel8()
+    fireEvent.click(screen.getByRole('button', { name: '채팅 접기' }))
+    fireEvent.click(screen.getByRole('button', { name: '후원하기' }))
+    expect(screen.getByRole('dialog', { name: '후원하기' })).not.toBeNull()
+
+    await moveToChannel7()
+
+    expect(screen.queryByRole('dialog', { name: '후원하기' })).toBeNull()
+  })
+
+  it('should donate to the new channel when the popup is opened again from the folded chat after moving', async () => {
+    const moveToChannel7 = openChannel8()
+    fireEvent.click(screen.getByRole('button', { name: '채팅 접기' }))
+    await moveToChannel7()
+
+    fireEvent.click(screen.getByRole('button', { name: '후원하기' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: '후원하기' })).getByRole('button', { name: '후원하기' }))
+
+    await waitFor(() => expect(
+      vi.mocked(fetch).mock.calls.map(([url]) => url).filter((url) => String(url).endsWith('/donations')),
+    ).toEqual(['/api/channels/7/donations']))
+  })
+
+  it('should keep the same player when moving to another channel with the chat folded', async () => {
+    const moveToChannel7 = openChannel8()
+    fireEvent.click(screen.getByRole('button', { name: '채팅 접기' }))
+    const video = document.querySelector('video')
+    expect(video).not.toBeNull()
+
+    await moveToChannel7()
+
+    expect(document.querySelector('video')).toBe(video)
+  })
+
+  it('should close the old chat connection once and open the new one once when moving to another channel', async () => {
+    const moveToChannel7 = openChannel8()
+
+    await moveToChannel7()
+
+    expect(ChatSocket.instances.map(({ url }) => new URL(url).searchParams.get('channelId'))).toEqual(['8', '7'])
+    expect(ChatSocket.instances.map(({ close }) => close.mock.calls.length)).toEqual([1, 0])
+  })
+
+  it('should keep the chat folded when moving to another channel', async () => {
+    const moveToChannel7 = openChannel8()
+    fireEvent.click(screen.getByRole('button', { name: '채팅 접기' }))
+
+    await moveToChannel7()
+
+    expect(screen.queryByRole('complementary', { name: '채팅' })).toBeNull()
+    expect(screen.getByRole('button', { name: '채팅 펼치기' })).not.toBeNull()
+  })
+})
