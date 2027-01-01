@@ -760,6 +760,33 @@ class CommunityCommentIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject without storing or counting a change when created or edited text has only invisible characters")
+        void invisibleText() throws Exception {
+            long id = write(author, post, null);
+            for (String invisible : List.of("\u200b", "\u3164", "\u200b \u3164\n\ufe0f")) {
+                var input = new CreateComment(invisible, null, key());
+                assertThat(send(author, submit(post, input)).error(400, "INVALID_INPUT")).isEqualTo("본문을 입력해 주세요");
+                assertThat(send(author, change(post, id, invisible, 1L)).error(400, "INVALID_INPUT")).isEqualTo("본문을 입력해 주세요");
+            }
+            assertThat(rows(post)).isOne();
+            assertThat(stored(post)).isOne();
+            assertThat(requests(author)).isOne();
+            assertThat(successes(author)).isOne();
+            assertThat(text(id)).isEqualTo("원문");
+        }
+
+        @Test
+        @DisplayName("should store the text unchanged when invisible characters accompany visible ones on create and edit")
+        void invisibleCharactersInVisibleText() throws Exception {
+            String body = "\u200b👨\u200D👩\u200D👧\u200D👦\u3164";
+            long id = send(author, submit(post, new CreateComment(body, null, key()))).expect(201).required("id").longValue();
+            assertThat(text(id)).isEqualTo(body);
+            long edited = write(author, post, null);
+            send(author, change(post, edited, body, 1L)).expect(204);
+            assertThat(text(edited)).isEqualTo(body);
+        }
+
+        @Test
         @DisplayName("should return 400 without recording a request when the key is missing or malformed")
         void invalidKey() throws Exception {
             for (String wrong : Arrays.asList(null, "", "1-1-1-1-1", key() + "0", key().replace('-', '0'))) {

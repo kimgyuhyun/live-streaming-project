@@ -1159,6 +1159,16 @@ describe('StudioChat sending', () => {
     expect(chat.queryByRole('alert')).toBeNull()
   })
 
+  it('should keep the studio text without sending when it has only invisible characters', async () => {
+    const { sent, chat, input, submit } = await openChat()
+
+    submit('\u200B\u3164')
+
+    expect(sent).not.toHaveBeenCalled()
+    expect(input.value).toBe('\u200B\u3164')
+    expect(chat.queryByRole('alert')).toBeNull()
+  })
+
   it('should send only the letter from the studio when thousands of spaces surround it', async () => {
     const { sent, submit } = await openChat()
 

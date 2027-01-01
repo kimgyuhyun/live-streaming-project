@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { normalizeMessage, visibleLength } from '../pages/donationRules.ts'
+import { hasVisibleText, normalizeMessage, visibleLength } from '../pages/donationRules.ts'
 
 const MESSAGE_MAX = 200
 const MESSAGE_MAX_BYTES = 4000
@@ -25,7 +25,7 @@ export function useChatInput(send: (text: string) => boolean, onSent: () => void
     e.preventDefault()
     // 공백이 수천 개 붙은 글을 그대로 보내면 서버가 받는 크기를 넘어 연결이 끊긴다
     const text = normalizeMessage(message)
-    if (text === '') return
+    if (!hasVisibleText(text)) return
     const invalid = messageError(text)
     setError(invalid)
     if (invalid !== null || !send(text)) return

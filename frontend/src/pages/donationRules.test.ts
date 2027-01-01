@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { donateButtonState, donationError, messageError, normalizeMessage, visibleLength } from './donationRules.ts'
+import {
+  donateButtonState, donationError, hasVisibleText, messageError, normalizeMessage, visibleLength,
+} from './donationRules.ts'
 
 describe('donationError', () => {
   it('should return null when the amount is a multiple of 100 within the balance', () => {
@@ -36,6 +38,27 @@ describe('normalizeMessage', () => {
 describe('visibleLength', () => {
   it('should count a family emoji made of several code points as one character', () => {
     expect(visibleLength('👨‍👩‍👧‍👦')).toBe(1)
+  })
+})
+
+describe('hasVisibleText', () => {
+  it.each([
+    '', ' ', '\n', '\u0000', '\u0085', '\u00A0', '\u3000', '\u2028',
+    '\u00AD', '\u061C', '\u180E', '\u200B', '\u200D', '\u200E', '\u202E', '\u2060', '\uFEFF', '\u{E0067}', '\u{1D173}',
+    '\u115F', '\u1160', '\u3164', '\uFFA0', '\u2800',
+    '\uFE00', '\uFE0F', '\u{E0100}', '\u{E01EF}',
+    '\u034F', '\u17B4', '\u17B5', '\u180B', '\u180F', '\u{1D159}',
+    '\u200B\u3164 \n\uFE0F\u2800\u200D\u{E0100}',
+  ])('should return false when every character is invisible (%#)', (text) => {
+    expect(hasVisibleText(text)).toBe(false)
+  })
+
+  it.each([
+    '👨\u200D👩\u200D👧\u200D👦', '❤\uFE0F', '1\uFE0F\u20E3',
+    '🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}',
+    '🇰🇷', '\u1112\u119E\u11AB', '\u115F\u1161', '.', 'مرحبا', 'สวัสดี', '\u200B\u3164가\u200B',
+  ])('should return true when at least one character is visible (%#)', (text) => {
+    expect(hasVisibleText(text)).toBe(true)
   })
 })
 

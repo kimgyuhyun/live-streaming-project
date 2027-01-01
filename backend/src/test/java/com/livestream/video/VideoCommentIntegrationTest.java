@@ -533,6 +533,34 @@ class VideoCommentIntegrationTest {
         }
 
         @Test
+        @DisplayName("should reject without storing or counting a change when a post or edit contains only invisible characters")
+        void invisibleText() throws Exception {
+            long id = root();
+            for (String invisible : List.of("\u200b", "\u3164", "\u200b \u3164\n\ufe0f")) {
+                for (var request : List.of(submit(video, null, invisible, key()), edit(id, invisible, 1L))) {
+                    var response = send(author, request);
+                    response.error(400, "INVALID_INPUT");
+                    assertThat(response.body().path("message").asText()).isEqualTo("본문을 입력해 주세요");
+                }
+            }
+            assertThat(text(id)).isEqualTo("원문");
+            assertThat(posts()).isOne();
+            assertThat(requests()).isOne();
+            assertThat(successes()).isOne();
+        }
+
+        @Test
+        @DisplayName("should store the text unchanged when invisible characters accompany visible ones in a post or edit")
+        void invisibleCharactersInVisibleText() throws Exception {
+            String body = "\u200b👨\u200D👩\u200D👧\u200D👦\u3164";
+            long id = send(author, submit(video, null, body, key())).expect(201).required("id").asLong();
+            assertThat(text(id)).isEqualTo(body);
+            long edited = root();
+            send(author, edit(edited, body, 1L)).expect(204);
+            assertThat(text(edited)).isEqualTo(body);
+        }
+
+        @Test
         @DisplayName("should return 400 with a reason and no writes when post or edit text is missing blank five hundred one characters or four thousand one bytes")
         void invalidText() throws Exception {
             long id = root();

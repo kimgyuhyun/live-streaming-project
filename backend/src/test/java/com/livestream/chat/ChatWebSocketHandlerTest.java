@@ -200,6 +200,35 @@ class ChatWebSocketHandlerTest {
         }
 
         @Test
+        @DisplayName("should send INVALID_MESSAGE without publishing when the message has only invisible characters")
+        void rejectsInvisibleText() throws Exception {
+            var service = mock(ChatService.class);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var sender = chatSession("sender", Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            handler.afterConnectionEstablished(sender);
+
+            handler.handleTextMessage(sender, new TextMessage("{\"text\":\"\u200B\u3164\"}"));
+
+            verifyNoInteractions(service);
+            verify(sender).sendMessage(argThat(message -> message.getPayload().toString().contains("INVALID_MESSAGE")
+                    && message.getPayload().toString().contains("메시지는 1~200자여야 합니다")));
+        }
+
+        @Test
+        @DisplayName("should publish the message unchanged when invisible characters accompany visible ones")
+        void keepsInvisibleCharactersInVisibleText() throws Exception {
+            var service = mock(ChatService.class);
+            when(service.send(anyLong(), anyLong(), anyString(), anyString(), anyBoolean())).thenReturn(ChatSendResult.SENT);
+            var handler = new ChatWebSocketHandler(service, mock(RedisMessageListenerContainer.class), new ObjectMapper());
+            var sender = chatSession("sender", Map.of("channelId", 7L, "memberId", 12L, "sessionId", "session"));
+            handler.afterConnectionEstablished(sender);
+
+            handler.handleTextMessage(sender, new TextMessage("{\"text\":\"👨\u200D👩\u200D👧\u200D👦\u200B\"}"));
+
+            verify(service).send(7L, 12L, "session", "👨\u200D👩\u200D👧\u200D👦\u200B", false);
+        }
+
+        @Test
         @DisplayName("should process valid text messages at 4095 and 4096 UTF-8 bytes")
         void processesMessagesAtSizeBoundary() throws Exception {
             var service = mock(ChatService.class);
