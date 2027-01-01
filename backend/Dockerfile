@@ -12,6 +12,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 app \
     && install -d -o app -g app /thumbnails/live /channel-images /recordings /video-images
+# PATH에서 /usr/bin보다 앞이라 앱이 부르는 ffmpeg·ffprobe가 이 스크립트를 거친다
+COPY --chmod=755 docker/ffmpeg docker/ffprobe /usr/local/bin/
 WORKDIR /app
 COPY --from=build /src/build/libs/app.jar app.jar
 USER app
