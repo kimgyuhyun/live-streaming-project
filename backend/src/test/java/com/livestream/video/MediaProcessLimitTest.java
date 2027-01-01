@@ -1,16 +1,35 @@
 package com.livestream.video;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.RETURNS_SELF;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.images.builder.Transferable;
@@ -58,6 +77,9 @@ class MediaProcessLimitTest {
 
     private static GenericContainer<?> api;
 
+    @TempDir
+    Path directory;
+
     @BeforeAll
     static void startContainer() throws Exception {
         api = new GenericContainer<>("bluenviron/mediamtx:1.21.4-ffmpeg")
@@ -69,6 +91,7 @@ class MediaProcessLimitTest {
                 });
         api.start();
         encode("/tmp/normal clip.mp4");
+        encode("/tmp/4k.mp4", "-s", "3840x2160", "-t", "7", "-preset", "ultrafast", "-threads", "1");
         encode("/tmp/fragments.mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof");
 
         byte[] table = read("/tmp/normal clip.mp4");
@@ -121,6 +144,49 @@ class MediaProcessLimitTest {
     private static String frameBesideAnotherProcess(String file) throws Exception {
         return shell(BESIDE_ANOTHER_PROCESS, "ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", file,
                 "-frames:v", "1", "/tmp/heavy.jpg");
+    }
+
+    // 프로그램은 띄우지 않고 앱이 만든 ffmpeg 명령만 받는다. 길이를 묻는 ffprobe에는 60초로 답한다
+    private static List<String> ffmpegCommand(Runnable work) {
+        var commands = new ArrayList<List<String>>();
+        try (var builders = mockConstruction(ProcessBuilder.class, withSettings().defaultAnswer(RETURNS_SELF),
+                (builder, context) -> {
+                    Object words = context.arguments().getFirst();
+                    commands.add((words instanceof String[] array ? Stream.of(array) : ((List<?>) words).stream())
+                            .map(String::valueOf).toList());
+                    Process process = mock(Process.class);
+                    when(process.waitFor(anyLong(), any())).thenReturn(true);
+                    when(process.getInputStream()).thenReturn(new ByteArrayInputStream("60".getBytes()));
+                    when(builder.start()).thenReturn(process);
+                })) {
+            work.run();
+        }
+        commands.removeIf(command -> !command.getFirst().equals("ffmpeg"));
+        assertThat(commands).hasSize(1);
+        return commands.getFirst();
+    }
+
+    private VideoConfiguration.Settings settings() {
+        return new VideoConfiguration.Settings(null, null, null, null, null,
+                directory.resolve("recordings"), directory.resolve("images"));
+    }
+
+    private List<String> uploadCoverCommand(String url) {
+        var inspection = new Mp4Inspection(new ObjectMapper(), settings());
+        return ffmpegCommand(() -> inspection.thumbnail(url, "videos/upload.mp4", 60));
+    }
+
+    private List<String> replayCoverCommand(Path recording) throws Exception {
+        Files.createDirectories(recording.getParent());
+        Files.createFile(recording);
+        var claim = new Claim(1, "token", Instant.EPOCH);
+        var mapper = mock(VideoMapper.class);
+        when(mapper.job(claim)).thenReturn(Optional.of(new VideoMapper.Job(1, 2L, "videos/replay.mp4", 0, null,
+                false, 0, Instant.EPOCH, Instant.EPOCH, Instant.EPOCH, null)));
+        var processor = new ReplayProcessor(mapper, mock(VideoStore.class), settings(),
+                mock(TransactionTemplate.class), Clock.systemUTC(), mock(VideoQuotaService.class),
+                mock(ChatArchive.class));
+        return ffmpegCommand(() -> processor.process(claim));
     }
 
     @Nested
@@ -206,6 +272,44 @@ class MediaProcessLimitTest {
             }
 
             assertThat(read("/tmp/wrapped.jpg")).isNotEmpty().isEqualTo(read("/tmp/original.jpg"));
+        }
+    }
+
+    @Nested
+    @DisplayName("cover image")
+    class CoverImage {
+
+        private Path recording;
+
+        @BeforeEach
+        void setUp() {
+            recording = directory.resolve("recordings/2/out/final.mp4");
+        }
+
+        @Test
+        @DisplayName("should decode with one thread when taking the cover image of an uploaded video")
+        void decodesUploadWithOneThread() {
+            assertThat(uploadCoverCommand("http://store/upload.mp4"))
+                    .containsSubsequence("-threads", "1", "-i", "http://store/upload.mp4");
+        }
+
+        @Test
+        @DisplayName("should decode with one thread when taking the cover image of a replay")
+        void decodesReplayWithOneThread() throws Exception {
+            assertThat(replayCoverCommand(recording))
+                    .containsSubsequence("-threads", "1", "-i", recording.toString());
+        }
+
+        @Test
+        @DisplayName("should make the cover image of a normal 4K replay when another process holds 300MB")
+        void makesCoverBesideAnotherProcess() throws Exception {
+            var command = new ArrayList<>(replayCoverCommand(recording));
+            command.set(command.indexOf(recording.toString()), "/tmp/4k.mp4");
+            command.set(command.size() - 1, "/tmp/cover.jpg");
+
+            assertThat(shell(BESIDE_ANOTHER_PROCESS, command.toArray(String[]::new)))
+                    .isEqualTo("status=0 killed=0 other=alive");
+            assertThat(read("/tmp/cover.jpg")).isNotEmpty();
         }
     }
 }

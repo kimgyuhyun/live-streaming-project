@@ -107,7 +107,7 @@ class ThumbnailRound {
     }
 
     List<String> ffmpegCommand(long channelId, Path output) {
-        return List.of("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i",
+        return List.of("ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-threads", "1", "-i",
                 "rtmp://mediamtx:1935/live/" + channelId, "-frames:v", "1", "-vf", "scale=640:-2",
                 "-q:v", "5", "-update", "1", output.toString());
     }
