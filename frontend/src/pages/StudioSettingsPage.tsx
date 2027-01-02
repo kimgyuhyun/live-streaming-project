@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { fetchMyChannel, updateChannel, type ChannelResponse } from '../api/channels.ts'
 import { errorMessage } from '../api/client.ts'
+import { putInMyChannel } from '../components/myChannelCache.ts'
 import form from '../styles/form.module.css'
 import ChatSettingsSections from './ChatSettingsSections.tsx'
 import StreamKeySection from './StreamKeySection.tsx'
@@ -23,21 +24,28 @@ function StudioSettingsPage() {
       {/* 진행 중 방송이 있으면 송출 중(#11) */}
       <StreamKeySection channelId={channel.data.id} live={channel.data.live} />
       <ChatSettingsSections />
-      {/* 입력란은 처음 읽은 값으로 채운다. 저장하면 입력한 값이 곧 저장된 값이다. 방송 제목은 방송하기 화면에 있다 */}
+      {/* 방송 제목은 방송하기 화면에 있다 */}
       <ChannelForm channel={channel.data} />
     </div>
   )
 }
 
+// 고친 칸만 따로 들고, 고치지 않은 칸은 저장된 값을 그대로 보이고 보낸다. 처음 읽은 값을 들고 있으면 다른 탭에서 바꾼 이름을 옛 이름으로 되돌려 저장한다.
+// 저장하면 응답의 이름·소개를 저장된 값으로 삼아 고친 칸을 바로 비운다. 뒤이은 조회가 실패해도 그다음 조회가 준 새 값이 보인다
 function ChannelForm({ channel }: { channel: ChannelResponse }) {
   const queryClient = useQueryClient()
-  const [name, setName] = useState(channel.name)
-  const [description, setDescription] = useState(channel.description)
+  const [editedName, setName] = useState<string | null>(null)
+  const [editedDescription, setDescription] = useState<string | null>(null)
+  // 저장된 값과 같아지면 고친 칸이 아니다
+  if (editedName === channel.name) setName(null)
+  if (editedDescription === channel.description) setDescription(null)
+  const name = editedName ?? channel.name
+  const description = editedDescription ?? channel.description
   const mutation = useMutation({
     mutationFn: () => updateChannel(channel.id, { name, description }),
-    onSuccess: () =>
+    onSuccess: (updated) =>
       Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['myChannel'] }),
+        putInMyChannel(queryClient, updated.id, () => ({ name: updated.name, description: updated.description })),
         queryClient.invalidateQueries({ queryKey: ['channel', channel.id] }),
       ]),
   })

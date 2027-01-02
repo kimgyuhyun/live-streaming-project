@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -20,6 +23,8 @@ import org.springframework.web.client.RestClientException;
 // 모든 요청에 내부 비밀번호를 Basic 인증으로 싣는다. MediaMTX가 그 값을 키 확인 엔드포인트(action: api)로 물어본다(#26)
 @Component
 public class MediaMtxClient implements PublisherDisconnector {
+
+    private static final Logger log = LoggerFactory.getLogger(MediaMtxClient.class);
 
     static final Duration PATH_STATS_TIMEOUT = Duration.ofMillis(500);
     // 경로 1,000개까지는 호출 한 번이다. 전체 상한은 5페이지 — 대조는 10초(호출당 2초), 집계는 2.5초(호출당 0.5초).
@@ -49,18 +54,41 @@ public class MediaMtxClient implements PublisherDisconnector {
     }
 
     // live/{채널ID}로 송출 중인 RTMP 연결을 끊는다(스파이크 1절 E·F). 없으면 아무것도 하지 않는다.
-    // API 오류는 RestClientException 그대로 던진다 — 재발급 쪽(StreamKeyService)이 받는다
+    // 목록을 읽지 못하면 RestClientException을 그대로 던진다 — 재발급 쪽(StreamKeyService)이 받는다.
+    // 키 확인이 끝났어도 영상 정보가 오기 전의 연결은 idle이고 경로가 비어 있다. ID는 송출을 시작한 뒤에도 같다
     @Override
-    public void disconnect(long channelId) {
+    public Set<String> disconnect(long channelId) {
+        List<RtmpConnection> connections = rtmpConnections();
+        kickPublishers("재발급 직후", channelId, connections);
+        return connections.stream()
+                .filter(connection -> "idle".equals(connection.state()))
+                .map(RtmpConnection::id)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    public void disconnect(long channelId, Set<String> connectionIds) {
+        kickPublishers("두 번째 확인에서", channelId, rtmpConnections().stream()
+                .filter(connection -> connectionIds.contains(connection.id()))
+                .toList());
+    }
+
+    // 끊기가 실패해도 던지지 않는다 — 던지면 재발급 쪽이 idle 연결을 받지 못해 두 번째 확인이 빠진다.
+    // 예외 메시지는 남기지 않는다. 이유는 StreamKeyService.disconnectPublisher와 같다
+    private void kickPublishers(String when, long channelId, List<RtmpConnection> connections) {
         String path = "live/" + channelId;
         Set<String> publisherIds = new LinkedHashSet<>();
-        for (RtmpConnection connection : rtmpConnections()) {
+        for (RtmpConnection connection : connections) {
             if ("publish".equals(connection.state()) && path.equals(connection.path())) {
                 publisherIds.add(connection.id());
             }
         }
         for (String id : publisherIds) {
-            restClient.post().uri("/v3/rtmpconns/kick/{id}", id).retrieve().toBodilessEntity();
+            try {
+                restClient.post().uri("/v3/rtmpconns/kick/{id}", id).retrieve().toBodilessEntity();
+            } catch (RestClientException e) {
+                log.warn("{} 송출 연결을 끊지 못했다 channelId={} cause={}", when, channelId, e.getClass().getSimpleName());
+            }
         }
     }
 

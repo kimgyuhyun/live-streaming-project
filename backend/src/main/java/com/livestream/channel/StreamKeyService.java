@@ -8,6 +8,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,12 +26,15 @@ public class StreamKeyService {
     private final ChannelMapper channelMapper;
     private final String obsServer;
     private final PublisherDisconnector publisherDisconnector;
+    private final PublisherRecheckScheduler publisherRecheckScheduler;
 
     public StreamKeyService(ChannelMapper channelMapper, @Value("${app.obs-server}") String obsServer,
-                            PublisherDisconnector publisherDisconnector) {
+                            PublisherDisconnector publisherDisconnector,
+                            PublisherRecheckScheduler publisherRecheckScheduler) {
         this.channelMapper = channelMapper;
         this.obsServer = obsServer;
         this.publisherDisconnector = publisherDisconnector;
+        this.publisherRecheckScheduler = publisherRecheckScheduler;
     }
 
     // 키가 있든 없든 새 키로 덮어쓴 뒤, 이전 키로 하던 송출을 끊는다(발급·재발급).
@@ -59,13 +63,18 @@ public class StreamKeyService {
                 sha256Hex(key).getBytes(StandardCharsets.US_ASCII));
     }
 
+    // 아직 송출을 시작하지 않은 연결은 이전 키로 확인을 통과했을 수 있어 나중에 한 번 더 확인한다.
     // 끊기가 실패해도 재발급은 성공이다. 새 키는 이미 저장됐고, 이전 키로는 다시 붙지 못한다.
     // 예외 메시지는 남기지 않는다 — MediaMTX 연결 목록 응답에는 키가 들어 있어 파싱 오류에 본문 조각이 섞일 수 있다
     private void disconnectPublisher(long channelId) {
         try {
-            publisherDisconnector.disconnect(channelId);
+            Set<String> idleConnectionIds = publisherDisconnector.disconnect(channelId);
+            if (!idleConnectionIds.isEmpty()) {
+                publisherRecheckScheduler.schedule(channelId, idleConnectionIds);
+            }
         } catch (RuntimeException e) {
-            log.warn("재발급 뒤 송출 연결을 끊지 못했다 channelId={} cause={}", channelId, e.getClass().getSimpleName());
+            log.warn("재발급 뒤 연결 목록을 읽지 못했거나 두 번째 확인을 예약하지 못했다 channelId={} cause={}",
+                    channelId, e.getClass().getSimpleName());
         }
     }
 

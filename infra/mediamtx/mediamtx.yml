@@ -3,6 +3,10 @@
 
 logLevel: info
 
+# 기본값과 같다. 송출을 시작하지 않은 연결은 이 시간이 지나면 닫힌다. 재발급 뒤 두 번째 연결 확인이 이보다 늦어야 하므로,
+# 늘리면 백엔드의 PublisherRecheckScheduler.DELAY도 함께 늘린다(PRD channel 재발급 순서)
+readTimeout: 10s
+
 rtmp: yes
 rtmpAddress: :1935
 
