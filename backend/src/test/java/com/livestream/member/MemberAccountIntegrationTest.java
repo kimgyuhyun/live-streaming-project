@@ -10,10 +10,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.livestream.TestcontainersConfiguration;
 import com.livestream.UniqueSuffix;
+import com.livestream.channel.StreamerApplicationReviewService;
+import com.livestream.channel.StreamerApplicationService;
 import com.livestream.common.error.BusinessException;
 import com.livestream.common.error.ErrorCode;
 import jakarta.servlet.http.Cookie;
@@ -36,14 +39,20 @@ import org.mockito.AdditionalAnswers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
+import org.springframework.session.web.http.SessionRepositoryFilter;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 // 진짜 Oracle·Redis 컨테이너와 보안 필터·Spring Session 필터를 모두 거친다.
 // DB·Redis를 테스트끼리 같이 쓰므로 이메일·닉네임은 매번 새로 만들고, 로그인은 요청마다 다른 IP로 보낸다
@@ -79,6 +88,18 @@ class MemberAccountIntegrationTest {
     @Autowired
     private FindByIndexNameSessionRepository<? extends Session> sessionRepository;
 
+    @Autowired
+    private MemberSession memberSession;
+
+    @Autowired
+    private StreamerApplicationService applicationService;
+
+    @Autowired
+    private StreamerApplicationReviewService reviewService;
+
+    @Autowired
+    private ApplicationContext context;
+
     private static String unique() {
         return UniqueSuffix.next();
     }
@@ -95,8 +116,12 @@ class MemberAccountIntegrationTest {
     }
 
     private ResultActions login(String email, String password) throws Exception {
+        return login(mockMvc, email, password);
+    }
+
+    private ResultActions login(MockMvc app, String email, String password) throws Exception {
         String ip = newIp();
-        return mockMvc.perform(post("/api/auth/login")
+        return app.perform(post("/api/auth/login")
                 .with(request -> {
                     request.setRemoteAddr(ip);
                     return request;
@@ -150,6 +175,43 @@ class MemberAccountIntegrationTest {
         MemberMapper skipping = mock(MemberMapper.class, AdditionalAnswers.delegatesTo(memberMapper));
         doReturn(false).when(skipping).existsByNickname(anyString());
         return new MemberService(skipping, passwordEncoder, loginAttemptLimiter, sessionRepository);
+    }
+
+    private interface Change {
+        void run() throws Exception;
+    }
+
+    // 로그인을 비밀번호 비교가 끝난 자리에 세워 두고 change를 끝낸 뒤 풀어 준다.
+    // 로그인만 멈추는 인코더를 쓰고 DB·Redis·세션 필터는 진짜를 쓴다
+    private MvcResult loginDuring(String email, Change change) throws Exception {
+        CountDownLatch compared = new CountDownLatch(1);
+        CountDownLatch changed = new CountDownLatch(1);
+        PasswordEncoder encoder = mock(PasswordEncoder.class, AdditionalAnswers.delegatesTo(passwordEncoder));
+        doAnswer(invocation -> {
+            boolean matches = passwordEncoder.matches(invocation.getArgument(0), invocation.getArgument(1));
+            compared.countDown();
+            assertThat(changed.await(10, TimeUnit.SECONDS)).isTrue();
+            return matches;
+        }).when(encoder).matches(anyString(), anyString());
+        MemberService service = new MemberService(memberMapper, encoder, loginAttemptLimiter, sessionRepository);
+        MockMvc pausing = standaloneSetup(new AuthController(service, memberSession))
+                .setControllerAdvice(context.getBeansWithAnnotation(RestControllerAdvice.class).values().toArray())
+                .addFilters(context.getBean(SessionRepositoryFilter.class))
+                .build();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<MvcResult> login = pool.submit(() -> login(pausing, email, PASSWORD).andReturn());
+            assertThat(compared.await(10, TimeUnit.SECONDS)).isTrue();
+            change.run();
+            changed.countDown();
+            return login.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private Map<String, ? extends Session> sessionsOf(long memberId) {
+        return sessionRepository.findByPrincipalName(String.valueOf(memberId));
     }
 
     @Nested
@@ -252,6 +314,42 @@ class MemberAccountIntegrationTest {
             assertThat(failures).containsExactly(ErrorCode.MEMBER_PASSWORD_MISMATCH);
             assertThat(accepted).hasSize(1);
             login(email, accepted.get(0)).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("should reject a login with 401 and store no session when the password changes after its comparison")
+        void rejectsLoginOverlappingPasswordChange() throws Exception {
+            String email = newEmail();
+            long memberId = memberMapper.findByEmail(email).orElseThrow().getId();
+            Cookie current = device(email);
+            var sessionsBefore = List.copyOf(sessionsOf(memberId).keySet());
+
+            MvcResult login = loginDuring(email, () ->
+                    changePassword(current, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent()));
+
+            assertThat(login.getResponse().getStatus()).isEqualTo(401);
+            assertThat(sessionsOf(memberId)).containsOnlyKeys(sessionsBefore);
+        }
+
+        @Test
+        @DisplayName("should log in as STREAMER when the application is approved after the password comparison")
+        void usesApprovedRoleForOverlappingLogin() throws Exception {
+            String email = newEmail();
+            long memberId = memberMapper.findByEmail(email).orElseThrow().getId();
+            applicationService.apply(memberId, Role.MEMBER);
+            long applicationId = reviewService.findPending().stream()
+                    .filter(application -> email.equals(application.email())).findFirst().orElseThrow().id();
+
+            MvcResult login = loginDuring(email, () -> reviewService.approve(applicationId));
+
+            assertThat(login.getResponse().getStatus()).isEqualTo(200);
+            assertThat(objectMapper.readTree(login.getResponse().getContentAsByteArray()).path("role").asText())
+                    .isEqualTo("STREAMER");
+            assertThat(sessionsOf(memberId).values()).singleElement().satisfies(session -> {
+                SecurityContext saved = session.getAttribute(
+                        HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+                assertThat(saved.getAuthentication().getPrincipal()).isEqualTo(new LoginMember(memberId, Role.STREAMER));
+            });
         }
 
         @Test

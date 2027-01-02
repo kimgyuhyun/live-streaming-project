@@ -42,6 +42,8 @@ function Header({ menuExpanded, onMenuClick }: Props) {
 
   const logoutMutation = useMutation({
     mutationFn: logout,
+    // 오프라인이면 다시 연결될 때까지 멈춰 있지 않고 바로 실패한다
+    networkMode: 'always',
     onSuccess: () => {
       setMenuOpen(false)
       // 나간 회원의 조회 값이 다음에 로그인한 회원에게 보이지 않게 비운다.
@@ -159,7 +161,11 @@ function Header({ menuExpanded, onMenuClick }: Props) {
                 type="button"
                 aria-label="내 메뉴"
                 aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((open) => !open)}
+                onClick={() => {
+                  // 메뉴를 다시 열 때 지난 실패 문구를 지운다. 진행 중인 요청은 건드리지 않는다
+                  if (logoutMutation.isError) logoutMutation.reset()
+                  setMenuOpen((open) => !open)
+                }}
               >
                 <ProfileImage image={me.data.profileImage} iconClassName={styles.icon} photoClassName={styles.avatarPhoto} />
               </button>
@@ -190,6 +196,9 @@ function Header({ menuExpanded, onMenuClick }: Props) {
                   >
                     로그아웃
                   </button>
+                  {logoutMutation.isError && (
+                    <p className={styles.menuError} role="alert">로그아웃하지 못했습니다. 잠시 후 다시 시도해 주세요</p>
+                  )}
                 </div>
               )}
             </div>

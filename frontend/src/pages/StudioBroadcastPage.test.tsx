@@ -17,8 +17,11 @@ import { restrictMember } from '../api/chatRestrictions.ts'
 import { fetchChatSettings, updateAudience, updateSlowMode, type ChatSettings } from '../api/chatSettings.ts'
 import { ApiError } from '../api/client.ts'
 import { fetchMe, type MyInfoResponse } from '../api/members.ts'
+import { createQueryClient } from '../api/queryClient.ts'
 import ChatPanel from '../components/ChatPanel.tsx'
+import { FakeEventSource } from '../components/fakeEventSource.ts'
 import { ImageRejectedError, prepareChannelImage } from '../components/prepareChannelImage.ts'
+import StudioLayout from '../layouts/StudioLayout.tsx'
 import ChatSettingsSections from './ChatSettingsSections.tsx'
 import StudioDashboardPage from './StudioDashboardPage.tsx'
 import StudioBroadcastPage from './StudioBroadcastPage.tsx'
@@ -1368,6 +1371,198 @@ describe('StudioBroadcastPage recent messages', () => {
       socket.send(JSON.stringify({ text: '새 글' }))
     })
     expect(chat.textContent?.match(/글-\d+|새 글/g)).toEqual([...messages.map(item => item.text), '새 글'])
+  })
+})
+
+describe('StudioChat login ended', () => {
+  const textbox = () => screen.queryByRole('textbox', { name: '채팅 입력' })
+
+  // 연결을 연 순서대로 담는다
+  function recordSockets() {
+    const opened: ChatSocket[] = []
+    vi.stubGlobal('WebSocket', class extends ChatSocket {
+      constructor(url: string) {
+        super(url)
+        opened.push(this)
+      }
+    })
+    return opened
+  }
+
+  // 회원 조회는 스튜디오 화면 틀이 한다
+  async function openStudio(client = createQueryClient()) {
+    vi.mocked(fetchMe).mockResolvedValue(STREAMER)
+    vi.stubGlobal('EventSource', FakeEventSource)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url === '/api/studio/terms' ? { agreed: true } : null)))
+    const opened = recordSockets()
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/studio']}>
+          <Routes>
+            <Route path="/studio" element={<StudioLayout />}>
+              <Route index element={<StudioBroadcastPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('textbox', { name: '채팅 입력' })
+    return opened
+  }
+
+  function receive(socket: ChatSocket, frame: object) {
+    act(() => { socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) })) })
+  }
+
+  const loginRequired = { type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }
+  const unauthenticated = new ApiError(401, { code: 'UNAUTHENTICATED', message: '로그인이 필요합니다' })
+  const title = () => screen.queryByLabelText<HTMLInputElement>(/방송 제목/)
+  const typeTitle = () => fireEvent.change(title()!, { target: { value: '저장하지 않은 제목' } })
+
+  // 로그인이 풀린 채 안내를 받는다. 채팅이 직접 확인한 답도 401이다
+  async function endLogin(socket: ChatSocket) {
+    vi.mocked(fetchMe).mockRejectedValueOnce(unauthenticated)
+    receive(socket, loginRequired)
+    await settle()
+  }
+
+  // 화면에 그려질 시간까지 준다
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+
+  // 탭으로 돌아오면 회원을 다시 조회한다
+  async function returnToTab() {
+    const calls = vi.mocked(fetchMe).mock.calls.length
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(vi.mocked(fetchMe).mock.calls.length).toBe(calls + 1))
+    await settle()
+  }
+
+  it('should open one more connection and keep the messages when the member is looked up again after LOGIN_REQUIRED', async () => {
+    const opened = await openStudio()
+    receive(opened[0]!, { type: 'CHAT', id: '100-1', memberId: 31, nickname: '철수', text: '보던 글', badge: null, sentAt: 100 })
+    await endLogin(opened[0]!)
+    expect(textbox()).toBeNull()
+
+    await returnToTab()
+
+    expect(opened).toHaveLength(2)
+    expect(textbox()).not.toBeNull()
+    expect(screen.getByText('보던 글')).not.toBeNull()
+
+    await returnToTab()
+    expect(opened).toHaveLength(2)
+  })
+
+  it('should open one more connection and keep the messages and the unsaved title when LOGIN_REQUIRED arrives after logging in again', async () => {
+    const opened = await openStudio()
+    typeTitle()
+    receive(opened[0]!, { type: 'CHAT', id: '100-1', memberId: 31, nickname: '철수', text: '보던 글', badge: null, sentAt: 100 })
+    await returnToTab()
+
+    receive(opened[0]!, loginRequired)
+    await settle()
+
+    expect(opened).toHaveLength(2)
+    expect(textbox()).not.toBeNull()
+    expect(screen.getByText('보던 글')).not.toBeNull()
+    expect(title()?.value).toBe('저장하지 않은 제목')
+  })
+
+  it('should check the login again when LOGIN_REQUIRED arrives on the reopened connection', async () => {
+    const opened = await openStudio()
+    receive(opened[0]!, loginRequired)
+    await settle()
+    expect(opened).toHaveLength(2)
+
+    receive(opened[1]!, loginRequired)
+    await settle()
+
+    expect(opened).toHaveLength(3)
+    expect(textbox()).not.toBeNull()
+  })
+
+  it('should check the login once and stay read only with the unsaved title when LOGIN_REQUIRED arrives and the login has ended', async () => {
+    const opened = await openStudio()
+    typeTitle()
+    const calls = vi.mocked(fetchMe).mock.calls.length
+
+    await endLogin(opened[0]!)
+
+    expect(vi.mocked(fetchMe).mock.calls.length).toBe(calls + 1)
+    expect(opened).toHaveLength(1)
+    expect(textbox()).toBeNull()
+    expect(screen.getByRole('link', { name: '로그인하고 채팅에 참여하세요' })).not.toBeNull()
+    expect(title()?.value).toBe('저장하지 않은 제목')
+
+    await returnToTab()
+    expect(opened).toHaveLength(2)
+  })
+
+  it('should stay read only on the same connection when the login check answers with another member', async () => {
+    const opened = await openStudio()
+    vi.mocked(fetchMe).mockResolvedValueOnce(OTHER_STREAMER)
+
+    receive(opened[0]!, loginRequired)
+    await settle()
+
+    expect(opened).toHaveLength(1)
+    expect(textbox()).toBeNull()
+    expect(screen.getByRole('link', { name: '로그인하고 채팅에 참여하세요' })).not.toBeNull()
+  })
+
+  it('should not reconnect twice when the login check answers after the chat has already reconnected', async () => {
+    const opened = await openStudio()
+    let answer!: (member: MyInfoResponse) => void
+    vi.mocked(fetchMe).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    receive(opened[0]!, loginRequired)
+    await returnToTab()
+    expect(opened).toHaveLength(2)
+
+    answer(STREAMER)
+    await settle()
+
+    expect(opened).toHaveLength(2)
+  })
+
+  it('should reconnect when the member lookup succeeds after the clock has gone back', async () => {
+    const client = createQueryClient()
+    const opened = await openStudio(client)
+    await endLogin(opened[0]!)
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now - 60_000)
+
+    await act(() => client.invalidateQueries({ queryKey: ['me'] }))
+    await settle()
+
+    expect(opened).toHaveLength(2)
+  })
+
+  it('should keep the same connection when the member is looked up again while still logged in', async () => {
+    const opened = await openStudio()
+
+    await returnToTab()
+
+    expect(opened).toHaveLength(1)
+    expect(textbox()).not.toBeNull()
+  })
+
+  it('should keep the unsaved title when the chat reconnects after logging in again', async () => {
+    const opened = await openStudio()
+    typeTitle()
+    await endLogin(opened[0]!)
+
+    await returnToTab()
+
+    expect(opened).toHaveLength(2)
+    expect(title()?.value).toBe('저장하지 않은 제목')
+  })
+
+  it('should not look the member up when the studio chat is shown', async () => {
+    renderPage()
+    await screen.findByRole('textbox', { name: '채팅 입력' })
+    await settle()
+
+    expect(fetchMe).not.toHaveBeenCalled()
   })
 })
 

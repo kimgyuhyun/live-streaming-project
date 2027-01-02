@@ -1,7 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logout } from '../api/auth.ts'
+import { ApiError } from '../api/client.ts'
 import { fetchStudioTerms } from '../api/studioTerms.ts'
 import { fetchMe } from '../api/members.ts'
 import SearchPage from '../pages/SearchPage.tsx'
@@ -20,6 +22,8 @@ vi.mock('../api/studioTerms.ts', () => ({
   fetchStudioTerms: vi.fn(async () => ({ agreed: false })),
   agreeStudioTerms: vi.fn(),
 }))
+
+const LOGOUT_FAILED = '로그아웃하지 못했습니다. 잠시 후 다시 시도해 주세요'
 
 beforeEach(() => vi.stubGlobal('EventSource', FakeEventSource))
 afterEach(cleanup)
@@ -179,6 +183,68 @@ describe('Header', () => {
 
     await waitFor(() => expect(queryClient.getQueryData(['myChannel'])).toBeUndefined())
     expect(queryClient.getQueryData(['channel', 7])).toEqual({ id: 7, live: true })
+  })
+
+  it('should show the failure and let me press 로그아웃 again when logging out fails', async () => {
+    vi.mocked(logout).mockRejectedValueOnce(new ApiError(503, null))
+    renderWithRoutes()
+    fireEvent.click(await screen.findByRole('button', { name: '내 메뉴' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(LOGOUT_FAILED)
+    expect(screen.getByRole('button', { name: '로그아웃' })).toHaveProperty('disabled', false)
+  })
+
+  it('should fail at once instead of waiting when logging out while offline', async () => {
+    renderWithRoutes()
+    fireEvent.click(await screen.findByRole('button', { name: '내 메뉴' }))
+    vi.mocked(logout).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+
+      expect((await screen.findByRole('alert')).textContent).toBe(LOGOUT_FAILED)
+      expect(screen.getByRole('button', { name: '로그아웃' })).toHaveProperty('disabled', false)
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it('should clear the failure and log out when 로그아웃 is pressed again and succeeds', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(['myChannel'], { name: '하늘의 채널' })
+    vi.mocked(logout).mockRejectedValueOnce(new ApiError(503, null))
+    renderWithRoutes(queryClient)
+    fireEvent.click(await screen.findByRole('button', { name: '내 메뉴' }))
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+    await screen.findByRole('alert')
+    let finish!: () => void
+    vi.mocked(logout).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(queryClient.getQueryData(['myChannel'])).toBeDefined()
+    finish()
+    await waitFor(() => expect(queryClient.getQueryData(['myChannel'])).toBeUndefined())
+    expect(screen.queryByRole('button', { name: '로그아웃' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('should not show the old logout failure when the menu is opened again', async () => {
+    vi.mocked(logout).mockRejectedValueOnce(new ApiError(503, null))
+    renderWithRoutes()
+    fireEvent.click(await screen.findByRole('button', { name: '내 메뉴' }))
+    fireEvent.click(screen.getByRole('button', { name: '로그아웃' }))
+    await screen.findByRole('alert')
+
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByRole('button', { name: '로그아웃' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '내 메뉴' }))
+
+    expect(screen.getByRole('button', { name: '로그아웃' })).not.toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('should go to the studio from the profile menu when a streamer has agreed', async () => {

@@ -84,8 +84,13 @@ public class MemberService {
         if (member.isEmpty() || !matches) {
             throw new BusinessException(ErrorCode.MEMBER_LOGIN_FAILED);
         }
+        // 비교하는 동안 비밀번호나 역할이 바뀌면, 그 변경이 지우는 세션에 이 로그인은 아직 없다. 그래서 한 번 더 읽는다.
+        // 이 메서드에 @Transactional을 붙이면 MyBatis가 앞의 조회 결과를 다시 써서 바뀐 값을 보지 못한다
+        Member current = memberMapper.findByEmail(email)
+                .filter(found -> hash.equals(found.getPasswordHash()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_LOGIN_FAILED));
         loginAttemptLimiter.succeeded(email, clientIp);
-        return toResponse(member.get());
+        return toResponse(current);
     }
 
     public MyInfoResponse findMe(long memberId) {

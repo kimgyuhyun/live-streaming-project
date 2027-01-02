@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import { fetchBroadcastStats, type BroadcastStats } from '../api/broadcastStats.ts'
 import { fetchCategories, updateCategory, type Category } from '../api/categories.ts'
@@ -7,7 +7,7 @@ import { fetchMyChannel, saveReplaySetting, updateTags, updateTitle, type Channe
 import type { Audience } from '../api/chatSettings.ts'
 import { errorMessage } from '../api/client.ts'
 import { fetchDonationSummary } from '../api/donations.ts'
-import type { MemberResponse } from '../api/members.ts'
+import { fetchMe, type MemberResponse } from '../api/members.ts'
 import ChatAuthor from '../components/ChatAuthor.tsx'
 import chatStyles from '../components/ChatPanel.module.css'
 import ChatDonation from '../components/ChatDonation.tsx'
@@ -534,6 +534,37 @@ function StudioChat({ channelId, memberId: myId, settings }: {
   const chat = useChat(channelId, true)
   const { listRef, handleScroll, follow } = useFollowLatest(chat.messages)
   const { message, changeMessage, error, handleSubmit } = useChatInput(chat, follow)
+  // LOGIN_REQUIRED를 받은 뒤 로그인이 확인되면 연결을 새로 연다. 확인하는 길은 아래 둘이고, 먼저 확인된 쪽이 한 번만 연다
+  const { dataUpdatedAt: memberReadAt } = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false, enabled: false })
+  const memberReadAtLogout = useRef<number | null>(null)
+  const { loginRequired, reopen } = chat
+  const reopenOnce = useCallback(() => {
+    if (memberReadAtLogout.current === null) return
+    memberReadAtLogout.current = null
+    reopen()
+  }, [reopen])
+  // 1. 회원 조회가 새로 성공한다(다른 탭에서 로그인하고 돌아옴). PC 시계가 뒤로 갈 수 있어 크기가 아니라 다른지를 본다
+  useEffect(() => {
+    if (!loginRequired) {
+      memberReadAtLogout.current = null
+    } else if (memberReadAtLogout.current === null) {
+      memberReadAtLogout.current = memberReadAt
+    } else if (memberReadAt !== memberReadAtLogout.current) {
+      reopenOnce()
+    }
+  }, [loginRequired, memberReadAt, reopenOnce])
+  // 2. 받자마자 한 번 직접 확인한다. 이미 다시 로그인했는데 채팅만 옛 세션으로 연결돼 있을 수 있다.
+  // 쿼리 캐시를 거치면 401일 때 화면 틀이 이 화면을 내린다. 채팅 때문에 쓰던 입력이 먼저 사라지지 않게 따로 부른다
+  useEffect(() => {
+    if (!loginRequired) return
+    let waiting = true
+    fetchMe().then(
+      // 다른 회원으로 로그인했으면 열지 않는다. 화면은 아직 앞 회원의 것이다
+      ({ id }) => { if (waiting && id === myId) reopenOnce() },
+      () => {}, // 로그인이 풀렸거나 확인하지 못했다. 로그인 안내를 그대로 둔다
+    )
+    return () => { waiting = false }
+  }, [loginRequired, myId, reopenOnce])
 
   // 이 화면은 언제나 내 채널이다. 내 글만 빼고 닉네임을 누르면 활동 제한 창을 연다
   function selectAuthor({ memberId, nickname }: ChatMessage | ChatDonationMessage) {

@@ -46,6 +46,9 @@ server:
       cookie:
         http-only: true
         same-site: lax
+        # 브라우저가 쿠키를 지우는 때. 로그인이 풀리는 때는 위의 유휴 7일이 정한다.
+        # 서버는 세션 ID가 바뀔 때만 쿠키를 다시 보내므로, 7일로 두면 매일 들어와도 로그인한 지 7일 뒤에 풀린다
+        max-age: 365d
 
 mybatis:
   mapper-locations: classpath:mapper/**/*.xml
