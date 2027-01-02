@@ -2,12 +2,15 @@ package com.livestream.channel;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.livestream.common.error.BusinessException;
@@ -18,12 +21,14 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.core.task.TaskRejectedException;
 
 class StreamKeyServiceTest {
 
@@ -33,13 +38,15 @@ class StreamKeyServiceTest {
 
     private ChannelMapper channelMapper;
     private PublisherDisconnector publisherDisconnector;
+    private PublisherRecheckScheduler publisherRecheckScheduler;
     private StreamKeyService service;
 
     @BeforeEach
     void setUp() {
         channelMapper = mock(ChannelMapper.class);
         publisherDisconnector = mock(PublisherDisconnector.class);
-        service = new StreamKeyService(channelMapper, OBS_SERVER, publisherDisconnector);
+        publisherRecheckScheduler = mock(PublisherRecheckScheduler.class);
+        service = new StreamKeyService(channelMapper, OBS_SERVER, publisherDisconnector, publisherRecheckScheduler);
     }
 
     // 테스트가 기대값을 따로 계산한다. 구현과 같은 형식(SHA-256, 소문자 16진수)
@@ -150,6 +157,51 @@ class StreamKeyServiceTest {
             IssuedStreamKeyResponse response = service.issue(MEMBER_ID);
 
             assertThat(response.streamKey()).matches("[A-Za-z0-9_-]{43}");
+        }
+
+        @Test
+        @DisplayName("should schedule a recheck of the connections that had not started publishing when the key is reissued")
+        void schedulesRecheckOfIdleConnections() {
+            givenChannel(null, null);
+            given(publisherDisconnector.disconnect(CHANNEL_ID)).willReturn(Set.of("idle-1", "idle-2"));
+
+            service.issue(MEMBER_ID);
+
+            verify(publisherRecheckScheduler).schedule(CHANNEL_ID, Set.of("idle-1", "idle-2"));
+        }
+
+        @Test
+        @DisplayName("should not schedule a recheck when every connection had already started")
+        void skipsRecheckWithoutIdleConnections() {
+            givenChannel(null, null);
+            given(publisherDisconnector.disconnect(CHANNEL_ID)).willReturn(Set.of());
+
+            service.issue(MEMBER_ID);
+
+            verify(publisherRecheckScheduler, never()).schedule(anyLong(), any());
+        }
+
+        @Test
+        @DisplayName("should not schedule a recheck when the connections cannot be read")
+        void skipsRecheckWhenDisconnectFails() {
+            givenChannel(null, null);
+            willThrow(new IllegalStateException("MediaMTX down")).given(publisherDisconnector).disconnect(CHANNEL_ID);
+
+            service.issue(MEMBER_ID);
+
+            verify(publisherRecheckScheduler, never()).schedule(anyLong(), any());
+        }
+
+        // 서버가 종료를 시작하면 스케줄러가 새 예약을 거절한다
+        @Test
+        @DisplayName("should still return the new key when the recheck cannot be scheduled")
+        void returnsKeyWhenRecheckIsRejected() {
+            givenChannel(null, null);
+            given(publisherDisconnector.disconnect(CHANNEL_ID)).willReturn(Set.of("idle-1"));
+            willThrow(new TaskRejectedException("shut down")).given(publisherRecheckScheduler)
+                    .schedule(CHANNEL_ID, Set.of("idle-1"));
+
+            assertThat(service.issue(MEMBER_ID).streamKey()).matches("[A-Za-z0-9_-]{43}");
         }
 
         @Test

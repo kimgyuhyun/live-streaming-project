@@ -15,12 +15,16 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.livestream.broadcast.MediaMtxClient.HlsSession;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntFunction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -32,6 +36,7 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 // 실제 MediaMTX를 부르지 않는다. MockRestServiceServer가 RestClient의 요청을 받아 정해 둔 응답을 준다
+@ExtendWith(OutputCaptureExtension.class)
 class MediaMtxClientTest {
 
     private static final String API = "http://mediamtx.test:9997";
@@ -419,6 +424,117 @@ class MediaMtxClientTest {
             server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withServerError());
 
             assertThatThrownBy(() -> client.disconnect(7)).isInstanceOf(HttpServerErrorException.class);
+        }
+
+        // 송출을 시작하기 전의 연결은 경로가 비어 있다
+        @Test
+        @DisplayName("should return only the ids of the connections that have not started publishing or reading")
+        void returnsIdleConnectionIds() {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(connections(
+                    connection("waiting", "idle", ""),
+                    connection("reader", "read", "live/7"),
+                    connection("other", "publish", "live/8")), MediaType.APPLICATION_JSON));
+
+            assertThat(client.disconnect(7)).containsExactly("waiting");
+        }
+
+        @Test
+        @DisplayName("should return the ids of the idle connections on every page")
+        void returnsIdleConnectionIdsOfEveryPage() {
+            serveConnectionPages(page -> connectionPage(3, connection("waiting-" + page, "idle", "")));
+
+            assertThat(client.disconnect(7)).containsExactlyInAnyOrder("waiting-0", "waiting-1", "waiting-2");
+        }
+
+        // 목록을 읽은 뒤 송출이 스스로 끊기면 MediaMTX가 404를 준다
+        @Test
+        @DisplayName("should still return the ids of the idle connections when kicking the publisher fails")
+        void returnsIdleConnectionIdsWhenKickFails() {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(connections(
+                    connection("target", "publish", "live/7"),
+                    connection("waiting", "idle", "")), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(API + "/v3/rtmpconns/kick/target")).andRespond(withResourceNotFound());
+
+            assertThat(client.disconnect(7)).containsExactly("waiting");
+            server.verify();
+        }
+
+        // 예외 메시지에는 응답 본문이 들어 있다
+        @Test
+        @DisplayName("should log the first disconnection with only the channel id and the exception type when kicking fails")
+        void logsKickFailureWithoutMessage(CapturedOutput output) {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(
+                    connections(connection("target", "publish", "live/7")), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(API + "/v3/rtmpconns/kick/target")).andRespond(withServerError().body("key=secret"));
+
+            client.disconnect(7);
+
+            assertThat(output).contains("WARN", "재발급 직후 송출 연결을 끊지 못했다 channelId=7 cause=InternalServerError")
+                    .doesNotContain("secret");
+        }
+    }
+
+    @Nested
+    @DisplayName("MediaMtxClient.disconnect among connections")
+    class DisconnectAmongConnections {
+
+        @Test
+        @DisplayName("should kick the given connection when it now publishes to the channel")
+        void kicksGivenConnection() {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(
+                    connections(connection("waiting", "publish", "live/7")), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(API + "/v3/rtmpconns/kick/waiting")).andExpect(method(HttpMethod.POST))
+                    .andRespond(withSuccess());
+
+            client.disconnect(7, Set.of("waiting"));
+
+            server.verify();
+        }
+
+        // 기대하지 않은 끊기 요청이 오면 실패한다
+        @Test
+        @DisplayName("should not kick a connection that is not among the given ids")
+        void leavesConnectionOutsideGivenIds() {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(
+                    connections(connection("new-key", "publish", "live/7")), MediaType.APPLICATION_JSON));
+
+            client.disconnect(7, Set.of("waiting"));
+
+            server.verify();
+        }
+
+        @Test
+        @DisplayName("should not kick a given connection that publishes to another channel or is still idle")
+        void leavesOtherChannelAndIdleConnections() {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(connections(
+                    connection("other-channel", "publish", "live/8"),
+                    connection("still-idle", "idle", "")), MediaType.APPLICATION_JSON));
+
+            client.disconnect(7, Set.of("other-channel", "still-idle"));
+
+            server.verify();
+        }
+
+        @Test
+        @DisplayName("should throw when the MediaMTX API responds with an error")
+        void throwsOnApiError() {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withServerError());
+
+            assertThatThrownBy(() -> client.disconnect(7, Set.of("waiting")))
+                    .isInstanceOf(HttpServerErrorException.class);
+        }
+
+        @Test
+        @DisplayName("should log the recheck with only the channel id and the exception type when kicking fails")
+        void logsKickFailureWithoutMessage(CapturedOutput output) {
+            server.expect(requestTo(LIST_FIRST_PAGE)).andRespond(withSuccess(
+                    connections(connection("waiting", "publish", "live/7")), MediaType.APPLICATION_JSON));
+            server.expect(requestTo(API + "/v3/rtmpconns/kick/waiting")).andRespond(withServerError().body("key=secret"));
+
+            client.disconnect(7, Set.of("waiting"));
+
+            assertThat(output).contains("WARN", "두 번째 확인에서 송출 연결을 끊지 못했다 channelId=7 cause=InternalServerError")
+                    .doesNotContain("secret");
         }
     }
 }

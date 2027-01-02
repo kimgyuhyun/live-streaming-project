@@ -108,6 +108,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("spring.test.context.cache.maxSize", "64")
     // Nginx*Test가 이 파일을 읽는다. 입력으로 알려야 nginx.conf만 바꿔도 테스트가 다시 돈다
     inputs.file("../infra/nginx/nginx.conf")
+    // MediaMtxConfigTest와 PublisherRecheckSchedulerTest가 이 파일을 읽는다
+    inputs.file("../infra/mediamtx/mediamtx.yml")
     // MediaProcessLimitTest가 이 폴더의 스크립트를 컨테이너에 넣고 돌린다
     inputs.dir("docker")
 }
