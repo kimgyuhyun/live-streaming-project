@@ -54,7 +54,13 @@ class VideoQuotaService {
         var now = clock.instant();
         long needed = shortage - usage.deleting();
         if (needed > 0) {
-            for (var victim : mapper.oldest()) {
+            var victims = mapper.oldest();
+            // 모두 지워도 자리가 나지 않으면 하나도 지우지 않는다. 회차마다 영상을 다시 읽으므로 간격을 늘린다.
+            if (victims.stream().mapToLong(VideoMapper.Victim::bytes).sum() < needed) {
+                mapper.waitForSpace(claim, now.plusSeconds(60));
+                return false;
+            }
+            for (var victim : victims) {
                 if (mapper.evict(victim.id(), now) == 1) needed -= victim.bytes();
                 if (needed <= 0) break;
             }

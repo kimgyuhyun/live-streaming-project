@@ -31,7 +31,14 @@ class VideoWorker {
         claim(clock.instant()).ifPresent(claim -> {
             long start = System.nanoTime();
             try (var heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()) {
-                var renewal = heartbeat.scheduleAtFixedRate(() -> renew(claim), 1, 1, TimeUnit.MINUTES);
+                var renewal = heartbeat.scheduleAtFixedRate(() -> {
+                    try {
+                        renew(claim);
+                    } catch (RuntimeException failure) {
+                        // 예외가 밖으로 나가면 다음 연장이 실행되지 않는다. 만료가 5분이라 다음 분의 연장이 이어받는다.
+                        log.warn("영상 선점 연장 실패 id={} cause={}", claim.videoId(), failure.getClass().getSimpleName());
+                    }
+                }, 1, 1, TimeUnit.MINUTES);
                 try {
                     var deletion = mapper.deletion(claim);
                     if (deletion.isPresent()) cleanup.delete(claim, deletion.get());

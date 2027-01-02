@@ -19,17 +19,21 @@ import com.livestream.member.LoginMember;
 import com.livestream.member.MemberService;
 import com.livestream.member.Role;
 import com.livestream.member.SignUpRequest;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -38,12 +42,14 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.MockedConstruction;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -54,6 +60,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.web.client.RestClient;
@@ -129,6 +136,7 @@ class VideoIntegrationTest {
     @Autowired MediaMtxClient mediaClient;
     @Autowired VideoConfiguration.Settings settings;
     @Autowired TransactionTemplate tx;
+    @Autowired ChatArchive archive;
     @MockitoSpyBean RecordingService recordings;
     @MockitoSpyBean VideoStore store;
     @MockitoBean Clock clock;
@@ -664,6 +672,193 @@ class VideoIntegrationTest {
             assertThat(field("failure_reason")).isEqualTo("STORE_FAILED");
             mvc.perform(get("/api/channels/" + channel + "/videos")).andExpect(status().isOk())
                     .andExpect(jsonPath("$.items").isEmpty());
+        }
+    }
+
+    @Nested
+    class Remux {
+        private interface Remuxing {
+            Process start(Path part, Process failed) throws Exception;
+        }
+
+        private final ProcessBuilder real = new ProcessBuilder().redirectError(ProcessBuilder.Redirect.DISCARD);
+
+        private Path part(Claim claim) {
+            return folder().resolve("out").resolve(claim.token() + ".part");
+        }
+
+        private List<Path> parts() throws Exception {
+            try (var files = Files.list(folder().resolve("out"))) {
+                return files.filter(file -> file.toString().endsWith(".part")).toList();
+            }
+        }
+
+        // 다시 담는 ffmpeg 실행만 가로챈다. null을 돌려주면 실제로 실행한다
+        private MockedConstruction<ProcessBuilder> intercept(Remuxing remuxing) throws Exception {
+            Process failed = mock(Process.class);
+            when(failed.waitFor(anyLong(), any())).thenReturn(true);
+            when(failed.exitValue()).thenReturn(1);
+            when(failed.getInputStream()).thenReturn(InputStream.nullInputStream());
+            return mockConstruction(ProcessBuilder.class, (builder, context) -> {
+                var args = (String[]) context.arguments().getFirst();
+                Path output = Path.of(args[args.length - 1]);
+                when(builder.redirectError(ProcessBuilder.Redirect.DISCARD)).thenReturn(builder);
+                when(builder.start()).thenAnswer(call -> {
+                    Process replaced = args[0].equals("ffmpeg") && output.toString().endsWith(".part")
+                            ? remuxing.start(output, failed) : null;
+                    return replaced == null ? real.command(args).start() : replaced;
+                });
+            });
+        }
+
+        @Test
+        @DisplayName("should leave no partial file after each of five attempts when ffmpeg fails after writing part of the result")
+        void failedAttempts() throws Exception {
+            prepare(60);
+            var written = new ArrayList<Path>();
+            try (var commands = intercept((part, failed) -> {
+                written.add(Files.writeString(part, "partial"));
+                return failed;
+            })) {
+                for (int i = 1; i <= 5; i++) {
+                    worker.runOnce();
+                    assertThat(written).hasSize(i);
+                    assertThat(parts()).isEmpty();
+                    now = now.plusSeconds(480);
+                }
+            }
+            assertThat(field("status")).isEqualTo("FAILED");
+            assertThat(folder().resolve("live/" + channel + "/1700000000-123456.mp4")).isNotEmptyFile();
+        }
+
+        @Test
+        @DisplayName("should report the ffmpeg failure when the partial file cannot be deleted")
+        void failureCause() throws Exception {
+            prepare(60);
+            Claim claim = worker.claim(now).orElseThrow();
+            try (var commands = intercept((part, failed) -> {
+                // 비어 있지 않은 폴더는 지우기가 실패한다
+                Files.createFile(Files.createDirectories(part).resolve("blocked"));
+                return failed;
+            })) {
+                assertThatThrownBy(() -> processor.process(claim)).isInstanceOf(UncheckedIOException.class)
+                        .hasRootCauseMessage("미디어 처리 실패");
+            }
+            assertThat(part(claim)).isDirectory();
+        }
+
+        @Test
+        @DisplayName("should delete the partial file of a dead worker before remuxing when another worker takes over")
+        void deadWorker() throws Exception {
+            prepare(60);
+            Claim dead = worker.claim(now).orElseThrow();
+            Files.createDirectories(folder().resolve("out"));
+            Files.writeString(part(dead), "partial");
+            now = now.plusSeconds(300);
+            var found = new ArrayList<List<Path>>();
+            try (var commands = intercept((part, failed) -> {
+                found.add(parts());
+                return null;
+            })) {
+                worker.runOnce();
+            }
+            assertThat(found).containsExactly(List.of());
+            assertThat(field("status")).isEqualTo("READY");
+        }
+
+        // 다른 연결에서 기다리지 않고 잠가 본다. 선점 UPDATE도 같은 행 잠금이 필요하다
+        private boolean lockedForOthers() throws Exception {
+            try (var pool = Executors.newSingleThreadExecutor()) {
+                return pool.submit(() -> {
+                    try {
+                        db.queryForObject("SELECT id FROM video WHERE broadcast_id=? FOR UPDATE NOWAIT", Long.class, broadcast);
+                        return false;
+                    } catch (DataAccessException busy) {
+                        assertThat(busy.getCause()).isInstanceOfSatisfying(SQLException.class,
+                                cause -> assertThat(cause.getErrorCode()).isEqualTo(54));
+                        return true;
+                    }
+                }).get(10, TimeUnit.SECONDS);
+            }
+        }
+
+        @Test
+        @DisplayName("should hold the video row so that no other worker can claim it until the partial files of a dead worker are deleted")
+        void deletesUnderLock() throws Exception {
+            prepare(60);
+            Claim dead = worker.claim(now).orElseThrow();
+            Files.createDirectories(folder().resolve("out"));
+            Files.writeString(part(dead), "partial");
+            now = now.plusSeconds(300);
+            Claim claim = worker.claim(now).orElseThrow();
+            var steps = new ArrayList<String>();
+            var observed = new TransactionTemplate(tx.getTransactionManager()) {
+                @Override
+                public <T> T execute(TransactionCallback<T> action) {
+                    return super.execute(status -> {
+                        boolean before = Files.exists(part(dead));
+                        T result = action.doInTransaction(status);
+                        try {
+                            steps.add("before=" + before + " after=" + Files.exists(part(dead))
+                                    + " locked=" + lockedForOthers());
+                        } catch (Exception failure) {
+                            throw new IllegalStateException(failure);
+                        }
+                        return result;
+                    });
+                }
+            };
+            new ReplayProcessor(mapper, store, settings, observed, clock, quota, archive).process(claim);
+            assertThat(steps).first().isEqualTo("before=true after=false locked=true");
+            assertThat(field("status")).isEqualTo("READY");
+        }
+
+        @Test
+        @DisplayName("should stop before remuxing and keep the new worker's partial file when the claim is lost while reading the recording length")
+        void lostBeforeRemux() throws Exception {
+            prepare(60);
+            Claim old = worker.claim(now).orElseThrow();
+            now = now.plusSeconds(300);
+            Files.createDirectories(folder().resolve("out"));
+            var newer = new ArrayList<Claim>();
+            try (var commands = mockConstruction(ProcessBuilder.class, (builder, context) -> {
+                var args = (String[]) context.arguments().getFirst();
+                when(builder.redirectError(ProcessBuilder.Redirect.DISCARD)).thenReturn(builder);
+                when(builder.start()).thenAnswer(call -> {
+                    if (newer.isEmpty()) {
+                        newer.add(worker.claim(now).orElseThrow());
+                        Files.writeString(part(newer.getFirst()), "new owner");
+                    }
+                    return real.command(args).start();
+                });
+            })) {
+                processor.process(old);
+                assertThat(commands.constructed()).hasSize(1);
+            }
+            assertThat(parts()).containsExactly(part(newer.getFirst()));
+            assertThat(part(newer.getFirst())).hasContent("new owner");
+        }
+
+        @Test
+        @DisplayName("should delete only its own partial file and keep the new worker's files when the claim is lost during remuxing")
+        void lostDuringRemux() throws Exception {
+            prepare(60);
+            Claim old = worker.claim(now).orElseThrow();
+            now = now.plusSeconds(300);
+            Path output = folder().resolve("out/final.mp4");
+            var newer = new ArrayList<Claim>();
+            try (var commands = intercept((part, failed) -> {
+                newer.add(worker.claim(now).orElseThrow());
+                Files.writeString(part(newer.getFirst()), "new owner");
+                Files.writeString(output, "new final");
+                return null;
+            })) {
+                processor.process(old);
+            }
+            assertThat(parts()).containsExactly(part(newer.getFirst()));
+            assertThat(part(newer.getFirst())).hasContent("new owner");
+            assertThat(output).hasContent("new final");
+            assertThat(field("claim_token")).isEqualTo(newer.getFirst().token());
         }
     }
 

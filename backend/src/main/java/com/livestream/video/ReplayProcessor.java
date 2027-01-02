@@ -77,20 +77,36 @@ class ReplayProcessor {
         boolean clipped = sources.size() > 1 || length > MAX_SECONDS;
         if (!Files.exists(file)) {
             if (longest == null) throw new IOException("사용 가능한 녹화 조각 없음");
-            Files.createDirectories(out);
-            Path part = out.resolve(claim.token() + ".part");
-            clipped |= remux(longest, part);
-
-            // 선점 확인과 이름 변경 사이에 다른 앱이 선점하지 못하게 한다.
+            // 도중에 죽은 이전 작업자의 파일을 지우는 동안 다른 앱이 선점해 새 파일을 쓰지 못하게 한다.
             if (!Boolean.TRUE.equals(tx.execute(status -> {
                 if (mapper.lockOwned(claim) == null) return false;
                 try {
-                    Files.move(part, file, StandardCopyOption.ATOMIC_MOVE);
+                    Files.createDirectories(out);
+                    try (var parts = Files.newDirectoryStream(out, "*.part")) {
+                        for (Path left : parts) deletePart(left, job.broadcastId());
+                    }
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
                 }
                 return true;
             }))) return;
+            Path part = out.resolve(claim.token() + ".part");
+            try {
+                clipped |= remux(longest, part);
+
+                // 선점 확인과 이름 변경 사이에 다른 앱이 선점하지 못하게 한다.
+                if (!Boolean.TRUE.equals(tx.execute(status -> {
+                    if (mapper.lockOwned(claim) == null) return false;
+                    try {
+                        Files.move(part, file, StandardCopyOption.ATOMIC_MOVE);
+                    } catch (IOException failure) {
+                        throw new UncheckedIOException(failure);
+                    }
+                    return true;
+                }))) return;
+            } finally {
+                deletePart(part, job.broadcastId());
+            }
         }
         double seconds = duration(file);
         long bytes = Files.size(file);
@@ -134,6 +150,16 @@ class ReplayProcessor {
             mapper.releaseSource(job.id());
         } else {
             mapper.failExpiredClaim(claim, cutoff);
+        }
+    }
+
+    private void deletePart(Path part, long broadcastId) {
+        try {
+            Files.deleteIfExists(part);
+        } catch (IOException failure) {
+            // 남은 파일은 다음 다시 담기 직전이나 폴더를 지울 때 다시 지운다.
+            log.warn("다시 담기 임시 파일 삭제 실패 broadcastId={} cause={}", broadcastId,
+                    failure.getClass().getSimpleName());
         }
     }
 
