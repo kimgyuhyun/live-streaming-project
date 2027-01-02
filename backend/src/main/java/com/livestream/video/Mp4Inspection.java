@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
@@ -22,6 +23,8 @@ class Mp4Inspection {
 
     // ffprobe -show_error의 AVERROR_INVALIDDATA. 전송 실패는 저장 작업에서 재시도한다.
     private static final int INVALID_DATA = -1094995529;
+    // ffmpeg가 MP4의 표지(covr)로 읽는 코덱
+    private static final Set<String> COVER_CODECS = Set.of("mjpeg", "png", "bmp");
     private final ObjectMapper json;
     private final Path images;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
@@ -35,7 +38,8 @@ class Mp4Inspection {
     double duration(String url, long size) {
         new Mp4References(client, url).check(size);
         var command = new ArrayList<>(List.of("ffprobe", "-v", "error", "-show_error", "-show_entries",
-                "format=duration:format_tags=major_brand:stream=codec_type,codec_name", "-of", "json"));
+                "format=duration:format_tags=major_brand:stream=codec_type,codec_name:stream_disposition=attached_pic",
+                "-of", "json"));
         command.addAll(input(url));
         JsonNode metadata;
         try {
@@ -49,6 +53,8 @@ class Mp4Inspection {
         boolean video = false;
         for (var stream : metadata.path("streams")) {
             String codec = stream.path("codec_name").asText();
+            // 표지 그림도 video로 나온다. 챕터로 가리킨 영상 트랙에도 attached_pic이 붙어 그림 코덱인지 함께 본다
+            if (stream.path("disposition").path("attached_pic").asInt() == 1 && COVER_CODECS.contains(codec)) continue;
             switch (stream.path("codec_type").asText()) {
                 case "video" -> {
                     if (!codec.equals("h264")) throw new Rejected("INVALID_FORMAT");
@@ -57,7 +63,7 @@ class Mp4Inspection {
                 case "audio" -> {
                     if (!codec.equals("aac")) throw new Rejected("INVALID_FORMAT");
                 }
-                default -> throw new Rejected("INVALID_FORMAT");
+                default -> { } // 타임코드·자막·챕터는 재생할 영상과 소리에 영향을 주지 않는다
             }
         }
         if (!video) throw new Rejected("INVALID_FORMAT");

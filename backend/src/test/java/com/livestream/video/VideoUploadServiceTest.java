@@ -225,6 +225,77 @@ class VideoUploadServiceTest {
         return Files.readAllBytes(file);
     }
 
+    // 영상(검은색)과 소리는 첫 두 입력이고, 나머지 인자로 트랙을 더한다
+    private byte[] tracks(String... options) throws Exception {
+        Path file = Files.createTempFile(root, "tracks", ".mp4");
+        var args = new java.util.ArrayList<>(List.of("ffmpeg", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=size=64x64:rate=1", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"));
+        args.addAll(List.of(options));
+        args.addAll(List.of("-t", "5", "-c:a", "aac", file.toString()));
+        Process process = new ProcessBuilder(args).inheritIO().start();
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).isZero();
+        return Files.readAllBytes(file);
+    }
+
+    private Path cover(String format) throws Exception {
+        Path file = root.resolve("cover." + format);
+        var red = new java.awt.image.BufferedImage(640, 640, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < 640; x++) for (int y = 0; y < 640; y++) red.setRGB(x, y, 0xFF0000);
+        assertThat(javax.imageio.ImageIO.write(red, format, file.toFile())).isTrue();
+        return file;
+    }
+
+    private Path chapterList() throws Exception {
+        return Files.writeString(root.resolve("chapters.txt"), """
+                ;FFMETADATA1
+                [CHAPTER]
+                TIMEBASE=1/1
+                START=0
+                END=2
+                title=first
+                [CHAPTER]
+                TIMEBASE=1/1
+                START=2
+                END=5
+                title=second
+                """);
+    }
+
+    // 챕터 참조(tref/chap)가 가리키는 트랙 번호를 바꾼다. ffprobe는 챕터로 가리킨 영상 트랙에 attached_pic을 붙인다
+    private byte[] chapterReference(byte[] data, int track) {
+        String atoms = new String(data, java.nio.charset.StandardCharsets.ISO_8859_1);
+        int changed = 0;
+        for (int tref = atoms.indexOf("tref"); tref >= 0; tref = atoms.indexOf("tref", tref + 4)) {
+            assertThat(atoms.substring(tref + 8, tref + 12)).isEqualTo("chap");
+            java.nio.ByteBuffer.wrap(data).putInt(tref + 12, track);
+            changed++;
+        }
+        assertThat(changed).isPositive();
+        return data;
+    }
+
+    // 트랙마다 "종류 코덱 표지 여부" 한 줄
+    private List<String> streams(byte[] data) throws Exception {
+        Path file = Files.write(Files.createTempFile(root, "streams", ".mp4"), data);
+        var process = new ProcessBuilder("ffprobe", "-v", "error", "-show_streams", "-of", "json", file.toString())
+                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        var found = new java.util.ArrayList<String>();
+        for (var stream : json.readTree(process.getInputStream().readAllBytes()).path("streams")) {
+            found.add(stream.path("codec_type").asText() + " " + stream.path("codec_name").asText("-") + " "
+                    + stream.path("disposition").path("attached_pic").asInt());
+        }
+        return found;
+    }
+
+    private long published(byte[] data) throws Exception {
+        long id = send(data).videoId();
+        worker.runOnce();
+        assertThat(row(id).failureReason()).isNull();
+        assertThat(row(id).status()).isEqualTo("READY");
+        return id;
+    }
+
     private UploadTicket send(byte[] file) throws Exception {
         var ticket = ticket(file.length);
         assertThat(putBytes(ticket, file)).isEqualTo(200);
@@ -834,6 +905,108 @@ class VideoUploadServiceTest {
             for (byte[] data : List.of("renamed".getBytes(), clip(5, "mpeg4", null), clip(5, "libx264", "mp3"))) {
                 rejected(send(data).videoId(), "INVALID_FORMAT");
             }
+        }
+
+        @Test
+        @DisplayName("should publish the video when a timecode track is included")
+        void timecode() throws Exception {
+            byte[] data = tracks("-c:v", "libx264", "-timecode", "00:00:00:00", "-write_tmcd", "1");
+            assertThat(streams(data)).containsExactly("video h264 0", "audio aac 0", "data - 0");
+            assertThat(new String(data, java.nio.charset.StandardCharsets.ISO_8859_1)).contains("tmcd");
+            published(data);
+        }
+
+        @Test
+        @DisplayName("should publish the video when a subtitle track is included")
+        void subtitle() throws Exception {
+            Path text = Files.writeString(root.resolve("subtitle.srt"), "1\n00:00:00,000 --> 00:00:02,000\n자막\n");
+            byte[] data = tracks("-i", text.toString(), "-map", "0", "-map", "1", "-map", "2",
+                    "-c:v", "libx264", "-c:s", "mov_text");
+            assertThat(streams(data)).containsExactly("video h264 0", "audio aac 0", "subtitle mov_text 0");
+            published(data);
+        }
+
+        @Test
+        @DisplayName("should publish the video when a chapter track is included")
+        void chapters() throws Exception {
+            byte[] data = tracks("-i", chapterList().toString(), "-map", "0", "-map", "1", "-map_chapters", "2",
+                    "-c:v", "libx264");
+            assertThat(streams(data)).containsExactly("video h264 0", "audio aac 0", "data bin_data 0");
+            published(data);
+        }
+
+        @Test
+        @DisplayName("should publish the video with a thumbnail taken from the video when a cover picture is included")
+        void coverPicture() throws Exception {
+            for (String format : List.of("png", "jpg", "bmp")) {
+                byte[] data = tracks("-i", cover(format).toString(), "-map", "0", "-map", "1", "-map", "2",
+                        "-c:v:0", "libx264", "-c:v:1", "copy", "-disposition:v:1", "attached_pic");
+                String codec = format.equals("jpg") ? "mjpeg" : format;
+                assertThat(streams(data)).containsExactly("video h264 0", "audio aac 0", "video " + codec + " 1");
+                long id = published(data);
+                String name = videos.detail(id, null).video().imageName();
+                var image = javax.imageio.ImageIO.read(root.resolve("images").resolve(name).toFile());
+                var color = new java.awt.Color(image.getRGB(image.getWidth() / 2, image.getHeight() / 2));
+                assertThat(color.getRed()).isLessThan(50);
+            }
+        }
+
+        @Test
+        @DisplayName("should reject with INVALID_FORMAT when a cover picture and audio have no video")
+        void coverPictureOnly() throws Exception {
+            byte[] data = tracks("-i", cover("png").toString(), "-map", "1", "-map", "2",
+                    "-c:v", "copy", "-disposition:v:0", "attached_pic");
+            assertThat(streams(data)).containsExactly("audio aac 0", "video png 1");
+            rejected(send(data).videoId(), "INVALID_FORMAT");
+        }
+
+        @Test
+        @DisplayName("should reject with INVALID_FORMAT when a second video that is not a cover picture is not H264")
+        void secondVideo() throws Exception {
+            for (String codec : List.of("mpeg4", "mjpeg")) {
+                byte[] data = tracks("-map", "0", "-map", "0", "-map", "1", "-c:v:0", "libx264", "-c:v:1", codec,
+                        "-pix_fmt:v:1", codec.equals("mjpeg") ? "yuvj420p" : "yuv420p");
+                assertThat(streams(data)).containsExactly("video h264 0", "video " + codec + " 0", "audio aac 0");
+                rejected(send(data).videoId(), "INVALID_FORMAT");
+            }
+        }
+
+        @Test
+        @DisplayName("should reject with INVALID_FORMAT when a track marked as an attached picture is an HEVC video")
+        void markedHevc() throws Exception {
+            byte[] data = chapterReference(tracks("-i", chapterList().toString(), "-map", "0", "-map", "0", "-map", "1",
+                    "-map_chapters", "2", "-c:v:0", "libx264", "-c:v:1", "libx265", "-x265-params", "log-level=error"), 2);
+            assertThat(streams(data)).startsWith("video h264 0", "video hevc 1", "audio aac 0");
+            rejected(send(data).videoId(), "INVALID_FORMAT");
+        }
+
+        @Test
+        @DisplayName("should publish when the only H264 video is marked as an attached picture")
+        void markedH264() throws Exception {
+            byte[] data = chapterReference(tracks("-i", chapterList().toString(), "-map", "0", "-map", "1",
+                    "-map_chapters", "2", "-c:v", "libx264"), 1);
+            assertThat(streams(data)).startsWith("video h264 1", "audio aac 0");
+            long id = published(data);
+            assertThat(videos.detail(id, null).video().imageName()).isNotNull();
+        }
+
+        @Test
+        @DisplayName("should reject with INVALID_FORMAT when only the timecode track references another file")
+        void timecodeReference() throws Exception {
+            byte[] input = tracks("-c:v", "libx264", "-timecode", "00:00:00:00", "-write_tmcd", "1");
+            String atoms = new String(input, java.nio.charset.StandardCharsets.ISO_8859_1);
+            int url = atoms.lastIndexOf("url ");
+            assertThat(atoms.lastIndexOf("trak", url)).isGreaterThan(atoms.lastIndexOf("soun"));
+            byte[] reference = (root.resolve("private.mp4").toUri() + "\0").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            input[url + 7] = 0;
+            var changed = java.nio.ByteBuffer.allocate(input.length + reference.length);
+            changed.put(input, 0, url + 8).put(reference).put(input, url + 8, input.length - url - 8);
+            for (String atom : List.of("moov", "trak", "mdia", "minf", "dinf", "dref", "url ")) {
+                int offset = atoms.lastIndexOf(atom, url) - 4;
+                changed.putInt(offset, changed.getInt(offset) + reference.length);
+            }
+            assertThat(streams(changed.array())).containsExactly("video h264 0", "audio aac 0", "data - 0");
+            rejected(send(changed.array()).videoId(), "INVALID_FORMAT");
         }
 
         @Test
