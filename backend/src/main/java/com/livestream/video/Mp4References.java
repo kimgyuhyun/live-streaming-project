@@ -15,10 +15,13 @@ final class Mp4References {
     private final HttpClient client;
     private final URI uri;
     private static final int BLOCK_SIZE = 16384;
+    // 0.5초 조각으로 나눈 30분 영상의 구조를 확인하는 요청이 약 3,600번이라 여유를 둔 값이다. 잘게 나눈 파일이 저장 작업을 오래 붙잡지 못하게 한다.
+    private static final int MAX_REQUESTS = 5000;
     private long length;
     private long start;
     private byte[] block = new byte[0];
     private int remaining = 512;
+    private int requests;
 
     Mp4References(HttpClient client, String url) {
         this.client = client;
@@ -73,6 +76,7 @@ final class Mp4References {
     }
 
     private byte[] fetch(long offset, int size) {
+        if (++requests > MAX_REQUESTS) throw invalid();
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
                 .header("Range", "bytes=" + offset + "-" + (offset + size - 1)).build();
         try {
