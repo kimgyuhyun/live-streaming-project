@@ -454,9 +454,9 @@ describe('ChatPanel login from another tab', () => {
 
   it('should show the input again when a member whose login ended returns after logging in', async () => {
     const { client, socket } = await openAs('member')
+    fetchMeMock.mockRejectedValue(unauthenticated)
     act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
     await waitFor(() => expect(client.isFetching()).toBe(0))
-    fetchMeMock.mockRejectedValue(unauthenticated)
     await returnToTab(client)
     expect(FakeWebSocket.instances).toHaveLength(1)
     fetchMeMock.mockResolvedValue(me)
@@ -485,22 +485,105 @@ describe('ChatPanel login from another tab', () => {
     expect(screen.getByText('보던 글')).not.toBeNull()
   })
 
-  it('should look the member up once and stay read only when LOGIN_REQUIRED arrives but the lookup succeeds', async () => {
+  const loginRequired = { type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null } as const
+
+  // 조회가 끝나고 그 결과가 화면과 연결에 반영될 때까지 기다린다
+  async function settle(client: QueryClient) {
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+  }
+
+  // 답을 나중에 주는 회원 조회
+  function delayedLookup() {
+    let answer!: () => void
+    fetchMeMock.mockReturnValueOnce(new Promise((resolve) => { answer = () => resolve(me) }))
+    return () => answer()
+  }
+
+  it('should look the member up once and open one more connection when LOGIN_REQUIRED arrives and the lookup succeeds', async () => {
     const { client, socket } = await openAs('member')
     const calls = fetchMeMock.mock.calls.length
-    const loginRequired = { type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null } as const
 
+    // 글 두 개를 이어 보내면 안내도 두 번 온다
     act(() => socket.receive(loginRequired))
-    await waitFor(() => {
-      expect(fetchMeMock.mock.calls.length).toBe(calls + 1)
-      expect(client.isFetching()).toBe(0)
-    })
     act(() => socket.receive(loginRequired))
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+    await settle(client)
 
     expect(fetchMeMock.mock.calls.length).toBe(calls + 1)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).not.toBeNull()
+  })
+
+  it('should send through a new connection and keep the messages when LOGIN_REQUIRED arrives after the member logged in again', async () => {
+    const { client, socket } = await openAs('member')
+    act(() => socket.receive({ type: 'CHAT', id: '100-1', memberId: 32, nickname: '철수', text: '보던 글', badge: null }))
+    await returnToTab(client)
     expect(FakeWebSocket.instances).toHaveLength(1)
-    expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
+
+    act(() => socket.receive(loginRequired))
+    await settle(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(screen.getByText('보던 글')).not.toBeNull()
+    const input = await textbox()
+    fireEvent.change(input, { target: { value: '안녕' } })
+    fireEvent.submit(input.closest('form')!)
+    expect([socket.sent, FakeWebSocket.instances[1]!.sent]).toEqual([[], ['{"text":"안녕"}']])
+  })
+
+  it('should stay read only when the lookup after LOGIN_REQUIRED fails for another reason until a later lookup succeeds', async () => {
+    const { client, socket } = await openAs('member')
+    fetchMeMock.mockRejectedValueOnce(new ApiError(503, null))
+
+    act(() => socket.receive(loginRequired))
+    await settle(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(1)
+    expect(screen.getByRole('link', { name: '로그인하고 채팅에 참여하세요' })).not.toBeNull()
+
+    await returnToTab(client)
+    await settle(client)
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(await textbox()).not.toBeNull()
+  })
+
+  it('should open only one more connection when LOGIN_REQUIRED arrives after a 401 and the lookup succeeds', async () => {
+    const { client, socket } = await openAs('member')
+    fetchMeMock.mockRejectedValueOnce(unauthenticated)
+    await returnToTab(client)
+    expect(FakeWebSocket.instances).toHaveLength(1)
+
+    act(() => socket.receive(loginRequired))
+    await settle(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(await textbox()).not.toBeNull()
+  })
+
+  it('should open only one more connection when the member returns to the tab during the lookup after LOGIN_REQUIRED', async () => {
+    const { client, socket } = await openAs('member')
+    const answer = delayedLookup()
+    act(() => socket.receive(loginRequired))
+
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+    answer()
+    await settle(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(await textbox()).not.toBeNull()
+  })
+
+  it('should open only one more connection when LOGIN_REQUIRED arrives during the lookup for returning to the tab', async () => {
+    const { client, socket } = await openAs('member')
+    const answer = delayedLookup()
+    act(() => { window.dispatchEvent(new Event('visibilitychange')) })
+
+    act(() => socket.receive(loginRequired))
+    answer()
+    await settle(client)
+
+    expect(FakeWebSocket.instances).toHaveLength(2)
+    expect(await textbox()).not.toBeNull()
   })
 
   it('should keep the list without duplicates or hidden messages when the connection is replaced', async () => {
@@ -738,6 +821,7 @@ describe('ChatPanel', () => {
 
   it('should stay read only and receive messages after reconnecting following LOGIN_REQUIRED', async () => {
     const socket = await openMemberChat()
+    fetchMeMock.mockRejectedValue(new ApiError(401, null))
     act(() => socket.receive({ type: 'ERROR', code: 'LOGIN_REQUIRED', message: '로그인이 필요합니다', badge: null }))
     expect(screen.queryByRole('textbox', { name: '채팅 입력' })).toBeNull()
 

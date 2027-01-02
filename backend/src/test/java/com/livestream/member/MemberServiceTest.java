@@ -236,6 +236,32 @@ class MemberServiceTest {
             verify(loginAttemptLimiter).succeeded(EMAIL, IP);
         }
 
+        // 비교하는 사이에 회원이 바뀐 상황. 첫 조회와 다음 조회가 다른 값을 돌려준다
+        @Test
+        @DisplayName("should throw MEMBER_LOGIN_FAILED and not report success when the password changes during the comparison")
+        void rejectsWhenPasswordChangesDuringComparison() {
+            // storedMember()는 부를 때마다 해시가 다르다
+            given(memberMapper.findByEmail(EMAIL))
+                    .willReturn(Optional.of(storedMember()), Optional.of(storedMember()));
+
+            assertThatThrownBy(() -> memberService.login(new LoginRequest(EMAIL, PASSWORD), IP))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ErrorCode.MEMBER_LOGIN_FAILED);
+            verify(loginAttemptLimiter, never()).succeeded(anyString(), anyString());
+        }
+
+        @Test
+        @DisplayName("should throw MEMBER_LOGIN_FAILED when the member disappears during the comparison")
+        void rejectsWhenMemberDisappearsDuringComparison() {
+            given(memberMapper.findByEmail(EMAIL)).willReturn(Optional.of(storedMember()), Optional.empty());
+
+            assertThatThrownBy(() -> memberService.login(new LoginRequest(EMAIL, PASSWORD), IP))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("code")
+                    .isEqualTo(ErrorCode.MEMBER_LOGIN_FAILED);
+        }
+
         @Test
         @DisplayName("should not compare password when attempts are blocked")
         void skipsComparisonWhenBlocked() {

@@ -35,23 +35,25 @@ function ChatPanel({ channelId, live, onClose }: ChatPanelProps) {
   const { enterAfterTerms, termsModal } = useStudioEntry()
   const member = useQuery({ queryKey: ['me'], queryFn: fetchMe, retry: false })
   const isAnonymous = member.data === undefined
-  // 연결의 회원은 열 때 정해진다. 비로그인이던 사람이 다른 탭에서 로그인하고 돌아오면 새로 연다.
-  // 다시 조회하는 동안 앞의 401이 지워지므로 따로 기억한다
-  const wasLoggedOut = useRef(false)
+  // 연결의 회원은 열 때 정해진다. 로그인이 풀린 적이 있으면(회원 조회의 401, 채팅의 LOGIN_REQUIRED)
+  // 그 뒤 회원 조회가 새로 성공할 때 연결을 한 번 새로 연다. 다시 조회하는 동안 앞의 401이 지워지므로 따로 기억한다
+  const needsReopen = useRef(false)
   const { reopen } = chat
   useEffect(() => {
     if (member.error instanceof ApiError && member.error.status === 401) {
-      wasLoggedOut.current = true
-    } else if (member.isSuccess && wasLoggedOut.current) {
-      wasLoggedOut.current = false
+      needsReopen.current = true
+    } else if (member.isSuccess && needsReopen.current) {
+      needsReopen.current = false
       reopen()
     }
-  }, [member.error, member.isSuccess, reopen])
-  // 로그인이 풀린 것을 채팅이 먼저 알면 회원을 한 번 다시 조회해 위의 401을 남긴다.
-  // 그러지 않으면 다른 탭에서 로그인하고 돌아왔을 때 조회가 성공에서 성공으로 이어져 알아채지 못한다
+    // 성공에서 성공으로 이어진 조회는 dataUpdatedAt만 바뀐다
+  }, [member.error, member.isSuccess, member.dataUpdatedAt, reopen])
+  // 채팅 연결만 옛 세션일 수 있으므로 회원을 한 번 다시 조회한다. 성공하면 위에서 연결을 새로 연다
   const { refetch: refetchMember } = member
   useEffect(() => {
-    if (chat.loginRequired) void refetchMember()
+    if (!chat.loginRequired) return
+    needsReopen.current = true
+    void refetchMember()
   }, [chat.loginRequired, refetchMember])
   // 내 채널이면 400이다. 후원 버튼과 같은 쿼리라 요청이 늘지 않는다
   const followStatus = useQuery({

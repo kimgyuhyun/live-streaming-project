@@ -209,6 +209,12 @@
   background: var(--color-surface-raised);
 }
 
+.menuError {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+
 @media (max-width: 479px) {
   .header {
     padding-inline: var(--space-2);

@@ -115,6 +115,34 @@ class MemberLoginIntegrationTest {
         }
 
         @Test
+        @DisplayName("should set a session cookie that lasts 365 days when login succeeds")
+        void setsSessionCookieMaxAge() throws Exception {
+            String email = "a" + unique() + "@example.com";
+            signUp(email);
+
+            MvcResult result = loggedIn(email);
+
+            assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                    .anySatisfy(header -> assertThat(header).startsWith(SESSION_COOKIE + "=")
+                            .contains("Max-Age=31536000;"));
+        }
+
+        @Test
+        @DisplayName("should expire the session cookie at once when member logs out")
+        void expiresSessionCookieOnLogout() throws Exception {
+            String email = "x" + unique() + "@example.com";
+            signUp(email);
+            Cookie cookie = sessionCookieOf(loggedIn(email));
+
+            MvcResult result = mockMvc.perform(
+                    post("/api/auth/logout").header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN).cookie(cookie)).andReturn();
+
+            assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                    .anySatisfy(header -> assertThat(header).startsWith(SESSION_COOKIE + "=;")
+                            .contains("Max-Age=0;"));
+        }
+
+        @Test
         @DisplayName("should return email, nickname and role from me with the session cookie after login")
         void returnsMeWithSessionCookie() throws Exception {
             String email = "m" + unique() + "@example.com";
