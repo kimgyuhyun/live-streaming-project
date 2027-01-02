@@ -162,6 +162,10 @@ class StudioVideoServiceTest {
         return db.queryForObject("SELECT " + column + " FROM video WHERE id=?", String.class, id);
     }
 
+    private Instant nextAttempt(long id) {
+        return db.queryForObject("SELECT next_attempt_at FROM video WHERE id=?", Timestamp.class, id).toInstant();
+    }
+
     private Path folder(long id) {
         return root.resolve("recordings/" + field(id, "broadcast_id"));
     }
@@ -885,6 +889,67 @@ class StudioVideoServiceTest {
             worker.runOnce();
             assertThat(quota.reserveReplay(claim(next), 50)).isTrue();
             assertThat(field(next, "size_bytes")).isEqualTo("50");
+        }
+
+        @Test
+        @DisplayName("should keep every READY replay and look again after sixty seconds without using an attempt when a failed or waiting save holds the space that eviction cannot free")
+        void insufficient() throws Exception {
+            for (String holder : List.of("FAILED", "PROCESSING")) {
+                long holding = holder.equals("FAILED") ? failed(60000) : replay(channel, holder, 60000);
+                long keep = replay(channel, "READY", 30000);
+                long next = replay(channel, "PROCESSING", 0);
+                assertThat(quota.reserveReplay(claim(next), 50000)).isFalse();
+                assertThat(field(keep, "status")).as(holder).isEqualTo("READY");
+                assertThat(field(next, "size_bytes")).isEqualTo("0");
+                assertThat(field(next, "attempts")).isEqualTo("0");
+                assertThat(field(next, "claim_token")).isNull();
+                assertThat(nextAttempt(next)).isEqualTo(now.plusSeconds(60));
+                for (long id : List.of(holding, keep, next)) db.update("DELETE FROM video WHERE id=?", id);
+            }
+        }
+
+        @Test
+        @DisplayName("should reserve without evicting when the space is released during the sixty second wait")
+        void released() throws Exception {
+            long holding = failed(60000);
+            long keep = replay(channel, "READY", 30000);
+            long next = replay(channel, "PROCESSING", 0);
+            assertThat(quota.reserveReplay(claim(next), 50000)).isFalse();
+            deleteVideo(holding);
+            worker.runOnce();
+            now = now.plusSeconds(60);
+            assertThat(quota.reserveReplay(claim(next), 50000)).isTrue();
+            assertThat(field(keep, "status")).isEqualTo("READY");
+            assertThat(field(next, "size_bytes")).isEqualTo("50000");
+        }
+
+        @Test
+        @DisplayName("should evict none when all READY replays are one byte short and evict all when they free exactly the needed space")
+        void exactlyEnough() throws Exception {
+            failed(30000);
+            long oldest = replay(channel, "READY", 20000);
+            long newest = replay(channel, "READY", 30000);
+            long next = replay(channel, "PROCESSING", 0);
+            assertThat(quota.reserveReplay(claim(next), 70001)).isFalse();
+            assertThat(field(oldest, "status")).isEqualTo("READY");
+            assertThat(field(newest, "status")).isEqualTo("READY");
+            now = now.plusSeconds(60);
+            assertThat(quota.reserveReplay(claim(next), 70000)).isFalse();
+            assertThat(field(oldest, "status")).isEqualTo("DELETING");
+            assertThat(field(newest, "status")).isEqualTo("DELETING");
+            assertThat(nextAttempt(next)).isEqualTo(now.plusSeconds(10));
+        }
+
+        @Test
+        @DisplayName("should evict the READY replay and look again after ten seconds when it frees the space still missing after pending deletions")
+        void enoughWithPendingDeletion() {
+            failed(30000);
+            replay(channel, "DELETING", 20000);
+            long oldest = replay(channel, "READY", 20000);
+            long next = replay(channel, "PROCESSING", 0);
+            assertThat(quota.reserveReplay(claim(next), 60000)).isFalse();
+            assertThat(field(oldest, "status")).isEqualTo("DELETING");
+            assertThat(nextAttempt(next)).isEqualTo(now.plusSeconds(10));
         }
 
         @Test
